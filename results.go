@@ -2,19 +2,20 @@ package main
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/csv"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
+	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/sinspired/CloudflareBestIP/task"
@@ -22,23 +23,25 @@ import (
 
 func parseIPTargets(reader io.Reader, fallbackPort int) ([]IPPort, error) {
 	scanner := bufio.NewScanner(reader)
-	scanner.Buffer(make([]byte, 64*1024), 4<<20)
+	scanner.Buffer(make([]byte, 64<<10), 4<<20)
+
 	seen := make(map[IPPort]struct{})
-	result := make([]IPPort, 0)
+	targets := make([]IPPort, 0)
 	add := func(target IPPort) {
-		if _, exists := seen[target]; !exists {
+		if _, ok := seen[target]; !ok {
 			seen[target] = struct{}{}
-			result = append(result, target)
+			targets = append(targets, target)
 		}
 	}
 
 	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" {
+		line := strings.TrimSpace(strings.TrimPrefix(scanner.Text(), "\uFEFF"))
+		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
 		if strings.Count(line, "\t") == 1 {
-			line = strings.Replace(line, "\t", ":", 1)
+			parts := strings.SplitN(line, "\t", 2)
+			line = net.JoinHostPort(strings.Trim(parts[0], "[]"), strings.TrimSpace(parts[1]))
 		}
 		line, _, _ = strings.Cut(line, "#")
 		line = strings.TrimSpace(line)
@@ -46,25 +49,14 @@ func parseIPTargets(reader io.Reader, fallbackPort int) ([]IPPort, error) {
 			continue
 		}
 
-		if strings.Contains(line, "/") {
-			ip, ipNet, err := net.ParseCIDR(line)
-			if err != nil {
-				fmt.Printf("跳过无效 CIDR: %s (%v)\n", line, err)
-				continue
-			}
-			ones, bits := ipNet.Mask.Size()
-			if bits-ones > 16 {
-				fmt.Printf("跳过过大的 CIDR（超过 65,536 个地址）: %s\n", line)
-				continue
-			}
-			for current := ip.Mask(ipNet.Mask); ipNet.Contains(current); inc(current) {
-				add(IPPort{IP: current.String(), Port: fallbackPort})
+		if prefix, err := netip.ParsePrefix(line); err == nil {
+			for _, addr := range samplePrefix(prefix) {
+				add(IPPort{IP: addr.String(), Port: fallbackPort})
 			}
 			continue
 		}
-
-		if fields := strings.Fields(line); len(fields) == 2 && !strings.Contains(fields[0], ":") {
-			line = fields[0] + ":" + fields[1]
+		if fields := strings.Fields(line); len(fields) == 2 {
+			line = net.JoinHostPort(strings.Trim(fields[0], "[]"), fields[1])
 		}
 		target, err := parseIPPort(line, fallbackPort)
 		if err != nil {
@@ -76,117 +68,91 @@ func parseIPTargets(reader io.Reader, fallbackPort int) ([]IPPort, error) {
 	if err := scanner.Err(); err != nil {
 		return nil, err
 	}
-	return result, nil
+	return targets, nil
 }
 
 func parseIPPort(value string, fallbackPort int) (IPPort, error) {
 	value = strings.TrimSpace(value)
-	if strings.HasPrefix(value, "[") {
-		if host, portText, err := net.SplitHostPort(value); err == nil {
-			return makeIPPort(host, portText)
-		}
-		if strings.HasSuffix(value, "]") {
-			value = strings.TrimSuffix(strings.TrimPrefix(value, "["), "]")
-		}
-	}
-	if strings.Count(value, ":") == 1 {
-		host, portText, _ := strings.Cut(value, ":")
-		return makeIPPort(host, portText)
-	}
-	if net.ParseIP(value) == nil {
-		return IPPort{}, fmt.Errorf("无法识别 IP 地址")
-	}
-	return IPPort{IP: value, Port: fallbackPort}, nil
-}
-
-func makeIPPort(ip, portText string) (IPPort, error) {
-	ip = strings.TrimSpace(ip)
-	if net.ParseIP(ip) == nil {
-		return IPPort{}, fmt.Errorf("IP 地址无效")
-	}
-	port, err := strconv.Atoi(strings.TrimSpace(portText))
-	if err != nil || port < 1 || port > 65535 {
-		return IPPort{}, fmt.Errorf("端口必须在 1-65535 之间")
-	}
-	return IPPort{IP: ip, Port: port}, nil
-}
-
-func inc(ip net.IP) {
-	for i := len(ip) - 1; i >= 0; i-- {
-		ip[i]++
-		if ip[i] != 0 {
-			break
-		}
-	}
-}
-
-func processIPListFile(fileName string) error {
-	file, err := os.Open(fileName)
-	if err != nil {
-		return fmt.Errorf("打开 IP 文件失败: %w", err)
-	}
-	defer file.Close()
-
-	targets, err := parseIPTargets(file, *defaultPort)
-	if err != nil {
-		return fmt.Errorf("读取 IP 文件失败: %w", err)
-	}
-	if len(targets) == 0 {
-		return fmt.Errorf("文件中没有有效的 IP")
-	}
-	totalIPs = len(targets)
-	fmt.Printf("\n成功读取 %d 个去重 IP，开始 TCP/HTTP 延迟检测...\n\n", totalIPs)
-	delayedDetectionIPs(targets, *enableTLS)
-	return nil
-}
-
-func processASNZipedFiles(fileInfos []task.FileInfo) error {
-	type fileTargets struct {
-		targets []IPPort
-		tls     bool
-	}
-	files := make([]fileTargets, 0, len(fileInfos))
-	seen := make(map[struct {
-		IPPort
-		tls bool
-	}]struct{})
-	totalIPs = 0
-
-	for _, info := range fileInfos {
-		port := info.Port
+	if addrPort, err := netip.ParseAddrPort(value); err == nil {
+		addr := addrPort.Addr().Unmap()
+		port := int(addrPort.Port())
 		if port < 1 || port > 65535 {
-			port = *defaultPort
+			return IPPort{}, fmt.Errorf("端口必须在 1-65535 之间")
 		}
-		targets, err := parseIPTargets(bytes.NewReader(info.Content), port)
-		if err != nil {
-			return fmt.Errorf("解析 ASN IP 列表失败: %w", err)
-		}
-		unique := make([]IPPort, 0, len(targets))
-		for _, target := range targets {
-			key := struct {
-				IPPort
-				tls bool
-			}{target, info.TLS}
-			if _, exists := seen[key]; exists {
-				continue
-			}
-			seen[key] = struct{}{}
-			unique = append(unique, target)
-		}
-		if len(unique) > 0 {
-			files = append(files, fileTargets{targets: unique, tls: info.TLS})
-			totalIPs += len(unique)
-		}
+		return IPPort{IP: addr.String(), Port: port}, nil
 	}
-	if totalIPs == 0 {
-		return fmt.Errorf("压缩包中没有有效的 IP")
+	if addr, err := netip.ParseAddr(strings.Trim(value, "[]")); err == nil {
+		return IPPort{IP: addr.Unmap().String(), Port: fallbackPort}, nil
+	}
+	return IPPort{}, fmt.Errorf("无法识别 IP 地址或端口")
+}
+
+func samplePrefix(prefix netip.Prefix) []netip.Addr {
+	prefix = prefix.Masked()
+	base := prefix.Addr().Unmap()
+	hostBits := base.BitLen() - prefix.Bits()
+	if hostBits <= 0 {
+		return []netip.Addr{base}
 	}
 
-	fmt.Printf("\n成功读取 %d 个去重 IP，开始 TCP/HTTP 延迟检测...\n\n", totalIPs)
-	for _, file := range files {
-		delayedDetectionIPs(file.targets, file.tls)
+	count := *cidrSamples
+	if hostBits <= 16 {
+		count = min(count, 1<<uint(hostBits))
 	}
-	return nil
+	seen := make(map[netip.Addr]struct{}, count)
+	result := make([]netip.Addr, 0, count)
+
+	if hostBits <= 16 && (1<<uint(hostBits)) <= count {
+		addr := base
+		for range count {
+			result = append(result, addr)
+			addr = addr.Next()
+		}
+		return result
+	}
+	for len(result) < count {
+		addr := randomAddrInPrefix(prefix)
+		if _, ok := seen[addr]; ok {
+			continue
+		}
+		seen[addr] = struct{}{}
+		result = append(result, addr)
+	}
+	return result
+}
+
+func randomAddrInPrefix(prefix netip.Prefix) netip.Addr {
+	base := prefix.Masked().Addr().Unmap()
+	bits := prefix.Bits()
+	if base.Is4() {
+		value := base.As4()
+		for bit := bits; bit < 32; bit++ {
+			if rand.Uint64()&1 != 0 {
+				value[bit/8] |= 1 << (7 - uint(bit%8))
+			}
+		}
+		return netip.AddrFrom4(value)
+	}
+	value := base.As16()
+	for bit := bits; bit < 128; bit++ {
+		if rand.Uint64()&1 != 0 {
+			value[bit/8] |= 1 << (7 - uint(bit%8))
+		}
+	}
+	return netip.AddrFrom16(value)
+}
+
+func getNetworkSegment(ip string) string {
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ip
+	}
+	addr = addr.Unmap()
+	prefixBits := 64
+	if addr.Is4() {
+		prefixBits = 24
+	}
+	return netip.PrefixFrom(addr, prefixBits).Masked().String()
 }
 
 func checkGptProxy() {
@@ -194,14 +160,16 @@ func checkGptProxy() {
 		return
 	}
 	fmt.Println("\n检测反代 IP 是否可用于 ChatGPT...")
+
 	type job struct {
 		index  int
 		result latencyTestResult
 	}
 	jobs := make(chan job)
 	alive := make([]bool, len(totalResultChan))
-	workers := minInt(*maxThreads, len(totalResultChan))
+	workers := min(*maxThreads, len(totalResultChan))
 	var wg sync.WaitGroup
+
 	for range workers {
 		wg.Add(1)
 		go func() {
@@ -232,17 +200,6 @@ func checkGptProxy() {
 	pause()
 }
 
-func getNetworkSegment(ip string) string {
-	parsed := net.ParseIP(ip)
-	if parsed == nil {
-		return ip
-	}
-	if ipv4 := parsed.To4(); ipv4 != nil {
-		return ipv4.Mask(net.CIDRMask(24, 32)).String()
-	}
-	return parsed.Mask(net.CIDRMask(64, 128)).String()
-}
-
 func downloadSpeedTest() {
 	if len(totalResultChan) == 0 {
 		return
@@ -252,149 +209,241 @@ func downloadSpeedTest() {
 		return candidates[i].tcpDuration < candidates[j].tcpDuration
 	})
 
-	var results, badResults []speedTestResult
 	if *speedTestThreads == 0 {
+		results := make([]speedTestResult, 0, len(candidates))
 		for _, result := range candidates {
 			results = append(results, speedTestResult{latencyTestResult: result})
 		}
-	} else {
-		fmt.Println("\n开始下载测速")
-		if *speedTestThreads > 1 && *multipleNum == 1 {
-			reader := bufio.NewReader(os.Stdin)
-			for {
-				fmt.Print("请输入并发测速补偿系数（直接回车使用 1）：")
-				input, err := reader.ReadString('\n')
-				if err != nil {
-					break
-				}
-				input = strings.TrimSpace(input)
-				if input == "" {
-					break
-				}
-				value, err := strconv.ParseFloat(input, 64)
-				if err != nil || value <= 0 {
-					fmt.Println("请输入大于 0 的数字")
-					continue
-				}
-				*multipleNum = value
+		writeResults(results, nil)
+		return
+	}
+
+	if *speedTestThreads >= 5 && *multipleNum == 1 {
+		reader := bufio.NewReader(os.Stdin)
+		for {
+			fmt.Print("请输入并发测速补偿系数（直接回车使用 1）：")
+			input, err := reader.ReadString('\n')
+			if err != nil {
 				break
 			}
-			fmt.Printf("测速补偿系数: %.2f\n", *multipleNum)
+			input = strings.TrimSpace(input)
+			if input == "" {
+				break
+			}
+			value, err := strconv.ParseFloat(input, 64)
+			if err != nil || value <= 0 {
+				fmt.Println("请输入大于 0 的数字")
+				continue
+			}
+			*multipleNum = value
+			break
 		}
-		results, badResults = runSpeedTests(candidates)
-		sort.Slice(results, func(i, j int) bool { return results[i].downloadSpeed > results[j].downloadSpeed })
-		sort.Slice(badResults, func(i, j int) bool { return badResults[i].downloadSpeed > badResults[j].downloadSpeed })
 	}
+	fmt.Println("\n开始下载测速")
+	results, badResults := runSpeedTests(candidates)
+	sort.Slice(results, func(i, j int) bool { return results[i].downloadSpeed > results[j].downloadSpeed })
+	sort.Slice(badResults, func(i, j int) bool { return badResults[i].downloadSpeed > badResults[j].downloadSpeed })
 	writeResults(results, badResults)
 }
 
+type speedJob struct {
+	network string
+	result  latencyTestResult
+}
+
+type speedOutcome struct {
+	job   speedJob
+	speed float64
+}
+
 func runSpeedTests(candidates []latencyTestResult) ([]speedTestResult, []speedTestResult) {
-	if len(candidates) == 0 {
+	groups := make(map[string][]latencyTestResult)
+	order := make([]string, 0)
+	for _, result := range candidates {
+		network := getNetworkSegment(result.ip)
+		if _, exists := groups[network]; !exists {
+			order = append(order, network)
+		}
+		groups[network] = append(groups[network], result)
+	}
+	if len(order) == 0 {
 		return nil, nil
 	}
-	workers := minInt(*speedTestThreads, len(candidates))
-	jobs := make(chan latencyTestResult)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 
+	workers := min(*speedTestThreads, len(order))
+	jobs := make(chan speedJob, workers)
+	completed := make(chan speedOutcome, workers)
 	var wg sync.WaitGroup
-	var mu sync.Mutex
-	var completed atomic.Int64
-	networks := make(map[string]struct{})
-	results := make([]speedTestResult, 0, minInt(*RequestNum, len(candidates)))
-	badResults := make([]speedTestResult, 0)
-
-	markDone := func() {
-		done := int(completed.Add(1))
-		logWithProgress(done, len(candidates))
-		mu.Lock()
-		qualified := len(results)
-		mu.Unlock()
-		consoleMu.Lock()
-		fmt.Printf(" 优选 IP：\033[1;32m%d\033[0m/%d", qualified, *RequestNum)
-		consoleMu.Unlock()
-	}
-	filterBadResults := func() []speedTestResult {
-		mu.Lock()
-		defer mu.Unlock()
-		filtered := badResults[:0]
-		for _, result := range badResults {
-			if _, qualified := networks[getNetworkSegment(result.ip)]; !qualified {
-				filtered = append(filtered, result)
-			}
-		}
-		return filtered
-	}
 
 	for range workers {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			for result := range jobs {
-				if ctx.Err() != nil {
-					markDone()
-					continue
-				}
-				network := getNetworkSegment(result.ip)
-				mu.Lock()
-				_, exists := networks[network]
-				mu.Unlock()
-				if exists {
-					markDone()
-					continue
-				}
-
-				speed := getDownloadSpeed(ctx, result)
-				if ctx.Err() != nil {
-					markDone()
-					continue
-				}
-
-				mu.Lock()
-				if speed >= *speedLimit {
-					if _, exists := networks[network]; !exists {
-						networks[network] = struct{}{}
-						if *DownloadTestAll || len(results) < *RequestNum {
-							results = append(results, speedTestResult{latencyTestResult: result, downloadSpeed: speed})
-						}
-					}
-				} else if _, exists := networks[network]; !exists {
-					badResults = append(badResults, speedTestResult{latencyTestResult: result, downloadSpeed: speed})
-				}
-				shouldStop := !*DownloadTestAll && len(results) >= *RequestNum
-				mu.Unlock()
-				markDone()
-				if shouldStop {
-					cancel()
-				}
+			for job := range jobs {
+				completed <- speedOutcome{job: job, speed: measureDownloadSpeed(job.result)}
 			}
 		}()
 	}
 
-	for _, result := range candidates {
-		select {
-		case <-ctx.Done():
-			close(jobs)
-			wg.Wait()
-			return results, filterBadResults()
-		case jobs <- result:
+	nextIndex := make(map[string]int, len(groups))
+	qualifiedNetworks := make(map[string]struct{}, len(groups))
+	results := make([]speedTestResult, 0, min(*RequestNum, len(groups)))
+	badResults := make([]speedTestResult, 0)
+	active, nextGroup, tested, finishedGroups := 0, 0, 0, 0
+	stopped := false
+	step := max(1, len(groups)/100)
+
+	dispatch := func(network string) {
+		items := groups[network]
+		index := nextIndex[network]
+		jobs <- speedJob{network: network, result: items[index]}
+		nextIndex[network]++
+		active++
+	}
+
+	for active < workers && nextGroup < len(order) {
+		dispatch(order[nextGroup])
+		nextGroup++
+	}
+
+	for active > 0 {
+		outcome := <-completed
+		active--
+		tested++
+		network := outcome.job.network
+		speed := outcome.speed
+		if *speedTestThreads >= 5 && *multipleNum != 1 {
+			speed *= *multipleNum
+		}
+		passed := speed > 0 && speed >= *speedLimit
+		groupDone := false
+
+		if passed {
+			if _, exists := qualifiedNetworks[network]; !exists {
+				qualifiedNetworks[network] = struct{}{}
+				if *DownloadTestAll || len(results) < *RequestNum {
+					results = append(results, speedTestResult{latencyTestResult: outcome.job.result, downloadSpeed: speed})
+				}
+			}
+			groupDone = true
+		} else {
+			badResults = append(badResults, speedTestResult{latencyTestResult: outcome.job.result, downloadSpeed: speed})
+			if !stopped && nextIndex[network] < len(groups[network]) {
+				dispatch(network)
+			} else {
+				groupDone = true
+			}
+		}
+
+		if passed && len(results) >= *RequestNum && !*DownloadTestAll {
+			stopped = true
+		}
+		if groupDone {
+			finishedGroups++
+		}
+
+		detailPrinted := speed >= *speedLimit/2
+		if detailPrinted {
+			fmt.Printf("\r\033[K-IP %-15s 端口 %-5d 国家 %2s 延迟 %3d ms 速度 %4.1f MB/s", outcome.job.result.ip, outcome.job.result.port, outcome.job.result.country, outcome.job.result.tcpDuration.Milliseconds(), speed)
+			if passed {
+				fmt.Print(" [合格]")
+			}
+			fmt.Println()
+		}
+		if detailPrinted || tested%step == 0 || tested == len(candidates) || groupDone {
+			renderSpeedProgress(finishedGroups, len(order), tested, len(candidates), len(results))
+		}
+
+		for !stopped && active < workers && nextGroup < len(order) {
+			dispatch(order[nextGroup])
+			nextGroup++
 		}
 	}
 	close(jobs)
 	wg.Wait()
-	return results, filterBadResults()
+	renderSpeedProgress(finishedGroups, len(order), tested, len(candidates), len(results))
+	fmt.Println()
+	if stopped {
+		fmt.Printf("\033[32m已达到目标数量 %d，停止派发后续网段；已完成的并发任务均已收尾，剩余网段未扫描。\033[0m\n", *RequestNum)
+	}
+	return results, badResults
+}
+
+func renderSpeedProgress(doneGroups, totalGroups, tested, totalCandidates, qualified int) {
+	if totalGroups == 0 {
+		return
+	}
+	percent := float64(doneGroups) / float64(totalGroups) * 100
+	filled := min(28, int(percent/100*28))
+	bar := strings.Repeat("■", filled) + strings.Repeat("▣", 28-filled)
+	fmt.Printf("\r\033[2K测速 %s %6.2f%% 网段 %d/%d IP测试 %d/%d 优选 %d/%d", bar, percent, doneGroups, totalGroups, tested, totalCandidates, qualified, *RequestNum)
+}
+
+func measureDownloadSpeed(result latencyTestResult) float64 {
+	rawURL, err := normalizeDownloadURL(*speedTestURL, result.tls)
+	if err != nil {
+		return 0
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), dlTimeout)
+	defer cancel()
+
+	transport := &http.Transport{
+		Proxy: nil,
+		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			dialer := net.Dialer{Timeout: tcpTimeout, KeepAlive: dlTimeout}
+			return dialer.DialContext(ctx, network, net.JoinHostPort(result.ip, strconv.Itoa(result.port)))
+		},
+		TLSHandshakeTimeout:   dlTimeout,
+		ResponseHeaderTimeout: dlTimeout,
+		DisableKeepAlives:     true,
+	}
+	defer transport.CloseIdleConnections()
+
+	client := &http.Client{
+		Transport: transport,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 || (len(via) > 0 && !strings.EqualFold(req.URL.Host, via[0].URL.Host)) {
+				return http.ErrUseLastResponse
+			}
+			return nil
+		},
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return 0
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_12_6) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return 0
+	}
+
+	started := time.Now()
+	n, readErr := io.CopyBuffer(io.Discard, resp.Body, make([]byte, bufferSize))
+	elapsed := time.Since(started).Seconds()
+	if n <= 0 || elapsed <= 0 || (readErr != nil && ctx.Err() == nil) {
+		return 0
+	}
+	return float64(n) / elapsed / (1024 * 1024)
 }
 
 func writeResults(results, badResults []speedTestResult) {
 	countQualified = len(results)
-	if countQualified == 0 && len(badResults) == 0 {
+	if len(results) == 0 && len(badResults) == 0 {
 		fmt.Println("没有可写入的测速结果")
 		return
 	}
-	if countQualified > 0 {
+	if len(results) == 0 && len(badResults) > 0 {
+		fmt.Printf("\n未发现下载速度达到 %.1f MB/s 的 IP，但存在低速或测速失败的 IP\n", *speedLimit)
+	}
+	if len(results) > 0 {
 		handleQualifiedResults(results)
-	} else {
-		fmt.Printf("\n未发现下载速度达到 %.1f MB/s 的 IP，但存在低速可用 IP\n", *speedLimit)
 	}
 	if len(badResults) > 0 {
 		handleUnqualifiedResults(badResults)
@@ -412,6 +461,7 @@ func handleQualifiedResults(results []speedTestResult) {
 		fmt.Printf("写入 BOM 失败: %v\n", err)
 		return
 	}
+
 	writer := csv.NewWriter(file)
 	if *speedTestThreads > 0 {
 		_ = writer.Write([]string{"IP地址", "端口", "TLS", "数据中心", "地区", "国家", "城市", "http延迟", "tcp延迟", "下载速度(MB/s)"})
@@ -420,34 +470,29 @@ func handleQualifiedResults(results []speedTestResult) {
 	}
 
 	tags := make([]string, len(results))
-	if *speedTestThreads > 0 && len(results) > 0 {
+	tagCount := 0
+	if *speedTestThreads > 0 {
+		tagCount = min(*RequestNum, len(results))
 		selectAPIKey()
-		name := strings.TrimSuffix(filepath.Base(*outFile), filepath.Ext(*outFile))
-		if _, suffix, ok := strings.Cut(name, "_"); ok {
-			name = suffix
+		base := strings.TrimSuffix(filepath.Base(*outFile), filepath.Ext(*outFile))
+		if _, suffix, ok := strings.Cut(base, "_"); ok {
+			base = suffix
 		}
-		limit := minInt(*RequestNum, len(results))
 		jobs := make(chan int)
-		workers := minInt(*maxThreads, limit)
+		workers := min(4, tagCount)
 		var wg sync.WaitGroup
 		for range workers {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
 				for index := range jobs {
-					result := results[index]
-					tag := getIPTag(result.ip, result.country, name)
-					if tag == "" {
-						tag = result.country
-					}
-					tags[index] = tag
+					r := results[index].latencyTestResult
+					tags[index] = getIPTag(r.ip, r.country, base)
 				}
 			}()
 		}
-		for i := 0; i < limit; i++ {
-			if results[i].downloadSpeed >= *speedLimit {
-				jobs <- i
-			}
+		for index := 0; index < tagCount; index++ {
+			jobs <- index
 		}
 		close(jobs)
 		wg.Wait()
@@ -455,24 +500,23 @@ func handleQualifiedResults(results []speedTestResult) {
 
 	fmt.Println("\n正在写入测速结果...")
 	for i, result := range results {
-		res := result.latencyTestResult
+		r := result.latencyTestResult
+		country := r.country
+		if i < tagCount && tags[i] != "" {
+			country = tags[i]
+		}
+		var row []string
 		if *speedTestThreads > 0 {
-			country := res.country
-			if tags[i] != "" {
-				country = tags[i]
-			}
-			if err := writer.Write([]string{res.ip, strconv.Itoa(res.port), strconv.FormatBool(res.tls), res.dataCenter, res.region, country, res.city, formatDuration(res.latency), formatDuration(res.tcpDuration), fmt.Sprintf("%.1f", result.downloadSpeed)}); err != nil {
-				fmt.Printf("写入 CSV 失败: %v\n", err)
-				return
-			}
+			row = []string{r.ip, strconv.Itoa(r.port), strconv.FormatBool(r.tls), r.dataCenter, r.region, country, r.city, formatDuration(r.latency), formatDuration(r.tcpDuration), fmt.Sprintf("%.1f", result.downloadSpeed)}
 		} else {
-			if err := writer.Write([]string{res.ip, strconv.Itoa(res.port), strconv.FormatBool(res.tls), res.dataCenter, res.region, res.country, res.city, formatDuration(res.latency)}); err != nil {
-				fmt.Printf("写入 CSV 失败: %v\n", err)
-				return
-			}
+			row = []string{r.ip, strconv.Itoa(r.port), strconv.FormatBool(r.tls), r.dataCenter, r.region, country, r.city, formatDuration(r.latency)}
+		}
+		if err := writer.Write(row); err != nil {
+			fmt.Printf("写入 CSV 失败: %v\n", err)
+			return
 		}
 		if i < *RequestNum && *speedTestThreads > 0 {
-			fmt.Printf("%-15s:%-5d#%-2s-%-4.1f MB/s 平均延迟 %-3d ms\n", res.ip, res.port, res.country, result.downloadSpeed, res.tcpDuration.Milliseconds())
+			fmt.Printf("%-15s:%-5d#%-2s-%-4.1f MB/s 平均延迟 %-3d ms\n", r.ip, r.port, r.country, result.downloadSpeed, r.tcpDuration.Milliseconds())
 		}
 	}
 	writer.Flush()
@@ -495,6 +539,7 @@ func handleUnqualifiedResults(results []speedTestResult) {
 		fmt.Printf("写入 BOM 失败: %v\n", err)
 		return
 	}
+
 	writer := csv.NewWriter(file)
 	if *speedTestThreads > 0 {
 		_ = writer.Write([]string{"IP地址", "端口", "TLS", "数据中心", "地区", "国家", "城市", "http延迟", "tcp延迟", "下载速度(MB/s)"})
@@ -502,12 +547,12 @@ func handleUnqualifiedResults(results []speedTestResult) {
 		_ = writer.Write([]string{"IP地址", "端口", "TLS", "数据中心", "地区", "国家", "城市", "延迟(ms)"})
 	}
 	for _, result := range results {
-		res := result.latencyTestResult
+		r := result.latencyTestResult
 		var row []string
 		if *speedTestThreads > 0 {
-			row = []string{res.ip, strconv.Itoa(res.port), strconv.FormatBool(res.tls), res.dataCenter, res.region, res.country, res.city, formatDuration(res.latency), formatDuration(res.tcpDuration), fmt.Sprintf("%.1f", result.downloadSpeed)}
+			row = []string{r.ip, strconv.Itoa(r.port), strconv.FormatBool(r.tls), r.dataCenter, r.region, r.country, r.city, formatDuration(r.latency), formatDuration(r.tcpDuration), fmt.Sprintf("%.1f", result.downloadSpeed)}
 		} else {
-			row = []string{res.ip, strconv.Itoa(res.port), strconv.FormatBool(res.tls), res.dataCenter, res.region, res.country, res.city, formatDuration(res.latency)}
+			row = []string{r.ip, strconv.Itoa(r.port), strconv.FormatBool(r.tls), r.dataCenter, r.region, r.country, r.city, formatDuration(r.latency)}
 		}
 		if err := writer.Write(row); err != nil {
 			fmt.Printf("写入 CSV 失败: %v\n", err)
@@ -519,7 +564,7 @@ func handleUnqualifiedResults(results []speedTestResult) {
 		fmt.Printf("刷新 CSV 失败: %v\n", err)
 		return
 	}
-	fmt.Printf("\033[31m> 低速 IP 写入 %s，耗时 %d 秒\033[0m\n", fileName, int(time.Since(startTime).Seconds()))
+	fmt.Printf("\033[31m> 低速或失败 IP 写入 %s，耗时 %d 秒\033[0m\n", fileName, int(time.Since(startTime).Seconds()))
 }
 
 func selectAPIKey() {
@@ -551,7 +596,7 @@ func getIPTag(ip, dataCenterCountry, tag string) string {
 	ipCountry := info.Location.Country_code
 	ipLocation := ipCountry
 	cnProxy := ""
-	if ipCountry != dataCenterCountry {
+	if dataCenterCountry != "" && ipCountry != dataCenterCountry {
 		ipLocation = ipCountry + "-" + dataCenterCountry
 		if ipCountry == "CN" {
 			cnProxy = "中转"
