@@ -55,12 +55,10 @@ var (
 )
 
 var ipLibs = map[string]string{
-	"txt.zip":               "https://zip.baipiao.eu.org/",
-	"baipiaoge.zip":         "https://zip.baipiao.eu.org/",
+	"txt.zip":               "https://zip.cm.edu.kg",
+	"cm.txt":      "https://zip.cm.edu.kg/all.txt",
 	"ip_ProxyIPDB.txt":      "https://ipdb.api.030101.xyz/?type=proxy",
 	"ip_CFv4IPDB.txt":       "https://ipdb.api.030101.xyz/?type=cfv4",
-	"ip_BihaiCFIP.txt":      "https://cfip.bihai.cf",
-	"ip_BihaiCloudCFIP.txt": "https://cloudcfip.bihai.cf",
 }
 
 const (
