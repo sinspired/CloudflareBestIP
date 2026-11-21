@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Name=Cloudflare Best IP
+Comment=Cloudflare IP 优选与网络测速工具
+# The Exec line includes %u to pass the URL to the application
+Exec=/usr/local/bin/CloudflareBestIP %u
+Terminal=false
+Type=Application
+Icon=CloudflareBestIP
+Categories=Utility;
+StartupWMClass=CloudflareBestIP
+
+ 

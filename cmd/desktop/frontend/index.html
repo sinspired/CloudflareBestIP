@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#f4f3ed" />
+  <title>Cloudflare Best IP</title>
+  <link rel="icon" type="image/png" href="/appicon.png" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <img class="brand-icon" src="/appicon.png" alt="Cloudflare Best IP" />
+        <div class="brand-copy"><strong>Cloudflare Best IP</strong><small>NETWORK SCANNER</small></div>
+      </div>
+      <div class="topbar-status"><span class="status-dot" id="connectionDot"></span><span id="connectionText">引擎就绪</span><span class="version-pill">DESKTOP</span></div>
+    </header>
+
+    <main class="main-content">
+      <section class="overview-row">
+        <div class="page-title"><div class="eyebrow">CLOUDFLARE NETWORK</div><h1>IP 优选工作台</h1><p>本机扫描 · 延迟检测 · 下载测速</p></div>
+        <section class="metrics" aria-label="测速统计">
+          <article class="metric-card"><span>检测地址</span><strong id="metricTotal">—</strong><small>候选 IP</small></article>
+          <article class="metric-card"><span>有效节点</span><strong id="metricAlive">—</strong><small>通过连接检测</small></article>
+          <article class="metric-card"><span>优选结果</span><strong id="metricQualified">—</strong><small>达到速度阈值</small></article>
+          <article class="metric-card"><span>本次耗时</span><strong id="metricTime">—</strong><small id="metricOutput">等待运行</small></article>
+        </section>
+      </section>
+
+      <nav class="mobile-tabs" id="mobileTabs" aria-label="工作区视图">
+        <button type="button" class="active" data-tab="config">测速配置</button>
+        <button type="button" data-tab="activity">检测结果</button>
+      </nav>
+
+      <div class="workspace-grid" id="workspaceGrid" data-mobile-tab="config">
+        <section class="panel configuration-panel" id="configurationPanel">
+          <div class="panel-heading"><div><span class="section-kicker">SCAN SETTINGS</span><h2>测速配置</h2></div><span class="panel-note">01 / CONFIG</span></div>
+          <form id="scanForm">
+            <div class="field-group source-group">
+              <label for="librarySelect">IP 地址库 <em id="libraryCount">内置来源</em></label>
+              <div class="source-row">
+                <select id="librarySelect" aria-label="选择内置 IP 地址库"><option value="txt.zip">正在加载内置 IP 库…</option></select>
+                <button class="button button-secondary" id="chooseFile" type="button">浏览文件</button>
+              </div>
+              <input id="inputFile" name="inputFile" type="text" spellcheck="false" placeholder="内置库名称、本地文件路径或 HTTP(S) 下载地址" />
+              <p class="field-hint" id="sourceDescription">内置库会自动更新；也可以浏览本地文件或粘贴 HTTP(S) 文件地址。</p>
+            </div>
+
+            <div class="field-group">
+              <label for="directIP">直接检测 IP <em>可选 · 优先于地址库</em></label>
+              <textarea id="directIP" name="directIP" rows="2" placeholder="1.1.1.1:443, 1.0.0.1 或每行一个 IP"></textarea>
+            </div>
+
+            <div class="quick-settings">
+              <div class="field-group"><label for="port">默认端口</label><input id="port" name="port" type="number" min="1" max="65535" /></div>
+              <div class="field-group"><label for="maxThreads">延迟并发</label><input id="maxThreads" name="maxThreads" type="number" min="1" /></div>
+              <div class="field-group"><label for="speedTestThreads">测速并发</label><input id="speedTestThreads" name="speedTestThreads" type="number" min="0" /></div>
+              <div class="field-group"><label for="speedLimit">最低速度 <small>MB/s</small></label><input id="speedLimit" name="speedLimit" type="number" min="0" step="any" /></div>
+              <div class="field-group"><label for="requestNum">优选数量</label><input id="requestNum" name="requestNum" type="number" min="1" /></div>
+            </div>
+
+            <details class="advanced-settings">
+              <summary>高级参数 <span>筛选条件、测速地址及 API</span></summary>
+              <div class="field-grid two advanced-grid">
+                <div class="field-group"><label for="tcpLimit">TCP 延迟上限 <small>ms</small></label><input id="tcpLimit" name="tcpLimit" type="number" min="0" /></div>
+                <div class="field-group"><label for="httpLimit">HTTP 延迟上限 <small>ms</small></label><input id="httpLimit" name="httpLimit" type="number" min="0" /></div>
+                <div class="field-group"><label for="lossLimit">TCP 丢包率上限 <small>0–1</small></label><input id="lossLimit" name="lossLimit" type="number" min="0" max="1" step="0.05" /></div>
+                <div class="field-group"><label for="multipleNum">测速补偿系数</label><input id="multipleNum" name="multipleNum" type="number" min="0.01" step="0.1" /></div>
+                <div class="field-group"><label for="countries">保留国家代码</label><input id="countries" name="countries" type="text" placeholder="US,SG,JP" /></div>
+                <div class="field-group"><label for="excludedCountries">排除国家代码</label><input id="excludedCountries" name="excludedCountries" type="text" placeholder="CN,HK" /></div>
+                <div class="field-group full"><label for="speedTestURL">测速文件地址</label><input id="speedTestURL" name="speedTestURL" type="text" /></div>
+                <div class="field-group"><label for="cidrSamples">CIDR 随机抽样数</label><input id="cidrSamples" name="cidrSamples" type="number" min="1" max="100000" /></div>
+                <div class="field-group"><label for="ipInfoAPIKey">ipapi.is API Key <em>可选</em></label><input id="ipInfoAPIKey" name="ipInfoAPIKey" type="password" autocomplete="off" /></div>
+              </div>
+            </details>
+
+            <div class="toggle-row">
+              <label class="toggle"><input id="enableTLS" name="enableTLS" type="checkbox" /><span></span><b>TLS 检测</b></label>
+              <label class="toggle"><input id="downloadTestAll" name="downloadTestAll" type="checkbox" /><span></span><b>测速全部有效 IP</b></label>
+            </div>
+          </form>
+        </section>
+
+        <section class="panel activity-panel" id="activityPanel">
+          <div class="panel-heading activity-panel-heading"><div><span class="section-kicker">SCAN OUTPUT</span><h2>检测结果</h2></div><span class="run-state" id="runState">待命</span></div>
+          <div class="activity-columns">
+            <section class="result-section" id="resultSection">
+              <div class="result-heading">
+                <div><span class="section-kicker">EDGETUNNEL / RESULTS</span><h3>节点列表</h3><small class="result-hint">TXT 使用 IP:端口#备注格式；备注包含 TLS 类型、位置、速度和延迟。</small></div>
+                <div class="result-tools">
+                  <span id="resultCount">0 条结果</span>
+                  <select id="resultFilter" aria-label="筛选检测结果" title="选择导出范围"><option value="all">全部有效节点</option><option value="qualified">达标优选</option></select>
+                  <button id="copyResults" type="button" disabled>复制 TXT</button>
+                  <button id="downloadTxt" type="button" disabled>下载 TXT</button>
+                  <button id="downloadCsv" type="button" disabled>下载 CSV</button>
+                </div>
+              </div>
+              <div class="table-wrap"><table><thead><tr><th>IP 地址</th><th>位置</th><th>TCP</th><th>HTTP</th><th>速度</th></tr></thead><tbody id="resultBody"><tr><td colspan="5" class="table-empty">完成检测后显示结果</td></tr></tbody></table></div>
+            </section>
+            <section class="log-section collapsed" id="logSection">
+              <div class="activity-heading">
+                <h3>运行日志</h3>
+                <div class="log-actions">
+                  <button id="toggleLog" type="button" aria-expanded="false">展开日志</button>
+                  <button id="copyLog" type="button" title="复制本次运行的完整日志">复制日志</button>
+                  <button id="clearLog" type="button">清空</button>
+                </div>
+              </div>
+              <div class="log-box" id="logBox"><div class="log-empty">运行信息将在这里显示</div></div>
+            </section>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <footer class="action-dock" id="actionDock">
+      <div class="dock-status"><span class="dock-indicator" id="dockIndicator"></span><div class="dock-status-copy"><strong id="dockState">准备就绪</strong><small id="dockDetail">选择地址库并配置参数</small></div><div class="dock-progress"><span id="dockProgress"></span></div><span class="dock-percent" id="dockPercent">0%</span></div>
+      <div class="dock-actions"><button class="button button-primary" id="startButton" type="button"><span class="button-play">▶</span> 开始检测</button><button class="button button-stop" id="stopButton" type="button" disabled>停止</button></div>
+    </footer>
+  </div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

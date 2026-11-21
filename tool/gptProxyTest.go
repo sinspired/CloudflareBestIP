@@ -21,10 +21,10 @@ type IPPort struct {
 }
 
 const (
-	timeout     = 50 * time.Second // 连接超时时间
-	maxDuration = 50 * time.Second // 请求和读取响应的最大持续时间
+	timeout     = 50 * time.Second                       // 连接超时时间
+	maxDuration = 50 * time.Second                       // 请求和读取响应的最大持续时间
 	traceURL    = "https://cloudflare.com/cdn-cgi/trace" // 请求trace URL
-	gptURL      = "https://chatgpt.com" // 请求GPT URL
+	gptURL      = "https://chatgpt.com"                  // 请求GPT URL
 )
 
 // checkTrace 使用给定的IP和端口访问cloudflare.com/cdn-cgi/trace

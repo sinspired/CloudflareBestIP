@@ -1,0 +1,252 @@
+version: '3'
+
+includes:
+  common:
+    taskfile: ../Taskfile.yml
+    vars:
+      # 本项目只有一套前端源码，Android 复用桌面端 Vite 源码和绑定，构建后复制 dist 到 cmd/mobile。
+      APP_DIR: ../../cmd/desktop
+
+vars:
+  APP_ID: '{{.APP_ID | default "com.sinspired.cloudflarebestip"}}'
+  MIN_SDK: '21'
+  TARGET_SDK: '35'
+  HOST_ARCH:
+    sh: '{{if eq .OS "windows"}}echo amd64{{else}}[ "$(uname -m)" = "x86_64" ] && echo "amd64" || echo "arm64"{{end}}'
+  ANDROID_ABI:
+    sh: '{{if eq .OS "windows"}}echo x86_64{{else}}[ "$(uname -m)" = "arm64" ] && echo "arm64-v8a" || echo "x86_64"{{end}}'
+  SDK_ROOT:
+    sh: 'echo "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$([ -d "$HOME/Library/Android/sdk" ] && echo "$HOME/Library/Android/sdk" || echo "$HOME/Android/Sdk")}}"'
+  ADB:
+    sh: 'command -v adb || echo "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$([ -d "$HOME/Library/Android/sdk" ] && echo "$HOME/Library/Android/sdk" || echo "$HOME/Android/Sdk")}}/platform-tools/adb"'
+  EMULATOR:
+    sh: 'command -v emulator || echo "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$([ -d "$HOME/Library/Android/sdk" ] && echo "$HOME/Library/Android/sdk" || echo "$HOME/Android/Sdk")}}/emulator/emulator"'
+  AVDMANAGER:
+    sh: 'command -v avdmanager || ls "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$([ -d "$HOME/Library/Android/sdk" ] && echo "$HOME/Library/Android/sdk" || echo "$HOME/Android/Sdk")}}"/cmdline-tools/*/bin/avdmanager 2>/dev/null | sort -V | tail -1 || true'
+  GUI_VERSION: '{{.GUI_VERSION | default "v0.1.0"}}'
+  GUI_VERSION_NAME: '{{trimPrefix "v" .GUI_VERSION}}'
+  ANDROID_VERSION_CODE:
+    sh: 'go run ./build/tools/verinfo android-code "{{.GUI_VERSION}}"'
+
+tasks:
+  install:deps:
+    summary: 检查并安装 Android 构建依赖
+    cmds:
+      - go run ./build/android/scripts/deps/install_deps.go
+    env:
+      TASK_FORCE_YES: '{{if .YES}}true{{else}}false{{end}}'
+    prompt: 将检查并安装 Android 开发依赖，是否继续？
+
+  build:
+    summary: 构建 Android Go 共享库（默认当前宿主架构）
+    deps:
+      - task: common:go:mod:tidy
+      - task: generate:android:overlay
+      - task: common:build:frontend
+        vars:
+          BUILD_FLAGS: '{{.BUILD_FLAGS}}'
+          PRODUCTION: '{{.PRODUCTION}}'
+          # Bindings are AST-generated with the host Go toolchain. The Android
+          # target tags remain in BUILD_FLAGS; GOOS=android is only set for the NDK build.
+          BINDINGS_CGO_ENABLED: '0'
+    cmds:
+      - echo "Building {{.APP_NAME}} Android ({{.ARCH | default .HOST_ARCH}})..."
+      - cmd: powershell -NoProfile -Command "New-Item -ItemType Directory -Force cmd\mobile\frontend\dist | Out-Null; Copy-Item -Path cmd\desktop\frontend\dist\* -Destination cmd\mobile\frontend\dist -Recurse -Force"
+        platforms: [windows]
+      - cmd: mkdir -p cmd/mobile/frontend/dist && cp -R cmd/desktop/frontend/dist/. cmd/mobile/frontend/dist/
+        platforms: [linux, darwin]
+      - task: compile:go:shared
+        vars:
+          ARCH: '{{.ARCH | default .HOST_ARCH}}'
+          PRODUCTION: '{{.PRODUCTION}}'
+    vars:
+      BUILD_FLAGS: '{{if eq .PRODUCTION "true"}}-tags production,android -trimpath -buildvcs=false -ldflags="-w -s"{{else}}-tags android,debug -buildvcs=false -gcflags=all="-l"{{end}}'
+    env:
+      PRODUCTION: '{{.PRODUCTION | default "false"}}'
+
+  compile:go:shared:
+    summary: 使用 Android NDK 编译 Go c-shared 库（Windows/Linux/macOS）
+    cmds:
+      - |
+        # Locate the NDK: use the native Windows path from ANDROID_NDK_HOME.
+        # The Task shell does not reliably understand MSYS paths such as /d/Apps.
+        NDK_ROOT="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
+        if [ -z "$NDK_ROOT" ]; then
+          SDK_ROOT="{{.SDK_ROOT}}"
+          NDK_ROOT=$(ls -d "$SDK_ROOT"/ndk/* 2>/dev/null | sort -V | tail -1)
+        fi
+        echo "Using Android NDK: ${NDK_ROOT:-not set}"
+        if [ -z "$NDK_ROOT" ] || [ ! -d "$NDK_ROOT" ]; then
+          echo "Error: Android NDK not found."
+          echo "SDK root: ${SDK_ROOT:-not set}; ANDROID_NDK_HOME: ${ANDROID_NDK_HOME:-not set}"
+          echo "Expected: <SDK root>/ndk/<version> or set ANDROID_NDK_HOME to the NDK directory."
+          exit 1
+        fi
+        case "$(uname -s)" in
+          Darwin) HOST_TAG="darwin-x86_64" ;;
+          Linux) HOST_TAG="linux-x86_64" ;;
+          MINGW*|MSYS*|CYGWIN*) HOST_TAG="windows-x86_64" ;;
+          *) echo "Unsupported host OS: $(uname -s)"; exit 1 ;;
+        esac
+        TOOLCHAIN="$NDK_ROOT/toolchains/llvm/prebuilt/$HOST_TAG"
+        if [ ! -d "$TOOLCHAIN" ]; then
+          echo "Error: Android NDK toolchain not found: $TOOLCHAIN"
+          exit 1
+        fi
+        case "{{.ARCH}}" in
+          arm64)
+            export CC="$TOOLCHAIN/bin/aarch64-linux-android{{.MIN_SDK}}-clang"
+            export CXX="$TOOLCHAIN/bin/aarch64-linux-android{{.MIN_SDK}}-clang++"
+            export GOARCH=arm64
+            JNI_DIR="arm64-v8a"
+            ;;
+          amd64|x86_64)
+            export CC="$TOOLCHAIN/bin/x86_64-linux-android{{.MIN_SDK}}-clang"
+            export CXX="$TOOLCHAIN/bin/x86_64-linux-android{{.MIN_SDK}}-clang++"
+            export GOARCH=amd64
+            JNI_DIR="x86_64"
+            ;;
+          *) echo "Unsupported architecture: {{.ARCH}}"; exit 1 ;;
+        esac
+        # CGO 让 Go 通过 Android Bionic/netd 使用系统 DNS，兼容 Private DNS 和 VPN DNS。
+        export CGO_ENABLED=1
+        export GOOS=android
+        # 兼容 Android 15+ 16 KB memory page size。
+        export CGO_LDFLAGS="-Wl,-z,max-page-size=16384"
+        mkdir -p {{.BIN_DIR}} build/android/app/src/main/jniLibs/$JNI_DIR
+        go build -buildmode=c-shared -overlay build/android/overlay.json {{.BUILD_FLAGS}} \
+          -o build/android/app/src/main/jniLibs/$JNI_DIR/libwails.so ./cmd/mobile
+    vars:
+      BUILD_FLAGS: '{{if eq .PRODUCTION "true"}}-tags production,android -trimpath -buildvcs=false -ldflags="-w -s"{{else}}-tags android,debug -buildvcs=false -gcflags=all="-l"{{end}}'
+
+  compile:go:all-archs:
+    summary: 编译 arm64 与 x86_64 两种 Android 架构
+    cmds:
+      - task: compile:go:shared
+        vars: { ARCH: arm64 }
+      - task: compile:go:shared
+        vars: { ARCH: amd64 }
+
+  package:
+    summary: 构建 Release APK（默认 arm64）
+    deps:
+      - task: build
+        vars:
+          PRODUCTION: 'true'
+          ARCH: '{{.ARCH | default "arm64"}}'
+    cmds:
+      - task: assemble:apk:release
+
+  package:fat:
+    summary: 构建包含 arm64 与 x86_64 的通用 Release APK
+    deps:
+      - task: build
+        vars: { PRODUCTION: 'true', ARCH: arm64 }
+    cmds:
+      - task: compile:go:shared
+        vars: { PRODUCTION: 'true', ARCH: amd64 }
+      - task: assemble:apk:release
+
+  bundle:
+    summary: 构建 Release AAB（默认 arm64）
+    deps:
+      - task: build
+        vars:
+          PRODUCTION: 'true'
+          ARCH: '{{.ARCH | default "arm64"}}'
+    cmds:
+      - task: assemble:aab:release
+
+  bundle:fat:
+    summary: 构建包含 arm64 与 x86_64 的通用 Release AAB
+    deps:
+      - task: build
+        vars: { PRODUCTION: 'true', ARCH: arm64 }
+    cmds:
+      - task: compile:go:shared
+        vars: { PRODUCTION: 'true', ARCH: amd64 }
+      - task: assemble:aab:release
+
+  assemble:apk:
+    summary: 组装 Android Debug APK
+    dir: build/android
+    cmds:
+      - cmd: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1 -GradleTask assembleDebug -ArtifactPath "app\build\outputs\apk\debug\app-debug.apk" -OutputPath "..\..\{{.BIN_DIR}}\{{.APP_NAME}}.apk" -VersionCode "{{.ANDROID_VERSION_CODE}}" -VersionName "{{.GUI_VERSION_NAME}}" -AppId "{{.APP_ID}}" -MinSdk "{{.MIN_SDK}}" -TargetSdk "{{.TARGET_SDK}}"
+        platforms: [windows]
+      - cmd: |
+          chmod +x ./gradlew
+          ./gradlew assembleDebug -PversionCode={{.ANDROID_VERSION_CODE}} -PversionName={{.GUI_VERSION_NAME}} -PappId={{.APP_ID}} -PminSdk={{.MIN_SDK}} -PtargetSdk={{.TARGET_SDK}}
+          mkdir -p ../../{{.BIN_DIR}}
+          cp app/build/outputs/apk/debug/app-debug.apk ../../{{.BIN_DIR}}/{{.APP_NAME}}.apk
+        platforms: [linux, darwin]
+
+  assemble:apk:release:
+    summary: 组装 Android Release APK
+    dir: build/android
+    cmds:
+      - cmd: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1 -GradleTask assembleRelease -ArtifactPath "app\build\outputs\apk\release\app-release.apk" -OutputPath "..\..\{{.BIN_DIR}}\{{.APP_NAME}}.apk" -VersionCode "{{.ANDROID_VERSION_CODE}}" -VersionName "{{.GUI_VERSION_NAME}}" -AppId "{{.APP_ID}}" -MinSdk "{{.MIN_SDK}}" -TargetSdk "{{.TARGET_SDK}}"
+        platforms: [windows]
+      - cmd: |
+          chmod +x ./gradlew
+          ./gradlew assembleRelease -PversionCode={{.ANDROID_VERSION_CODE}} -PversionName={{.GUI_VERSION_NAME}} -PappId={{.APP_ID}} -PminSdk={{.MIN_SDK}} -PtargetSdk={{.TARGET_SDK}}
+          mkdir -p ../../{{.BIN_DIR}}
+          cp app/build/outputs/apk/release/app-release.apk ../../{{.BIN_DIR}}/{{.APP_NAME}}.apk
+        platforms: [linux, darwin]
+
+  assemble:aab:
+    summary: 组装 Android Debug AAB
+    dir: build/android
+    cmds:
+      - cmd: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1 -GradleTask bundleDebug -ArtifactPath "app\build\outputs\bundle\debug\app-debug.aab" -OutputPath "..\..\{{.BIN_DIR}}\{{.APP_NAME}}.aab" -VersionCode "{{.ANDROID_VERSION_CODE}}" -VersionName "{{.GUI_VERSION_NAME}}" -AppId "{{.APP_ID}}" -MinSdk "{{.MIN_SDK}}" -TargetSdk "{{.TARGET_SDK}}"
+        platforms: [windows]
+      - cmd: |
+          chmod +x ./gradlew
+          ./gradlew bundleDebug -PversionCode={{.ANDROID_VERSION_CODE}} -PversionName={{.GUI_VERSION_NAME}} -PappId={{.APP_ID}} -PminSdk={{.MIN_SDK}} -PtargetSdk={{.TARGET_SDK}}
+          mkdir -p ../../{{.BIN_DIR}}
+          cp app/build/outputs/bundle/debug/app-debug.aab ../../{{.BIN_DIR}}/{{.APP_NAME}}.aab
+        platforms: [linux, darwin]
+
+  assemble:aab:release:
+    summary: 组装 Android Release AAB
+    dir: build/android
+    cmds:
+      - cmd: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1 -GradleTask bundleRelease -ArtifactPath "app\build\outputs\bundle\release\app-release.aab" -OutputPath "..\..\{{.BIN_DIR}}\{{.APP_NAME}}.aab" -VersionCode "{{.ANDROID_VERSION_CODE}}" -VersionName "{{.GUI_VERSION_NAME}}" -AppId "{{.APP_ID}}" -MinSdk "{{.MIN_SDK}}" -TargetSdk "{{.TARGET_SDK}}"
+        platforms: [windows]
+      - cmd: |
+          if [ -z "$ANDROID_KEYSTORE_FILE" ]; then echo "WARNING: Release AAB uses the debug keystore; configure ANDROID_KEYSTORE_FILE for Play Store uploads."; fi
+          chmod +x ./gradlew
+          ./gradlew bundleRelease -PversionCode={{.ANDROID_VERSION_CODE}} -PversionName={{.GUI_VERSION_NAME}} -PappId={{.APP_ID}} -PminSdk={{.MIN_SDK}} -PtargetSdk={{.TARGET_SDK}}
+          mkdir -p ../../{{.BIN_DIR}}
+          cp app/build/outputs/bundle/release/app-release.aab ../../{{.BIN_DIR}}/{{.APP_NAME}}.aab
+        platforms: [linux, darwin]
+
+  generate:android:overlay:
+    internal: true
+    summary: 在 cmd/mobile 包下生成 Android main overlay
+    dir: '{{.ROOT_DIR}}/cmd/mobile'
+    method: none
+    sources:
+      - '{{.ROOT_DIR}}/build/config.yml'
+    generates:
+      - '{{.ROOT_DIR}}/build/android/overlay.json'
+      - '{{.ROOT_DIR}}/build/android/gen/main_android.gen.go'
+    cmds:
+      - wails3 android overlay:gen -out '{{.ROOT_DIR}}/build/android/overlay.json' -config '{{.ROOT_DIR}}/build/config.yml'
+
+  device:list:
+    summary: 列出已连接的 Android 设备
+    cmds:
+      - '{{.ADB}} devices -l'
+
+  logs:
+    summary: 查看应用日志（需要 adb）
+    cmds:
+      - '{{.ADB}} logcat -v time | grep -E "(Wails|CloudflareBestIP)" || true'
+
+  clean:
+    summary: 清理 Android 构建产物
+    cmds:
+      - cmd: powershell -NoProfile -Command "Remove-Item -Recurse -Force bin,build\android\app\build,build\android\.gradle -ErrorAction SilentlyContinue; Get-ChildItem build\android\app\src\main\jniLibs -Directory -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force"
+        platforms: [windows]
+      - cmd: rm -rf {{.BIN_DIR}} build/android/app/build build/android/app/src/main/jniLibs/*/libwails.so build/android/.gradle build/android/overlay.json
+        platforms: [linux, darwin]

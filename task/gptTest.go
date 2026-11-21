@@ -78,7 +78,7 @@ func CheckGptProxy(ip, port string) bool {
 	content := buf.String()
 	// fmt.Printf("来自 %s 的响应内容:\n%s\n", net.JoinHostPort(ip, port), content)
 	// if strings.Contains(content, "html") {
-		// fmt.Printf("来自 %s 的请求，成功\n", net.JoinHostPort(ip, port))
+	// fmt.Printf("来自 %s 的请求，成功\n", net.JoinHostPort(ip, port))
 	// }
 	// fmt.Println(resp.Header)
 	// fmt.Println(resp.StatusCode)

@@ -23,6 +23,7 @@
 *.zip
 *.bat
 locations*.json
+!internal/engine/data/locations.json
 
 
 # Dependency directories (remove the comment below to include it)
@@ -37,8 +38,6 @@ go.work
 .vscode/
 */.vscode/
 */.idea/
-build/
-bin/
 temp/
 test/
 ipLAB/
@@ -46,3 +45,28 @@ ipLAB/
 FofaCSV/
 FofaCSVOutput/
 dist/
+# Wails
+.task/
+.wails/
+
+# Frontend
+**/node_modules/
+**/frontend/dist/
+!cmd/desktop/frontend/dist/
+!cmd/mobile/frontend/dist/
+cmd/desktop/frontend/dist/*
+cmd/mobile/frontend/dist/*
+!cmd/desktop/frontend/dist/.gitkeep
+!cmd/mobile/frontend/dist/.gitkeep
+
+# Build output
+bin/
+# Generated platform build files
+build/windows/info.version.json
+build/windows/wails.version.manifest
+build/android/.gradle/
+build/android/app/build/
+build/android/app/src/main/jniLibs/**/*.so
+build/android/overlay.json
+build/android/gen/
+build/ios/xcode/

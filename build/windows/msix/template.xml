@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<MsixPackagingToolTemplate
+    xmlns="http://schemas.microsoft.com/msix/packaging/msixpackagingtool/template/2022">
+    <Settings
+        AllowTelemetry="false"
+        ApplyACLsToPackageFiles="true"
+        GenerateCommandLineFile="true"
+        AllowPromptForPassword="false">
+    </Settings>
+    <Installer
+        Path="CloudflareBestIP.exe"
+        Arguments=""
+        InstallLocation="C:\Program Files\Sinspired\Cloudflare Best IP">
+    </Installer>
+    <PackageInformation
+        PackageName="CloudflareBestIP"
+        PackageDisplayName="Cloudflare Best IP"
+        PublisherName="CN=Sinspired"
+        PublisherDisplayName="Sinspired"
+        Version="0.1.0.0"
+        PackageDescription="A Cloudflare Best IP application">
+        <Capabilities>
+            <Capability Name="runFullTrust" />
+            
+        </Capabilities>
+        <Applications>
+            <Application
+                Id="com.sinspired.cloudflarebestip"
+                Description="A Cloudflare Best IP application"
+                DisplayName="Cloudflare Best IP"
+                ExecutableName="CloudflareBestIP.exe"
+                EntryPoint="Windows.FullTrustApplication">
+                
+            </Application>
+        </Applications>
+        <Resources>
+            <Resource Language="en-us" />
+        </Resources>
+        <Dependencies>
+            <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.19041.0" />
+        </Dependencies>
+        <Properties>
+            <Framework>false</Framework>
+            <DisplayName>Cloudflare Best IP</DisplayName>
+            <PublisherDisplayName>Sinspired</PublisherDisplayName>
+            <Description>A Cloudflare Best IP application</Description>
+            <Logo>Assets\AppIcon.png</Logo>
+        </Properties>
+    </PackageInformation>
+    <SaveLocation PackagePath="cloudflarebestip.msix" />
+    <PackageIntegrity>
+        <CertificatePath></CertificatePath>
+    </PackageIntegrity>
+</MsixPackagingToolTemplate>

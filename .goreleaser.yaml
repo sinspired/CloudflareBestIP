@@ -1,5 +1,6 @@
 # .goreleaser.yaml
 version: 2
+dist: bin/release
 env:
   - GO111MODULE=on
 
@@ -12,10 +13,16 @@ snapshot:
   version_template: "{{ incpatch .Version }}-next"
 
 builds:
-  - id: bestipTest
-    binary: bestipTest
+  - id: cloudflarebestip-cli
+    main: ./cmd/cli
+    binary: CloudflareBestIP-cli
     env:
       - CGO_ENABLED=0
+    flags:
+      - -trimpath
+      - -buildvcs=false
+    ldflags:
+      - -s -w
     targets:
       - windows_amd64
       - linux_amd64
@@ -173,4 +180,4 @@ release:
 
 
   footer: |
-    **Full Changelog**: https://github.com/sinspired/ip-scanner/compare/{{ .PreviousTag }}...{{ if .IsNightly }}nightly{{ else }}{{ .Tag }}{{ end }}
+    **Full Changelog**: https://github.com/sinspired/CloudflareBestIP/compare/{{ .PreviousTag }}...{{ if .IsNightly }}nightly{{ else }}{{ .Tag }}{{ end }}

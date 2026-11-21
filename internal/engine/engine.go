@@ -1,0 +1,672 @@
+package engine
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"golang.org/x/text/cases"
+	"golang.org/x/text/language"
+
+	"github.com/sinspired/CloudflareBestIP/task"
+)
+
+type Options struct {
+	DirectIP          string
+	File              string
+	OutputFile        string
+	DefaultPort       int
+	MaxThreads        int
+	SpeedTestThreads  int
+	SpeedLimit        float64
+	SpeedTestURL      string
+	EnableTLS         bool
+	MultipleNum       float64
+	TCPLimit          int
+	HTTPLimit         int
+	LossLimit         float64
+	CIDRSamples       int
+	Countries         string
+	ExcludedCountries string
+	DownloadIPLib     bool
+	Domain            string
+	Token             string
+	RequestNum        int
+	DownloadTestAll   bool
+	IPInfoAPIKey      string
+	CheckGPT          bool
+	Interactive       bool
+	SkipNetworkCheck  bool
+}
+
+func DefaultOptions() Options {
+	return Options{
+		File: "txt.zip", OutputFile: "result.csv", DefaultPort: 443,
+		MaxThreads: 200, SpeedTestThreads: 1, SpeedLimit: 5,
+		SpeedTestURL: "speed.cloudflare.com/__down?bytes=200000000", EnableTLS: true,
+		MultipleNum: 1, TCPLimit: 2000, HTTPLimit: 9999, LossLimit: 0.5,
+		CIDRSamples: 64, RequestNum: 6,
+	}
+}
+
+type Progress struct {
+	Phase     string `json:"phase"`
+	Done      int    `json:"done"`
+	Total     int    `json:"total"`
+	Alive     int    `json:"alive"`
+	Qualified int    `json:"qualified"`
+	Message   string `json:"message,omitempty"`
+}
+
+type Result struct {
+	IP            string  `json:"ip"`
+	Port          int     `json:"port"`
+	TLS           bool    `json:"tls"`
+	DataCenter    string  `json:"dataCenter"`
+	Region        string  `json:"region"`
+	Country       string  `json:"country"`
+	City          string  `json:"city"`
+	LatencyMS     int64   `json:"latencyMs"`
+	TCPLatencyMS  int64   `json:"tcpLatencyMs"`
+	DownloadSpeed float64 `json:"downloadSpeed"`
+	SpeedTested   bool    `json:"speedTested"`
+	SpeedPartial  bool    `json:"speedPartial"`
+	SpeedError    string  `json:"speedError,omitempty"`
+	Qualified     bool    `json:"qualified"`
+}
+
+type Summary struct {
+	Stopped        bool     `json:"stopped"`
+	Total          int      `json:"total"`
+	Alive          int      `json:"alive"`
+	Qualified      int      `json:"qualified"`
+	OutputFile     string   `json:"outputFile"`
+	ElapsedSeconds float64  `json:"elapsedSeconds"`
+	Results        []Result `json:"results"`
+}
+
+var (
+	config                   Options
+	output                   io.Writer = os.Stdout
+	progressHandler          func(Progress)
+	runCtx                   context.Context
+	completedQualified       []speedTestResult
+	completedSpeedResults    []speedTestResult
+	outputCreated            bool
+	unqualifiedOutputCreated bool
+	totalCandidates          int
+)
+
+func Run(ctx context.Context, opts Options, writer io.Writer, onProgress func(Progress)) (Summary, error) {
+	runMu.Lock()
+	defer runMu.Unlock()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	config = opts
+	if config.File == "" {
+		config.File = "txt.zip"
+	}
+	if config.OutputFile == "" {
+		config.OutputFile = "result.csv"
+	}
+	if config.SpeedTestURL == "" {
+		config.SpeedTestURL = "speed.cloudflare.com/__down?bytes=200000000"
+	}
+	if writer == nil {
+		writer = io.Discard
+	}
+	output, progressHandler = writer, onProgress
+	startTime = time.Now()
+	runCtx = ctx
+	countries, excludedCountries, locationMap = nil, nil, nil
+	totalResultChan = nil
+	countAlive, countQualified, baseLens, totalCandidates = 0, 0, 0, 0
+	apiKey = ""
+	completedQualified = nil
+	completedSpeedResults = nil
+	outputCreated = false
+	unqualifiedOutputCreated = false
+	emitProgress(Progress{Phase: "prepare", Message: "正在准备测速任务"})
+	err := run()
+	stopped := errors.Is(err, context.Canceled)
+	outputFile := ""
+	if outputCreated {
+		outputFile = config.OutputFile
+	} else if unqualifiedOutputCreated {
+		outputFile = "result_Unqualified.csv"
+	}
+	summary := Summary{Stopped: stopped, Total: totalCandidates, Alive: countAlive, Qualified: len(completedQualified), OutputFile: outputFile, ElapsedSeconds: time.Since(startTime).Seconds()}
+	measured := make(map[string]speedTestResult, len(completedSpeedResults))
+	for _, item := range completedSpeedResults {
+		measured[item.ip+":"+strconv.Itoa(item.port)] = item
+	}
+	qualified := make(map[string]struct{}, len(completedQualified))
+	for _, item := range completedQualified {
+		qualified[item.ip+":"+strconv.Itoa(item.port)] = struct{}{}
+	}
+
+	appendResult := func(r latencyTestResult) {
+		key := r.ip + ":" + strconv.Itoa(r.port)
+		item, tested := measured[key]
+		result := Result{
+			IP: r.ip, Port: r.port, TLS: r.tls, DataCenter: r.dataCenter,
+			Region: r.region, Country: r.country, City: r.city,
+			LatencyMS: r.latency.Milliseconds(), TCPLatencyMS: r.tcpDuration.Milliseconds(),
+			SpeedTested: tested,
+		}
+		if tested {
+			result.DownloadSpeed = item.downloadSpeed
+			result.SpeedPartial = item.speedPartial
+			result.SpeedError = item.speedError
+			_, result.Qualified = qualified[key]
+		}
+		summary.Results = append(summary.Results, result)
+	}
+
+	// Include every IP that passed the latency checks, even when the speed-test
+	// dispatcher stopped early after reaching the requested number of qualified
+	// nodes. Entries without a completed speed sample remain visible as "未测速".
+	summary.Results = make([]Result, 0, len(totalResultChan))
+	for _, r := range totalResultChan {
+		appendResult(r)
+	}
+	sort.SliceStable(summary.Results, func(i, j int) bool {
+		a, b := summary.Results[i], summary.Results[j]
+		if a.Qualified != b.Qualified {
+			return a.Qualified
+		}
+		if a.SpeedTested != b.SpeedTested {
+			return a.SpeedTested
+		}
+		if a.DownloadSpeed != b.DownloadSpeed {
+			return a.DownloadSpeed > b.DownloadSpeed
+		}
+		if a.LatencyMS != b.LatencyMS {
+			return a.LatencyMS < b.LatencyMS
+		}
+		return a.IP < b.IP
+	})
+	if err != nil {
+		return summary, err
+	}
+	emitProgress(Progress{Phase: "complete", Done: 1, Total: 1, Alive: countAlive, Qualified: len(completedQualified), Message: "测速完成"})
+	return summary, nil
+}
+
+func emitProgress(p Progress) {
+	if progressHandler != nil {
+		progressHandler(p)
+	}
+}
+
+var runMu sync.Mutex
+
+func printf(format string, args ...any) { _, _ = fmt.Fprintf(output, format, args...) }
+func print(args ...any)                 { _, _ = fmt.Fprint(output, args...) }
+func println(args ...any)               { _, _ = fmt.Fprintln(output, args...) }
+
+var (
+	requestURL       = "speed.cloudflare.com/cdn-cgi/trace"
+	locationsJsonUrl = "https://speed.cloudflare.com/locations"
+
+	countries         map[string]struct{}
+	excludedCountries map[string]struct{}
+	locationMap       map[string]location
+	totalResultChan   []latencyTestResult
+	countAlive        int
+	countQualified    int
+	baseLens          int
+	apiKey            string
+	startTime         time.Time
+
+	ipLibs = []ipLibrary{
+		{Name: "txt.zip", Label: "CMliu 中转 IP 总包", Description: "按端口和地区分类的 ZIP 候选库，适合大范围扫描；每日更新。", Format: "ZIP", URLs: []string{"https://zip.cm.edu.kg/"}, MaxAge: 12 * time.Hour},
+		{Name: "cm.txt", Label: "CMliu 全部 IP 列表", Description: "CMliu 中转 IP 汇总 TXT，包含端口标记，适合自行二次测速。", Format: "TXT", URLs: []string{"https://zip.cm.edu.kg/all.txt"}, MaxAge: 12 * time.Hour},
+		{Name: "ip_ProxyIPDB.txt", Label: "IPDB · Proxy IP", Description: "IPDB 代理候选地址，非全部都是 Cloudflare 节点。", Format: "TXT", URLs: []string{
+			"https://ipdb.api.030101.xyz/?type=proxy&down=true",
+			"https://raw.githubusercontent.com/ymyuuu/IPDB/main/proxy.txt",
+		}, MaxAge: 30 * time.Minute},
+		{Name: "ip_BestProxy.txt", Label: "IPDB · Best Proxy", Description: "第三方筛选的代理候选 IP，实际质量取决于当前网络。", Format: "TXT", URLs: []string{
+			"https://ipdb.api.030101.xyz/?type=bestproxy&down=true",
+			"https://raw.githubusercontent.com/ymyuuu/IPDB/main/bestproxy.txt",
+		}, MaxAge: time.Hour},
+		{Name: "ip_BestCF.txt", Label: "IPDB · Best CF", Description: "第三方 Cloudflare 优选 IP，适合作为本地二次测速的起点。", Format: "TXT", URLs: []string{
+			"https://ipdb.api.030101.xyz/?type=bestcf&down=true",
+			"https://raw.githubusercontent.com/ymyuuu/IPDB/main/bestcf.txt",
+		}, MaxAge: time.Hour},
+		{Name: "ip_CFv4IPDB.txt", Label: "IPDB · Cloudflare IPv4", Description: "Cloudflare IPv4 地址候选列表。", Format: "TXT", URLs: []string{
+			"https://ipdb.api.030101.xyz/?type=cfv4&down=true",
+			"https://www.cloudflare.com/ips-v4",
+		}, MaxAge: 30 * time.Minute},
+		{Name: "ip_CFv6IPDB.txt", Label: "IPDB · Cloudflare IPv6", Description: "Cloudflare IPv6 地址候选列表；需要本机网络支持 IPv6。", Format: "TXT", URLs: []string{
+			"https://ipdb.api.030101.xyz/?type=cfv6&down=true",
+			"https://www.cloudflare.com/ips-v6",
+		}, MaxAge: 30 * time.Minute},
+		{Name: "ip_CFV4_CIDR.txt", Label: "Cloudflare 官方 IPv4 网段", Description: "Cloudflare 官方公布的 IPv4 CIDR，范围较大，不是测速优选结果。", Format: "CIDR", URLs: []string{"https://www.cloudflare.com/ips-v4"}, MaxAge: 7 * 24 * time.Hour},
+		{Name: "ip_CFV6_CIDR.txt", Label: "Cloudflare 官方 IPv6 网段", Description: "Cloudflare 官方公布的 IPv6 CIDR，范围较大，不是测速优选结果。", Format: "CIDR", URLs: []string{"https://www.cloudflare.com/ips-v6"}, MaxAge: 7 * 24 * time.Hour},
+		{Name: "ip_SVIPBest.txt", Label: "社区优选 · SVIP 高速", Description: "SVIP-S 社区按中国陕西移动网络测速筛选；线路差异较大，建议本地复测。", Format: "TXT", URLs: []string{"https://ips.gaoji.uk/best_ips.txt"}, MaxAge: 12 * time.Hour},
+		{Name: "ip_SVIPFull.txt", Label: "社区优选 · SVIP 全部可用", Description: "SVIP-S 社区各地区延迟候选，适合导入后自行二次测速；测试环境为陕西移动。", Format: "TXT", URLs: []string{"https://ips.gaoji.uk/full_ips.txt"}, MaxAge: 12 * time.Hour},
+		{Name: "ip_LancelotTop100.txt", Label: "社区优选 · Lancelot 电信 Top 100", Description: "IPv4 电信线路独立扫描列表；其他运营商和地区表现可能不同，建议本地复测。", Format: "TXT", URLs: []string{"https://raw.githubusercontent.com/LancelotRar/best-cf-ips/main/best-cf-ip-scanned-top100.txt"}, MaxAge: 12 * time.Hour},
+		{Name: "ip_CleanIP.txt", Label: "社区聚合 · CleanIP 三网候选", Description: "第三方电信、联通、移动候选；若程序请求被 Cloudflare 拦截，可在浏览器下载后选择本地文件导入。", Format: "TXT", URLs: []string{"https://cleanip.io/api/cf-best-ip?format=txt"}, MaxAge: time.Hour},
+	}
+)
+
+const (
+	tcpTimeout  = 2 * time.Second
+	httpTimeout = 4 * time.Second
+	maxDuration = 6 * time.Second
+	dlTimeout   = 10 * time.Second
+	bufferSize  = 32 * 1024
+)
+
+type IPLibraryInfo struct {
+	ID          string `json:"id"`
+	Label       string `json:"label"`
+	Description string `json:"description"`
+	Format      string `json:"format"`
+}
+
+type ipLibrary struct {
+	Name        string
+	Label       string
+	Description string
+	Format      string
+	URLs        []string
+	MaxAge      time.Duration
+}
+
+func AvailableIPLibraries() []IPLibraryInfo {
+	result := make([]IPLibraryInfo, 0, len(ipLibs))
+	for _, lib := range ipLibs {
+		result = append(result, IPLibraryInfo{ID: lib.Name, Label: lib.Label, Description: lib.Description, Format: lib.Format})
+	}
+	return result
+}
+
+type IPPort struct {
+	IP   string
+	Port int
+}
+
+type probeJob struct {
+	IPPort
+	TLS bool
+}
+
+type latencyTestResult struct {
+	ip          string
+	port        int
+	tls         bool
+	dataCenter  string
+	region      string
+	country     string
+	city        string
+	latency     time.Duration
+	tcpDuration time.Duration
+}
+
+type speedTestResult struct {
+	latencyTestResult
+	downloadSpeed float64
+	speedPartial  bool
+	speedError    string
+}
+
+type location struct {
+	Iata   string  `json:"iata"`
+	Lat    float64 `json:"lat"`
+	Lon    float64 `json:"lon"`
+	Cca2   string  `json:"cca2"`
+	Region string  `json:"region"`
+	City   string  `json:"city"`
+}
+
+func run() error {
+	if err := runCtx.Err(); err != nil {
+		return err
+	}
+	if err := validateFlags(); err != nil {
+		return err
+	}
+	if config.DownloadIPLib {
+		return updateIPLibs()
+	}
+	countries = parseCountryCodes(config.Countries)
+	excludedCountries = parseCountryCodes(config.ExcludedCountries)
+	if !config.CheckGPT && !config.SkipNetworkCheck && !autoNetworkDetection() {
+		return nil
+	}
+	if strings.TrimSpace(config.DirectIP) == "" {
+		if err := resolveInputFile(); err != nil {
+			return err
+		}
+	}
+	if err := locationsJsonDownload(); err != nil {
+		if len(countries)+len(excludedCountries) > 0 {
+			return err
+		}
+		printf("\033[33m位置数据库不可用，继续检测；国家和城市信息将显示未知: %v\033[0m\n", err)
+	}
+	if len(locationMap) == 0 && (len(countries) > 0 || len(excludedCountries) > 0) {
+		return errors.New("位置数据库不可用，无法执行国家筛选")
+	}
+
+	baseLens = len(fmt.Sprintf("-IP %-15s 端口 %-5d 位置:%2s %3s 延迟 %3d ms [ %-3d ms ]\n", "255.255.255.255", 65001, "US", "SJX", 999, 999))
+	var jobs []probeJob
+	if direct := strings.TrimSpace(config.DirectIP); direct != "" {
+		config.OutputFile = "result_TestIP.csv"
+		targets, err := parseIPTargets(strings.NewReader(strings.ReplaceAll(direct, ",", "\n")), config.DefaultPort)
+		if err != nil {
+			return fmt.Errorf("解析直接检测 IP 失败: %w", err)
+		}
+		jobs = makeProbeJobs(targets, config.EnableTLS)
+	} else {
+		resetOutFileName(config.File)
+		if strings.EqualFold(filepath.Ext(config.File), ".zip") {
+			zipName := strings.TrimSuffix(filepath.Base(config.File), filepath.Ext(config.File))
+			unzipName := "ip_" + cases.Title(language.English).String(zipName) + "_unZiped.txt"
+			fileInfos, err := task.UnZip2txtFile(config.File, unzipName)
+			if err != nil {
+				return fmt.Errorf("解压文件失败: %w", err)
+			}
+			if len(fileInfos) > 0 {
+				jobs, err = parseASNFiles(fileInfos)
+				if err != nil {
+					return err
+				}
+			} else {
+				jobs, err = loadProbeJobs(unzipName, effectiveTLS(config.File, config.EnableTLS))
+				if err != nil {
+					return err
+				}
+			}
+		} else {
+			var err error
+			jobs, err = loadProbeJobs(config.File, effectiveTLS(config.File, config.EnableTLS))
+			if err != nil {
+				return err
+			}
+		}
+	}
+	if len(jobs) == 0 {
+		return errors.New("没有读取到有效的 IP 地址")
+	}
+	totalCandidates = len(jobs)
+
+	printf("\n成功获取 %d 个去重 IP，开始 TCP/HTTP 延迟检测...\n\n", len(jobs))
+	totalResultChan = runLatencyScan(runCtx, jobs)
+	countAlive = len(totalResultChan)
+	if err := runCtx.Err(); err != nil {
+		return err
+	}
+	if countAlive == 0 {
+		println("\033[31m没有发现有效的 IP\033[0m")
+		return nil
+	}
+	if config.CheckGPT {
+		checkGptProxy()
+	}
+	if err := downloadSpeedTest(runCtx); err != nil {
+		return err
+	}
+	if config.Interactive && strings.TrimSpace(config.DirectIP) == "" {
+		uploadResults()
+	}
+	return nil
+}
+
+func validateFlags() error {
+	if config.DefaultPort < 1 || config.DefaultPort > 65535 {
+		return errors.New("端口必须在 1-65535 之间")
+	}
+	if config.MaxThreads < 1 {
+		config.MaxThreads = 1
+	}
+	if config.SpeedTestThreads < 0 {
+		return errors.New("-speedtest 不能小于 0")
+	}
+	if config.RequestNum < 1 {
+		return errors.New("-num 必须大于 0")
+	}
+	if config.SpeedLimit < 0 || config.MultipleNum <= 0 {
+		return errors.New("测速速度和补偿系数参数无效")
+	}
+	if config.TCPLimit < 0 || config.HTTPLimit < 0 {
+		return errors.New("延迟限制不能小于 0")
+	}
+	if config.LossLimit < 0 || config.LossLimit > 1 {
+		return errors.New("-losslimit 必须在 0-1 之间")
+	}
+	if config.CIDRSamples < 1 || config.CIDRSamples > 100000 {
+		return errors.New("-cidr-samples 必须在 1-100000 之间")
+	}
+	return nil
+}
+
+func parseCountryCodes(value string) map[string]struct{} {
+	result := make(map[string]struct{})
+	for _, code := range strings.Split(value, ",") {
+		if code = strings.ToUpper(strings.TrimSpace(code)); code != "" {
+			result[code] = struct{}{}
+		}
+	}
+	return result
+}
+
+func resolveInputFile() error {
+	// 自定义 HTTP(S) 地址下载到临时目录，不覆盖用户本地文件。
+	if sourceURL, err := url.Parse(strings.TrimSpace(config.File)); err == nil && sourceURL.IsAbs() && (strings.EqualFold(sourceURL.Scheme, "http") || strings.EqualFold(sourceURL.Scheme, "https")) {
+		ext := strings.ToLower(filepath.Ext(sourceURL.Path))
+		if ext != ".zip" {
+			ext = ".txt"
+		}
+		dir := filepath.Join(os.TempDir(), "CloudflareBestIP", "ip-lists")
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			return fmt.Errorf("创建自定义 IP 库缓存目录失败: %w", err)
+		}
+		fileName := filepath.Join(dir, fmt.Sprintf("custom-%d%s", time.Now().UnixNano(), ext))
+		if err := downloadFile(sourceURL.String(), fileName); err != nil {
+			return fmt.Errorf("下载自定义 IP 库失败: %w", err)
+		}
+		if isZipFile(fileName) && !strings.EqualFold(filepath.Ext(fileName), ".zip") {
+			zipName := strings.TrimSuffix(fileName, filepath.Ext(fileName)) + ".zip"
+			if err := os.Rename(fileName, zipName); err != nil {
+				return fmt.Errorf("识别自定义 ZIP 地址库失败: %w", err)
+			}
+			fileName = zipName
+		}
+		config.File = fileName
+		return nil
+	}
+
+	// 只有 UI/CLI 显式选择的内置库 ID 才触发远程更新；用户选择的本地文件
+	// 即使恰好同名，也绝不能被当成内置库覆盖。
+	for _, lib := range ipLibs {
+		if strings.EqualFold(filepath.Clean(config.File), lib.Name) {
+			return checkIPLib(lib)
+		}
+	}
+	if strings.EqualFold(filepath.Base(config.File), "ip.txt") {
+		if _, err := os.Stat(config.File); os.IsNotExist(err) {
+			printf("%s 不存在，切换默认 IP 库 >>>\n", config.File)
+			config.File = "txt.zip"
+			return checkIPLib(ipLibs[0])
+		}
+	}
+	if _, err := os.Stat(config.File); err != nil {
+		return fmt.Errorf("文件 %q 不存在或无法访问: %w", config.File, err)
+	}
+	return nil
+}
+
+func updateIPLibs() error {
+	var errs []error
+	for _, lib := range ipLibs {
+		printf("\033[90m检查 %s\033[0m\n", lib.Name)
+		if err := checkIPLib(lib); err != nil {
+			printf("\033[31m%s 更新失败: %v\033[0m\n", lib.Name, err)
+			errs = append(errs, fmt.Errorf("%s: %w", lib.Name, err))
+		}
+	}
+	if len(errs) > 0 {
+		return fmt.Errorf("部分 IP 库更新失败: %w", errors.Join(errs...))
+	}
+	println("\033[32m所有 IP 库均已检查完成\033[0m")
+	return nil
+}
+
+func resetOutFileName(fileName string) {
+	if config.OutputFile != "result.csv" {
+		return
+	}
+	base := filepath.Base(fileName)
+	switch strings.ToLower(base) {
+	case "txt.zip":
+		config.OutputFile = "result_CM.csv"
+	case "ip_cfv4ipdb.txt":
+		config.OutputFile = "result_Cfv4ipdb.csv"
+	case "ip.txt":
+		config.OutputFile = "result_Test.csv"
+	default:
+		name := strings.TrimSuffix(base, filepath.Ext(base))
+		if _, suffix, ok := strings.Cut(name, "_"); ok {
+			name = suffix
+		}
+		config.OutputFile = "result_" + cases.Title(language.English).String(name) + ".csv"
+	}
+}
+
+func effectiveTLS(fileName string, enabled bool) bool {
+	stem := strings.TrimSuffix(filepath.Base(fileName), filepath.Ext(fileName))
+	parts := strings.SplitN(stem, "-", 3)
+	return enabled && !(len(parts) > 1 && parts[1] == "0")
+}
+
+func makeProbeJobs(targets []IPPort, tls bool) []probeJob {
+	jobs := make([]probeJob, 0, len(targets))
+	for _, target := range targets {
+		jobs = append(jobs, probeJob{IPPort: target, TLS: tls})
+	}
+	return jobs
+}
+
+func loadProbeJobs(fileName string, tls bool) ([]probeJob, error) {
+	file, err := os.Open(fileName)
+	if err != nil {
+		return nil, fmt.Errorf("打开 IP 文件失败: %w", err)
+	}
+	defer file.Close()
+	targets, err := parseIPTargets(file, config.DefaultPort)
+	if err != nil {
+		return nil, fmt.Errorf("读取 IP 文件失败: %w", err)
+	}
+	return makeProbeJobs(targets, tls), nil
+}
+
+func parseASNFiles(fileInfos []task.FileInfo) ([]probeJob, error) {
+	jobs := make([]probeJob, 0)
+	seen := make(map[probeJob]struct{})
+	for _, info := range fileInfos {
+		port := info.Port
+		if port < 1 || port > 65535 {
+			port = config.DefaultPort
+		}
+		targets, err := parseIPTargets(bytes.NewReader(info.Content), port)
+		if err != nil {
+			return nil, fmt.Errorf("解析 ASN IP 列表失败: %w", err)
+		}
+		for _, target := range targets {
+			job := probeJob{IPPort: target, TLS: info.TLS}
+			if _, ok := seen[job]; ok {
+				continue
+			}
+			seen[job] = struct{}{}
+			jobs = append(jobs, job)
+		}
+	}
+	return jobs, nil
+}
+
+func containsIgnoreCase(values map[string]struct{}, value string) bool {
+	_, ok := values[strings.ToUpper(strings.TrimSpace(value))]
+	return ok
+}
+
+func pause() {
+	if !config.Interactive {
+		return
+	}
+	println("按回车键继续...")
+	_, _ = bufio.NewReader(os.Stdin).ReadString('\n')
+}
+
+func uploadResults() {
+	if countQualified == 0 {
+		return
+	}
+	reader := bufio.NewReader(os.Stdin)
+	printf("\n> 优质 IP 数量：\033[32m%d\033[0m，是否上传数据？(y/n): ", countQualified)
+	if strings.TrimSpace(config.Domain) != "" && strings.TrimSpace(config.Token) != "" && isAutoUploadFile(config.OutputFile) {
+		inputChan := make(chan string, 1)
+		go func() {
+			input, _ := reader.ReadString('\n')
+			inputChan <- strings.TrimSpace(input)
+		}()
+		select {
+		case input := <-inputChan:
+			if strings.EqualFold(input, "y") {
+				task.DataUpdate(config.OutputFile, config.Domain, config.Token, baseLens, countQualified)
+			} else {
+				println("退出程序")
+			}
+		case <-time.After(5 * time.Second):
+			task.DataUpdate(config.OutputFile, config.Domain, config.Token, baseLens, countQualified)
+		}
+		return
+	}
+	input, _ := reader.ReadString('\n')
+	if !strings.EqualFold(strings.TrimSpace(input), "y") {
+		println("退出程序")
+		return
+	}
+	if strings.TrimSpace(config.Domain) == "" {
+		print("请输入 Domain（网址）: ")
+		value, _ := reader.ReadString('\n')
+		config.Domain = strings.TrimSpace(value)
+	}
+	if strings.TrimSpace(config.Token) == "" {
+		print("请输入 Token: ")
+		value, _ := reader.ReadString('\n')
+		config.Token = strings.TrimSpace(value)
+	}
+	if config.Domain == "" || config.Token == "" {
+		println("\033[31m主机名或 Token 缺失，本次更新取消\033[0m")
+		return
+	}
+	task.DataUpdate(config.OutputFile, config.Domain, config.Token, baseLens, countQualified)
+}
+
+func isAutoUploadFile(fileName string) bool {
+	switch strings.ToLower(filepath.Base(fileName)) {
+	case "result_cm.csv", "result_proxyipdb.csv", "result_cfv4ipdb.csv", "result_scanner.csv", "result_selected.csv", "result_fofa.csv", "result_fofas.csv", "result_bihaicfip.csv", "result_bihaicloudcfip.csv":
+		return true
+	default:
+		return false
+	}
+}
+
+func formatDuration(d time.Duration) string {
+	return strconv.FormatInt(d.Milliseconds(), 10)
+}

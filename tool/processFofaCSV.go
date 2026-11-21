@@ -114,7 +114,7 @@ func processCSV(filePath, outputFolder string, zipFiles *[]string) {
 		}
 	}
 
-	var ips, ports, countries, protocols,asns, orgs []string
+	var ips, ports, countries, protocols, asns, orgs []string
 	for {
 		record, err := reader.Read()
 		if err == io.EOF {
@@ -128,7 +128,7 @@ func processCSV(filePath, outputFolder string, zipFiles *[]string) {
 		ports = append(ports, record[portIndex])
 		countries = append(countries, record[countryIndex])
 		protocols = append(protocols, record[protocolIndex])
-		asns =append(asns, record[asnIndex])
+		asns = append(asns, record[asnIndex])
 		orgs = append(orgs, record[orgIndex])
 	}
 	cleanIPs := []string{}

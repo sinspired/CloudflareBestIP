@@ -1,0 +1,17 @@
+{
+	"fixed": {
+		"file_version": "0.1.0.60000",
+		"product_version": "0.1.0.60000"
+	},
+	"info": {
+		"0409": {
+			"FileVersion": "0.1.0",
+			"ProductVersion": "0.1.0",
+			"CompanyName": "Sinspired",
+			"FileDescription": "Cloudflare Best IP",
+			"LegalCopyright": "© 2026, Sinspired",
+			"ProductName": "Cloudflare Best IP",
+			"Comments": "Cloudflare Best IP Desktop"
+		}
+	}
+}

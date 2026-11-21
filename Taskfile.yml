@@ -1,0 +1,122 @@
+version: '3'
+
+includes:
+  common:
+    taskfile: ./build/Taskfile.yml
+    vars:
+      APP_DIR: cmd/desktop
+  windows: ./build/windows/Taskfile.yml
+  android: ./build/android/Taskfile.yml
+  darwin: ./build/darwin/Taskfile.yml
+  linux: ./build/linux/Taskfile.yml
+  ios: ./build/ios/Taskfile.yml
+
+vars:
+  APP_NAME: CloudflareBestIP
+  APP_DISPLAY_NAME: "Cloudflare Best IP"
+  BIN_DIR: bin
+  PACKAGE_MANAGER: pnpm
+  VITE_PORT: "34115"
+  GUI_VERSION: '{{.GUI_VERSION | default "v0.1.0"}}'
+  GUI_VERSION_NAME: '{{trimPrefix "v" .GUI_VERSION}}'
+  ANDROID_VERSION_CODE:
+    sh: go run ./build/tools/verinfo android-code "{{.GUI_VERSION}}"
+  GIT_COMMIT:
+    sh: git rev-parse --short HEAD 2>NUL || echo unknown
+
+tasks:
+  bindings:
+    desc: 生成 Wails 前端绑定
+    dir: cmd/desktop
+    cmds:
+      - wails3 generate bindings -clean
+
+  frontend:install:
+    desc: 安装桌面端前端依赖
+    dir: cmd/desktop/frontend
+    sources:
+      - package.json
+      - pnpm-lock.yaml
+    generates:
+      - node_modules
+    cmds:
+      - pnpm install
+
+  frontend:build:
+    desc: 生成绑定并构建前端
+    deps:
+      - frontend:install
+      - bindings
+    dir: cmd/desktop/frontend
+    cmds:
+      - pnpm run build
+
+  run:desktop:
+    desc: 构建前端并运行桌面端
+    deps:
+      - frontend:build
+    cmds:
+      - go run ./cmd/desktop
+
+  build:desktop:
+    desc: 构建当前平台桌面程序到 bin
+    cmds:
+      - task: '{{if eq OS "windows"}}windows:build{{else if eq OS "darwin"}}darwin:build{{else}}linux:build{{end}}'
+
+  build:cli:
+    desc: 构建命令行版本到 bin
+    cmds:
+      - cmd: powershell -NoProfile -Command "New-Item -ItemType Directory -Force {{.BIN_DIR}} | Out-Null"
+        platforms: [windows]
+      - cmd: mkdir -p {{.BIN_DIR}}
+        platforms: [linux, darwin]
+      - go build -trimpath -buildvcs=false -ldflags="-w -s" -o {{.BIN_DIR}}/{{.APP_NAME}}-cli{{exeExt}} ./cmd/cli
+
+  build:android:
+    desc: 构建 Android Debug APK（默认 arm64）
+    cmds:
+      - task: android:build
+        vars:
+          ARCH: '{{.ARCH | default "arm64"}}'
+      - task: android:assemble:apk
+
+  package:android:
+    desc: 打包 Android release APK
+    cmds:
+      - task: android:package
+        vars:
+          ARCH: '{{.ARCH | default "arm64"}}'
+
+  bundle:android:
+    desc: 构建 Android App Bundle（AAB）
+    cmds:
+      - task: android:bundle
+        vars:
+          ARCH: '{{.ARCH | default "arm64"}}'
+
+  build:darwin:
+    desc: 构建 macOS 应用
+    cmds:
+      - task: darwin:build
+
+  build:linux:
+    desc: 构建 Linux 应用
+    cmds:
+      - task: linux:build
+
+  build:windows:
+    desc: 构建 Windows 桌面程序
+    cmds:
+      - task: windows:build
+
+  package:windows:
+    desc: 生成 Windows NSIS 安装包
+    cmds:
+      - task: windows:package
+
+  test:go:
+    desc: 构建前端后运行 Go 测试
+    deps:
+      - frontend:build
+    cmds:
+      - go test ./...

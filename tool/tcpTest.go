@@ -28,7 +28,7 @@ const (
 )
 
 // checkIPPort 尝试连接到给定的IP和端口，并发送HTTP请求以获取响应内容
-func checkIPPort(ipPort IPPort, wg *sync.WaitGroup) string{
+func checkIPPort(ipPort IPPort, wg *sync.WaitGroup) string {
 	defer wg.Done() // 确保WaitGroup计数器在函数结束时递减
 
 	// 设置连接超时的拨号器

@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	timeout    = 10 * time.Second                 // 连接超时时间
+	timeout    = 10 * time.Second                     // 连接超时时间
 	requestURL = "https://chatgpt.com/cdn-cgi/trace/" // 请求trace URL
 )
 

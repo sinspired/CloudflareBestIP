@@ -1,4 +1,4 @@
-package main
+package engine
 
 import (
 	"bufio"
@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -26,6 +27,7 @@ func newIEProxyClient(timeout time.Duration) *http.Client {
 		Timeout: timeout,
 		Transport: &http.Transport{
 			Proxy:                 ieproxy.GetProxyFunc(),
+			ForceAttemptHTTP2:     true,
 			TLSHandshakeTimeout:   10 * time.Second,
 			ResponseHeaderTimeout: 15 * time.Second,
 			MaxIdleConns:          16,
@@ -36,9 +38,51 @@ func newIEProxyClient(timeout time.Duration) *http.Client {
 }
 
 func setBrowserHeaders(req *http.Request) {
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
-	req.Header.Set("Accept", "application/json, text/plain, */*")
-	req.Header.Set("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
+	const major = "158" // 与当前 Edge/Chromium 主版本保持一致；仅用于普通资源下载请求头。
+	platform := "Windows"
+	ua := "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" + major + ".0.0.0 Safari/537.36 Edg/" + major + ".0.0.0"
+	switch runtime.GOOS {
+	case "android":
+		platform = "Android"
+		ua = "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" + major + ".0.0.0 Mobile Safari/537.36"
+	case "darwin":
+		platform = "macOS"
+		ua = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" + major + ".0.0.0 Safari/537.36"
+	case "linux":
+		platform = "Linux"
+		ua = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" + major + ".0.0.0 Safari/537.36"
+	}
+	req.Header.Set("User-Agent", ua)
+	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8")
+	req.Header.Set("Accept-Language", "zh-TW,zh;q=0.9,en-US;q=0.8,en;q=0.7")
+	req.Header.Set("Sec-CH-UA", `"Microsoft Edge";v="`+major+`", "Chromium";v="`+major+`", "Not_A Brand";v="99"`)
+	req.Header.Set("Sec-CH-UA-Mobile", "?0")
+	req.Header.Set("Sec-CH-UA-Platform", `"`+platform+`"`)
+	req.Header.Set("Sec-Fetch-Dest", "document")
+	req.Header.Set("Sec-Fetch-Mode", "navigate")
+	req.Header.Set("Sec-Fetch-Site", "none")
+	req.Header.Set("Sec-Fetch-User", "?1")
+	req.Header.Set("Upgrade-Insecure-Requests", "1")
+}
+
+// responseStatusError limits remote error details so WAF HTML pages do not flood the GUI log.
+func responseStatusError(resp *http.Response, source string) error {
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+	text := strings.Join(strings.Fields(string(body)), " ")
+	if runes := []rune(text); len(runes) > 260 {
+		text = string(runes[:260]) + "…"
+	}
+	message := fmt.Sprintf("%s返回 HTTP %s（协议 %s）", source, resp.Status, resp.Proto)
+	if ray := resp.Header.Get("CF-Ray"); ray != "" {
+		message += "; CF-Ray=" + ray
+	}
+	if strings.Contains(strings.ToLower(string(body)), "sorry, you have been blocked") || strings.Contains(strings.ToLower(string(body)), "attention required! | cloudflare") {
+		message += "（Cloudflare 安全策略拦截）"
+	}
+	if text != "" {
+		message += "; 响应: " + text
+	}
+	return errors.New(message)
 }
 
 // 元数据下载允许使用系统代理；IP 探测和测速使用独立的 Proxy:nil Transport。
@@ -60,9 +104,9 @@ func downloadWithIEProxy(downloadURL string) ([]byte, error) {
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return nil, fmt.Errorf("HTTP %s: %s", resp.Status, strings.TrimSpace(string(body)))
+		return nil, responseStatusError(resp, "IP 库服务器")
 	}
+	printf("\033[90m元数据下载协议: %s\033[0m\n", resp.Proto)
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBodySize+1))
 	if err != nil {
@@ -93,9 +137,9 @@ func downloadFile(downloadURL, fileName string) error {
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return fmt.Errorf("HTTP %s: %s", resp.Status, strings.TrimSpace(string(body)))
+		return responseStatusError(resp, "IP 库服务器")
 	}
+	printf("\033[90mIP 库下载协议: %s\033[0m\n", resp.Proto)
 	if resp.ContentLength > maxFileSize {
 		return fmt.Errorf("文件超过大小限制: %d bytes", resp.ContentLength)
 	}
@@ -130,8 +174,19 @@ func downloadFile(downloadURL, fileName string) error {
 		return fmt.Errorf("保存下载文件失败: %w", err)
 	}
 
-	fmt.Printf("下载完成: %s (%d bytes)\n", fileName, n)
+	printf("下载完成: %s (%d bytes)\n", fileName, n)
 	return nil
+}
+
+func isZipFile(fileName string) bool {
+	file, err := os.Open(fileName)
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+	header := make([]byte, 4)
+	n, err := file.Read(header)
+	return err == nil && n >= 2 && string(header[:2]) == "PK"
 }
 
 func validateIPLibraryFile(tempName, fileName string) error {
@@ -141,9 +196,13 @@ func validateIPLibraryFile(tempName, fileName string) error {
 	}
 	defer file.Close()
 
-	if strings.EqualFold(filepath.Ext(fileName), ".zip") {
-		header := make([]byte, 4)
-		if _, err := io.ReadFull(file, header); err != nil || string(header[:2]) != "PK" {
+	header := make([]byte, 4)
+	n, readErr := file.Read(header)
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	if strings.EqualFold(filepath.Ext(fileName), ".zip") || (readErr == nil && n >= 2 && string(header[:2]) == "PK") {
+		if readErr != nil || n < 2 || string(header[:2]) != "PK" {
 			return errors.New("下载内容不是有效的 ZIP 文件")
 		}
 		return nil
@@ -229,10 +288,10 @@ func checkIPLib(lib ipLibrary) error {
 		age := time.Since(info.ModTime())
 		if !info.IsDir() && info.Size() > 0 && age >= 0 && age < lib.MaxAge {
 			if err := validateIPLibraryFile(lib.Name, lib.Name); err == nil {
-				fmt.Printf("\033[90m%s 已存在且未过期，跳过下载\033[0m\n", lib.Name)
+				printf("\033[90m%s 已存在且未过期，跳过下载\033[0m\n", lib.Name)
 				return nil
 			}
-			fmt.Printf("\033[33m本地 IP 库 %s 无效，尝试重新下载\033[0m\n", lib.Name)
+			printf("\033[33m本地 IP 库 %s 无效，尝试重新下载\033[0m\n", lib.Name)
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("检查文件失败: %w", err)
@@ -242,16 +301,16 @@ func checkIPLib(lib ipLibrary) error {
 	hasFallback := statErr == nil && !info.IsDir() && info.Size() > 0 && validateIPLibraryFile(lib.Name, lib.Name) == nil
 	var errs []error
 	for _, source := range lib.URLs {
-		fmt.Printf("\033[90m正在下载 %s: %s\033[0m\n", lib.Name, source)
+		printf("\033[90m正在下载 %s: %s\033[0m\n", lib.Name, source)
 		if err := downloadFile(source, lib.Name); err != nil {
-			fmt.Printf("\033[90m下载失败: %v\033[0m\n", err)
+			printf("\033[90m下载失败: %v\033[0m\n", err)
 			errs = append(errs, err)
 			continue
 		}
 		return nil
 	}
 	if hasFallback {
-		fmt.Printf("\033[33m更新失败，继续使用已有 IP 库: %s\033[0m\n", lib.Name)
+		printf("\033[33m更新失败，继续使用已有 IP 库: %s\033[0m\n", lib.Name)
 		return nil
 	}
 	return fmt.Errorf("所有下载地址均失败: %w", errors.Join(errs...))
@@ -303,7 +362,7 @@ func parseLocations(body []byte) (map[string]location, error) {
 		}
 		result[code] = location{
 			Iata: code, Lat: item.Lat, Lon: item.Lng,
-			Cca2: strings.ToUpper(strings.TrimSpace(item.Cca2)),
+			Cca2:   strings.ToUpper(strings.TrimSpace(item.Cca2)),
 			Region: strings.TrimSpace(item.Region), City: city,
 		}
 	}
@@ -328,20 +387,20 @@ func locationsJsonDownload() error {
 				age := time.Since(info.ModTime())
 				if age >= 0 && age < cacheAge {
 					locationMap = cached
-					fmt.Printf("\033[32m本地位置数据库加载成功，共 %d 条记录\033[0m\n", len(locationMap))
+					printf("\033[32m本地位置数据库加载成功，共 %d 条记录\033[0m\n", len(locationMap))
 					return nil
 				}
-				fmt.Println("\033[90m本地位置数据库超过 7 天，尝试更新...\033[0m")
+				println("\033[90m本地位置数据库超过 7 天，尝试更新...\033[0m")
 			} else {
-				fmt.Printf("\033[90m本地位置数据库无效: %v\033[0m\n", parseErr)
+				printf("\033[90m本地位置数据库无效: %v\033[0m\n", parseErr)
 			}
 		} else {
-			fmt.Printf("\033[90m读取本地位置数据库失败: %v\033[0m\n", readErr)
+			printf("\033[90m读取本地位置数据库失败: %v\033[0m\n", readErr)
 		}
 	} else if errors.Is(err, os.ErrNotExist) {
-		fmt.Println("\033[90m本地 locations.json 不存在，准备下载...\033[0m")
+		println("\033[90m本地 locations.json 不存在，准备下载...\033[0m")
 	} else if err != nil {
-		fmt.Printf("\033[90m检查本地位置数据库失败: %v\033[0m\n", err)
+		printf("\033[90m检查本地位置数据库失败: %v\033[0m\n", err)
 	}
 
 	sources := []string{
@@ -351,31 +410,36 @@ func locationsJsonDownload() error {
 		"https://raw.githubusercontent.com/LufsX/Cloudflare-Data-Center-IATA-Code-list/main/cloudflare-iata-full.json",
 	}
 	for _, source := range sources {
-		fmt.Printf("\033[90m正在尝试下载位置数据库: %s\033[0m\n", source)
+		printf("\033[90m正在尝试下载位置数据库: %s\033[0m\n", source)
 		body, err := downloadWithIEProxy(source)
 		if err != nil {
-			fmt.Printf("\033[90m下载失败: %v\033[0m\n", err)
+			printf("\033[90m下载失败: %v\033[0m\n", err)
 			continue
 		}
 		parsed, err := parseLocations(body)
 		if err != nil {
-			fmt.Printf("\033[90m解析失败: %v\033[0m\n", err)
+			printf("\033[90m解析失败: %v\033[0m\n", err)
 			continue
 		}
 		locationMap = parsed
 		if err := writeFileAtomic(fileName, body, 0644); err != nil {
-			fmt.Printf("\033[90m保存位置数据库失败: %v\033[0m\n", err)
+			printf("\033[90m保存位置数据库失败: %v\033[0m\n", err)
 		}
-		fmt.Printf("\033[32m位置数据库加载成功，共 %d 条记录\033[0m\n", len(locationMap))
-		fmt.Printf("\033[32m数据来源: %s\033[0m\n", source)
+		printf("\033[32m位置数据库加载成功，共 %d 条记录\033[0m\n", len(locationMap))
+		printf("\033[32m数据来源: %s\033[0m\n", source)
 		return nil
 	}
 	if len(cached) > 0 {
 		locationMap = cached
-		fmt.Printf("\033[33m远程数据源均不可用，使用本地缓存，共 %d 条记录\033[0m\n", len(locationMap))
+		printf("\033[33m远程数据源均不可用，使用本地缓存，共 %d 条记录\033[0m\n", len(locationMap))
 		return nil
 	}
-	return errors.New("所有位置数据库数据源均不可用，且没有有效的本地缓存")
+	if parsed, err := parseLocations(embeddedLocationsJSON); err == nil {
+		locationMap = parsed
+		printf("\033[33m远程数据源和本地缓存均不可用，使用内置位置数据库，共 %d 条记录\033[0m\n", len(locationMap))
+		return nil
+	}
+	return errors.New("所有位置数据库数据源均不可用，且没有有效的本地缓存或内置数据库")
 }
 
 func writeFileAtomic(fileName string, data []byte, perm os.FileMode) error {
@@ -414,14 +478,14 @@ func checkURLDirect(rawURL string, timeout time.Duration) bool {
 
 // 这里不判断系统代理是否开启，也不把 Google 可达等同于 TUN 已开启。
 func autoNetworkDetection() bool {
-	fmt.Println("\033[90m正在检测直连网络环境（不使用系统代理）...\033[0m")
+	println("\033[90m正在检测直连网络环境（不使用系统代理）...\033[0m")
 	googleOK := checkURLDirect("https://www.google.com", 3*time.Second)
 	baiduOK := checkURLDirect("https://www.baidu.com", 4*time.Second)
 	if !googleOK && !baiduOK {
-		fmt.Println("\033[31m直连网络不可用，请检查网络或路由设置。\033[0m")
+		println("\033[31m直连网络不可用，请检查网络或路由设置。\033[0m")
 		return false
 	}
-	fmt.Printf("\033[32m直连网络检测正常（Google:%t，Baidu:%t）；IP 扫描不会主动使用系统代理。\033[0m\n", googleOK, baiduOK)
+	printf("\033[32m直连网络检测正常（Google:%t，Baidu:%t）；IP 扫描不会主动使用系统代理。\033[0m\n", googleOK, baiduOK)
 	return true
 }
 
@@ -444,9 +508,10 @@ func (p *progressDisplay) Update(success bool, detail string) {
 	if success {
 		p.success++
 	}
+	emitProgress(Progress{Phase: "latency", Done: p.done, Total: p.total, Alive: p.success})
 	if detail != "" {
 		// 成功结果单独占一行，进度始终固定在最后一行。
-		fmt.Printf("\r\033[2K%s\n", detail)
+		printf("\r\033[2K%s\n", detail)
 		p.render()
 		return
 	}
@@ -462,19 +527,26 @@ func (p *progressDisplay) render() {
 	percent := float64(p.done) / float64(p.total) * 100
 	filled := min(28, int(percent/100*28))
 	bar := strings.Repeat("■", filled) + strings.Repeat("▣", 28-filled)
-	fmt.Printf("\r\033[2K%s %s %6.2f%% %d/%d 存活:%d", p.label, bar, percent, p.done, p.total, p.success)
+	printf("\r\033[2K%s %s %6.2f%% %d/%d 存活:%d", p.label, bar, percent, p.done, p.total, p.success)
+}
+
+func boolInt(v bool) int {
+	if v {
+		return 1
+	}
+	return 0
 }
 
 func (p *progressDisplay) Finish() {
 	p.render()
-	fmt.Println()
+	println()
 }
 
-func runLatencyScan(jobs []probeJob) []latencyTestResult {
+func runLatencyScan(ctx context.Context, jobs []probeJob) []latencyTestResult {
 	if len(jobs) == 0 {
 		return nil
 	}
-	workers := min(*maxThreads, len(jobs))
+	workers := min(config.MaxThreads, len(jobs))
 	jobCh := make(chan probeJob)
 	resultCh := make(chan scanOutcome, workers)
 	var wg sync.WaitGroup
@@ -483,15 +555,32 @@ func runLatencyScan(jobs []probeJob) []latencyTestResult {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			for job := range jobCh {
-				result, ok := testTarget(job)
-				resultCh <- scanOutcome{result: result, ok: ok}
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case job, ok := <-jobCh:
+					if !ok {
+						return
+					}
+					result, alive := testTarget(ctx, job)
+					// Preserve every probe that completed before cancellation. The
+					// collector remains active until all workers have returned.
+					resultCh <- scanOutcome{result: result, ok: alive}
+				}
 			}
 		}()
 	}
 	go func() {
 		for _, job := range jobs {
-			jobCh <- job
+			select {
+			case jobCh <- job:
+			case <-ctx.Done():
+				break
+			}
+			if ctx.Err() != nil {
+				break
+			}
 		}
 		close(jobCh)
 		wg.Wait()
@@ -514,7 +603,7 @@ func runLatencyScan(jobs []probeJob) []latencyTestResult {
 		progress.Update(outcome.ok, detail)
 	}
 	progress.Finish()
-	fmt.Printf("TCP/HTTP 延迟检测完成：存活 %d/%d\n\n", len(results), len(jobs))
+	printf("TCP/HTTP 延迟检测完成：存活 %d/%d\n\n", len(results), len(jobs))
 	return results
 }
 
@@ -523,10 +612,12 @@ type scanOutcome struct {
 	ok     bool
 }
 
-func tcping(ip string, port int) (bool, time.Duration) {
+func tcping(ctx context.Context, ip string, port int) (bool, time.Duration) {
 	start := time.Now()
-	dialer := net.Dialer{Timeout: tcpTimeout}
-	conn, err := dialer.Dial("tcp", net.JoinHostPort(ip, strconv.Itoa(port)))
+	dialCtx, cancel := context.WithTimeout(ctx, tcpTimeout)
+	defer cancel()
+	dialer := net.Dialer{}
+	conn, err := dialer.DialContext(dialCtx, "tcp", net.JoinHostPort(ip, strconv.Itoa(port)))
 	if err != nil {
 		return false, 0
 	}
@@ -534,7 +625,7 @@ func tcping(ip string, port int) (bool, time.Duration) {
 	return true, time.Since(start)
 }
 
-func testTarget(job probeJob) (latencyTestResult, bool) {
+func testTarget(ctx context.Context, job probeJob) (latencyTestResult, bool) {
 	ip, port := job.IP, job.Port
 	if net.ParseIP(ip) == nil || port < 1 || port > 65535 {
 		return latencyTestResult{}, false
@@ -543,17 +634,20 @@ func testTarget(job probeJob) (latencyTestResult, bool) {
 	var received int
 	var totalDelay time.Duration
 	for range pingTimes {
-		if ok, delay := tcping(ip, port); ok {
+		if ctx.Err() != nil {
+			return latencyTestResult{}, false
+		}
+		if ok, delay := tcping(ctx, ip, port); ok {
 			received++
 			totalDelay += delay
 		}
 	}
 	loss := float64(pingTimes-received) / float64(pingTimes)
-	if received == 0 || loss >= *lossLimit {
+	if received == 0 || loss >= config.LossLimit {
 		return latencyTestResult{}, false
 	}
 	tcpDuration := totalDelay / time.Duration(received)
-	if tcpDuration > time.Duration(*tcpLimit)*time.Millisecond {
+	if tcpDuration > time.Duration(config.TCPLimit)*time.Millisecond {
 		return latencyTestResult{}, false
 	}
 
@@ -580,7 +674,7 @@ func testTarget(job probeJob) (latencyTestResult, bool) {
 			return http.ErrUseLastResponse
 		},
 	}
-	req, err := http.NewRequest(http.MethodGet, protocol+requestURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, protocol+requestURL, nil)
 	if err != nil {
 		return latencyTestResult{}, false
 	}
@@ -602,7 +696,7 @@ func testTarget(job probeJob) (latencyTestResult, bool) {
 	}
 
 	latency := time.Since(start)
-	if latency > maxDuration || latency > time.Duration(*httpLimit)*time.Millisecond {
+	if latency > maxDuration || latency > time.Duration(config.HTTPLimit)*time.Millisecond {
 		return latencyTestResult{}, false
 	}
 	colo := extractColo(body)

@@ -43,7 +43,7 @@ func sendGetRequest(client *http.Client, urlStr string, maxRetries int) (*http.R
 }
 
 // 更新数据
-func DataUpdate(fileName string, domain string, token string,baseLens int,countQualified int) {
+func DataUpdate(fileName string, domain string, token string, baseLens int, countQualified int) {
 	// 清除输出内容
 	fmt.Print("\033[2J\033[0;0H")
 	fmt.Printf("优选IP文件 %s 正在上传到 %s\n", fileName, domain)

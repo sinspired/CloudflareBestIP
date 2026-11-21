@@ -14,17 +14,94 @@ CloudflareBestIP 采用go编写的小工具。能够自动下载知名的几个i
 
 支持跨平台编译。
 
-# 安装
+# 安装与构建
 
-首先安装 Golang 和 Git，然后在终端中运行以下命令：
+项目同时提供命令行版和 Wails 桌面版，共用同一套测速引擎。需要 Go 1.27.4、Wails v3.1.0、Node.js 和 pnpm。
 
-```bash
-git clone https://github.com/sinspired/CloudflareBestIP.git
-cd CloudflareBestIP
-go build -o BestipTest.exe main.go
+构建 CLI（会自动创建 `bin/`）：
+
+```powershell
+wails3 task build:cli
 ```
 
-这将编译可执行文件 BestipTest.exe。
+构建并运行桌面版：
+
+```powershell
+wails3 task run:desktop
+```
+
+单独构建 Windows 桌面程序：
+
+```powershell
+wails3 task build:desktop
+```
+
+构建 Windows GUI 与 NSIS 安装包（可传入语义化版本）：
+
+```powershell
+wails3 task build:windows GUI_VERSION=v1.2.3
+wails3 task package:windows GUI_VERSION=v1.2.3
+```
+
+构建 Android Debug APK（默认 arm64，Windows / Linux / macOS 均可交叉编译）：
+
+```powershell
+wails3 task build:android ARCH=arm64 GUI_VERSION=v1.2.3
+```
+
+构建 Android Release APK 或 AAB：
+
+```powershell
+wails3 task package:android ARCH=arm64 GUI_VERSION=v1.2.3
+wails3 task bundle:android ARCH=arm64 GUI_VERSION=v1.2.3
+```
+
+Windows 构建需要安装 Android SDK、JDK 和 NDK，并配置 `ANDROID_HOME` / `ANDROID_SDK_ROOT`、`ANDROID_NDK_HOME`。NDK 使用 `windows-x86_64` 工具链；`ARCH=arm64` 面向实体设备，`ARCH=amd64` 面向 x86_64 模拟器。Android 使用 NDK 启用 CGO，通过系统 Bionic/netd 解析 DNS，以保留系统 Private DNS、VPN DNS 和网络配置；Manifest 声明 `INTERNET` 与 `ACCESS_NETWORK_STATE`，时区从 `persist.sys.timezone` 读取，并通过 `time/tzdata` 提供时区数据库。Go 链接参数启用 16 KB page-size 兼容。
+
+所有本地程序与安装包统一输出到 `bin/`；`build/` 仅保存平台构建资源和脚本。
+
+也可以直接生成前端绑定并构建：
+
+```powershell
+cd cmd/desktop
+wails3 generate bindings -clean
+cd frontend
+pnpm install
+pnpm run build
+```
+
+
+## Stage 8 修复记录
+
+- 运行日志增加“复制日志”按钮；复制范围是本次完整日志（最多保留 10,000 行），不受界面仅显示最近 160 行的限制。
+- IP 库下载请求优先协商 HTTP/2，并使用与当前 Edge/Chromium 主版本一致的导航请求头；成功和失败日志均显示 HTTP 协议版本，便于判断是否仍被 Cloudflare 安全策略拦截。
+- CleanIP `IP:port#运营商/地区备注` 格式增加回归测试；解析时仅使用 `#` 前的 IP 和端口，备注不会影响候选地址。
+- Windows Android 构建在没有 `cygpath` 时也会把 `D:\...` / `C:\...` SDK、NDK 路径转换为 Git Bash 可访问的 `/d/...` 路径；同时支持 `ANDROID_NDK_HOME` 和 `ANDROID_NDK_ROOT`。
+
+## Stage 6 修复记录
+
+- 修复下载测速在采样超时后丢弃已下载字节、导致测速速度被记为 0 的回归；超时/主动停止时保留部分样本，其他读取错误记录具体原因。
+- 下载测速请求增加同源 Referer/Origin 与浏览器 Fetch 请求头；HTTP 403 会记录 CF-Ray 和精简响应信息，区分远端安全策略拒绝与实际下载速度不足。
+- 下载采样时长从响应头到达后开始计时，单次采样最多 10 秒；连接错误产生的部分样本仅供诊断，不计入达标结果。
+- CleanIP 元数据下载尝试使用系统代理和浏览器导航请求头；若遇到需要 JavaScript/浏览器验证的 Cloudflare Challenge，Go 原生 HTTP 客户端仍无法完成验证，可先在浏览器下载 TXT 后从 GUI 选择本地文件。
+- 结果页同时显示未达标与失败节点，低于 1 MB/s 的速度保留 4 位小数。
+- Wails bindings 生成不再强制设置 `GOOS`，使用宿主 Go 工具链；Android 的 `GOOS=android` 和 NDK 仅用于 `.so` 编译。
+- 通过 `app.SetIcon` 设置 Windows 原生应用图标，复用当前项目 Logo。
+
+## IP 地址库
+
+GUI 的“IP 地址库”下拉框会列出程序内置来源，也可以通过“浏览文件”选择本地 TXT / ZIP 文件，或在输入框填写本地路径、HTTP(S) 下载地址。自定义远程地址会先下载到临时目录并验证文件内容；内置库仅按来源名触发下载更新，本地文件即使与内置库同名，也不会被远程文件覆盖。
+
+当前内置来源共 13 个：
+
+- **CMliu**：`txt.zip`（分端口、分地区的 ZIP）和 `cm.txt`（`all.txt` 汇总列表）。
+- **IPDB**：Proxy、Best Proxy、Best CF，以及 Cloudflare IPv4 / IPv6 候选。
+- **Cloudflare 官方网段**：IPv4、IPv6 CIDR，仅作为完整地址范围，不是预先测过的优选 IP。
+- **SVIP-S**：高速优选、全部可用两种列表；上游测试环境为中国陕西移动。
+- **LancelotRar**：电信线路独立扫描 Top 100 列表。
+- **CleanIP**：第三方电信、联通、移动候选聚合。
+
+社区优选结果依赖上游测试地区和运营商，不代表本机实际延迟或下载速度；建议选择少量候选做本地复测。来源可能调整或停止服务，GUI 允许直接填写新的 HTTP(S) 地址，无需等待程序发版。
 
 # 参数说明
 
@@ -35,23 +112,26 @@ go build -o BestipTest.exe main.go
 * -outfile 输出文件名称(自动设置) (default "result.csv")
 * -port 默认端口 (default 443)
 * -num 测速结果数量 (default 6)
-* -dlall 为true时检查ip库中的文件并依次下载
-* -speedlimit 最低下载速度(MB/s) (default 4)
-* -max 并发请求最大协程数 (default 1000)
+* -dlall 对所有延迟合格的 IP 执行下载测速
+* -speedlimit 最低下载速度(MB/s) (default 5)
+* -max 延迟检测最大并发数 (default 200)
 * -speedtest 下载测速协程数量,设为0禁用测速 (default 1)
-* -tcplimit TCP最大延迟(ms) (default 1000)
-* -httplimit HTTP最大延迟(ms) (default 1000)
+* -tcplimit TCP 平均延迟上限(ms) (default 2000)
+* -httplimit HTTP 延迟上限(ms) (default 9999)
 * -iplib 为true时检查ip库中的文件并依次下载 (default false)
 * -mulnum 多协程测速造成测速不准，可进行倍数补偿 (default 1)
 * -tls  是否启用TLS (default true)
-* -url 测速文件地址 (default "speed.cloudflare.com/__down?bytes=500000000")
+* -url 测速文件地址 (default "speed.cloudflare.com/__down?bytes=200000000")
 * -country 国家代码(US,SG,JP,DE...)，以逗号分隔，留空时检测所有
 * -not 排除的国家代码(US,SG,JP,DE...)
 * -domain 上传地址，默认为空,用Text2KV项目建立的简易文件存储storage.example.com (default "")
 * -token 上传地址的Text2KV项目token(default "")
-* -api ip信息查询api，免费申请，api.ipapi.is，如留空则使用免费接口 (default "")
+* -api ipapi.is API Key，支持逗号分隔多个 Key (default "")
+* -cidr-samples 每个 CIDR 随机抽样的 IP 数量 (default 64)
+* -losslimit TCP 丢包率上限 (default 0.5)
+* -gpt 检测 IP 是否可用于 ChatGPT (default false)
 
-命令行键入 `-h` `help` 获取帮助 `./BestipTest.exe -h`
+命令行键入 `-h` 获取帮助，例如 `bin/CloudflareBestIP-cli.exe -h`。
 
 # 运行
 
@@ -62,13 +142,13 @@ go build -o BestipTest.exe main.go
 Linux
 
 ```shell
-./bestipTest_linux_amd64
+./bin/CloudflareBestIP-cli
 ```
 
 Windows
 
 ```pwsh
-./BestipTest.exe
+./bin/CloudflareBestIP-cli.exe
 ```
 
 默认参数会检测网络情况（请关闭代理），之后会自动下载默认ip库并自动测速
@@ -93,7 +173,7 @@ Windows
 支持txt格式和zip格式，部分zip文件程序可以自动解压、合并、去重。支持的ip格式如下：
 
 * 单行ip的txt文件，程序按照指定的端口进行检测
-* `ip:port` 格式的txt文件，程序会识别ip和端口号
+* `ip:port` 格式的txt文件，程序会识别ip和端口号；也支持 `ip:port#备注`，会忽略 `#` 后面的注释
 * CIDR 格式的ip文件
 * 如果是从FOFA等网站下载的文件，可以把文件名设置为`ASN-Tls-PORT.txt`，把多个文件打包成一个`zip`文件,程序可以直接识别解压，然后根据文件名的tls状态和端口号检测。Tls 的值为0或1，对应false/true。
 * 使用参数 `-ip=""` 检测 `ip` 或 `ip:port` 格式的ip，多个IP使用 `,` 分割
@@ -118,3 +198,13 @@ Windows
 # 最新发行版下载
 
 [![Release Detail](https://img.shields.io/github/v/release/sinspired/CloudflareBestIP?sort=date&display_name=release&logo=github&label=Release)](https://github.com/sinspired/CloudflareBestIP/releases/latest)
+
+## 桌面端结果导出
+
+桌面端检测完成后，结果区默认显示并导出全部通过 TCP/HTTP 检测的有效节点；测速提前结束时，尚未完成下载测速的存活节点也会保留，并标记为“未测速”。可以切换为“达标优选”只导出达到最低速度阈值的节点。
+
+- **复制 TXT / 下载 TXT**：输出 `IP:端口#备注`，备注包含 `TLS/NoTLS`、国家/数据中心、城市、下载速度和延迟，便于复制到 Edgetunnel 等优选 IP 配置中。
+- **下载 CSV**：输出完整结构化数据，包含 IP、端口、TLS、位置、TCP/HTTP 延迟、下载速度、测速状态和是否达标，适合归档或二次处理。
+- **复制日志**：复制本次运行的完整日志，不受界面只保留最近若干行的显示限制。
+
+底部状态栏统一显示当前检测阶段、进度、完成数量和存活节点数；日志与结果区使用独立滚动区域。
