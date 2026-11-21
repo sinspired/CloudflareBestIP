@@ -55,10 +55,10 @@ var (
 )
 
 var ipLibs = map[string]string{
-	"txt.zip":               "https://zip.cm.edu.kg",
-	"cm.txt":      "https://zip.cm.edu.kg/all.txt",
-	"ip_ProxyIPDB.txt":      "https://ipdb.api.030101.xyz/?type=proxy",
-	"ip_CFv4IPDB.txt":       "https://ipdb.api.030101.xyz/?type=cfv4",
+	"txt.zip":          "https://zip.cm.edu.kg",
+	"cm.txt":           "https://zip.cm.edu.kg/all.txt",
+	"ip_ProxyIPDB.txt": "https://ipdb.api.030101.xyz/?type=proxy",
+	"ip_CFv4IPDB.txt":  "https://ipdb.api.030101.xyz/?type=cfv4",
 }
 
 const (
@@ -166,103 +166,292 @@ func clearScreen() {
 
 // 功能函数
 
-// 检查location.json文件，如不存在，则从网络下载
+// 检查并加载 Cloudflare 数据中心位置数据库
 func locationsJsonDownload() {
-	var locations []location // 创建location数组以存储json文件，
-	if _, err := os.Stat("locations.json"); os.IsNotExist(err) {
-		fmt.Println("正在从 " + locationsJsonUrl + " 下载 locations.json")
+	const (
+		fileName = "locations.json"
+		cacheAge = 7 * 24 * time.Hour
+	)
 
-		body, err := downloadWithIEProxy(locationsJsonUrl)
-		if err != nil {
-			fmt.Printf("下载失败: %v\n", err)
-			return
-		}
+	// 解析位置数据，兼容 Cloudflare 官方数组格式和备用 JSON 对象格式
+	parseLocations := func(body []byte) (map[string]location, error) {
+		// 格式一：Cloudflare 官方接口
+		// [
+		//   {
+		//     "iata": "HKG",
+		//     "lat": 22.3,
+		//     "lon": 114.2,
+		//     "cca2": "HK",
+		//     "region": "Asia Pacific",
+		//     "city": "Hong Kong"
+		//   }
+		// ]
 
-		err = json.Unmarshal(body, &locations)
-		if err != nil {
-			fmt.Printf("无法解析JSON: %v\n", err)
-			return
-		}
-		file, err := os.Create("locations.json")
-		if err != nil {
-			fmt.Printf("无法创建文件: %v\n", err)
-			return
-		}
-		defer file.Close()
+		var locations []location
 
-		_, err = file.Write(body)
-		if err != nil {
-			fmt.Printf("无法写入文件: %v\n", err)
-			return
-		}
-		fmt.Println("\033[32m成功下载并创建 location.json\033[0m")
-		file, err = os.Open("locations.json")
-		if err != nil {
-			fmt.Printf("无法打开文件: %v\n", err)
-			return
-		}
-		defer file.Close()
+		if err := json.Unmarshal(body, &locations); err == nil {
+			result := make(map[string]location, len(locations))
 
-		body, err = io.ReadAll(file)
-		if err != nil {
-			fmt.Printf("无法读取文件: %v\n", err)
-			return
+			for _, loc := range locations {
+				iata := strings.ToUpper(strings.TrimSpace(loc.Iata))
+				if iata == "" {
+					continue
+				}
+
+				loc.Iata = iata
+				result[iata] = loc
+			}
+
+			if len(result) > 0 {
+				return result, nil
+			}
 		}
 
-		err = json.Unmarshal(body, &locations)
-		if err != nil {
-			fmt.Printf("无法解析JSON: %v\n", err)
-			return
-		}
-	} else {
-		fmt.Println("\033[0;90m本地 locations.json 已存在,无需重新下载\033[0m")
-		file, err := os.Open("locations.json")
-		if err != nil {
-			fmt.Printf("无法打开文件: %v\n", err)
-			return
-		}
-		defer file.Close()
+		// 格式二：备用数据源
+		// {
+		//   "HKG": {
+		//     "place": "Hong Kong, China",
+		//     "place_zh": "中国香港",
+		//     "lat": 22.3,
+		//     "lng": 114.2,
+		//     "cca2": "HK",
+		//     "region": "Asia Pacific"
+		//   }
+		// }
 
-		body, err := io.ReadAll(file)
-		if err != nil {
-			fmt.Printf("无法读取文件: %v\n", err)
-			return
+		type locationRecord struct {
+			Place   string  `json:"place"`
+			PlaceZH string  `json:"place_zh"`
+			Lat     float64 `json:"lat"`
+			Lng     float64 `json:"lng"`
+			Cca2    string  `json:"cca2"`
+			Region  string  `json:"region"`
+			City    string  `json:"city"`
 		}
 
-		err = json.Unmarshal(body, &locations)
-		if err != nil {
-			fmt.Printf("无法解析JSON: %v\n", err)
-			return
+		var locationsByIATA map[string]locationRecord
+
+		if err := json.Unmarshal(body, &locationsByIATA); err != nil {
+			return nil, fmt.Errorf("不支持的位置数据格式: %w", err)
 		}
+
+		result := make(map[string]location, len(locationsByIATA))
+
+		for iata, item := range locationsByIATA {
+			iata = strings.ToUpper(strings.TrimSpace(iata))
+			if iata == "" {
+				continue
+			}
+
+			city := strings.TrimSpace(item.City)
+
+			// 备用数据源使用 place 表示城市和国家
+			if city == "" {
+				city = strings.TrimSpace(item.Place)
+
+				// 去掉最后一个逗号后面的国家名称
+				if index := strings.LastIndex(city, ","); index >= 0 {
+					city = strings.TrimSpace(city[:index])
+				}
+			}
+
+			// 跳过无有效位置数据的记录
+			if city == "" && item.Cca2 == "" && item.Region == "" {
+				continue
+			}
+
+			result[iata] = location{
+				Iata:   iata,
+				Lat:    item.Lat,
+				Lon:    item.Lng,
+				Cca2:   strings.ToUpper(strings.TrimSpace(item.Cca2)),
+				Region: strings.TrimSpace(item.Region),
+				City:   city,
+			}
+		}
+
+		if len(result) == 0 {
+			return nil, fmt.Errorf("位置数据库为空")
+		}
+
+		return result, nil
 	}
 
-	// 读取位置数据并存入变量
-	locationMap = make(map[string]location)
-	for _, loc := range locations {
-		locationMap[loc.Iata] = loc
+	// 初始化位置映射表
+	locationMap = nil
+
+	// 读取本地缓存
+	var cachedLocations map[string]location
+
+	fileInfo, statErr := os.Stat(fileName)
+
+	if statErr == nil && !fileInfo.IsDir() {
+		body, err := os.ReadFile(fileName)
+
+		if err == nil {
+			locations, parseErr := parseLocations(body)
+
+			if parseErr == nil {
+				cachedLocations = locations
+
+				// 缓存未过期，直接使用
+				if age := time.Since(fileInfo.ModTime()); age >= 0 && age < cacheAge {
+					locationMap = cachedLocations
+
+					fmt.Printf(
+						"\033[32m本地位置数据库加载成功，共 %d 条记录\033[0m\n",
+						len(locationMap),
+					)
+					return
+				}
+
+				fmt.Println("\033[90m本地位置数据库已超过7天，尝试更新...\033[0m")
+			} else {
+				fmt.Printf(
+					"\033[90m本地位置数据库无效: %v，尝试重新下载...\033[0m\n",
+					parseErr,
+				)
+			}
+		} else {
+			fmt.Printf("\033[90m读取本地位置数据库失败: %v\033[0m\n", err)
+		}
+	} else if os.IsNotExist(statErr) {
+		fmt.Println("\033[90m本地 locations.json 不存在，准备下载...\033[0m")
+	} else if statErr != nil {
+		fmt.Printf("\033[90m检查本地位置数据库失败: %v\033[0m\n", statErr)
 	}
+
+	// 多数据源，依次尝试
+	sources := []string{
+		// Cloudflare 官方接口
+		locationsJsonUrl,
+
+		// JSDelivr CDN
+		"https://cdn.jsdelivr.net/gh/LufsX/Cloudflare-Data-Center-IATA-Code-list/cloudflare-iata-full.json",
+
+		// GitHub Raw
+		"https://raw.githubusercontent.com/LufsX/Cloudflare-Data-Center-IATA-Code-list/main/cloudflare-iata-full.json",
+
+		// Cloudflare Pages
+		"https://iata.isteed.cc/cloudflare-iata-full.json",
+	}
+
+	// 避免重复请求
+	tried := make(map[string]struct{}, len(sources))
+
+	for _, source := range sources {
+		source = strings.TrimSpace(source)
+
+		if source == "" {
+			continue
+		}
+
+		if _, exists := tried[source]; exists {
+			continue
+		}
+		tried[source] = struct{}{}
+
+		fmt.Printf("\033[90m正在尝试下载位置数据库: %s\033[0m\n", source)
+
+		body, err := downloadWithIEProxy(source)
+		if err != nil {
+			fmt.Printf("\033[90m下载失败: %v\033[0m\n", err)
+			continue
+		}
+
+		locations, err := parseLocations(body)
+		if err != nil {
+			fmt.Printf("\033[90m解析失败: %v\033[0m\n", err)
+			continue
+		}
+
+		// 下载和解析成功，更新全局映射表
+		locationMap = locations
+
+		// 仅在成功解析后更新本地缓存
+		if err := os.WriteFile(fileName, body, 0644); err != nil {
+			fmt.Printf("\033[90m保存位置数据库失败: %v\033[0m\n", err)
+		}
+
+		fmt.Printf(
+			"\033[32m位置数据库加载成功，共 %d 条记录\033[0m\n",
+			len(locationMap),
+		)
+		fmt.Printf("\033[32m数据来源: %s\033[0m\n", source)
+
+		return
+	}
+
+	// 所有远程数据源失败，使用已有的有效缓存
+	if len(cachedLocations) > 0 {
+		locationMap = cachedLocations
+
+		fmt.Printf(
+			"\033[33m所有远程数据源均不可用，使用本地缓存，共 %d 条记录\033[0m\n",
+			len(locationMap),
+		)
+		return
+	}
+
+	fmt.Println("\033[31m所有位置数据库数据源均不可用，且没有有效的本地缓存\033[0m")
 }
 
-// downloadWithIEProxy 尝试使用IE代理设置下载文件
+// downloadWithIEProxy 尝试使用系统代理下载文件
 func downloadWithIEProxy(downloadURL string) ([]byte, error) {
-	proxyFunc := ieproxy.GetProxyFunc()
-	client := &http.Client{
-		Timeout:   15 * time.Second,
-		Transport: &http.Transport{Proxy: proxyFunc},
+	const maxBodySize int64 = 2 << 20 // 最大响应体 2 MB
+
+	transport := &http.Transport{
+		Proxy:                 ieproxy.GetProxyFunc(),
+		TLSHandshakeTimeout:   10 * time.Second,
+		ResponseHeaderTimeout: 10 * time.Second,
 	}
 
-	resp, err := client.Get(downloadURL)
+	defer transport.CloseIdleConnections()
+
+	client := &http.Client{
+		Timeout:   15 * time.Second,
+		Transport: transport,
+	}
+
+	req, err := http.NewRequest(http.MethodGet, downloadURL, nil)
 	if err != nil {
-		return nil, fmt.Errorf("下载时出错: %v", err)
+		return nil, fmt.Errorf("创建请求失败: %w", err)
+	}
+
+	// 模拟常见浏览器请求头
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+	req.Header.Set("Accept", "application/json, text/plain, */*")
+	req.Header.Set("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("下载时出错: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body) // 尝试读取响应体以获取更多错误信息
-		return nil, fmt.Errorf("非预期的HTTP状态码: %v, 响应体: %s", resp.Status, string(body))
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return nil, fmt.Errorf(
+			"非预期的HTTP状态码: %s, 响应体: %s",
+			resp.Status,
+			strings.TrimSpace(string(body)),
+		)
 	}
 
-	return io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBodySize+1))
+	if err != nil {
+		return nil, fmt.Errorf("读取响应失败: %w", err)
+	}
+
+	if int64(len(body)) > maxBodySize {
+		return nil, fmt.Errorf("响应体超过限制: %d bytes", len(body))
+	}
+
+	if len(body) == 0 {
+		return nil, fmt.Errorf("响应体为空")
+	}
+
+	return body, nil
 }
 
 // autoNetworkDetection 自动检测网络环境，返回一个bool值
@@ -412,7 +601,7 @@ func resetOutFileName(File string) {
 	} else if File == "txt.zip" {
 		// 默认反代IP列表
 		if *outFile == "result.csv" {
-			*outFile = "result_Baipiaoge.csv"
+			*outFile = "result_CM.csv"
 		}
 	} else if File == "ip.txt" {
 		// 默认ip列表
@@ -703,6 +892,11 @@ func delayedDetectionIPs(ips []string, enableTLS bool, port int) int {
 				if matches := regexp.MustCompile(`colo=([A-Z]{3})`).FindStringSubmatch(string(body)); len(matches) > 1 {
 					dataCenter := matches[1]
 					loc, ok := locationMap[dataCenter]
+
+					if !ok {
+						fmt.Printf("位置映射失败：colo=%q，位置数据库记录数=%d\n",
+							dataCenter, len(locationMap))
+					}
 					// 排除的国家代码
 					if len(exceludedCountries) != 0 && containsIgnoreCase(exceludedCountries, loc.Cca2) {
 						return
@@ -1410,8 +1604,13 @@ func main() {
 		increaseMaxOpenFiles()
 	}
 
-	// 下载locations.json
+	// 下载并加载 locations.json
 	locationsJsonDownload()
+
+	if len(locationMap) == 0 {
+		fmt.Println("\033[31m位置数据库不可用，程序退出\033[0m")
+		return
+	}
 
 	// 如果不检测能访问chatgpt的proxyip，则执行网络检查
 	// 检测proxyip必须可以访问外网
@@ -1436,7 +1635,7 @@ func main() {
 	if *DownloadipLib {
 		checked := make(map[string]bool)
 		for file, url := range ipLibs {
-			if url == "https://zip.baipiao.eu.org/" {
+			if url == "https://zip.cm.edu.kg/" {
 				if !checked[url] {
 					fmt.Printf("\033[90m检查 %s\033[0m\n", file)
 					checkIPLib(url, file)
@@ -1466,7 +1665,7 @@ func main() {
 			if os.IsNotExist(err) {
 				fmt.Printf("%s 不存在，切换网络IP库 >>>\n", *File)
 				*File = "txt.zip"
-				ipLiburl := "https://zip.baipiao.eu.org/"
+				ipLiburl := "https://zip.cm.edu.kg/"
 				checkIPLib(ipLiburl, *File)
 			}
 		} else {
@@ -1575,7 +1774,7 @@ func main() {
 	switch {
 	case *Domain != "" && *Token != "" && countQualified > 0:
 		switch strings.ToLower(*outFile) {
-		case "result_baipiaoge.csv", "result_proxyipdb.csv", "result_cfv4ipdb.csv", "result_scanner.csv", "result_selected.csv", "result_fofa.csv", "result_fofas.csv", "result_bihaicfip.csv", "result_bihaicloudcfip.csv":
+		case "result_CM.csv", "result_proxyipdb.csv", "result_cfv4ipdb.csv", "result_scanner.csv", "result_selected.csv", "result_fofa.csv", "result_fofas.csv", "result_bihaicfip.csv", "result_bihaicloudcfip.csv":
 			fmt.Printf("\n> 优质ip数量：\033[32m%d\033[0m ,是否要上传数据？(y/n):", countQualified)
 			// 创建一个通道用于接收用户输入
 			inputChan := make(chan string, 1)
