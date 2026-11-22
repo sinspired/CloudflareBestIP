@@ -1,6 +1,6 @@
-// Package edgetunnel contains dependency-free helpers for EdgeTunnel
-// subscriptions. It deliberately does not import Mihomo so the core app's
-// current BSD-2-Clause license is not silently changed by a GPL dependency.
+// SPDX-License-Identifier: GPL-3.0-only
+// Package edgetunnel contains helpers for EdgeTunnel subscriptions and
+// ProxyIP validation.
 package edgetunnel
 
 import (

@@ -1,3 +1,5 @@
+> License: GPL-3.0-only. See [LICENSE](LICENSE).
+
 # CloudflareBestIP
 
 [![Go Version](https://img.shields.io/github/go-mod/go-version/sinspired/CloudflareBestIP?logo=go&label=Go)](https://github.com/sinspired/CloudflareBestIP)

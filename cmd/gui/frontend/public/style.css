@@ -499,3 +499,32 @@ td:first-child { color: #37443a; }
 .sort-button:focus-visible{outline:2px solid #39b7e8;outline-offset:3px;border-radius:3px}
 .sort-indicator{min-width:8px;color:#52718f;font-size:8px}
 .sort-button.active .sort-indicator{color:#39b7e8}
+
+
+/* Result overview is intentionally outside the bordered result card. */
+.activity-workspace { display:flex; flex-direction:column; gap:10px; min-width:0; min-height:0; }
+.activity-workspace > .metrics { flex:0 0 auto; margin:0; }
+.activity-workspace > .activity-panel { flex:1 1 auto; min-height:0; }
+/* Compact result table proportions: a little more room for IPv6, less for speed. */
+.result-section table { min-width:660px; }
+.result-section th:nth-child(1) { width:26%; }
+.result-section th:nth-child(2) { width:24%; }
+.result-section th:nth-child(3) { width:11%; }
+.result-section th:nth-child(4) { width:10%; }
+.result-section th:nth-child(5) { width:10%; }
+.result-section th:nth-child(6) { width:19%; }
+.speed-value { display:inline-block; color:#536b83; font-weight:620; letter-spacing:-.1px; }
+.speed-value.speed-partial { color:#b07832; font-weight:560; }
+.speed-value.speed-qualified { color:#25845c; font-weight:760; }
+.speed-value.speed-partial.speed-qualified { color:#278b68; font-weight:760; }
+@media (max-width:760px) {
+  .activity-workspace { gap:8px; }
+  .activity-workspace > .metrics { margin-bottom:0; }
+  .result-section table { width:660px; min-width:660px; }
+  .result-section th:nth-child(1) { width:26%; }
+  .result-section th:nth-child(2) { width:24%; }
+  .result-section th:nth-child(3) { width:11%; }
+  .result-section th:nth-child(4) { width:10%; }
+  .result-section th:nth-child(5) { width:10%; }
+  .result-section th:nth-child(6) { width:19%; }
+}

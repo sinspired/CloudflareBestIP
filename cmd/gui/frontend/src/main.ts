@@ -203,7 +203,7 @@ function edgeTunnelRemark(item: ScanResult): string {
   const location = [item.country, item.dataCenter].filter(Boolean).join("-") || item.dataCenter || item.country;
   const city = item.city || item.region;
   const speed = item.speedTested
-    ? (item.speedError ? "测速失败" : `${formatSpeed(item.downloadSpeed)}MB/s${item.speedPartial ? "采样" : ""}`)
+    ? (item.speedError ? "测速失败" : `${formatSpeed(item.downloadSpeed)}MB/s`)
     : "未测速";
   const isp = item.ispType ? `${item.ipCountryCode || "IP"}-${item.ispType}` : "";
   return [protocol, location, city, isp, speed, `${item.latencyMs}ms`].filter(Boolean).join("|");
@@ -282,7 +282,11 @@ function renderSummary(summary: ScanSummary) {
       speed.textContent = "测速失败";
       speed.title = item.speedError;
     } else {
-      speed.textContent = `${formatSpeed(item.downloadSpeed)} MB/s${item.speedPartial ? " · 采样" : ""}${item.qualified ? " · 达标" : ""}`;
+      const value = document.createElement("span");
+      value.className = `speed-value${item.speedPartial ? " speed-partial" : ""}${item.qualified ? " speed-qualified" : ""}`;
+      value.textContent = `${formatSpeed(item.downloadSpeed)} MB/s`;
+      value.title = [item.speedPartial ? "部分采样" : "完整采样", item.qualified ? "达到速度阈值" : "未达到速度阈值"].join(" · ");
+      speed.appendChild(value);
     }
   }
   updateResultActions();

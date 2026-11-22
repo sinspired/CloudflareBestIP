@@ -55,7 +55,7 @@
               <div class="field-group"><label for="speedTestThreads">测速并发</label><input id="speedTestThreads" name="speedTestThreads" type="number" min="0" /></div>
               <div class="field-group"><label for="speedLimit">最低速度 <small>MB/s</small></label><input id="speedLimit" name="speedLimit" type="number" min="0" step="any" /></div>
               <div class="field-group"><label for="requestNum">优选数量</label><input id="requestNum" name="requestNum" type="number" min="1" /></div>
-              <div class="field-group"><label for="maxCandidates">候选 IP 总数上限</label><input id="maxCandidates" name="maxCandidates" type="number" min="0" step="1" placeholder="0 = 不限制" /><p class="field-hint">0 表示不截断普通地址列表；官方 CIDR 是地址空间，设为 0 时按每网段抽样数生成。大批量候选受设备内存、CPU、网络和时间限制。</p></div>
+              <div class="field-group"><label for="maxCandidates">候选 IP 总数上限</label><input id="maxCandidates" name="maxCandidates" type="number" min="0" step="1" placeholder="0 = 不限制" /><p class="field-hint">0 表示不限制；CIDR 按抽样数生成。</p></div>
               <div class="field-group"><label for="tcpAttempts">TCP 采样次数</label><input id="tcpAttempts" name="tcpAttempts" type="number" min="1" max="10" /></div>
               <div class="field-group"><label for="speedTestRounds">下载测速轮数</label><input id="speedTestRounds" name="speedTestRounds" type="number" min="1" max="5" /></div>
             </div>
@@ -86,13 +86,14 @@
           </form>
         </section>
 
-        <section class="panel activity-panel" id="activityPanel">
+        <div class="activity-workspace">
           <section class="metrics" aria-label="测速统计">
             <article class="metric-card"><span>检测地址</span><strong id="metricTotal">—</strong><small>候选 IP</small></article>
             <article class="metric-card"><span>有效节点</span><strong id="metricAlive">—</strong><small>通过连接检测</small></article>
             <article class="metric-card"><span>优选结果</span><strong id="metricQualified">—</strong><small>达到速度阈值</small></article>
             <article class="metric-card"><span>本次耗时</span><strong id="metricTime">—</strong><small id="metricOutput">等待运行</small></article>
           </section>
+          <section class="panel activity-panel" id="activityPanel">
           <div class="panel-heading activity-panel-heading"><div><span class="section-kicker">SCAN OUTPUT</span><h2>检测结果</h2></div><span class="run-state" id="runState">待命</span></div>
           <div class="activity-columns">
             <section class="result-section" id="resultSection">
@@ -120,7 +121,8 @@
               <div class="log-box" id="logBox"><div class="log-empty">运行信息将在这里显示</div></div>
             </section>
           </div>
-        </section>
+          </section>
+        </div>
       </div>
     </main>
 
