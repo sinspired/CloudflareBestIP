@@ -252,7 +252,7 @@ td:first-child { color: #37443a; }
 }
 .result-section table {
   width: 100%;
-  min-width: 0;
+  min-width: 680px;
   table-layout: fixed;
 }
 .result-section th,
@@ -260,11 +260,14 @@ td:first-child { color: #37443a; }
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.result-section th:nth-child(1) { width: 24%; }
-.result-section th:nth-child(2) { width: 34%; }
-.result-section th:nth-child(3) { width: 11%; }
-.result-section th:nth-child(4) { width: 11%; }
-.result-section th:nth-child(5) { width: 20%; }
+/* Six columns must have an explicit layout; otherwise the speed column is
+   squeezed to zero by table-layout: fixed. */
+.result-section th:nth-child(1) { width: 19%; }
+.result-section th:nth-child(2) { width: 23%; }
+.result-section th:nth-child(3) { width: 12%; }
+.result-section th:nth-child(4) { width: 10%; }
+.result-section th:nth-child(5) { width: 10%; }
+.result-section th:nth-child(6) { width: 26%; }
 .result-section td:nth-child(1) {
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   font-size: 9px;
@@ -306,8 +309,8 @@ td:first-child { color: #37443a; }
     max-height: 52vh;
   }
   .result-section table {
-    width: 100%;
-    min-width: 0;
+    width: 680px;
+    min-width: 680px;
     table-layout: fixed;
     font-size: 9px;
   }
@@ -315,12 +318,14 @@ td:first-child { color: #37443a; }
   .result-section td {
     padding: 8px 5px;
   }
-  .result-section th:nth-child(1) { width: 39%; }
-  .result-section th:nth-child(2) { width: 31%; }
-  .result-section th:nth-child(3),
-  .result-section td:nth-child(3) { display: none; }
-  .result-section th:nth-child(4) { width: 14%; }
-  .result-section th:nth-child(5) { width: 16%; }
+  /* Keep all six columns on mobile. The table wrapper scrolls horizontally,
+     so download speed remains reachable instead of being hidden. */
+  .result-section th:nth-child(1) { width: 19%; }
+  .result-section th:nth-child(2) { width: 23%; }
+  .result-section th:nth-child(3) { width: 12%; }
+  .result-section th:nth-child(4) { width: 10%; }
+  .result-section th:nth-child(5) { width: 10%; }
+  .result-section th:nth-child(6) { width: 26%; }
   .result-section th:nth-child(4),
   .result-section td:nth-child(4) { text-align: center; }
   .result-section th:nth-child(5),

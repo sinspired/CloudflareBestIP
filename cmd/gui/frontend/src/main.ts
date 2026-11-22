@@ -206,7 +206,7 @@ function edgeTunnelRemark(item: ScanResult): string {
     ? (item.speedError ? "测速失败" : `${formatSpeed(item.downloadSpeed)}MB/s${item.speedPartial ? "采样" : ""}`)
     : "未测速";
   const isp = item.ispType ? `${item.ipCountryCode || "IP"}-${item.ispType}` : "";
-  return [protocol, location, city, isp, speed, `${item.latencyMs}ms`].filter(Boolean).join(" | ");
+  return [protocol, location, city, isp, speed, `${item.latencyMs}ms`].filter(Boolean).join("|");
 }
 
 function edgeTunnelText(items: ScanResult[]): string {

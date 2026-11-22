@@ -312,11 +312,9 @@ var (
 		}, MaxAge: time.Hour},
 		{Name: "ip_CFv4IPDB.txt", Label: "IPDB · Cloudflare IPv4", Description: "Cloudflare IPv4 地址候选列表。", Format: "TXT", URLs: []string{
 			"https://ipdb.api.030101.xyz/?type=cfv4&down=true",
-			"https://www.cloudflare.com/ips-v4",
 		}, MaxAge: 30 * time.Minute},
 		{Name: "ip_CFv6IPDB.txt", Label: "IPDB · Cloudflare IPv6", Description: "Cloudflare IPv6 地址候选列表；需要本机网络支持 IPv6。", Format: "TXT", URLs: []string{
 			"https://ipdb.api.030101.xyz/?type=cfv6&down=true",
-			"https://www.cloudflare.com/ips-v6",
 		}, MaxAge: 30 * time.Minute},
 		{Name: "ip_CFV4_CIDR.txt", Label: "Cloudflare 官方 IPv4 网段", Description: "Cloudflare 官方公布的 IPv4 CIDR，范围较大，不是测速优选结果。", Format: "CIDR", URLs: []string{"https://www.cloudflare.com/ips-v4"}, MaxAge: 7 * 24 * time.Hour},
 		{Name: "ip_CFV6_CIDR.txt", Label: "Cloudflare 官方 IPv6 网段", Description: "Cloudflare 官方公布的 IPv6 CIDR，范围较大，不是测速优选结果。", Format: "CIDR", URLs: []string{"https://www.cloudflare.com/ips-v6"}, MaxAge: 7 * 24 * time.Hour},
@@ -640,6 +638,11 @@ func loadAllIPLibraries() ([]probeJob, error) {
 			} else {
 				current, err = loadProbeJobs(dataPath(name), config.EnableTLS)
 			}
+		} else if isOfficialCloudflareCIDRLibrary(lib.Name) {
+			// "all" includes better IP sources; keep official address-space
+			// expansion deliberately small so it cannot dominate the candidate pool.
+			perPrefix := min(config.CIDRSamples, 4)
+			current, err = loadOfficialCloudflareCIDRJobs(path, perPrefix)
 		} else {
 			current, err = loadProbeJobs(path, effectiveTLS(lib.Name, config.EnableTLS))
 		}
@@ -745,13 +748,36 @@ func makeProbeJobs(targets []IPPort, tls bool) []probeJob {
 	return jobs
 }
 
+func isOfficialCloudflareCIDRLibrary(name string) bool {
+	base := strings.ToLower(filepath.Base(name))
+	return base == "ip_cfv4_cidr.txt" || base == "ip_cfv6_cidr.txt"
+}
+
+func loadOfficialCloudflareCIDRJobs(fileName string, perPrefixLimit int) ([]probeJob, error) {
+	file, err := os.Open(fileName)
+	if err != nil {
+		return nil, fmt.Errorf("打开 Cloudflare 官方 CIDR 文件失败: %w", err)
+	}
+	defer file.Close()
+	targets, err := parseOfficialCloudflareCIDR(file, config.DefaultPort, 0, perPrefixLimit)
+	if err != nil {
+		return nil, fmt.Errorf("解析 Cloudflare 官方 CIDR 失败: %w", err)
+	}
+	return makeProbeJobs(targets, config.EnableTLS), nil
+}
+
 func loadProbeJobs(fileName string, tls bool) ([]probeJob, error) {
 	file, err := os.Open(fileName)
 	if err != nil {
 		return nil, fmt.Errorf("打开 IP 文件失败: %w", err)
 	}
 	defer file.Close()
-	targets, err := parseIPTargetsLimited(file, config.DefaultPort, config.MaxCandidates)
+	var targets []IPPort
+	if isOfficialCloudflareCIDRLibrary(fileName) {
+		targets, err = parseOfficialCloudflareCIDR(file, config.DefaultPort, config.MaxCandidates, config.CIDRSamples)
+	} else {
+		targets, err = parseIPTargetsLimited(file, config.DefaultPort, config.MaxCandidates)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("读取 IP 文件失败: %w", err)
 	}

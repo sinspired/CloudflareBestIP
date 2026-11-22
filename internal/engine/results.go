@@ -88,6 +88,76 @@ func parseIPTargetsLimited(reader io.Reader, fallbackPort, limit int) ([]IPPort,
 	return targets, nil
 }
 
+// parseOfficialCloudflareCIDR samples the official Cloudflare IPv4/IPv6 ranges.
+// In the dedicated CIDR library mode, candidateLimit is distributed over all
+// prefixes so the selected candidate budget is actually used. In the aggregate
+// "all libraries" mode candidateLimit is zero and perPrefixLimit intentionally
+// keeps the official ranges lightweight.
+func parseOfficialCloudflareCIDR(reader io.Reader, fallbackPort, candidateLimit, perPrefixLimit int) ([]IPPort, error) {
+	scanner := bufio.NewScanner(reader)
+	scanner.Buffer(make([]byte, 64<<10), 4<<20)
+	prefixes := make([]netip.Prefix, 0, 32)
+	for scanner.Scan() {
+		line := strings.TrimSpace(strings.TrimPrefix(scanner.Text(), "\uFEFF"))
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		prefix, err := netip.ParsePrefix(line)
+		if err != nil {
+			continue
+		}
+		prefixes = append(prefixes, prefix.Masked())
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, err
+	}
+	if len(prefixes) == 0 {
+		return nil, errors.New("官方 Cloudflare CIDR 文件中没有有效网段")
+	}
+
+	result := make([]IPPort, 0)
+	seen := make(map[IPPort]struct{})
+	addPrefixSamples := func(prefix netip.Prefix, count int) {
+		for _, addr := range samplePrefixCount(prefix, count) {
+			target := IPPort{IP: addr.String(), Port: fallbackPort}
+			if _, exists := seen[target]; exists {
+				continue
+			}
+			seen[target] = struct{}{}
+			result = append(result, target)
+		}
+	}
+
+	if candidateLimit > 0 && candidateLimit < len(prefixes) {
+		// A tiny budget should still touch different network prefixes instead
+		// of spending the whole budget on the first CIDR in the file.
+		start := rand.IntN(len(prefixes))
+		for offset := 0; offset < candidateLimit; offset++ {
+			addPrefixSamples(prefixes[(start+offset)%len(prefixes)], 1)
+		}
+	} else if candidateLimit > 0 {
+		quota, remainder := candidateLimit/len(prefixes), candidateLimit%len(prefixes)
+		for index, prefix := range prefixes {
+			count := quota
+			if index < remainder {
+				count++
+			}
+			addPrefixSamples(prefix, count)
+			if len(result) >= candidateLimit {
+				break
+			}
+		}
+	} else {
+		if perPrefixLimit < 1 {
+			perPrefixLimit = 1
+		}
+		for _, prefix := range prefixes {
+			addPrefixSamples(prefix, perPrefixLimit)
+		}
+	}
+	return result, nil
+}
+
 func parseIPPort(value string, fallbackPort int) (IPPort, error) {
 	value = strings.TrimSpace(value)
 	if addrPort, err := netip.ParseAddrPort(value); err == nil {
@@ -109,16 +179,26 @@ func samplePrefix(prefix netip.Prefix) []netip.Addr {
 }
 
 func samplePrefixLimit(prefix netip.Prefix, limit int) []netip.Addr {
+	count := config.CIDRSamples
+	if limit > 0 {
+		count = min(count, limit)
+	}
+	return samplePrefixCount(prefix, count)
+}
+
+// samplePrefixCount returns up to count unique addresses from a prefix. Unlike
+// samplePrefixLimit, it does not apply the generic CIDRSamples setting. This is
+// important for a dedicated official Cloudflare CIDR source: its own candidate
+// budget must be honored instead of being silently capped at 64 per prefix.
+func samplePrefixCount(prefix netip.Prefix, count int) []netip.Addr {
+	if count <= 0 {
+		return nil
+	}
 	prefix = prefix.Masked()
 	base := prefix.Addr().Unmap()
 	hostBits := base.BitLen() - prefix.Bits()
 	if hostBits <= 0 {
 		return []netip.Addr{base}
-	}
-
-	count := config.CIDRSamples
-	if limit > 0 {
-		count = min(count, limit)
 	}
 	if hostBits <= 16 {
 		count = min(count, 1<<uint(hostBits))
@@ -147,20 +227,40 @@ func samplePrefixLimit(prefix netip.Prefix, limit int) []netip.Addr {
 
 func randomAddrInPrefix(prefix netip.Prefix) netip.Addr {
 	base := prefix.Masked().Addr().Unmap()
-	bits := prefix.Bits()
+	prefixBits := prefix.Bits()
+	var random [16]byte
+	first, second := rand.Uint64(), rand.Uint64()
+	for i := 0; i < 8; i++ {
+		random[i] = byte(first >> (56 - 8*i))
+		random[i+8] = byte(second >> (56 - 8*i))
+	}
+
 	if base.Is4() {
 		value := base.As4()
-		for bit := bits; bit < 32; bit++ {
-			if rand.Uint64()&1 != 0 {
-				value[bit/8] |= 1 << (7 - uint(bit%8))
+		for i := 0; i < len(value); i++ {
+			networkBits := prefixBits - i*8
+			switch {
+			case networkBits >= 8:
+				continue
+			case networkBits > 0:
+				value[i] |= random[i] & byte(0xff>>uint(networkBits))
+			default:
+				value[i] = random[i]
 			}
 		}
 		return netip.AddrFrom4(value)
 	}
+
 	value := base.As16()
-	for bit := bits; bit < 128; bit++ {
-		if rand.Uint64()&1 != 0 {
-			value[bit/8] |= 1 << (7 - uint(bit%8))
+	for i := 0; i < len(value); i++ {
+		networkBits := prefixBits - i*8
+		switch {
+		case networkBits >= 8:
+			continue
+		case networkBits > 0:
+			value[i] |= random[i] & byte(0xff>>uint(networkBits))
+		default:
+			value[i] = random[i]
 		}
 	}
 	return netip.AddrFrom16(value)
