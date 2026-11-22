@@ -1,16 +1,8 @@
-# .goreleaser.yaml
+# GoReleaser is intentionally responsible for the CLI only.
+# Wails desktop/mobile packages are built by the platform-specific GitHub Actions jobs.
 version: 2
+project_name: CloudflareBestIP
 dist: bin/release
-env:
-  - GO111MODULE=on
-
-before:
-  hooks:
-    - go mod tidy
-    - go generate ./...
-
-snapshot:
-  version_template: "{{ incpatch .Version }}-next"
 
 builds:
   - id: cloudflarebestip-cli
@@ -30,154 +22,80 @@ builds:
       - darwin_amd64
       - darwin_arm64
 
-# archives:
-#   - format: tar.gz
-#     name_template: >-
-#       {{ .ProjectName }}_
-#       {{- title .Os }}_
-#       {{- if eq .Arch "amd64" }}x86_64
-#       {{- else if eq .Arch "386" }}i386
-#       {{- else }}{{ .Arch }}{{ end }}
-#       {{- if .Arm }}v{{ .Arm }}{{ end }}
-#     format_overrides:
-#       - goos: windows
-#         format: zip
-#     files:
-#       - README.md
-#       - LICENSE
-#       - configs/*
-#       - data/*
-
 archives:
-  - format: binary # 设置格式为 `binary`，直接输出二进制
+  - id: cli-binaries
+    ids:
+      - cloudflarebestip-cli
+    formats:
+      - binary
     name_template: >-
       {{- if eq .Os "windows" -}}
-        {{ .Binary }}
+      {{ .Binary }}
       {{- else -}}
-        {{ .Binary }}_{{ title .Os }}_{{ if eq .Arch "amd64" }}x86_64{{ else }}{{ .Arch }}{{ end }}
+      {{ .Binary }}_{{ title .Os }}_{{ if eq .Arch "amd64" }}x86_64{{ else }}{{ .Arch }}{{ end }}
       {{- end }}
+
 checksum:
-  name_template: "checksums.txt"
+  name_template: checksums.txt
 
 changelog:
-  sort: asc # 按提交时间升序排序，最早的提交显示在最前面
+  sort: asc
   use: github
   filters:
     exclude:
-      - "^test(:|\\()" # 排除测试相关提交
-      - "merge conflict" # 排除冲突合并记录
-      - "^Merge (pull request|remote-tracking branch|branch)" # 排除合并请求
-      - "go mod tidy" # 排除依赖清理提交
-      - "^更新文件"
-      - "^测试(:|\\()"
-
-  # 根据正则表达式和标题分组提交消息
-  #
-  # 顺序值定义分组顺序
-  # 未提供正则表达式意味着所有提交都将分组到默认分组下
-  #
-  # 匹配仅对提交消息的第一行执行，前缀为提交 SHA1，通常采用 `<abbrev-commit>[:] <title-commit>` 形式
-  # 当使用 github-native 时，分组被禁用，因为它已经按自身分组
-  # 正则表达式使用 RE2 语法，如下所示：https://github.com/google/re2/wiki/Syntax
+      - '^test(:|\()'
+      - 'merge conflict'
+      - '^Merge (pull request|remote-tracking branch|branch)'
+      - 'go mod tidy'
+      - '^更新文件'
+      - '^测试(:|\()'
   groups:
-    # feat(UI): 新增用户登录界面、新增: 实现用户认证功能。
-    - title: "New Features" # “新功能”
-    # - title: "✨ New Features (新功能)"
+    - title: New Features
       regexp: '^(?i).*?(feat|功能|新增|feature|新特性)(\(.+\))??!?[-:\s].+$'
       order: 100
-
-
-    # fix: 修复UI组件加载延迟问题
-    - title: "Bug fixes" # “Bug 修复”
-    # - title: "🐛 Bug Fixes (修复问题)"
+    - title: Bug fixes
       regexp: '^(?i).*?(fix|修复|bug|错误|bugfix)(\(.+\))??!?[-:\s].+$'
       order: 200
-
-    # config: 更新环境变量配置文件。
-    - title: "Config updates" # “配置更新”
-    # - title: "⚙️ Config Updates (配置更新)"
+    - title: Config updates
       regexp: '^(?i).*?(config|配置|configuration)(\(.+\))??!?[-:\s].+$'
       order: 300
-
-    # sec: 修复 XSS 漏洞，增强安全策略。
-    - title: "Security updates" # “安全更新”
-    # - title: "🔒 Security Updates (安全更新)"
+    - title: Security updates
       regexp: '^(?i).*?(sec|安全|security)(\(.+\))??!?[-:\s].+$'
       order: 400
-
-    # refactor: 代码重构，版本更新。
-    - title: "Code Refactor" # “代码重构(既不是增加feature，也不是修复bug)”
-    # - title: "🚀 Code Refactor (代码重构)"
+    - title: Code Refactor
       regexp: '^(?i).*?(refactor|重构|major|大版本)(\(.+\))??!?[-:\s].+$'
       order: 500
-
-    # pref: 优化用户登录流程，减少加载时间。
-    - title: "Code Optimization" # “性能优化”
-    # - title: "⚡️ Code Optimization (性能优化)"
+    - title: Code Optimization
       regexp: '^(?i).*?(perf?|performance|优化|性能|opt?|optimization)(\(.+\))??!?[-:\s].+$'
       order: 600
-
-    # deps: 更新依赖库版本，提升稳定性。
-    - title: "Dependency updates" # “依赖更新”
-    # - title: "📦 Dependency Updates (依赖更新)"
+    - title: Dependency updates
       regexp: '^(?i).*?(deps|依赖|dependency)(\(.+\))??!?[-:\s].+$'
       order: 700
-
-    # docs: 更新API使用说明，添加示例代码。
-    - title: "Documentation updates" # “文档更新”
-    # - title: "📝 Documentation Updates (文档更新)"
+    - title: Documentation updates
       regexp: '^(?i).*?(docs?|文档|说明|documentation|注释)(\(.+\))??!?[-:\s].+$'
       order: 800
-
-    # i18n: 添加西班牙语翻译，完善国际化支持。
-    - title: "Translation updates" # “翻译更新”
-    # - title: "🌐 Translation Updates (翻译更新)"
+    - title: Translation updates
       regexp: '^(?i).*?(local?|i18n|翻译|localization|国际化|本地化)(\(.+\))??!?[-:\s].+$'
       order: 900
-
-    # ci(build): 添加持续集成任务，自动构建和发布。
-    - title: "Build process updates" # “构建过程更新”
-    # - title: "🛠 Build Process Updates (构建过程更新)"
+    - title: Build process updates
       regexp: '^(?i).*?(build|ci|构建|持续集成)(\(.+\))??!?[-:\s].+$'
       order: 1000
-
-    # test: 增加单元测试用例，覆盖率提升到 85%。
-    - title: "Test-related" # “测试相关”
-    # - title: "✅ Test-Related(测试相关)"
+    - title: Test-related
       regexp: '^(?i).*?(test|测试|单元测试|集成测试)(\(.+\))??!?[-:\s].+$'
       order: 1100
-
-    # style: 代码风格、格式变动（不影响代码逻辑）
-    - title: "Style changes" # “格式变动”
-    # - title: "🎨 Style Changes (样式变更)"
+    - title: Style changes
       regexp: '^(?i).*?(style|样式|format|格式)(\(.+\))??!?[-:\s].+$'
       order: 1200
-
-    # style: 回滚提交
-    - title: "Revert commit" # “回滚提交”
-    # - title: " 🔙 revert commites (回滚提交)"
+    - title: Revert commit
       regexp: '^(?i).*?(revert|回滚)(\(.+\))??!?[-:\s].+$'
       order: 1300
-
-    # chore: 更新项目文档索引，整理文件结构。
-    - title: "Other work" # “其他工作”
-    # - title: "🛠 Other Work (其他工作)"
+    - title: Other work
       order: 9999
 
 release:
-  name_template: "v{{ .Version }} {{.TagSubject}}"
-
+  name_template: 'CloudflareBestIP {{ .Tag }}'
   replace_existing_artifacts: true
-  mode: replace
-
   header: |
-
-    **Latest Update:**
-
-    > {{.TagContents}}
-
-    Released at {{ .CommitDate }}
-
-
+    CloudflareBestIP release {{ .Tag }}.
   footer: |
-    **Full Changelog**: https://github.com/sinspired/CloudflareBestIP/compare/{{ .PreviousTag }}...{{ if .IsNightly }}nightly{{ else }}{{ .Tag }}{{ end }}
+    **Full Changelog**: https://github.com/sinspired/CloudflareBestIP/compare/{{ .PreviousTag }}...{{ .Tag }}

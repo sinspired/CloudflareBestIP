@@ -55,9 +55,14 @@
               <div class="field-group"><label for="speedTestThreads">测速并发</label><input id="speedTestThreads" name="speedTestThreads" type="number" min="0" /></div>
               <div class="field-group"><label for="speedLimit">最低速度 <small>MB/s</small></label><input id="speedLimit" name="speedLimit" type="number" min="0" step="any" /></div>
               <div class="field-group"><label for="requestNum">优选数量</label><input id="requestNum" name="requestNum" type="number" min="1" /></div>
-              <div class="field-group"><label for="maxCandidates">候选 IP 总数上限</label><input id="maxCandidates" name="maxCandidates" type="number" min="1" max="1000000" /></div>
+              <div class="field-group"><label for="maxCandidates">候选 IP 总数上限</label><input id="maxCandidates" name="maxCandidates" type="number" min="0" step="1" placeholder="0 = 不限制" /><p class="field-hint">0 表示不限制；可按设备内存、网络和时间自行设置数量。</p></div>
               <div class="field-group"><label for="tcpAttempts">TCP 采样次数</label><input id="tcpAttempts" name="tcpAttempts" type="number" min="1" max="10" /></div>
               <div class="field-group"><label for="speedTestRounds">下载测速轮数</label><input id="speedTestRounds" name="speedTestRounds" type="number" min="1" max="5" /></div>
+            </div>
+
+            <div class="toggle-row">
+              <label class="toggle"><input id="enableTLS" name="enableTLS" type="checkbox" /><span></span><b>TLS 检测</b></label>
+              <label class="toggle"><input id="downloadTestAll" name="downloadTestAll" type="checkbox" /><span></span><b>测速全部有效 IP</b></label>
             </div>
 
             <details class="advanced-settings">
@@ -78,11 +83,6 @@
                 <p class="field-hint full">配置 Key 后启用对应渠道。优先使用完整分类结果，失败或额度耗尽时尝试其他渠道。IP 信息最多查询“优选数量”对应的候选 IP，避免整库消耗 API 额度；测速模式保留原有 ipapi.is 匿名回退。</p>
               </div>
             </details>
-
-            <div class="toggle-row">
-              <label class="toggle"><input id="enableTLS" name="enableTLS" type="checkbox" /><span></span><b>TLS 检测</b></label>
-              <label class="toggle"><input id="downloadTestAll" name="downloadTestAll" type="checkbox" /><span></span><b>测速全部有效 IP</b></label>
-            </div>
           </form>
         </section>
 
@@ -106,7 +106,7 @@
                   <button id="downloadCsv" type="button" disabled>下载 CSV</button>
                 </div>
               </div>
-              <div class="table-wrap"><table><thead><tr><th>IP 地址</th><th>位置</th><th>IP 类型</th><th>TCP</th><th>HTTP</th><th>速度</th></tr></thead><tbody id="resultBody"><tr><td colspan="6" class="table-empty">完成检测后显示结果</td></tr></tbody></table></div>
+              <div class="table-wrap"><table><thead id="resultHead"><tr><th aria-sort="none"><button type="button" class="sort-button" data-sort="ip">IP 地址 <span class="sort-indicator" aria-hidden="true">↕</span></button></th><th aria-sort="none"><button type="button" class="sort-button" data-sort="location">位置 <span class="sort-indicator" aria-hidden="true">↕</span></button></th><th aria-sort="none"><button type="button" class="sort-button" data-sort="ispType">IP 类型 <span class="sort-indicator" aria-hidden="true">↕</span></button></th><th aria-sort="none"><button type="button" class="sort-button" data-sort="tcpLatencyMs">TCP <span class="sort-indicator" aria-hidden="true">↕</span></button></th><th aria-sort="none"><button type="button" class="sort-button" data-sort="latencyMs">HTTP <span class="sort-indicator" aria-hidden="true">↕</span></button></th><th aria-sort="none"><button type="button" class="sort-button" data-sort="downloadSpeed">速度 <span class="sort-indicator" aria-hidden="true">↕</span></button></th></tr></thead><tbody id="resultBody"><tr><td colspan="6" class="table-empty">完成检测后显示结果</td></tr></tbody></table></div>
             </section>
             <section class="log-section collapsed" id="logSection">
               <div class="activity-heading">

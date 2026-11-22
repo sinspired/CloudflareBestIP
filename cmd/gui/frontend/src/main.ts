@@ -22,6 +22,7 @@ const stopButton = document.querySelector<HTMLButtonElement>("#stopButton")!;
 const runState = document.querySelector<HTMLElement>("#runState")!;
 const logBox = document.querySelector<HTMLElement>("#logBox")!;
 const resultBody = document.querySelector<HTMLTableSectionElement>("#resultBody")!;
+const resultHead = document.querySelector<HTMLTableSectionElement>("#resultHead")!;
 const workspaceGrid = document.querySelector<HTMLElement>("#workspaceGrid")!;
 const resultSection = document.querySelector<HTMLElement>("#resultSection")!;
 const logSection = document.querySelector<HTMLElement>("#logSection")!;
@@ -37,6 +38,13 @@ let formEdited = false;
 let lastSummary: ScanSummary | null = null;
 const logHistory: string[] = [];
 const maxLogHistory = 10000;
+type ResultSortKey = "ip" | "location" | "ispType" | "tcpLatencyMs" | "latencyMs" | "downloadSpeed";
+type ResultSortState = { key: ResultSortKey; direction: 1 | -1 } | null;
+let resultSort: ResultSortState = null;
+const resultSortDefaults: Record<ResultSortKey, 1 | -1> = {
+  ip: 1, location: 1, ispType: 1, tcpLatencyMs: 1, latencyMs: 1, downloadSpeed: -1,
+};
+const naturalCollator = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" });
 
 const fallbackOptions: ScanOptions = {
   inputFile: "all", directIP: "", port: 443, maxThreads: 200,
@@ -136,6 +144,49 @@ function filteredResults(): ScanResult[] {
     : lastSummary.results;
 }
 
+function sortResultValue(item: ScanResult, key: ResultSortKey): string | number | null {
+  switch (key) {
+    case "ip": return item.ip;
+    case "location": return [item.country, item.dataCenter, item.city].filter(Boolean).join(" / ");
+    case "ispType": return item.ispType || "";
+    case "tcpLatencyMs": return item.tcpLatencyMs;
+    case "latencyMs": return item.latencyMs;
+    case "downloadSpeed": return !item.speedTested || Boolean(item.speedError) ? null : item.downloadSpeed;
+  }
+}
+
+function sortedResults(items: ScanResult[]): ScanResult[] {
+  if (!resultSort) return items;
+  const { key, direction } = resultSort;
+  return items.map((item, index) => ({ item, index, value: sortResultValue(item, key) }))
+    .sort((a, b) => {
+      // Missing speed values stay at the bottom in both sort directions.
+      if (a.value === null && b.value !== null) return 1;
+      if (a.value !== null && b.value === null) return -1;
+      if (a.value === null && b.value === null) return a.index - b.index;
+      let compared = 0;
+      if (typeof a.value === "number" && typeof b.value === "number") {
+        compared = a.value - b.value;
+      } else {
+        compared = naturalCollator.compare(String(a.value ?? ""), String(b.value ?? ""));
+      }
+      return compared === 0 ? a.index - b.index : compared * direction;
+    })
+    .map(entry => entry.item);
+}
+
+function updateSortHeaders() {
+  resultHead.querySelectorAll<HTMLButtonElement>("button[data-sort]").forEach(button => {
+    const key = button.dataset.sort as ResultSortKey;
+    const th = button.closest("th");
+    const active = resultSort?.key === key;
+    if (th) th.setAttribute("aria-sort", active ? (resultSort!.direction === 1 ? "ascending" : "descending") : "none");
+    const indicator = button.querySelector<HTMLElement>(".sort-indicator");
+    if (indicator) indicator.textContent = active ? (resultSort!.direction === 1 ? "▲" : "▼") : "↕";
+    button.classList.toggle("active", active);
+  });
+}
+
 function formatSpeed(speed: number): string {
   if (speed < 0.01) return speed.toFixed(6);
   if (speed < 1) return speed.toFixed(4);
@@ -197,7 +248,7 @@ function renderSummary(summary: ScanSummary) {
   byId<HTMLElement>("metricTime").textContent = `${summary.elapsedSeconds.toFixed(1)}s`;
   byId<HTMLElement>("metricOutput").textContent = summary.outputFile || "请使用下方下载按钮导出结果";
   resultBody.replaceChildren();
-  const items = filteredResults();
+  const items = sortedResults(filteredResults());
   byId<HTMLElement>("resultCount").textContent = resultFilter.value === "qualified"
     ? `${items.length} 条达标 / ${summary.results.length} 条有效`
     : `${items.length} 条有效节点`;
@@ -258,7 +309,7 @@ async function copyText(text: string): Promise<boolean> {
 
 
 async function copyResults() {
-  const items = filteredResults();
+  const items = sortedResults(filteredResults());
   if (!items.length) return;
   const copied = await copyText(edgeTunnelText(items));
   const button = byId<HTMLButtonElement>("copyResults");
@@ -269,7 +320,7 @@ async function copyResults() {
 }
 
 async function downloadResults(kind: "txt" | "csv") {
-  const items = filteredResults();
+  const items = sortedResults(filteredResults());
   if (!items.length) return;
   const suffix = resultFilter.value === "qualified" ? "qualified" : "all";
   const filename = kind === "txt"
@@ -370,8 +421,8 @@ async function startScan() {
     addLog("请填写 IP 文件路径，或输入需要直接检测的 IP。");
     return;
   }
-  if (options.port < 1 || options.port > 65535 || options.maxThreads < 1 || options.requestNum < 1 || options.speedTestThreads < 0 || options.maxCandidates < 1 || options.tcpAttempts < 1 || options.tcpAttempts > 10 || options.speedTestRounds < 1 || options.speedTestRounds > 5) {
-    addLog("端口、并发、候选上限、TCP 采样次数或下载测速轮数参数无效。");
+  if (options.port < 1 || options.port > 65535 || options.maxThreads < 1 || options.requestNum < 1 || options.speedTestThreads < 0 || !Number.isSafeInteger(options.maxCandidates) || options.maxCandidates < 0 || options.tcpAttempts < 1 || options.tcpAttempts > 10 || options.speedTestRounds < 1 || options.speedTestRounds > 5) {
+    addLog("端口、并发、候选上限（0 表示不限制）、TCP 采样次数或下载测速轮数参数无效。");
     return;
   }
   lastSummary = null;
@@ -486,6 +537,17 @@ byId<HTMLButtonElement>("clearLog").addEventListener("click", () => {
 resultFilter.addEventListener("change", () => {
   if (lastSummary) renderSummary(lastSummary);
 });
+resultHead.addEventListener("click", event => {
+  const button = (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-sort]");
+  if (!button) return;
+  const key = button.dataset.sort as ResultSortKey;
+  const direction: 1 | -1 = resultSort?.key === key
+    ? (resultSort.direction === 1 ? -1 : 1)
+    : resultSortDefaults[key];
+  resultSort = { key, direction };
+  updateSortHeaders();
+  if (lastSummary) renderSummary(lastSummary);
+});
 byId<HTMLButtonElement>("copyResults").addEventListener("click", () => { void copyResults(); });
 byId<HTMLButtonElement>("downloadTxt").addEventListener("click", () => { void downloadResults("txt"); });
 byId<HTMLButtonElement>("downloadCsv").addEventListener("click", () => { void downloadResults("csv"); });
@@ -543,6 +605,7 @@ window.addEventListener("error", event => addLog(`前端异常：${event.message
 window.addEventListener("unhandledrejection", event => addLog(`异步异常：${String(event.reason)}`));
 
 updateResultActions();
+updateSortHeaders();
 applyDefaults(fallbackOptions);
 void loadDefaults();
 void loadLibraries();

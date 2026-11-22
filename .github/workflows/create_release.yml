@@ -1,48 +1,459 @@
-# .github/workflows/release.yml
-name: build and release
+name: Build and Release
 
 on:
-  pull_request:
   push:
-    # run only against tags
     tags:
-      - "*"
-  release:
-    types: [created]
+      - 'v*'
 
 permissions:
   contents: write
-  # packages: write
-  # issues: write
-  # id-token: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  goreleaser:
+  cli:
+    name: CLI (GoReleaser)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: stable
-      
-      - name: Debug Environment Variables
-        run: echo "USE_EMOJI=$USE_EMOJI_TITLE"
-      
-      # More assembly might be required: Docker logins, GPG, etc.
-      # It all depends on your needs.
-      - name: Run GoReleaser
+          go-version-file: go.mod
+          cache: true
+
+      - name: Validate GoReleaser config
         uses: goreleaser/goreleaser-action@v6
         with:
-          # either 'goreleaser' (default) or 'goreleaser-pro'
           distribution: goreleaser
-          # 'latest', 'nightly', or a semver
-          version: "~> v2"
+          version: '~> v2'
+          args: check
+
+      - name: Build and publish CLI
+        uses: goreleaser/goreleaser-action@v6
+        with:
+          distribution: goreleaser
+          version: '~> v2'
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Your GoReleaser Pro key, if you are using the 'goreleaser-pro' distribution
-          # GORELEASER_KEY: ${{ secrets.GORELEASER_KEY }}
+
+  windows:
+    name: Windows desktop (${{ matrix.arch }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Set up Node.js and pnpm
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: cmd/gui/frontend/pnpm-lock.yaml
+
+      - name: Install NSIS
+        shell: pwsh
+        run: |
+          choco install nsis --yes --no-progress
+          $nsis = "${env:ProgramFiles(x86)}\NSIS"
+          if (Test-Path "$nsis\makensis.exe") {
+            Add-Content -Path $env:GITHUB_PATH -Value $nsis
+          } else {
+            throw "makensis.exe was not found under $nsis"
+          }
+
+      - name: Install Wails CLI
+        shell: pwsh
+        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+
+      - name: Install frontend dependencies
+        working-directory: cmd/gui/frontend
+        run: pnpm install --frozen-lockfile
+
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          wails3 task windows:package "GUI_VERSION=$env:GITHUB_REF_NAME" "ARCH=${{ matrix.arch }}"
+          New-Item -ItemType Directory -Force release-assets | Out-Null
+          $installers = Get-ChildItem bin -Filter '*-installer.exe'
+          if (-not $installers) { throw 'Windows installer was not generated in bin/.' }
+          $installers | Copy-Item -Destination release-assets
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows-${{ matrix.arch }}
+          path: release-assets/*
+          if-no-files-found: error
+          retention-days: 7
+
+  macos:
+    name: macOS desktop (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-latest
+            arch: arm64
+          - runner: macos-26-intel
+            arch: amd64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Set up Node.js and pnpm
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: cmd/gui/frontend/pnpm-lock.yaml
+
+      - name: Install Wails CLI
+        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+
+      - name: Install frontend dependencies
+        working-directory: cmd/gui/frontend
+        run: pnpm install --frozen-lockfile
+
+      - name: Build macOS application bundle
+        run: |
+          wails3 task darwin:package "GUI_VERSION=${GITHUB_REF_NAME}" "ARCH=${{ matrix.arch }}"
+          mkdir -p release-assets
+          test -d bin/cloudflarebestip.app
+          ditto -c -k --sequesterRsrc --keepParent bin/cloudflarebestip.app "release-assets/CloudflareBestIP-macos-${{ matrix.arch }}.app.zip"
+
+      - name: Upload macOS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-macos-${{ matrix.arch }}
+          path: release-assets/*
+          if-no-files-found: error
+          retention-days: 7
+
+  linux:
+    name: Linux desktop (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Wails Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev libayatana-appindicator3-dev
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Set up Node.js and pnpm
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: cmd/gui/frontend/pnpm-lock.yaml
+
+      - name: Install Wails CLI
+        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+
+      - name: Install frontend dependencies
+        working-directory: cmd/gui/frontend
+        run: pnpm install --frozen-lockfile
+
+      - name: Build Linux application and DEB
+        run: |
+          wails3 task linux:build "GUI_VERSION=${GITHUB_REF_NAME}" "ARCH=${{ matrix.arch }}"
+          wails3 task linux:create:deb "GUI_VERSION=${GITHUB_REF_NAME}" "ARCH=${{ matrix.arch }}"
+          mkdir -p release-assets
+          tar -czf "release-assets/CloudflareBestIP-linux-${{ matrix.arch }}.tar.gz" -C bin cloudflarebestip
+          cp bin/*.deb release-assets/
+          cat > release-assets/README-linux.txt <<'TXT'
+          CloudflareBestIP Linux GUI runtime requirements:
+          GTK 4 and WebKitGTK 6.0 runtime libraries must be installed.
+          The DEB package declares these runtime dependencies for Debian/Ubuntu.
+          TXT
+
+      - name: Upload Linux artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-linux-${{ matrix.arch }}
+          path: release-assets/*
+          if-no-files-found: error
+          retention-days: 7
+
+  android:
+    name: Android APK and AAB
+    runs-on: ubuntu-24.04
+    env:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK and NDK packages
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0' 'ndk;26.3.11579264'
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/26.3.11579264" >> "$GITHUB_ENV"
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Set up Node.js and pnpm
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: cmd/gui/frontend/pnpm-lock.yaml
+
+      - name: Install Wails CLI
+        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+
+      - name: Install frontend dependencies
+        working-directory: cmd/gui/frontend
+        run: pnpm install --frozen-lockfile
+
+      - name: Configure optional Android release signing
+        shell: bash
+        run: |
+          configured=0
+          for value in "$ANDROID_KEYSTORE_BASE64" "$ANDROID_KEYSTORE_PASSWORD" "$ANDROID_KEY_ALIAS" "$ANDROID_KEY_PASSWORD"; do
+            if [ -n "$value" ]; then configured=$((configured + 1)); fi
+          done
+          if [ "$configured" -ne 0 ] && [ "$configured" -ne 4 ]; then
+            echo 'Android signing is partially configured. Set all four ANDROID_KEYSTORE_* secrets or leave all four empty.' >&2
+            exit 1
+          fi
+          if [ "$configured" -eq 4 ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
+            echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+          else
+            echo 'No Android signing secrets configured; APK/AAB will use the debug keystore and cannot be published to Google Play.'
+          fi
+
+      - name: Build universal APK and AAB
+        run: |
+          wails3 task android:package:fat "GUI_VERSION=${GITHUB_REF_NAME}"
+          wails3 task android:bundle:fat "GUI_VERSION=${GITHUB_REF_NAME}"
+          mkdir -p release-assets
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            cp bin/cloudflarebestip.apk release-assets/CloudflareBestIP-android-universal.apk
+            cp bin/cloudflarebestip.aab release-assets/CloudflareBestIP-android-universal.aab
+          else
+            cp bin/cloudflarebestip.apk release-assets/CloudflareBestIP-android-universal-debug-signed.apk
+            cp bin/cloudflarebestip.aab release-assets/CloudflareBestIP-android-universal-debug-signed.aab
+          fi
+
+      - name: Upload Android artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-android
+          path: release-assets/*
+          if-no-files-found: error
+          retention-days: 7
+
+  ios:
+    name: iOS IPA
+    runs-on: macos-latest
+    env:
+      IOS_CERTIFICATE_P12_BASE64: ${{ secrets.IOS_CERTIFICATE_P12_BASE64 }}
+      IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+      IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+      IOS_CODESIGN_IDENTITY: ${{ secrets.IOS_CODESIGN_IDENTITY }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Set up Node.js and pnpm
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: cmd/gui/frontend/pnpm-lock.yaml
+
+      - name: Install Wails CLI
+        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+
+      - name: Install frontend dependencies
+        working-directory: cmd/gui/frontend
+        run: pnpm install --frozen-lockfile
+
+      - name: Check iOS signing configuration
+        id: ios-signing
+        shell: bash
+        run: |
+          configured=0
+          for value in "$IOS_CERTIFICATE_P12_BASE64" "$IOS_CERTIFICATE_PASSWORD" "$IOS_PROVISIONING_PROFILE_BASE64" "$IOS_CODESIGN_IDENTITY"; do
+            if [ -n "$value" ]; then configured=$((configured + 1)); fi
+          done
+          if [ "$configured" -ne 0 ] && [ "$configured" -ne 4 ]; then
+            echo 'iOS signing is partially configured. Set all four IOS_* secrets or leave all four empty.' >&2
+            exit 1
+          fi
+          if [ "$configured" -eq 4 ]; then
+            echo 'available=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'available=false' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Import Apple distribution certificate and provisioning profile
+        if: steps.ios-signing.outputs.available == 'true'
+        shell: bash
+        run: |
+          KEYCHAIN_PATH="$RUNNER_TEMP/build-signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
+          echo "$IOS_CERTIFICATE_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/distribution.p12"
+          echo "$IOS_PROVISIONING_PROFILE_BASE64" | base64 --decode > "$RUNNER_TEMP/profile.mobileprovision"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security import "$RUNNER_TEMP/distribution.p12" -P "$IOS_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security list-keychain -d user -s "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security cms -D -i "$RUNNER_TEMP/profile.mobileprovision" > "$RUNNER_TEMP/profile.plist"
+          /usr/libexec/PlistBuddy -x -c 'Print :Entitlements' "$RUNNER_TEMP/profile.plist" > "$RUNNER_TEMP/distribution.entitlements.plist"
+          /usr/libexec/PlistBuddy -c 'Set :get-task-allow false' "$RUNNER_TEMP/distribution.entitlements.plist"
+
+      - name: Build signed device IPA
+        if: steps.ios-signing.outputs.available == 'true'
+        shell: bash
+        run: |
+          wails3 task ios:package:ipa \
+            IOS_PLATFORM=device \
+            "GUI_VERSION=${GITHUB_REF_NAME}" \
+            "CODESIGN_IDENTITY=${IOS_CODESIGN_IDENTITY}" \
+            "PROVISIONING_PROFILE=$RUNNER_TEMP/profile.mobileprovision" \
+            "ENTITLEMENTS_FILE=$RUNNER_TEMP/distribution.entitlements.plist"
+          mkdir -p release-assets
+          cp bin/cloudflarebestip.ipa release-assets/CloudflareBestIP-ios-device.ipa
+
+      - name: Build device-target unsigned IPA (signing secrets unavailable)
+        if: steps.ios-signing.outputs.available != 'true'
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/empty-entitlements.plist" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict/></plist>
+          PLIST
+          wails3 task ios:package IOS_PLATFORM=device CODESIGN_IDENTITY=- \
+            "GUI_VERSION=${GITHUB_REF_NAME}" \
+            "ENTITLEMENTS_FILE=$RUNNER_TEMP/empty-entitlements.plist"
+          mkdir -p release-assets/Payload
+          cp -R bin/cloudflarebestip.app release-assets/Payload/
+          (cd release-assets && zip -qry CloudflareBestIP-ios-device-unsigned.ipa Payload)
+          rm -rf release-assets/Payload
+          cat > release-assets/IOS-SIGNING-REQUIRED.txt <<'TXT'
+          This is a device-target IPA archive with ad-hoc signing only.
+          It is not installable on a physical iPhone/iPad until it is re-signed
+          with an Apple Distribution/Development certificate and matching
+          provisioning profile. Configure the IOS_* GitHub Actions secrets
+          to produce CloudflareBestIP-ios-device.ipa as a signed release IPA.
+          TXT
+
+      - name: Upload iOS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-ios
+          path: release-assets/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-platform-assets:
+    name: Attach desktop and mobile packages to the release
+    runs-on: ubuntu-latest
+    needs: [cli, windows, macos, linux, android, ios]
+    steps:
+      - name: Download platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Upload packages to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          shopt -s nullglob
+          files=(release-assets/*)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo 'No platform artifacts were downloaded.' >&2
+            exit 1
+          fi
+          gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber

@@ -527,8 +527,8 @@ func validateFlags() error {
 	if config.CIDRSamples < 1 || config.CIDRSamples > 100000 {
 		return errors.New("-cidr-samples 必须在 1-100000 之间")
 	}
-	if config.MaxCandidates < 1 || config.MaxCandidates > 1000000 {
-		return errors.New("-max-candidates 必须在 1-1000000 之间")
+	if config.MaxCandidates < 0 {
+		return errors.New("-max-candidates 不能小于 0；0 表示不限制候选数量")
 	}
 	if config.TCPAttempts < 1 || config.TCPAttempts > 10 {
 		return errors.New("-tcp-attempts 必须在 1-10 之间")

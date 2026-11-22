@@ -486,3 +486,11 @@ td:first-child { color: #37443a; }
 
 /* The result panel now contains only its heading and result/log columns. */
 .activity-panel { grid-template-rows: auto auto minmax(0, 1fr); }
+
+
+/* Clickable result table headings */
+.sort-button{display:inline-flex;align-items:center;gap:5px;padding:0;border:0;background:transparent;color:inherit;font:inherit;font-size:inherit;font-weight:inherit;white-space:nowrap;cursor:pointer}
+.sort-button:hover,.sort-button.active{color:#39b7e8}
+.sort-button:focus-visible{outline:2px solid #39b7e8;outline-offset:3px;border-radius:3px}
+.sort-indicator{min-width:8px;color:#52718f;font-size:8px}
+.sort-button.active .sort-indicator{color:#39b7e8}

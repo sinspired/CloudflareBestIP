@@ -34,7 +34,7 @@ func main() {
 	flag.StringVar(&opts.Domain, "domain", opts.Domain, "数据上传地址")
 	flag.StringVar(&opts.Token, "token", opts.Token, "数据上传 Token")
 	flag.IntVar(&opts.RequestNum, "num", opts.RequestNum, "优选测速结果数量")
-	flag.IntVar(&opts.MaxCandidates, "max-candidates", opts.MaxCandidates, "候选 IP 总数上限（1-1000000）")
+	flag.IntVar(&opts.MaxCandidates, "max-candidates", opts.MaxCandidates, "候选 IP 总数上限（0 表示不限制）")
 	flag.BoolVar(&opts.DownloadTestAll, "dlall", opts.DownloadTestAll, "对所有延迟合格 IP 测速")
 	flag.StringVar(&opts.IPInfoAPIKey, "api", opts.IPInfoAPIKey, "ipapi.is API Key，支持逗号分隔多个 Key")
 	flag.StringVar(&opts.IPInfoAPIKeyProxyCheck, "proxycheck-key", opts.IPInfoAPIKeyProxyCheck, "proxycheck.io API Key")

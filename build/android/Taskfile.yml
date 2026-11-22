@@ -222,7 +222,7 @@ tasks:
         cmd: |
           cd build/android
           chmod +x ./gradlew
-          ./gradlew assembleRelease
+          ./gradlew assembleRelease -PversionCode={{.ANDROID_VERSION_CODE}} -PversionName={{.GUI_VERSION_NAME}} -PappId={{.APP_ID}} -PminSdk={{.MIN_SDK}} -PtargetSdk={{.TARGET_SDK}}
           mkdir -p "../../{{.BIN_DIR}}"
           cp app/build/outputs/apk/release/app-release.apk "../../{{.BIN_DIR}}/{{.APP_NAME}}.apk"
           echo "Release APK created: {{.BIN_DIR}}/{{.APP_NAME}}.apk"
@@ -271,7 +271,7 @@ tasks:
           fi
           cd build/android
           chmod +x ./gradlew
-          ./gradlew bundleRelease
+          ./gradlew bundleRelease -PversionCode={{.ANDROID_VERSION_CODE}} -PversionName={{.GUI_VERSION_NAME}} -PappId={{.APP_ID}} -PminSdk={{.MIN_SDK}} -PtargetSdk={{.TARGET_SDK}}
           mkdir -p "../../{{.BIN_DIR}}"
           cp app/build/outputs/bundle/release/app-release.aab "../../{{.BIN_DIR}}/{{.APP_NAME}}.aab"
           echo "Release AAB created: {{.BIN_DIR}}/{{.APP_NAME}}.aab"

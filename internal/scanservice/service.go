@@ -232,9 +232,6 @@ func (s *ScanService) Start(options ScanOptions) error {
 	if options.CIDRSamples == 0 {
 		options.CIDRSamples = defaults.CIDRSamples
 	}
-	if options.MaxCandidates == 0 {
-		options.MaxCandidates = defaults.MaxCandidates
-	}
 	if options.SpeedTestURL == "" {
 		options.SpeedTestURL = defaults.SpeedTestURL
 	}
