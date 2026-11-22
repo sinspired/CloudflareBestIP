@@ -23,6 +23,8 @@ import (
 )
 
 type Options struct {
+	// DataDir is the writable application data directory. Empty keeps the CLI/desktop working-directory behavior.
+	DataDir           string
 	DirectIP          string
 	File              string
 	OutputFile        string
@@ -48,6 +50,21 @@ type Options struct {
 	CheckGPT          bool
 	Interactive       bool
 	SkipNetworkCheck  bool
+}
+
+func dataPath(name string) string {
+	if config.DataDir == "" || name == "" || filepath.IsAbs(name) {
+		return name
+	}
+	return filepath.Join(config.DataDir, name)
+}
+
+// tempRootDir keeps temporary downloads inside the app sandbox on mobile.
+func tempRootDir() string {
+	if config.DataDir != "" {
+		return filepath.Join(config.DataDir, "tmp")
+	}
+	return os.TempDir()
 }
 
 func DefaultOptions() Options {
@@ -115,6 +132,16 @@ func Run(ctx context.Context, opts Options, writer io.Writer, onProgress func(Pr
 		ctx = context.Background()
 	}
 	config = opts
+	if config.DataDir != "" {
+		absDataDir, err := filepath.Abs(config.DataDir)
+		if err != nil {
+			return Summary{}, fmt.Errorf("解析应用数据目录失败: %w", err)
+		}
+		config.DataDir = absDataDir
+		if err := os.MkdirAll(config.DataDir, 0o700); err != nil {
+			return Summary{}, fmt.Errorf("创建应用数据目录失败: %w", err)
+		}
+	}
 	if config.File == "" {
 		config.File = "txt.zip"
 	}
@@ -145,7 +172,7 @@ func Run(ctx context.Context, opts Options, writer io.Writer, onProgress func(Pr
 	if outputCreated {
 		outputFile = config.OutputFile
 	} else if unqualifiedOutputCreated {
-		outputFile = "result_Unqualified.csv"
+		outputFile = dataPath("result_Unqualified.csv")
 	}
 	summary := Summary{Stopped: stopped, Total: totalCandidates, Alive: countAlive, Qualified: len(completedQualified), OutputFile: outputFile, ElapsedSeconds: time.Since(startTime).Seconds()}
 	measured := make(map[string]speedTestResult, len(completedSpeedResults))
@@ -366,7 +393,7 @@ func run() error {
 	baseLens = len(fmt.Sprintf("-IP %-15s 端口 %-5d 位置:%2s %3s 延迟 %3d ms [ %-3d ms ]\n", "255.255.255.255", 65001, "US", "SJX", 999, 999))
 	var jobs []probeJob
 	if direct := strings.TrimSpace(config.DirectIP); direct != "" {
-		config.OutputFile = "result_TestIP.csv"
+		config.OutputFile = dataPath("result_TestIP.csv")
 		targets, err := parseIPTargets(strings.NewReader(strings.ReplaceAll(direct, ",", "\n")), config.DefaultPort)
 		if err != nil {
 			return fmt.Errorf("解析直接检测 IP 失败: %w", err)
@@ -374,9 +401,10 @@ func run() error {
 		jobs = makeProbeJobs(targets, config.EnableTLS)
 	} else {
 		resetOutFileName(config.File)
+		config.OutputFile = dataPath(config.OutputFile)
 		if strings.EqualFold(filepath.Ext(config.File), ".zip") {
 			zipName := strings.TrimSuffix(filepath.Base(config.File), filepath.Ext(config.File))
-			unzipName := "ip_" + cases.Title(language.English).String(zipName) + "_unZiped.txt"
+			unzipName := dataPath("ip_" + cases.Title(language.English).String(zipName) + "_unZiped.txt")
 			fileInfos, err := task.UnZip2txtFile(config.File, unzipName)
 			if err != nil {
 				return fmt.Errorf("解压文件失败: %w", err)
@@ -472,7 +500,7 @@ func resolveInputFile() error {
 		if ext != ".zip" {
 			ext = ".txt"
 		}
-		dir := filepath.Join(os.TempDir(), "CloudflareBestIP", "ip-lists")
+		dir := filepath.Join(tempRootDir(), "CloudflareBestIP", "ip-lists")
 		if err := os.MkdirAll(dir, 0755); err != nil {
 			return fmt.Errorf("创建自定义 IP 库缓存目录失败: %w", err)
 		}
@@ -495,13 +523,25 @@ func resolveInputFile() error {
 	// 即使恰好同名，也绝不能被当成内置库覆盖。
 	for _, lib := range ipLibs {
 		if strings.EqualFold(filepath.Clean(config.File), lib.Name) {
-			return checkIPLib(lib)
+			if err := checkIPLib(lib); err != nil {
+				return err
+			}
+			config.File = dataPath(lib.Name)
+			return nil
+		}
+	}
+	// Resolve relative user files inside the app sandbox before checking the
+	// legacy ip.txt fallback. Android/iOS must never probe the read-only CWD.
+	if !filepath.IsAbs(config.File) && config.DataDir != "" {
+		privatePath := dataPath(config.File)
+		if _, err := os.Stat(privatePath); err == nil {
+			config.File = privatePath
 		}
 	}
 	if strings.EqualFold(filepath.Base(config.File), "ip.txt") {
 		if _, err := os.Stat(config.File); os.IsNotExist(err) {
 			printf("%s 不存在，切换默认 IP 库 >>>\n", config.File)
-			config.File = "txt.zip"
+			config.File = dataPath(ipLibs[0].Name)
 			return checkIPLib(ipLibs[0])
 		}
 	}

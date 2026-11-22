@@ -4,16 +4,16 @@ plugins {
 
 android {
     namespace = 'com.wails.app'
-    compileSdk = 35
+    compileSdk = 36
 
     buildFeatures {
         buildConfig = true
     }
 
     defaultConfig {
-        applicationId = "com.sinspired.cloudflarebestip"
-        minSdk = 21
-        targetSdk = 35
+        applicationId = (project.findProperty("appId") ?: "com.sinspired.cloudflarebestip").toString()
+        minSdk = (project.findProperty("minSdk") ?: "21").toString().toInteger()
+        targetSdk = (project.findProperty("targetSdk") ?: "36").toString().toInteger()
         versionCode = (project.findProperty("versionCode") ?: "1").toString().toInteger()
         versionName = (project.findProperty("versionName") ?: "0.1.0").toString()
 

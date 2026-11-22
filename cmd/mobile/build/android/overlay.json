@@ -1,0 +1,5 @@
+{
+  "Replace": {
+    "D:\\Desktop\\CloudflareBestIP\\cmd\\mobile\\main_android.gen.go": "D:\\Desktop\\CloudflareBestIP\\cmd\\mobile\\build\\android\\gen\\main_android.gen.go"
+  }
+}

@@ -11,7 +11,9 @@ includes:
 #   task ios:package IOS_PLATFORM=device CODESIGN_IDENTITY="Apple Development: ..." \
 #        [PROVISIONING_PROFILE=path.mobileprovision]
 #                                             -> device bundle (real signing)
-#   task ios:package:ipa IOS_PLATFORM=device ... -> .ipa for distribution/install
+#   task ios:package:ipa IOS_PLATFORM=device CODESIGN_IDENTITY="Apple Development: ..." \
+#        PROVISIONING_PROFILE=path/to/profile.mobileprovision -> signed device .ipa
+# A device IPA requires a real signing identity and matching provisioning profile.
 # For automatically managed signing & provisioning, use `task ios:xcode` and
 # build from the generated Xcode project instead.
 vars:
@@ -56,7 +58,7 @@ tasks:
     cmds:
       - mkdir -p {{.BIN_DIR}}
       - echo "Building iOS app {{.APP_NAME}} ({{.IOS_PLATFORM}})..."
-      - go build -buildmode=c-archive -overlay build/ios/xcode/overlay.json {{.BUILD_FLAGS}} -o {{.OUTPUT}}.a ./cmd/mobile
+      - go build -buildmode=c-archive -overlay build/ios/xcode/overlay.json {{.BUILD_FLAGS}} -o {{.OUTPUT}}.a ./cmd/desktop
     vars:
       BUILD_FLAGS: '{{if eq .PRODUCTION "true"}}-tags production,ios -trimpath -buildvcs=false -ldflags="-w -s"{{else}}-tags ios,debug -buildvcs=false -gcflags=all="-l"{{end}}'
       DEFAULT_OUTPUT: '{{.BIN_DIR}}/{{.APP_NAME}}'
@@ -82,7 +84,14 @@ tasks:
       - task: create:app:bundle
 
   package:ipa:
-    summary: Packages a production build into an .ipa (requires IOS_PLATFORM=device and a real CODESIGN_IDENTITY)
+    summary: Packages a signed iOS device build into an .ipa
+    preconditions:
+      - sh: '[ "{{.IOS_PLATFORM}}" = "device" ]'
+        msg: "Set IOS_PLATFORM=device when building an IPA."
+      - sh: '[ "{{.CODESIGN_IDENTITY}}" != "-" ]'
+        msg: "A real Apple code-signing identity is required for a device IPA."
+      - sh: '[ -n "{{.PROVISIONING_PROFILE}}" ] && [ -f "{{.PROVISIONING_PROFILE}}" ]'
+        msg: "Set PROVISIONING_PROFILE to a valid .mobileprovision file."
     deps:
       - task: package
     cmds:
@@ -267,14 +276,16 @@ tasks:
 
   generate:ios:overlay:
     internal: true
-    summary: Generate Go build overlay and iOS shim
+    method: none
+    summary: Generate the iOS main overlay for the shared GUI package
+    dir: '{{.ROOT_DIR}}/cmd/desktop'
     sources:
-      - build/config.yml
+      - '{{.ROOT_DIR}}/build/config.yml'
     generates:
-      - build/ios/xcode/overlay.json
-      - build/ios/xcode/gen/main_ios.gen.go
+      - '{{.ROOT_DIR}}/build/ios/xcode/overlay.json'
+      - '{{.ROOT_DIR}}/build/ios/xcode/gen/main_ios.gen.go'
     cmds:
-      - wails3 ios overlay:gen -out build/ios/xcode/overlay.json -config build/config.yml
+      - wails3 ios overlay:gen -out '{{.ROOT_DIR}}/build/ios/xcode/overlay.json' -config '{{.ROOT_DIR}}/build/config.yml' 
 
   generate:ios:xcode:
     internal: true
@@ -338,6 +349,7 @@ tasks:
   xcode:
     summary: Open the generated Xcode project for this app
     cmds:
+      - task: generate:ios:overlay
       - task: generate:ios:xcode
       - open build/ios/xcode/main.xcodeproj
 

@@ -53,11 +53,8 @@ dist/
 **/node_modules/
 **/frontend/dist/
 !cmd/desktop/frontend/dist/
-!cmd/mobile/frontend/dist/
 cmd/desktop/frontend/dist/*
-cmd/mobile/frontend/dist/*
 !cmd/desktop/frontend/dist/.gitkeep
-!cmd/mobile/frontend/dist/.gitkeep
 
 # Build output
 bin/
@@ -70,3 +67,6 @@ build/android/app/src/main/jniLibs/**/*.so
 build/android/overlay.json
 build/android/gen/
 build/ios/xcode/
+build/android/build/reports/problems/problems-report.html
+build/android/build/reports/problems/problems-report.html
+build/android/build/reports/problems/problems-report.html

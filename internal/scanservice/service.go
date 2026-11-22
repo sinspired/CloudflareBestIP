@@ -2,8 +2,11 @@ package scanservice
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -135,14 +138,41 @@ func (s *ScanService) SaveResults(content, filename, format string) (string, err
 	if app == nil {
 		return "", errors.New("应用窗口尚未初始化")
 	}
-	dialog := app.Dialog.SaveFile().SetMessage("选择保存检测结果的位置").SetFilename(filename)
 	switch format {
-	case "txt":
-		dialog.AddFilter("Edgetunnel 节点文本", "*.txt")
-	case "csv":
-		dialog.AddFilter("CSV 表格文件", "*.csv")
+	case "txt", "csv":
 	default:
 		return "", errors.New("不支持的导出格式")
+	}
+
+	if application.System.IsMobile() {
+		storageDir := application.Mobile.StoragePath()
+		if storageDir == "" {
+			return "", errors.New("移动端应用存储目录不可用")
+		}
+		exportDir := filepath.Join(storageDir, "exports")
+		if err := os.MkdirAll(exportDir, 0o700); err != nil {
+			return "", fmt.Errorf("创建导出目录失败: %w", err)
+		}
+		path := filepath.Join(exportDir, filepath.Base(filename))
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			return "", fmt.Errorf("保存导出文件失败: %w", err)
+		}
+		payload, err := json.Marshal(struct {
+			Text string `json:"text"`
+		}{Text: content})
+		if err != nil {
+			return "", fmt.Errorf("生成分享内容失败: %w", err)
+		}
+		// Mobile.Share shares text content; it does not attach the private file itself.
+		application.Mobile.Share(string(payload))
+		return path, nil
+	}
+
+	dialog := app.Dialog.SaveFile().SetMessage("选择保存检测结果的位置").SetFilename(filename)
+	if format == "txt" {
+		dialog.AddFilter("Edgetunnel 节点文本", "*.txt")
+	} else {
+		dialog.AddFilter("CSV 表格文件", "*.csv")
 	}
 	dialog.AddFilter("所有文件", "*.*")
 	path, err := dialog.PromptForSingleSelection()
@@ -152,7 +182,7 @@ func (s *ScanService) SaveResults(content, filename, format string) (string, err
 	if path == "" {
 		return "", nil
 	}
-	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		return "", err
 	}
 	return path, nil
@@ -224,6 +254,9 @@ func (s *ScanService) run(ctx context.Context, options ScanOptions) {
 	}()
 
 	o := engine.DefaultOptions()
+	// StoragePath is empty on desktop and points to the app-private writable
+	// directory on Android/iOS. The engine keeps CLI/desktop relative paths intact.
+	o.DataDir = application.Mobile.StoragePath()
 	o.DirectIP = options.DirectIP
 	if options.InputFile != "" {
 		o.File = options.InputFile

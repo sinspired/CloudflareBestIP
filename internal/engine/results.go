@@ -611,7 +611,7 @@ func handleQualifiedResults(results []speedTestResult) bool {
 }
 
 func handleUnqualifiedResults(results []speedTestResult) bool {
-	const fileName = "result_Unqualified.csv"
+	fileName := dataPath("result_Unqualified.csv")
 	file, err := os.Create(fileName)
 	if err != nil {
 		printf("创建文件失败: %v\n", err)

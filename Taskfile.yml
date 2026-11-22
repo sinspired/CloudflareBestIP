@@ -1,22 +1,14 @@
 version: '3'
 
-includes:
-  common:
-    taskfile: ./build/Taskfile.yml
-    vars:
-      APP_DIR: cmd/desktop
-  windows: ./build/windows/Taskfile.yml
-  android: ./build/android/Taskfile.yml
-  darwin: ./build/darwin/Taskfile.yml
-  linux: ./build/linux/Taskfile.yml
-  ios: ./build/ios/Taskfile.yml
-
 vars:
-  APP_NAME: CloudflareBestIP
-  APP_DISPLAY_NAME: "Cloudflare Best IP"
-  BIN_DIR: bin
-  PACKAGE_MANAGER: pnpm
-  VITE_PORT: "34115"
+  APP_NAME: "cloudflarebestip"
+  BIN_DIR: "bin"
+  PACKAGE_MANAGER: '{{.PACKAGE_MANAGER | default "pnpm"}}'
+  VITE_PORT: '{{.WAILS_VITE_PORT | default 9245}}'
+  # Target OS for build/package/run. Defaults to the host OS, and is overridden
+  # by `wails3 build GOOS=...` (or the GOOS env var) for cross-compilation. The
+  # tasks below dispatch to the matching platform Taskfile via this variable.
+  GOOS: '{{.GOOS | default OS}}'
   GUI_VERSION: '{{.GUI_VERSION | default "v0.1.0"}}'
   GUI_VERSION_NAME: '{{trimPrefix "v" .GUI_VERSION}}'
   ANDROID_VERSION_CODE:
@@ -24,44 +16,57 @@ vars:
   GIT_COMMIT:
     sh: git rev-parse --short HEAD 2>NUL || echo unknown
 
+includes:
+  common:
+    taskfile: ./build/Taskfile.yml
+    vars:
+      APP_DIR: cmd/desktop
+  windows: ./build/windows/Taskfile.yml
+  darwin: ./build/darwin/Taskfile.yml
+  linux: ./build/linux/Taskfile.yml
+  ios: ./build/ios/Taskfile.yml
+  android: ./build/android/Taskfile.yml
+
 tasks:
-  bindings:
-    desc: 生成 Wails 前端绑定
-    dir: cmd/desktop
+  build:
+    summary: Builds the application
     cmds:
-      - wails3 generate bindings -clean
+      - task: "{{.GOOS}}:build"
 
-  frontend:install:
-    desc: 安装桌面端前端依赖
-    dir: cmd/desktop/frontend
-    sources:
-      - package.json
-      - pnpm-lock.yaml
-    generates:
-      - node_modules
+  package:
+    summary: Packages a production build of the application
     cmds:
-      - pnpm install
+      - task: "{{.GOOS}}:package"
 
-  frontend:build:
-    desc: 生成绑定并构建前端
-    deps:
-      - frontend:install
-      - bindings
-    dir: cmd/desktop/frontend
+  run:
+    summary: Runs the application
     cmds:
-      - pnpm run build
+      - task: "{{.GOOS}}:run"
 
-  run:desktop:
-    desc: 构建前端并运行桌面端
-    deps:
-      - frontend:build
+  dev:
+    summary: Runs the application in development mode
     cmds:
-      - go run ./cmd/desktop
+      - wails3 dev -config ./build/config.yml -port {{.VITE_PORT}}
 
-  build:desktop:
-    desc: 构建当前平台桌面程序到 bin
+  install:msix:tools:
+    summary: Installs tools required for Windows MSIX packaging
     cmds:
-      - task: '{{if eq OS "windows"}}windows:build{{else if eq OS "darwin"}}darwin:build{{else}}linux:build{{end}}'
+      - task: windows:install:msix:tools
+
+  setup:docker:
+    summary: Builds Docker image for cross-compilation (~800MB download)
+    cmds:
+      - task: common:setup:docker
+
+  build:server:
+    summary: Builds the application in server mode (no GUI, HTTP server only)
+    cmds:
+      - task: common:build:server
+
+  run:server:
+    summary: Runs the application in server mode
+    cmds:
+      - task: common:run:server
 
   build:cli:
     desc: 构建命令行版本到 bin
@@ -72,51 +77,12 @@ tasks:
         platforms: [linux, darwin]
       - go build -trimpath -buildvcs=false -ldflags="-w -s" -o {{.BIN_DIR}}/{{.APP_NAME}}-cli{{exeExt}} ./cmd/cli
 
-  build:android:
-    desc: 构建 Android Debug APK（默认 arm64）
+  build:docker:
+    summary: Builds a Docker image for server mode deployment
     cmds:
-      - task: android:build
-        vars:
-          ARCH: '{{.ARCH | default "arm64"}}'
-      - task: android:assemble:apk
+      - task: common:build:docker
 
-  package:android:
-    desc: 打包 Android release APK
+  run:docker:
+    summary: Builds and runs the Docker image
     cmds:
-      - task: android:package
-        vars:
-          ARCH: '{{.ARCH | default "arm64"}}'
-
-  bundle:android:
-    desc: 构建 Android App Bundle（AAB）
-    cmds:
-      - task: android:bundle
-        vars:
-          ARCH: '{{.ARCH | default "arm64"}}'
-
-  build:darwin:
-    desc: 构建 macOS 应用
-    cmds:
-      - task: darwin:build
-
-  build:linux:
-    desc: 构建 Linux 应用
-    cmds:
-      - task: linux:build
-
-  build:windows:
-    desc: 构建 Windows 桌面程序
-    cmds:
-      - task: windows:build
-
-  package:windows:
-    desc: 生成 Windows NSIS 安装包
-    cmds:
-      - task: windows:package
-
-  test:go:
-    desc: 构建前端后运行 Go 测试
-    deps:
-      - frontend:build
-    cmds:
-      - go test ./...
+      - task: common:run:docker

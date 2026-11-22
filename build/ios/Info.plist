@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleExecutable</key>
-    <string>CloudflareBestIP</string>
+    <string>cloudflarebestip</string>
     <key>CFBundleIdentifier</key>
     <string>com.sinspired.cloudflarebestip</string>
     <key>CFBundleName</key>

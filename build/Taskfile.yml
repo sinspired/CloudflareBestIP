@@ -30,7 +30,7 @@ tasks:
       - sh: npm version
         msg: "Looks like npm isn't installed. Npm is part of the Node installer: https://nodejs.org/en/download/"
     cmds:
-      - npm install
+      - pnpm install
 
   install:frontend:deps:bun:
     dir: '{{.APP_DIR}}/frontend'
@@ -53,11 +53,11 @@ tasks:
       - pnpm-lock.yaml
     generates:
       - node_modules
+    preconditions:
+      - sh: pnpm --version
+        msg: "pnpm not found"
     cmds:
-      - cmd: cmd /d /s /c "pnpm install"
-        platforms: [windows]
-      - cmd: pnpm install
-        platforms: [linux, darwin]
+      - pnpm install
 
   install:frontend:deps:yarn:
     dir: '{{.APP_DIR}}/frontend'
@@ -95,8 +95,6 @@ tasks:
             ref: .BUILD_FLAGS
           OBFUSCATED:
             ref: .OBFUSCATED
-          BINDINGS_CGO_ENABLED:
-            ref: .BINDINGS_CGO_ENABLED
     cmds:
       - task: frontend:run
         vars:
@@ -130,10 +128,7 @@ tasks:
   frontend:run:pnpm:
     dir: '{{.APP_DIR}}/frontend'
     cmds:
-      - cmd: cmd /d /s /c "pnpm run {{.SCRIPT}}"
-        platforms: [windows]
-      - cmd: pnpm run {{.SCRIPT}}
-        platforms: [linux, darwin]
+      - pnpm run {{.SCRIPT}}
     vars:
       SCRIPT: "{{.SCRIPT}}"
 
@@ -146,28 +141,29 @@ tasks:
 
   frontend:vendor:puppertino:
     summary: Fetches Puppertino CSS into frontend/public for consistent mobile styling
+    dir: '{{.APP_DIR}}'
     sources:
-      - "{{.APP_DIR}}/frontend/public/puppertino/puppertino.css"
+      - frontend/public/puppertino/puppertino.css
     generates:
-      - "{{.APP_DIR}}/frontend/public/puppertino/puppertino.css"
+      - frontend/public/puppertino/puppertino.css
     cmds:
       - |
         set -euo pipefail
-        mkdir -p {{.APP_DIR}}/frontend/public/puppertino
+        mkdir -p frontend/public/puppertino
         # If bundled Puppertino exists, prefer it. Otherwise, try to fetch, but don't fail build on error.
-        if [ ! -f {{.APP_DIR}}/frontend/public/puppertino/puppertino.css ]; then
+        if [ ! -f frontend/public/puppertino/puppertino.css ]; then
           echo "No bundled Puppertino found. Attempting to fetch from GitHub..."
-          if curl -fsSL https://raw.githubusercontent.com/codedgar/Puppertino/main/dist/css/full.css -o {{.APP_DIR}}/frontend/public/puppertino/puppertino.css; then
-            curl -fsSL https://raw.githubusercontent.com/codedgar/Puppertino/main/LICENSE -o {{.APP_DIR}}/frontend/public/puppertino/LICENSE || true
-            echo "Puppertino CSS downloaded to {{.APP_DIR}}/frontend/public/puppertino/puppertino.css"
+          if curl -fsSL https://raw.githubusercontent.com/codedgar/Puppertino/main/dist/css/full.css -o frontend/public/puppertino/puppertino.css; then
+            curl -fsSL https://raw.githubusercontent.com/codedgar/Puppertino/main/LICENSE -o frontend/public/puppertino/LICENSE || true
+            echo "Puppertino CSS downloaded to frontend/public/puppertino/puppertino.css"
           else
             echo "Warning: Could not fetch Puppertino CSS. Proceeding without download since template may bundle it."
           fi
         else
-          echo "Using bundled Puppertino at {{.APP_DIR}}/frontend/public/puppertino/puppertino.css"
+          echo "Using bundled Puppertino at frontend/public/puppertino/puppertino.css"
         fi
         # Ensure index.html includes Puppertino CSS and button classes
-        INDEX_HTML={{.APP_DIR}}/frontend/index.html
+        INDEX_HTML=frontend/index.html
         if [ -f "$INDEX_HTML" ]; then
           if ! grep -q 'href="/puppertino/puppertino.css"' "$INDEX_HTML"; then
             # Insert Puppertino link tag after style.css link
@@ -179,12 +175,10 @@ tasks:
           sed -E -i'' 's/class=\"btn\"/class=\"p-btn p-prim-col\"/g' "$INDEX_HTML" || true
         fi
 
-
-
   generate:bindings:
     summary: Generates bindings for the frontend
     run: once
-    dir: '{{.APP_DIR}}' 
+    dir: '{{.APP_DIR}}'
     deps:
       - task: go:mod:tidy
     sources:
@@ -192,17 +186,15 @@ tasks:
       - exclude: frontend/**/*
       - frontend/bindings/**/*  # Rerun when switching between dev/production mode causes changes in output
       - "**/*.go"
-      - go.mod
-      - go.sum
+      - '{{.ROOT_DIR}}/go.mod'
+      - '{{.ROOT_DIR}}/go.sum'
     generates:
       - frontend/bindings/**/*
     cmds:
       - wails3 generate bindings -f '{{.BUILD_FLAGS}}' -clean=true{{if eq .OBFUSCATED "true"}} -obfuscated{{end}} -ts -i
-    env:
-      CGO_ENABLED: '{{.BINDINGS_CGO_ENABLED | default "0"}}'
 
   generate:icons:
-    summary: Generates Windows `.ico` and Mac `.icns` from the project app icon.
+    summary: Generates Windows `.ico` and Mac `.icns` from an image; on macOS, `-iconcomposerinput appicon.icon -macassetdir darwin` also produces `Assets.car` from a `.icon` file (skipped on other platforms).
     run: once
     dir: '{{.ROOT_DIR}}/build'
     sources:
@@ -243,7 +235,7 @@ tasks:
 
   update:build-assets:
     summary: Updates the build assets
-    dir: build
+    dir: '{{.ROOT_DIR}}/build'
     cmds:
       - wails3 update build-assets -name "{{.APP_NAME}}" -binaryname "{{.APP_NAME}}" -config config.yml -dir .
 
@@ -271,7 +263,7 @@ tasks:
       - sh: '{{if eq .OBFUSCATED "true"}}command -v garble >/dev/null 2>&1{{else}}true{{end}}'
         msg: "garble is required for obfuscated builds. Install it with: go install mvdan.cc/garble@v0.16.0 (requires Go 1.24+). See https://github.com/burrowers/garble/releases for version/toolchain compatibility."
     cmds:
-      - '{{if eq .OBFUSCATED "true"}}garble {{.GARBLE_ARGS}} build{{else}}go build{{end}} {{.BUILD_FLAGS}} -o "{{.BIN_DIR}}/{{.APP_NAME}}-server{{exeExt}}"'
+      - '{{if eq .OBFUSCATED "true"}}garble {{.GARBLE_ARGS}} build{{else}}go build{{end}} {{.BUILD_FLAGS}} -o "{{.BIN_DIR}}/{{.APP_NAME}}-server{{exeExt}}" ./cmd/desktop'
     vars:
       BUILD_FLAGS: '-tags server{{if eq .DEV "true"}}{{if eq .OBFUSCATED "true"}},wails_obfuscated{{end}}{{if .EXTRA_TAGS}},{{.EXTRA_TAGS}}{{end}} -buildvcs=false -gcflags=all="-l"{{else}},production{{if eq .OBFUSCATED "true"}},wails_obfuscated{{end}}{{if .EXTRA_TAGS}},{{.EXTRA_TAGS}}{{end}} -trimpath -buildvcs=false -ldflags="-w -s"{{end}}'
 

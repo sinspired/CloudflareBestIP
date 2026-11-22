@@ -443,3 +443,27 @@ td:first-child { color: #37443a; }
     min-height: 28px;
   }
 }
+
+
+/* iOS safe-area support. The bottom dock already reserves its own inset;
+   keep the page content and top bar clear of the notch and landscape edges. */
+@media (max-width: 760px) {
+  .topbar {
+    height: calc(54px + env(safe-area-inset-top, 0px));
+    flex-basis: calc(54px + env(safe-area-inset-top, 0px));
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-left: max(15px, env(safe-area-inset-left, 0px));
+    padding-right: max(15px, env(safe-area-inset-right, 0px));
+  }
+
+  .main-content {
+    padding-left: max(13px, env(safe-area-inset-left, 0px));
+    padding-right: max(13px, env(safe-area-inset-right, 0px));
+  }
+
+  .action-dock {
+    left: max(9px, env(safe-area-inset-left, 0px));
+    right: max(9px, env(safe-area-inset-right, 0px));
+    bottom: max(8px, env(safe-area-inset-bottom, 0px));
+  }
+}

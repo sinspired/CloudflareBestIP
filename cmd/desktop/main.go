@@ -28,6 +28,8 @@ func init() {
 }
 
 func main() {
+	isMobile := application.System.IsMobile()
+
 	var app *application.App
 	service := scanservice.New(func() *application.App { return app })
 	app = application.New(application.Options{
@@ -41,17 +43,24 @@ func main() {
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
 		},
 	})
-	app.SetIcon(appIcon)
 
-	app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:            "Cloudflare Best IP",
-		Width:            1160,
-		Height:           780,
-		MinWidth:         760,
-		MinHeight:        560,
-		BackgroundColour: application.NewRGB(244, 243, 237),
-		URL:              "/",
-	})
+	windowOptions := application.WebviewWindowOptions{
+		Name:  "main",
+		Title: "Cloudflare Best IP",
+		URL:   "/",
+	}
+	if isMobile {
+		// Mobile WebViews use the full native screen; CSS handles responsive layout
+		// and safe-area insets. Desktop-only sizing and icons stay off mobile.
+	} else {
+		app.SetIcon(appIcon)
+		windowOptions.Width = 1160
+		windowOptions.Height = 780
+		windowOptions.MinWidth = 760
+		windowOptions.MinHeight = 560
+		windowOptions.BackgroundColour = application.NewRGB(244, 243, 237)
+	}
+	app.Window.NewWithOptions(windowOptions)
 
 	if err := app.Run(); err != nil {
 		log.Fatal(err)

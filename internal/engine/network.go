@@ -281,28 +281,29 @@ func replaceFile(tempName, fileName string) error {
 }
 
 func checkIPLib(lib ipLibrary) error {
-	if info, err := os.Stat(lib.Name); err == nil {
+	fileName := dataPath(lib.Name)
+	if info, err := os.Stat(fileName); err == nil {
 		if info.IsDir() {
-			return fmt.Errorf("%s 是目录，不是 IP 库文件", lib.Name)
+			return fmt.Errorf("%s 是目录，不是 IP 库文件", fileName)
 		}
 		age := time.Since(info.ModTime())
-		if !info.IsDir() && info.Size() > 0 && age >= 0 && age < lib.MaxAge {
-			if err := validateIPLibraryFile(lib.Name, lib.Name); err == nil {
-				printf("\033[90m%s 已存在且未过期，跳过下载\033[0m\n", lib.Name)
+		if info.Size() > 0 && age >= 0 && age < lib.MaxAge {
+			if err := validateIPLibraryFile(fileName, fileName); err == nil {
+				printf("\033[90m%s 已存在且未过期，跳过下载\033[0m\n", fileName)
 				return nil
 			}
-			printf("\033[33m本地 IP 库 %s 无效，尝试重新下载\033[0m\n", lib.Name)
+			printf("\033[33m本地 IP 库 %s 无效，尝试重新下载\033[0m\n", fileName)
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("检查文件失败: %w", err)
 	}
 
-	info, statErr := os.Stat(lib.Name)
-	hasFallback := statErr == nil && !info.IsDir() && info.Size() > 0 && validateIPLibraryFile(lib.Name, lib.Name) == nil
+	info, statErr := os.Stat(fileName)
+	hasFallback := statErr == nil && !info.IsDir() && info.Size() > 0 && validateIPLibraryFile(fileName, fileName) == nil
 	var errs []error
 	for _, source := range lib.URLs {
 		printf("\033[90m正在下载 %s: %s\033[0m\n", lib.Name, source)
-		if err := downloadFile(source, lib.Name); err != nil {
+		if err := downloadFile(source, fileName); err != nil {
 			printf("\033[90m下载失败: %v\033[0m\n", err)
 			errs = append(errs, err)
 			continue
@@ -373,10 +374,8 @@ func parseLocations(body []byte) (map[string]location, error) {
 }
 
 func locationsJsonDownload() error {
-	const (
-		fileName = "locations.json"
-		cacheAge = 7 * 24 * time.Hour
-	)
+	const cacheAge = 7 * 24 * time.Hour
+	fileName := dataPath("locations.json")
 	locationMap = nil
 	var cached map[string]location
 
