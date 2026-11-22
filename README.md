@@ -63,7 +63,7 @@ Windows 构建需要安装 Android SDK、JDK 和 NDK，并配置 `ANDROID_HOME` 
 也可以直接生成前端绑定并构建：
 
 ```powershell
-cd cmd/desktop
+cd cmd/gui
 wails3 generate bindings -clean
 cd frontend
 pnpm install

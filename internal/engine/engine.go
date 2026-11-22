@@ -39,6 +39,7 @@ type Options struct {
 	HTTPLimit         int
 	LossLimit         float64
 	CIDRSamples       int
+	MaxCandidates     int
 	Countries         string
 	ExcludedCountries string
 	DownloadIPLib     bool
@@ -69,11 +70,11 @@ func tempRootDir() string {
 
 func DefaultOptions() Options {
 	return Options{
-		File: "txt.zip", OutputFile: "result.csv", DefaultPort: 443,
+		File: "all", OutputFile: "result.csv", DefaultPort: 443,
 		MaxThreads: 200, SpeedTestThreads: 1, SpeedLimit: 5,
 		SpeedTestURL: "speed.cloudflare.com/__down?bytes=200000000", EnableTLS: true,
 		MultipleNum: 1, TCPLimit: 2000, HTTPLimit: 9999, LossLimit: 0.5,
-		CIDRSamples: 64, RequestNum: 6,
+		CIDRSamples: 64, MaxCandidates: 5000, RequestNum: 6,
 	}
 }
 
@@ -143,7 +144,7 @@ func Run(ctx context.Context, opts Options, writer io.Writer, onProgress func(Pr
 		}
 	}
 	if config.File == "" {
-		config.File = "txt.zip"
+		config.File = "all"
 	}
 	if config.OutputFile == "" {
 		config.OutputFile = "result.csv"
@@ -402,7 +403,13 @@ func run() error {
 	} else {
 		resetOutFileName(config.File)
 		config.OutputFile = dataPath(config.OutputFile)
-		if strings.EqualFold(filepath.Ext(config.File), ".zip") {
+		if strings.EqualFold(strings.TrimSpace(config.File), "all") {
+			var err error
+			jobs, err = loadAllIPLibraries()
+			if err != nil {
+				return fmt.Errorf("加载全部内置 IP 库失败: %w", err)
+			}
+		} else if strings.EqualFold(filepath.Ext(config.File), ".zip") {
 			zipName := strings.TrimSuffix(filepath.Base(config.File), filepath.Ext(config.File))
 			unzipName := dataPath("ip_" + cases.Title(language.English).String(zipName) + "_unZiped.txt")
 			fileInfos, err := task.UnZip2txtFile(config.File, unzipName)
@@ -430,6 +437,10 @@ func run() error {
 	}
 	if len(jobs) == 0 {
 		return errors.New("没有读取到有效的 IP 地址")
+	}
+	if config.MaxCandidates > 0 && len(jobs) > config.MaxCandidates {
+		printf("候选 IP 共 %d 个，按配置上限截取前 %d 个\n", len(jobs), config.MaxCandidates)
+		jobs = jobs[:config.MaxCandidates]
 	}
 	totalCandidates = len(jobs)
 
@@ -480,6 +491,9 @@ func validateFlags() error {
 	if config.CIDRSamples < 1 || config.CIDRSamples > 100000 {
 		return errors.New("-cidr-samples 必须在 1-100000 之间")
 	}
+	if config.MaxCandidates < 0 || config.MaxCandidates > 1000000 {
+		return errors.New("-max-candidates 必须在 1-1000000 之间")
+	}
 	return nil
 }
 
@@ -494,6 +508,10 @@ func parseCountryCodes(value string) map[string]struct{} {
 }
 
 func resolveInputFile() error {
+	// "all" is a virtual source that is expanded by run() into every built-in library.
+	if strings.EqualFold(strings.TrimSpace(config.File), "all") {
+		return nil
+	}
 	// 自定义 HTTP(S) 地址下载到临时目录，不覆盖用户本地文件。
 	if sourceURL, err := url.Parse(strings.TrimSpace(config.File)); err == nil && sourceURL.IsAbs() && (strings.EqualFold(sourceURL.Scheme, "http") || strings.EqualFold(sourceURL.Scheme, "https")) {
 		ext := strings.ToLower(filepath.Ext(sourceURL.Path))
@@ -549,6 +567,82 @@ func resolveInputFile() error {
 		return fmt.Errorf("文件 %q 不存在或无法访问: %w", config.File, err)
 	}
 	return nil
+}
+
+func loadAllIPLibraries() ([]probeJob, error) {
+	buckets := make([][]probeJob, 0, len(ipLibs))
+	var failures []error
+	for _, lib := range ipLibs {
+		if err := checkIPLib(lib); err != nil {
+			printf("跳过无法获取的地址库 %s: %v\n", lib.Name, err)
+			failures = append(failures, fmt.Errorf("%s: %w", lib.Name, err))
+			continue
+		}
+		var current []probeJob
+		var err error
+		path := dataPath(lib.Name)
+		if strings.EqualFold(filepath.Ext(path), ".zip") {
+			name := "ip_all_" + strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)) + "_unZiped.txt"
+			infos, unzipErr := task.UnZip2txtFile(path, dataPath(name))
+			if unzipErr != nil {
+				err = unzipErr
+			} else if len(infos) > 0 {
+				current, err = parseASNFiles(infos)
+			} else {
+				current, err = loadProbeJobs(dataPath(name), config.EnableTLS)
+			}
+		} else {
+			current, err = loadProbeJobs(path, effectiveTLS(lib.Name, config.EnableTLS))
+		}
+		if err != nil {
+			printf("跳过无法解析的地址库 %s: %v\n", lib.Name, err)
+			failures = append(failures, fmt.Errorf("%s: %w", lib.Name, err))
+			continue
+		}
+		if len(current) > 0 {
+			buckets = append(buckets, current)
+		}
+	}
+
+	// Round-robin across sources so the first large library cannot consume the
+	// entire candidate budget before later built-in sources are represented.
+	jobs := make([]probeJob, 0)
+	seen := make(map[probeJob]struct{})
+	maxLen := 0
+	for _, bucket := range buckets {
+		if len(bucket) > maxLen {
+			maxLen = len(bucket)
+		}
+	}
+	for index := 0; index < maxLen; index++ {
+		for _, bucket := range buckets {
+			if index >= len(bucket) {
+				continue
+			}
+			job := bucket[index]
+			if _, ok := seen[job]; ok {
+				continue
+			}
+			seen[job] = struct{}{}
+			jobs = append(jobs, job)
+			if config.MaxCandidates > 0 && len(jobs) >= config.MaxCandidates {
+				printf("全部内置地址库已合并去重，按来源轮询选取 %d 个候选 IP\n", len(jobs))
+				return jobs, nil
+			}
+		}
+	}
+	if len(jobs) == 0 {
+		if len(failures) > 0 {
+			return nil, fmt.Errorf("所有内置地址库均不可用: %w", errors.Join(failures...))
+		}
+		return nil, errors.New("全部内置地址库没有有效 IP")
+	}
+	printf("全部内置地址库合并完成：%d 个去重候选", len(jobs))
+	if len(failures) > 0 {
+		printf("；%d 个来源获取失败", len(failures))
+	}
+	println()
+	return jobs, nil
 }
 
 func updateIPLibs() error {

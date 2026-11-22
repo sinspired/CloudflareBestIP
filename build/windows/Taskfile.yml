@@ -4,7 +4,7 @@ includes:
   common:
     taskfile: ../Taskfile.yml
     vars:
-      APP_DIR: ../../cmd/desktop
+      APP_DIR: ../../cmd/gui
 
 vars:
   # Signing configuration - edit these values for your project
@@ -65,10 +65,10 @@ tasks:
       - task: generate:syso
         vars:
           ARCH: '{{.ARCH}}'
-      - '{{if eq .OBFUSCATED "true"}}garble {{.GARBLE_ARGS}} build{{else}}go build{{end}} {{.BUILD_FLAGS}} -o "{{.BIN_DIR}}/{{.APP_NAME}}.exe" ./cmd/desktop'
-      - cmd: powershell -NoProfile -Command "Remove-Item .\cmd\desktop\*.syso -Force -ErrorAction SilentlyContinue"
+      - '{{if eq .OBFUSCATED "true"}}garble {{.GARBLE_ARGS}} build{{else}}go build{{end}} {{.BUILD_FLAGS}} -o "{{.BIN_DIR}}/{{.APP_NAME}}.exe" ./cmd/gui'
+      - cmd: powershell -NoProfile -Command "Remove-Item .\cmd\gui\*.syso -Force -ErrorAction SilentlyContinue"
         platforms: [windows]
-      - cmd: rm -f cmd/desktop/*.syso
+      - cmd: rm -f cmd/gui/*.syso
         platforms: [linux, darwin]
     vars:
       BUILD_FLAGS: '{{if eq .DEV "true"}}{{if or .EXTRA_TAGS (eq .OBFUSCATED "true")}}-tags {{if eq .OBFUSCATED "true"}}wails_obfuscated{{if .EXTRA_TAGS}},{{end}}{{end}}{{.EXTRA_TAGS}} {{end}}-buildvcs=false -gcflags=all="-l" -ldflags="-X main.GuiVersion={{.GUI_VERSION}} -X main.CurrentCommit={{.GIT_COMMIT}}"{{else}}-tags production{{if eq .OBFUSCATED "true"}},wails_obfuscated{{end}}{{if .EXTRA_TAGS}},{{.EXTRA_TAGS}}{{end}} -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui -X main.GuiVersion={{.GUI_VERSION}} -X main.CurrentCommit={{.GIT_COMMIT}}"{{end}}'
@@ -104,7 +104,7 @@ tasks:
         platforms: [windows]
       - cmd: mv -f "bin/{{.APP_NAME}}-windows-{{.DOCKER_ARCH}}.exe" "bin/{{.APP_NAME}}.exe"
         platforms: [linux, darwin]
-      - rm -f cmd/desktop/*.syso
+      - rm -f cmd/gui/*.syso
     vars:
       DOCKER_ARCH: '{{.ARCH | default "amd64"}}'
       # Generate Docker volume mounts: Go module cache + go.mod replace directives
@@ -126,7 +126,7 @@ tasks:
     summary: Generates Windows `.syso` file
     cmds:
       - go run ./build/tools/verinfo gen-syso build/windows/info.json build/windows/wails.exe.manifest build/windows/info.version.json build/windows/wails.version.manifest "{{.GUI_VERSION}}"
-      - wails3 generate syso -arch {{.ARCH}} -icon build/windows/icon.ico -manifest build/windows/wails.version.manifest -info build/windows/info.version.json -out cmd/desktop/wails_windows_{{.ARCH}}.syso
+      - wails3 generate syso -arch {{.ARCH}} -icon build/windows/icon.ico -manifest build/windows/wails.version.manifest -info build/windows/info.version.json -out cmd/gui/wails_windows_{{.ARCH}}.syso
     vars:
       ARCH: '{{.ARCH | default ARCH}}'
 

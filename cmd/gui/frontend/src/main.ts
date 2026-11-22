@@ -11,7 +11,7 @@ type ScanOptions = {
   inputFile: string; directIP: string; port: number; maxThreads: number; speedTestThreads: number;
   speedLimit: number; requestNum: number; enableTLS: boolean; tcpLimit: number; httpLimit: number;
   lossLimit: number; speedTestURL: string; multipleNum: number; countries: string;
-  excludedCountries: string; cidrSamples: number; downloadTestAll: boolean; ipInfoAPIKey: string;
+  excludedCountries: string; cidrSamples: number; maxCandidates: number; downloadTestAll: boolean; ipInfoAPIKey: string;
 };
 type IPLibraryInfo = { id: string; label: string; description: string; format: string };
 
@@ -38,11 +38,11 @@ const logHistory: string[] = [];
 const maxLogHistory = 10000;
 
 const fallbackOptions: ScanOptions = {
-  inputFile: "txt.zip", directIP: "", port: 443, maxThreads: 200,
+  inputFile: "all", directIP: "", port: 443, maxThreads: 200,
   speedTestThreads: 1, speedLimit: 5, requestNum: 6, enableTLS: true,
   tcpLimit: 2000, httpLimit: 9999, lossLimit: 0.5,
   speedTestURL: "speed.cloudflare.com/__down?bytes=200000000",
-  multipleNum: 1, countries: "", excludedCountries: "", cidrSamples: 64,
+  multipleNum: 1, countries: "", excludedCountries: "", cidrSamples: 64, maxCandidates: 5000,
   downloadTestAll: false, ipInfoAPIKey: "",
 };
 
@@ -284,7 +284,7 @@ function readOptions(): ScanOptions {
     tcpLimit: Number(value("tcpLimit")), httpLimit: Number(value("httpLimit")),
     lossLimit: Number(value("lossLimit")), speedTestURL: value("speedTestURL").trim(),
     multipleNum: Number(value("multipleNum")), countries: value("countries").trim(),
-    excludedCountries: value("excludedCountries").trim(), cidrSamples: Number(value("cidrSamples")),
+    excludedCountries: value("excludedCountries").trim(), cidrSamples: Number(value("cidrSamples")), maxCandidates: Number(value("maxCandidates")),
     downloadTestAll: checked("downloadTestAll"), ipInfoAPIKey: value("ipInfoAPIKey").trim(),
   };
 }
@@ -292,7 +292,10 @@ function readOptions(): ScanOptions {
 function selectSource(file: string) {
   inputFile.value = file;
   const library = libraries.find(item => item.id === file);
-  if (library) {
+  if (file === "all") {
+    librarySelect.value = "all";
+    sourceDescription.textContent = "依次获取全部内置地址库，合并并去重；候选总数受高级参数中的上限控制。";
+  } else if (library) {
     librarySelect.value = library.id;
     sourceDescription.textContent = `${library.description} · ${library.format}`;
   } else {
@@ -308,6 +311,10 @@ async function loadLibraries() {
     libraries = await ScanService.GetIPLibraries() as IPLibraryInfo[];
     byId<HTMLElement>("libraryCount").textContent = `内置 ${libraries.length} 个`;
     librarySelect.replaceChildren();
+    const all = document.createElement("option");
+    all.value = "all";
+    all.textContent = "全部内置 IP 库（合并去重）";
+    librarySelect.appendChild(all);
     for (const library of libraries) {
       const option = document.createElement("option");
       option.value = library.id;
@@ -326,7 +333,7 @@ async function loadLibraries() {
 }
 
 function applyDefaults(defaults: ScanOptions) {
-  for (const key of ["port", "maxThreads", "speedTestThreads", "speedLimit", "requestNum", "tcpLimit", "httpLimit", "lossLimit", "speedTestURL", "multipleNum", "cidrSamples", "countries", "excludedCountries", "ipInfoAPIKey"] as const) {
+  for (const key of ["port", "maxThreads", "speedTestThreads", "speedLimit", "requestNum", "tcpLimit", "httpLimit", "lossLimit", "speedTestURL", "multipleNum", "cidrSamples", "maxCandidates", "countries", "excludedCountries", "ipInfoAPIKey"] as const) {
     setValue(key, defaults[key] ?? fallbackOptions[key]);
   }
   selectSource(defaults.inputFile || fallbackOptions.inputFile);
@@ -350,7 +357,7 @@ async function startScan() {
     addLog("请填写 IP 文件路径，或输入需要直接检测的 IP。");
     return;
   }
-  if (options.port < 1 || options.port > 65535 || options.maxThreads < 1 || options.requestNum < 1 || options.speedTestThreads < 0) {
+  if (options.port < 1 || options.port > 65535 || options.maxThreads < 1 || options.requestNum < 1 || options.speedTestThreads < 0 || options.maxCandidates < 1) {
     addLog("端口、并发和优选数量参数无效。");
     return;
   }
@@ -385,14 +392,20 @@ async function startScan() {
 }
 
 librarySelect.addEventListener("change", () => {
-  const library = libraries.find(item => item.id === librarySelect.value);
-  if (library) selectSource(library.id);
+  const selected = librarySelect.value;
+  const library = libraries.find(item => item.id === selected);
+  if (selected === "all") selectSource("all");
+  else if (library) selectSource(library.id);
   else selectSource("");
   formEdited = true;
 });
 inputFile.addEventListener("input", () => {
-  const library = libraries.find(item => item.id === inputFile.value.trim());
-  if (library) {
+  const sourceValue = inputFile.value.trim();
+  const library = libraries.find(item => item.id === sourceValue);
+  if (sourceValue === "all") {
+    librarySelect.value = "all";
+    sourceDescription.textContent = "依次获取全部内置地址库，合并并去重；候选总数受高级参数中的上限控制。";
+  } else if (library) {
     librarySelect.value = library.id;
     sourceDescription.textContent = `${library.description} · ${library.format}`;
   } else {

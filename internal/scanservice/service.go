@@ -40,6 +40,7 @@ type ScanOptions struct {
 	Countries         string  `json:"countries"`
 	ExcludedCountries string  `json:"excludedCountries"`
 	CIDRSamples       int     `json:"cidrSamples"`
+	MaxCandidates     int     `json:"maxCandidates"`
 	DownloadTestAll   bool    `json:"downloadTestAll"`
 	IPInfoAPIKey      string  `json:"ipInfoAPIKey"`
 }
@@ -195,7 +196,7 @@ func (s *ScanService) GetDefaults() ScanOptions {
 		SpeedTestThreads: o.SpeedTestThreads, SpeedLimit: o.SpeedLimit,
 		RequestNum: o.RequestNum, EnableTLS: o.EnableTLS, TCPLimit: o.TCPLimit,
 		HTTPLimit: o.HTTPLimit, LossLimit: o.LossLimit, SpeedTestURL: o.SpeedTestURL,
-		MultipleNum: o.MultipleNum, CIDRSamples: o.CIDRSamples,
+		MultipleNum: o.MultipleNum, CIDRSamples: o.CIDRSamples, MaxCandidates: o.MaxCandidates,
 	}
 }
 
@@ -218,6 +219,9 @@ func (s *ScanService) Start(options ScanOptions) error {
 	}
 	if options.CIDRSamples == 0 {
 		options.CIDRSamples = defaults.CIDRSamples
+	}
+	if options.MaxCandidates == 0 {
+		options.MaxCandidates = defaults.MaxCandidates
 	}
 	if options.SpeedTestURL == "" {
 		options.SpeedTestURL = defaults.SpeedTestURL
@@ -275,6 +279,7 @@ func (s *ScanService) run(ctx context.Context, options ScanOptions) {
 	o.Countries = options.Countries
 	o.ExcludedCountries = options.ExcludedCountries
 	o.CIDRSamples = options.CIDRSamples
+	o.MaxCandidates = options.MaxCandidates
 	o.DownloadTestAll = options.DownloadTestAll
 	o.IPInfoAPIKey = options.IPInfoAPIKey
 	o.Interactive = false

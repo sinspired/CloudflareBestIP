@@ -5,7 +5,7 @@ includes:
     taskfile: ../Taskfile.yml
     vars:
       # Desktop, Android and iOS share the same Go entrypoint and frontend assets.
-      APP_DIR: ../../cmd/desktop
+      APP_DIR: ../../cmd/gui
 
 vars:
   APP_ID: '{{.APP_ID | default "com.sinspired.cloudflarebestip"}}'
@@ -119,7 +119,7 @@ tasks:
         mkdir -p build/android/app/src/main/jniLibs/$JNI_DIR
 
         go build -buildmode=c-shared -overlay build/android/overlay.json {{.BUILD_FLAGS}} \
-          -o build/android/app/src/main/jniLibs/$JNI_DIR/libwails.so ./cmd/desktop
+          -o build/android/app/src/main/jniLibs/$JNI_DIR/libwails.so ./cmd/gui
 
   compile:go:all-archs:
     summary: Compile Go code for all Android architectures (fat APK)
@@ -280,7 +280,7 @@ tasks:
     internal: true
     method: none
     summary: Generate the Android main overlay for the shared GUI package
-    dir: '{{.ROOT_DIR}}/cmd/desktop'
+    dir: '{{.ROOT_DIR}}/cmd/gui'
     sources:
       - '{{.ROOT_DIR}}/build/config.yml'
     generates:

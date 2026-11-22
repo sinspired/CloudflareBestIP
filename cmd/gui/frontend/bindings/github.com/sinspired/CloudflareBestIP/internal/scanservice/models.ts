@@ -33,6 +33,7 @@ export interface ScanOptions {
     "countries": string;
     "excludedCountries": string;
     "cidrSamples": number;
+    "maxCandidates": number;
     "downloadTestAll": boolean;
     "ipInfoAPIKey": string;
 }

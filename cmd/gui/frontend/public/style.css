@@ -172,7 +172,7 @@ td:first-child { color: #37443a; }
   .activity-columns { grid-template-columns: minmax(185px, .7fr) minmax(0, 1.3fr); }
 }
 .stage-card { display: none; }
-.activity-panel { grid-template-rows: auto minmax(0, 1fr); }
+.activity-panel { grid-template-rows: auto auto minmax(0, 1fr); }
 .result-heading { align-items: flex-end; gap: 10px; }
 .result-hint { display: block; margin-top: 4px; color: #929b8d; font-size: 8px; font-weight: 400; }
 .result-tools { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 5px; }
@@ -467,3 +467,22 @@ td:first-child { color: #37443a; }
     bottom: max(8px, env(safe-area-inset-bottom, 0px));
   }
 }
+
+
+/* Compact overview: metrics span the same width as the results workspace. */
+.main-content { grid-template-rows: minmax(0, 1fr); }
+.page-title, .overview-row { display: none; }
+.metrics { width: 100%; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.metric-card { width: 100%; min-width: 0; }
+@media (max-width: 760px) {
+  .main-content { padding-top: 8px; }
+  .metrics { gap: 5px; margin-bottom: 2px; }
+  .metric-card { height: 52px; padding: 6px 6px; }
+  .metric-card > span { font-size: 7.5px; }
+  .metric-card strong { margin-top: 3px; font-size: 15px; }
+  .metric-card small { display: none; }
+}
+@media (max-width: 390px) { .metrics { gap: 4px; } .metric-card strong { font-size: 13px; } }
+
+/* The result panel now contains only its heading and result/log columns. */
+.activity-panel { grid-template-rows: auto auto minmax(0, 1fr); }

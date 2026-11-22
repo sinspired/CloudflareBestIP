@@ -20,7 +20,7 @@ includes:
   common:
     taskfile: ./build/Taskfile.yml
     vars:
-      APP_DIR: cmd/desktop
+      APP_DIR: cmd/gui
   windows: ./build/windows/Taskfile.yml
   darwin: ./build/darwin/Taskfile.yml
   linux: ./build/linux/Taskfile.yml

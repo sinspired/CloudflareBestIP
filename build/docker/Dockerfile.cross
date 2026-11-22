@@ -189,7 +189,7 @@ export CGO_ENABLED=1
 export CGO_CFLAGS="-w"
 
 # Build frontend if the host did not build it already.
-FRONTEND_DIR="cmd/desktop/frontend"
+FRONTEND_DIR="cmd/gui/frontend"
 if [ -d "$FRONTEND_DIR" ] && [ -f "$FRONTEND_DIR/package.json" ] && [ ! -d "$FRONTEND_DIR/dist" ]; then
     (cd "$FRONTEND_DIR" && npm install --silent && npm run build --silent)
 fi
@@ -216,7 +216,7 @@ if [ "$OBFUSCATED" = "true" ]; then
     TAGS="${TAGS},wails_obfuscated"
 fi
 
-${COMPILER} -tags "$TAGS" -trimpath -buildvcs=false -ldflags="$LDFLAGS" -o bin/${APP}-${GOOS}-${GOARCH}${EXT} ./cmd/desktop
+${COMPILER} -tags "$TAGS" -trimpath -buildvcs=false -ldflags="$LDFLAGS" -o bin/${APP}-${GOOS}-${GOARCH}${EXT} ./cmd/gui
 echo "Built: bin/${APP}-${GOOS}-${GOARCH}${EXT}"
 SCRIPT
 RUN chmod +x /usr/local/bin/build.sh
