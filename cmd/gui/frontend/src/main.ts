@@ -2,7 +2,7 @@ import { Events } from "@wailsio/runtime";
 import { ScanService } from "../bindings/github.com/sinspired/CloudflareBestIP/internal/scanservice";
 
 type ScanProgress = { phase: string; done: number; total: number; alive: number; qualified: number; message?: string };
-type ScanResult = { ip: string; port: number; tls: boolean; dataCenter: string; region: string; country: string; city: string; latencyMs: number; tcpLatencyMs: number; downloadSpeed: number; speedTested: boolean; speedPartial: boolean; speedError?: string; qualified: boolean };
+type ScanResult = { ip: string; port: number; tls: boolean; dataCenter: string; region: string; country: string; city: string; latencyMs: number; tcpLatencyMs: number; downloadSpeed: number; ispType?: string; ispSource?: string; ipCountryCode?: string; ipNative: boolean; ipNativeKnown: boolean; speedTested: boolean; speedPartial: boolean; speedError?: string; qualified: boolean };
 type ScanSummary = {
   stopped: boolean; total: number; alive: number; qualified: number; outputFile: string; elapsedSeconds: number;
   results: ScanResult[];
@@ -10,8 +10,9 @@ type ScanSummary = {
 type ScanOptions = {
   inputFile: string; directIP: string; port: number; maxThreads: number; speedTestThreads: number;
   speedLimit: number; requestNum: number; enableTLS: boolean; tcpLimit: number; httpLimit: number;
-  lossLimit: number; speedTestURL: string; multipleNum: number; countries: string;
-  excludedCountries: string; cidrSamples: number; maxCandidates: number; downloadTestAll: boolean; ipInfoAPIKey: string;
+  lossLimit: number; speedTestURL: string; sniDomain: string; tcpAttempts: number; speedTestRounds: number;
+  multipleNum: number; countries: string; excludedCountries: string; cidrSamples: number; maxCandidates: number;
+  downloadTestAll: boolean; ipInfoAPIKey: string; ipInfoAPIKeyProxyCheck: string; ipInfoAPIKeyIPLocate: string; ipInfoAPIKeyIPData: string;
 };
 type IPLibraryInfo = { id: string; label: string; description: string; format: string };
 
@@ -41,9 +42,9 @@ const fallbackOptions: ScanOptions = {
   inputFile: "all", directIP: "", port: 443, maxThreads: 200,
   speedTestThreads: 1, speedLimit: 5, requestNum: 6, enableTLS: true,
   tcpLimit: 2000, httpLimit: 9999, lossLimit: 0.5,
-  speedTestURL: "speed.cloudflare.com/__down?bytes=200000000",
+  speedTestURL: "speed.cloudflare.com/__down?bytes=200000000", sniDomain: "", tcpAttempts: 4, speedTestRounds: 1,
   multipleNum: 1, countries: "", excludedCountries: "", cidrSamples: 64, maxCandidates: 5000,
-  downloadTestAll: false, ipInfoAPIKey: "",
+  downloadTestAll: false, ipInfoAPIKey: "", ipInfoAPIKeyProxyCheck: "", ipInfoAPIKeyIPLocate: "", ipInfoAPIKeyIPData: "",
 };
 
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -153,7 +154,8 @@ function edgeTunnelRemark(item: ScanResult): string {
   const speed = item.speedTested
     ? (item.speedError ? "测速失败" : `${formatSpeed(item.downloadSpeed)}MB/s${item.speedPartial ? "采样" : ""}`)
     : "未测速";
-  return [protocol, location, city, speed, `${item.latencyMs}ms`].filter(Boolean).join(" | ");
+  const isp = item.ispType ? `${item.ipCountryCode || "IP"}-${item.ispType}` : "";
+  return [protocol, location, city, isp, speed, `${item.latencyMs}ms`].filter(Boolean).join(" | ");
 }
 
 function edgeTunnelText(items: ScanResult[]): string {
@@ -167,11 +169,12 @@ function csvCell(value: string | number | boolean): string {
 
 function resultsCSV(items: ScanResult[]): string {
   const rows: (string | number | boolean)[][] = [
-    ["IP地址", "端口", "TLS", "数据中心", "地区", "国家", "城市", "TCP延迟(ms)", "HTTP延迟(ms)", "下载速度(MB/s)", "测速状态", "优选达标"],
+    ["IP地址", "端口", "TLS", "数据中心", "地区", "国家", "城市", "IP类型", "IP国别", "IP原生属性", "检测数据源", "TCP延迟(ms)", "HTTP延迟(ms)", "下载速度(MB/s)", "测速状态", "优选达标"],
   ];
   for (const item of items) {
     rows.push([
       item.ip, item.port, item.tls, item.dataCenter, item.region, item.country, item.city,
+      item.ispType || "", item.ipCountryCode || "", item.ipNativeKnown ? (item.ipNative ? "原生" : "广播") : "未知", item.ispSource || "",
       item.tcpLatencyMs, item.latencyMs, item.speedTested ? item.downloadSpeed : "",
       !item.speedTested ? "未测速" : item.speedError ? "失败" : item.speedPartial ? "采样" : "完成",
       item.qualified,
@@ -201,7 +204,7 @@ function renderSummary(summary: ScanSummary) {
   if (!items.length) {
     const row = resultBody.insertRow();
     const cell = row.insertCell();
-    cell.colSpan = 5;
+    cell.colSpan = 6;
     cell.className = "table-empty";
     cell.textContent = summary.alive === 0 ? "没有发现可用节点" : resultFilter.value === "qualified" ? "当前没有达到速度阈值的节点；可切换为全部有效节点导出。" : "没有可展示的检测结果";
     updateResultActions();
@@ -212,6 +215,12 @@ function renderSummary(summary: ScanSummary) {
     const ip = row.insertCell(); ip.textContent = formatEndpoint(item);
     const locationText = [item.country, item.dataCenter, item.city].filter(Boolean).join(" / ") || "未知";
     const location = row.insertCell(); location.textContent = locationText; location.title = locationText;
+    const isp = row.insertCell();
+    isp.textContent = item.ispType || "—";
+    const nativeLabel = item.ipNativeKnown ? (item.ipNative ? "原生" : "广播") : "原生属性未知";
+    isp.title = item.ispSource
+      ? [item.ispSource, item.ipCountryCode, nativeLabel].filter(Boolean).join(" · ")
+      : "未配置 API 或未获取到 IP 分类";
     ip.title = formatEndpoint(item);
     const tcp = row.insertCell(); tcp.textContent = `${item.tcpLatencyMs} ms`;
     const http = row.insertCell(); http.textContent = `${item.latencyMs} ms`;
@@ -278,6 +287,7 @@ async function downloadResults(kind: "txt" | "csv") {
 function readOptions(): ScanOptions {
   return {
     inputFile: value("inputFile").trim(), directIP: value("directIP").trim(),
+    sniDomain: value("sniDomain").trim(), tcpAttempts: Number(value("tcpAttempts")), speedTestRounds: Number(value("speedTestRounds")),
     port: Number(value("port")), maxThreads: Number(value("maxThreads")),
     speedTestThreads: Number(value("speedTestThreads")), speedLimit: Number(value("speedLimit")),
     requestNum: Number(value("requestNum")), enableTLS: checked("enableTLS"),
@@ -286,6 +296,9 @@ function readOptions(): ScanOptions {
     multipleNum: Number(value("multipleNum")), countries: value("countries").trim(),
     excludedCountries: value("excludedCountries").trim(), cidrSamples: Number(value("cidrSamples")), maxCandidates: Number(value("maxCandidates")),
     downloadTestAll: checked("downloadTestAll"), ipInfoAPIKey: value("ipInfoAPIKey").trim(),
+    ipInfoAPIKeyProxyCheck: value("ipInfoAPIKeyProxyCheck").trim(),
+    ipInfoAPIKeyIPLocate: value("ipInfoAPIKeyIPLocate").trim(),
+    ipInfoAPIKeyIPData: value("ipInfoAPIKeyIPData").trim(),
   };
 }
 
@@ -294,7 +307,7 @@ function selectSource(file: string) {
   const library = libraries.find(item => item.id === file);
   if (file === "all") {
     librarySelect.value = "all";
-    sourceDescription.textContent = "依次获取全部内置地址库，合并并去重；候选总数受高级参数中的上限控制。";
+    sourceDescription.textContent = "依次获取全部内置地址库，合并并去重；候选总数受上方“候选 IP 总数上限”控制。";
   } else if (library) {
     librarySelect.value = library.id;
     sourceDescription.textContent = `${library.description} · ${library.format}`;
@@ -333,7 +346,7 @@ async function loadLibraries() {
 }
 
 function applyDefaults(defaults: ScanOptions) {
-  for (const key of ["port", "maxThreads", "speedTestThreads", "speedLimit", "requestNum", "tcpLimit", "httpLimit", "lossLimit", "speedTestURL", "multipleNum", "cidrSamples", "maxCandidates", "countries", "excludedCountries", "ipInfoAPIKey"] as const) {
+  for (const key of ["port", "maxThreads", "speedTestThreads", "speedLimit", "requestNum", "sniDomain", "tcpAttempts", "speedTestRounds", "tcpLimit", "httpLimit", "lossLimit", "speedTestURL", "multipleNum", "cidrSamples", "maxCandidates", "countries", "excludedCountries", "ipInfoAPIKey", "ipInfoAPIKeyProxyCheck", "ipInfoAPIKeyIPLocate", "ipInfoAPIKeyIPData"] as const) {
     setValue(key, defaults[key] ?? fallbackOptions[key]);
   }
   selectSource(defaults.inputFile || fallbackOptions.inputFile);
@@ -357,8 +370,8 @@ async function startScan() {
     addLog("请填写 IP 文件路径，或输入需要直接检测的 IP。");
     return;
   }
-  if (options.port < 1 || options.port > 65535 || options.maxThreads < 1 || options.requestNum < 1 || options.speedTestThreads < 0 || options.maxCandidates < 1) {
-    addLog("端口、并发和优选数量参数无效。");
+  if (options.port < 1 || options.port > 65535 || options.maxThreads < 1 || options.requestNum < 1 || options.speedTestThreads < 0 || options.maxCandidates < 1 || options.tcpAttempts < 1 || options.tcpAttempts > 10 || options.speedTestRounds < 1 || options.speedTestRounds > 5) {
+    addLog("端口、并发、候选上限、TCP 采样次数或下载测速轮数参数无效。");
     return;
   }
   lastSummary = null;
@@ -404,7 +417,7 @@ inputFile.addEventListener("input", () => {
   const library = libraries.find(item => item.id === sourceValue);
   if (sourceValue === "all") {
     librarySelect.value = "all";
-    sourceDescription.textContent = "依次获取全部内置地址库，合并并去重；候选总数受高级参数中的上限控制。";
+    sourceDescription.textContent = "依次获取全部内置地址库，合并并去重；候选总数受上方“候选 IP 总数上限”控制。";
   } else if (library) {
     librarySelect.value = library.id;
     sourceDescription.textContent = `${library.description} · ${library.format}`;

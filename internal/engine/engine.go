@@ -24,33 +24,39 @@ import (
 
 type Options struct {
 	// DataDir is the writable application data directory. Empty keeps the CLI/desktop working-directory behavior.
-	DataDir           string
-	DirectIP          string
-	File              string
-	OutputFile        string
-	DefaultPort       int
-	MaxThreads        int
-	SpeedTestThreads  int
-	SpeedLimit        float64
-	SpeedTestURL      string
-	EnableTLS         bool
-	MultipleNum       float64
-	TCPLimit          int
-	HTTPLimit         int
-	LossLimit         float64
-	CIDRSamples       int
-	MaxCandidates     int
-	Countries         string
-	ExcludedCountries string
-	DownloadIPLib     bool
-	Domain            string
-	Token             string
-	RequestNum        int
-	DownloadTestAll   bool
-	IPInfoAPIKey      string
-	CheckGPT          bool
-	Interactive       bool
-	SkipNetworkCheck  bool
+	DataDir                string
+	DirectIP               string
+	File                   string
+	OutputFile             string
+	DefaultPort            int
+	MaxThreads             int
+	SpeedTestThreads       int
+	SpeedLimit             float64
+	SpeedTestURL           string
+	SNIDomain              string
+	TCPAttempts            int
+	SpeedTestRounds        int
+	EnableTLS              bool
+	MultipleNum            float64
+	TCPLimit               int
+	HTTPLimit              int
+	LossLimit              float64
+	CIDRSamples            int
+	MaxCandidates          int
+	Countries              string
+	ExcludedCountries      string
+	DownloadIPLib          bool
+	Domain                 string
+	Token                  string
+	RequestNum             int
+	DownloadTestAll        bool
+	IPInfoAPIKey           string
+	IPInfoAPIKeyProxyCheck string
+	IPInfoAPIKeyIPLocate   string
+	IPInfoAPIKeyIPData     string
+	CheckGPT               bool
+	Interactive            bool
+	SkipNetworkCheck       bool
 }
 
 func dataPath(name string) string {
@@ -73,6 +79,7 @@ func DefaultOptions() Options {
 		File: "all", OutputFile: "result.csv", DefaultPort: 443,
 		MaxThreads: 200, SpeedTestThreads: 1, SpeedLimit: 5,
 		SpeedTestURL: "speed.cloudflare.com/__down?bytes=200000000", EnableTLS: true,
+		TCPAttempts: 4, SpeedTestRounds: 1,
 		MultipleNum: 1, TCPLimit: 2000, HTTPLimit: 9999, LossLimit: 0.5,
 		CIDRSamples: 64, MaxCandidates: 5000, RequestNum: 6,
 	}
@@ -98,6 +105,11 @@ type Result struct {
 	LatencyMS     int64   `json:"latencyMs"`
 	TCPLatencyMS  int64   `json:"tcpLatencyMs"`
 	DownloadSpeed float64 `json:"downloadSpeed"`
+	ISPType       string  `json:"ispType,omitempty"`
+	ISPSource     string  `json:"ispSource,omitempty"`
+	IPCountryCode string  `json:"ipCountryCode,omitempty"`
+	IPNative      bool    `json:"ipNative"`
+	IPNativeKnown bool    `json:"ipNativeKnown"`
 	SpeedTested   bool    `json:"speedTested"`
 	SpeedPartial  bool    `json:"speedPartial"`
 	SpeedError    string  `json:"speedError,omitempty"`
@@ -152,6 +164,19 @@ func Run(ctx context.Context, opts Options, writer io.Writer, onProgress func(Pr
 	if config.SpeedTestURL == "" {
 		config.SpeedTestURL = "speed.cloudflare.com/__down?bytes=200000000"
 	}
+	if config.TCPAttempts == 0 {
+		config.TCPAttempts = DefaultOptions().TCPAttempts
+	}
+	if config.SpeedTestRounds == 0 {
+		config.SpeedTestRounds = DefaultOptions().SpeedTestRounds
+	}
+	if config.SNIDomain != "" {
+		domain, err := normalizeSNIDomain(config.SNIDomain)
+		if err != nil {
+			return Summary{}, err
+		}
+		config.SNIDomain = domain
+	}
 	if writer == nil {
 		writer = io.Discard
 	}
@@ -161,13 +186,16 @@ func Run(ctx context.Context, opts Options, writer io.Writer, onProgress func(Pr
 	countries, excludedCountries, locationMap = nil, nil, nil
 	totalResultChan = nil
 	countAlive, countQualified, baseLens, totalCandidates = 0, 0, 0, 0
-	apiKey = ""
+	ispInfoCache.Clear()
 	completedQualified = nil
 	completedSpeedResults = nil
 	outputCreated = false
 	unqualifiedOutputCreated = false
 	emitProgress(Progress{Phase: "prepare", Message: "正在准备测速任务"})
 	err := run()
+	if ctx.Err() == nil {
+		enrichTopISPInfo(ctx)
+	}
 	stopped := errors.Is(err, context.Canceled)
 	outputFile := ""
 	if outputCreated {
@@ -193,6 +221,15 @@ func Run(ctx context.Context, opts Options, writer io.Writer, onProgress func(Pr
 			Region: r.region, Country: r.country, City: r.city,
 			LatencyMS: r.latency.Milliseconds(), TCPLatencyMS: r.tcpDuration.Milliseconds(),
 			SpeedTested: tested,
+		}
+		if cached, ok := ispInfoCache.Load(r.ip); ok {
+			if info, ok := cached.(*task.ISPInfo); ok && info != nil {
+				result.ISPType = info.Details
+				result.ISPSource = info.Source
+				result.IPCountryCode = info.CountryCode
+				result.IPNative = info.IsNative
+				result.IPNativeKnown = info.NativeKnown
+			}
 		}
 		if tested {
 			result.DownloadSpeed = item.downloadSpeed
@@ -256,7 +293,6 @@ var (
 	countAlive        int
 	countQualified    int
 	baseLens          int
-	apiKey            string
 	startTime         time.Time
 
 	ipLibs = []ipLibrary{
@@ -395,7 +431,7 @@ func run() error {
 	var jobs []probeJob
 	if direct := strings.TrimSpace(config.DirectIP); direct != "" {
 		config.OutputFile = dataPath("result_TestIP.csv")
-		targets, err := parseIPTargets(strings.NewReader(strings.ReplaceAll(direct, ",", "\n")), config.DefaultPort)
+		targets, err := parseIPTargetsLimited(strings.NewReader(strings.ReplaceAll(direct, ",", "\n")), config.DefaultPort, config.MaxCandidates)
 		if err != nil {
 			return fmt.Errorf("解析直接检测 IP 失败: %w", err)
 		}
@@ -491,8 +527,21 @@ func validateFlags() error {
 	if config.CIDRSamples < 1 || config.CIDRSamples > 100000 {
 		return errors.New("-cidr-samples 必须在 1-100000 之间")
 	}
-	if config.MaxCandidates < 0 || config.MaxCandidates > 1000000 {
+	if config.MaxCandidates < 1 || config.MaxCandidates > 1000000 {
 		return errors.New("-max-candidates 必须在 1-1000000 之间")
+	}
+	if config.TCPAttempts < 1 || config.TCPAttempts > 10 {
+		return errors.New("-tcp-attempts 必须在 1-10 之间")
+	}
+	if config.SpeedTestRounds < 1 || config.SpeedTestRounds > 5 {
+		return errors.New("-speed-rounds 必须在 1-5 之间")
+	}
+	if config.SNIDomain != "" {
+		domain, err := normalizeSNIDomain(config.SNIDomain)
+		if err != nil {
+			return err
+		}
+		config.SNIDomain = domain
 	}
 	return nil
 }
@@ -702,7 +751,7 @@ func loadProbeJobs(fileName string, tls bool) ([]probeJob, error) {
 		return nil, fmt.Errorf("打开 IP 文件失败: %w", err)
 	}
 	defer file.Close()
-	targets, err := parseIPTargets(file, config.DefaultPort)
+	targets, err := parseIPTargetsLimited(file, config.DefaultPort, config.MaxCandidates)
 	if err != nil {
 		return nil, fmt.Errorf("读取 IP 文件失败: %w", err)
 	}
@@ -713,11 +762,18 @@ func parseASNFiles(fileInfos []task.FileInfo) ([]probeJob, error) {
 	jobs := make([]probeJob, 0)
 	seen := make(map[probeJob]struct{})
 	for _, info := range fileInfos {
+		if config.MaxCandidates > 0 && len(jobs) >= config.MaxCandidates {
+			break
+		}
 		port := info.Port
 		if port < 1 || port > 65535 {
 			port = config.DefaultPort
 		}
-		targets, err := parseIPTargets(bytes.NewReader(info.Content), port)
+		remaining := 0
+		if config.MaxCandidates > 0 {
+			remaining = config.MaxCandidates - len(jobs)
+		}
+		targets, err := parseIPTargetsLimited(bytes.NewReader(info.Content), port, remaining)
 		if err != nil {
 			return nil, fmt.Errorf("解析 ASN IP 列表失败: %w", err)
 		}
@@ -728,6 +784,9 @@ func parseASNFiles(fileInfos []task.FileInfo) ([]probeJob, error) {
 			}
 			seen[job] = struct{}{}
 			jobs = append(jobs, job)
+			if config.MaxCandidates > 0 && len(jobs) >= config.MaxCandidates {
+				return jobs, nil
+			}
 		}
 	}
 	return jobs, nil

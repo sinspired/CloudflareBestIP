@@ -24,25 +24,31 @@ type IPLibraryInfo struct {
 }
 
 type ScanOptions struct {
-	InputFile         string  `json:"inputFile"`
-	DirectIP          string  `json:"directIP"`
-	Port              int     `json:"port"`
-	MaxThreads        int     `json:"maxThreads"`
-	SpeedTestThreads  int     `json:"speedTestThreads"`
-	SpeedLimit        float64 `json:"speedLimit"`
-	RequestNum        int     `json:"requestNum"`
-	EnableTLS         bool    `json:"enableTLS"`
-	TCPLimit          int     `json:"tcpLimit"`
-	HTTPLimit         int     `json:"httpLimit"`
-	LossLimit         float64 `json:"lossLimit"`
-	SpeedTestURL      string  `json:"speedTestURL"`
-	MultipleNum       float64 `json:"multipleNum"`
-	Countries         string  `json:"countries"`
-	ExcludedCountries string  `json:"excludedCountries"`
-	CIDRSamples       int     `json:"cidrSamples"`
-	MaxCandidates     int     `json:"maxCandidates"`
-	DownloadTestAll   bool    `json:"downloadTestAll"`
-	IPInfoAPIKey      string  `json:"ipInfoAPIKey"`
+	InputFile              string  `json:"inputFile"`
+	DirectIP               string  `json:"directIP"`
+	Port                   int     `json:"port"`
+	MaxThreads             int     `json:"maxThreads"`
+	SpeedTestThreads       int     `json:"speedTestThreads"`
+	SpeedLimit             float64 `json:"speedLimit"`
+	RequestNum             int     `json:"requestNum"`
+	EnableTLS              bool    `json:"enableTLS"`
+	TCPLimit               int     `json:"tcpLimit"`
+	HTTPLimit              int     `json:"httpLimit"`
+	LossLimit              float64 `json:"lossLimit"`
+	SpeedTestURL           string  `json:"speedTestURL"`
+	SNIDomain              string  `json:"sniDomain"`
+	TCPAttempts            int     `json:"tcpAttempts"`
+	SpeedTestRounds        int     `json:"speedTestRounds"`
+	MultipleNum            float64 `json:"multipleNum"`
+	Countries              string  `json:"countries"`
+	ExcludedCountries      string  `json:"excludedCountries"`
+	CIDRSamples            int     `json:"cidrSamples"`
+	MaxCandidates          int     `json:"maxCandidates"`
+	DownloadTestAll        bool    `json:"downloadTestAll"`
+	IPInfoAPIKey           string  `json:"ipInfoAPIKey"`
+	IPInfoAPIKeyProxyCheck string  `json:"ipInfoAPIKeyProxyCheck"`
+	IPInfoAPIKeyIPLocate   string  `json:"ipInfoAPIKeyIPLocate"`
+	IPInfoAPIKeyIPData     string  `json:"ipInfoAPIKeyIPData"`
 }
 
 type ScanProgress struct {
@@ -65,6 +71,11 @@ type ScanResult struct {
 	LatencyMS     int64   `json:"latencyMs"`
 	TCPLatencyMS  int64   `json:"tcpLatencyMs"`
 	DownloadSpeed float64 `json:"downloadSpeed"`
+	ISPType       string  `json:"ispType,omitempty"`
+	ISPSource     string  `json:"ispSource,omitempty"`
+	IPCountryCode string  `json:"ipCountryCode,omitempty"`
+	IPNative      bool    `json:"ipNative"`
+	IPNativeKnown bool    `json:"ipNativeKnown"`
 	SpeedTested   bool    `json:"speedTested"`
 	SpeedPartial  bool    `json:"speedPartial"`
 	SpeedError    string  `json:"speedError,omitempty"`
@@ -196,6 +207,7 @@ func (s *ScanService) GetDefaults() ScanOptions {
 		SpeedTestThreads: o.SpeedTestThreads, SpeedLimit: o.SpeedLimit,
 		RequestNum: o.RequestNum, EnableTLS: o.EnableTLS, TCPLimit: o.TCPLimit,
 		HTTPLimit: o.HTTPLimit, LossLimit: o.LossLimit, SpeedTestURL: o.SpeedTestURL,
+		SNIDomain: o.SNIDomain, TCPAttempts: o.TCPAttempts, SpeedTestRounds: o.SpeedTestRounds,
 		MultipleNum: o.MultipleNum, CIDRSamples: o.CIDRSamples, MaxCandidates: o.MaxCandidates,
 	}
 }
@@ -225,6 +237,12 @@ func (s *ScanService) Start(options ScanOptions) error {
 	}
 	if options.SpeedTestURL == "" {
 		options.SpeedTestURL = defaults.SpeedTestURL
+	}
+	if options.TCPAttempts == 0 {
+		options.TCPAttempts = defaults.TCPAttempts
+	}
+	if options.SpeedTestRounds == 0 {
+		options.SpeedTestRounds = defaults.SpeedTestRounds
 	}
 	s.mu.Lock()
 	if s.cancel != nil {
@@ -275,6 +293,9 @@ func (s *ScanService) run(ctx context.Context, options ScanOptions) {
 	o.HTTPLimit = options.HTTPLimit
 	o.LossLimit = options.LossLimit
 	o.SpeedTestURL = options.SpeedTestURL
+	o.SNIDomain = options.SNIDomain
+	o.TCPAttempts = options.TCPAttempts
+	o.SpeedTestRounds = options.SpeedTestRounds
 	o.MultipleNum = options.MultipleNum
 	o.Countries = options.Countries
 	o.ExcludedCountries = options.ExcludedCountries
@@ -282,6 +303,9 @@ func (s *ScanService) run(ctx context.Context, options ScanOptions) {
 	o.MaxCandidates = options.MaxCandidates
 	o.DownloadTestAll = options.DownloadTestAll
 	o.IPInfoAPIKey = options.IPInfoAPIKey
+	o.IPInfoAPIKeyProxyCheck = options.IPInfoAPIKeyProxyCheck
+	o.IPInfoAPIKeyIPLocate = options.IPInfoAPIKeyIPLocate
+	o.IPInfoAPIKeyIPData = options.IPInfoAPIKeyIPData
 	o.Interactive = false
 	o.SkipNetworkCheck = true
 
@@ -358,7 +382,7 @@ func (w *scanOutputWriter) Flush() {
 func toScanSummary(summary engine.Summary) ScanSummary {
 	result := ScanSummary{Stopped: summary.Stopped, Total: summary.Total, Alive: summary.Alive, Qualified: summary.Qualified, OutputFile: summary.OutputFile, ElapsedSeconds: summary.ElapsedSeconds, Results: make([]ScanResult, 0, len(summary.Results))}
 	for _, item := range summary.Results {
-		result.Results = append(result.Results, ScanResult{IP: item.IP, Port: item.Port, TLS: item.TLS, DataCenter: item.DataCenter, Region: item.Region, Country: item.Country, City: item.City, LatencyMS: item.LatencyMS, TCPLatencyMS: item.TCPLatencyMS, DownloadSpeed: item.DownloadSpeed, SpeedTested: item.SpeedTested, SpeedPartial: item.SpeedPartial, SpeedError: item.SpeedError, Qualified: item.Qualified})
+		result.Results = append(result.Results, ScanResult{IP: item.IP, Port: item.Port, TLS: item.TLS, DataCenter: item.DataCenter, Region: item.Region, Country: item.Country, City: item.City, LatencyMS: item.LatencyMS, TCPLatencyMS: item.TCPLatencyMS, DownloadSpeed: item.DownloadSpeed, ISPType: item.ISPType, ISPSource: item.ISPSource, IPCountryCode: item.IPCountryCode, IPNative: item.IPNative, IPNativeKnown: item.IPNativeKnown, SpeedTested: item.SpeedTested, SpeedPartial: item.SpeedPartial, SpeedError: item.SpeedError, Qualified: item.Qualified})
 	}
 	return result
 }

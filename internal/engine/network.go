@@ -629,7 +629,10 @@ func testTarget(ctx context.Context, job probeJob) (latencyTestResult, bool) {
 	if net.ParseIP(ip) == nil || port < 1 || port > 65535 {
 		return latencyTestResult{}, false
 	}
-	const pingTimes = 4
+	pingTimes := config.TCPAttempts
+	if pingTimes < 1 {
+		pingTimes = 4
+	}
 	var received int
 	var totalDelay time.Duration
 	for range pingTimes {
@@ -654,6 +657,11 @@ func testTarget(ctx context.Context, job probeJob) (latencyTestResult, bool) {
 	if job.TLS {
 		protocol = "https://"
 	}
+	targetURL := protocol + requestURL
+	customDomainProbe := config.SNIDomain != ""
+	if customDomainProbe {
+		targetURL = protocol + config.SNIDomain + "/"
+	}
 	transport := &http.Transport{
 		Proxy: nil,
 		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
@@ -673,7 +681,7 @@ func testTarget(ctx context.Context, job probeJob) (latencyTestResult, bool) {
 			return http.ErrUseLastResponse
 		},
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, protocol+requestURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
 	if err != nil {
 		return latencyTestResult{}, false
 	}
@@ -686,9 +694,6 @@ func testTarget(ctx context.Context, job probeJob) (latencyTestResult, bool) {
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode != http.StatusOK {
-		return latencyTestResult{}, false
-	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	if err != nil {
 		return latencyTestResult{}, false
@@ -698,7 +703,18 @@ func testTarget(ctx context.Context, job probeJob) (latencyTestResult, bool) {
 	if latency > maxDuration || latency > time.Duration(config.HTTPLimit)*time.Millisecond {
 		return latencyTestResult{}, false
 	}
-	colo := extractColo(body)
+	colo := ""
+	if customDomainProbe {
+		if !isValidCustomDomainResponse(resp, body) {
+			return latencyTestResult{}, false
+		}
+		colo = extractColoFromCFRay(resp.Header.Get("CF-Ray"))
+	} else {
+		if resp.StatusCode != http.StatusOK {
+			return latencyTestResult{}, false
+		}
+		colo = extractColo(body)
+	}
 	if colo == "" {
 		return latencyTestResult{}, false
 	}
@@ -720,6 +736,65 @@ func testTarget(ctx context.Context, job probeJob) (latencyTestResult, bool) {
 		region: loc.Region, country: loc.Cca2, city: loc.City,
 		latency: latency, tcpDuration: tcpDuration,
 	}, true
+}
+
+func normalizeSNIDomain(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", nil
+	}
+	if strings.Contains(raw, "://") || strings.ContainsAny(raw, "/?#@\\") {
+		return "", errors.New("自定义 SNI 域名只填写主机名，不要填写协议、路径或端口")
+	}
+	parsed, err := url.Parse("https://" + raw)
+	if err != nil || parsed.Host == "" || parsed.User != nil || parsed.Port() != "" {
+		return "", errors.New("自定义 SNI 域名格式无效")
+	}
+	host := strings.TrimSuffix(strings.ToLower(parsed.Hostname()), ".")
+	if host == "" || len(host) > 253 || net.ParseIP(host) != nil {
+		return "", errors.New("自定义 SNI 必须是有效域名，不能填写 IP 地址")
+	}
+	for _, label := range strings.Split(host, ".") {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return "", errors.New("自定义 SNI 域名格式无效")
+		}
+		for _, ch := range label {
+			if !((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-') {
+				return "", errors.New("自定义 SNI 仅支持 ASCII 域名；国际化域名请先转换为 Punycode")
+			}
+		}
+	}
+	return host, nil
+}
+
+func isValidCustomDomainResponse(resp *http.Response, body []byte) bool {
+	if resp == nil || resp.Header.Get("CF-Ray") == "" {
+		return false
+	}
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusBadRequest {
+		return false
+	}
+	return !strings.Contains(strings.ToLower(string(body)), "error code: 1034")
+}
+
+func extractColoFromCFRay(ray string) string {
+	_, colo, ok := strings.Cut(strings.TrimSpace(ray), "-")
+	if !ok {
+		return ""
+	}
+	if index := strings.LastIndexByte(colo, '-'); index >= 0 {
+		colo = colo[index+1:]
+	}
+	colo = strings.ToUpper(strings.TrimSpace(colo))
+	if len(colo) != 3 {
+		return ""
+	}
+	for _, ch := range colo {
+		if ch < 'A' || ch > 'Z' {
+			return ""
+		}
+	}
+	return colo
 }
 
 func extractColo(body []byte) string {

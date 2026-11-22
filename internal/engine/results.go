@@ -23,6 +23,12 @@ import (
 )
 
 func parseIPTargets(reader io.Reader, fallbackPort int) ([]IPPort, error) {
+	return parseIPTargetsLimited(reader, fallbackPort, 0)
+}
+
+// parseIPTargetsLimited stops once the unique candidate limit is reached, so
+// large input files do not need to be fully materialized before truncation.
+func parseIPTargetsLimited(reader io.Reader, fallbackPort, limit int) ([]IPPort, error) {
 	scanner := bufio.NewScanner(reader)
 	scanner.Buffer(make([]byte, 64<<10), 4<<20)
 
@@ -36,6 +42,9 @@ func parseIPTargets(reader io.Reader, fallbackPort int) ([]IPPort, error) {
 	}
 
 	for scanner.Scan() {
+		if limit > 0 && len(targets) >= limit {
+			break
+		}
 		line := strings.TrimSpace(strings.TrimPrefix(scanner.Text(), "\uFEFF"))
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
@@ -51,8 +60,15 @@ func parseIPTargets(reader io.Reader, fallbackPort int) ([]IPPort, error) {
 		}
 
 		if prefix, err := netip.ParsePrefix(line); err == nil {
-			for _, addr := range samplePrefix(prefix) {
+			remaining := 0
+			if limit > 0 {
+				remaining = limit - len(targets)
+			}
+			for _, addr := range samplePrefixLimit(prefix, remaining) {
 				add(IPPort{IP: addr.String(), Port: fallbackPort})
+				if limit > 0 && len(targets) >= limit {
+					break
+				}
 			}
 			continue
 		}
@@ -89,6 +105,10 @@ func parseIPPort(value string, fallbackPort int) (IPPort, error) {
 }
 
 func samplePrefix(prefix netip.Prefix) []netip.Addr {
+	return samplePrefixLimit(prefix, 0)
+}
+
+func samplePrefixLimit(prefix netip.Prefix, limit int) []netip.Addr {
 	prefix = prefix.Masked()
 	base := prefix.Addr().Unmap()
 	hostBits := base.BitLen() - prefix.Bits()
@@ -97,6 +117,9 @@ func samplePrefix(prefix netip.Prefix) []netip.Addr {
 	}
 
 	count := config.CIDRSamples
+	if limit > 0 {
+		count = min(count, limit)
+	}
 	if hostBits <= 16 {
 		count = min(count, 1<<uint(hostBits))
 	}
@@ -417,7 +440,59 @@ func renderSpeedProgress(doneGroups, totalGroups, tested, totalCandidates, quali
 	printf("\r\033[2K测速 %s %6.2f%% 网段 %d/%d IP测试 %d/%d 优选 %d/%d", bar, percent, doneGroups, totalGroups, tested, totalCandidates, qualified, config.RequestNum)
 }
 
+var ispInfoCache sync.Map // map[string]*task.ISPInfo; populated for enriched CSV/GUI results.
+
 func measureDownloadSpeed(parent context.Context, result latencyTestResult) (float64, bool, error) {
+	rounds := config.SpeedTestRounds
+	if rounds < 1 {
+		rounds = 1
+	}
+	samples := make([]float64, 0, rounds)
+	var sampleErrors []error
+	partial := false
+	for round := 0; round < rounds; round++ {
+		if parent.Err() != nil {
+			break
+		}
+		speed, samplePartial, err := measureDownloadSpeedOnce(parent, result)
+		if err != nil {
+			sampleErrors = append(sampleErrors, fmt.Errorf("第 %d 轮: %w", round+1, err))
+			continue
+		}
+		if speed > 0 {
+			samples = append(samples, speed)
+			partial = partial || samplePartial
+		}
+	}
+	if len(samples) == 0 {
+		if len(sampleErrors) == 0 && parent.Err() != nil {
+			return 0, false, parent.Err()
+		}
+		if len(sampleErrors) == 0 {
+			return 0, false, errors.New("没有获取到有效测速样本")
+		}
+		return 0, false, errors.Join(sampleErrors...)
+	}
+	if len(samples) < rounds {
+		partial = true
+	}
+	return medianFloat64(samples), partial, nil
+}
+
+func medianFloat64(values []float64) float64 {
+	if len(values) == 0 {
+		return 0
+	}
+	ordered := append([]float64(nil), values...)
+	sort.Float64s(ordered)
+	middle := len(ordered) / 2
+	if len(ordered)%2 == 1 {
+		return ordered[middle]
+	}
+	return (ordered[middle-1] + ordered[middle]) / 2
+}
+
+func measureDownloadSpeedOnce(parent context.Context, result latencyTestResult) (float64, bool, error) {
 	rawURL, err := normalizeDownloadURL(config.SpeedTestURL, result.tls)
 	if err != nil {
 		return 0, false, err
@@ -555,7 +630,6 @@ func handleQualifiedResults(results []speedTestResult) bool {
 	tagCount := 0
 	if config.SpeedTestThreads > 0 {
 		tagCount = min(config.RequestNum, len(results))
-		selectAPIKey()
 		base := strings.TrimSuffix(filepath.Base(config.OutputFile), filepath.Ext(config.OutputFile))
 		if _, suffix, ok := strings.Cut(base, "_"); ok {
 			base = suffix
@@ -651,40 +725,120 @@ func handleUnqualifiedResults(results []speedTestResult) bool {
 	return true
 }
 
-func selectAPIKey() {
-	apiKey = ""
-	for _, key := range strings.Split(config.IPInfoAPIKey, ",") {
-		key = strings.TrimSpace(key)
-		if key != "" && task.IsApiKeyNotExceed(key) {
-			apiKey = key
+func hasConfiguredISPAPIKeys() bool {
+	return strings.TrimSpace(config.IPInfoAPIKey) != "" ||
+		strings.TrimSpace(config.IPInfoAPIKeyProxyCheck) != "" ||
+		strings.TrimSpace(config.IPInfoAPIKeyIPLocate) != "" ||
+		strings.TrimSpace(config.IPInfoAPIKeyIPData) != ""
+}
+
+// enrichTopISPInfo keeps API consumption bounded by RequestNum. Qualified
+// speed-test results are preferred; remaining slots are filled by TCP latency.
+func enrichTopISPInfo(ctx context.Context) {
+	if !hasConfiguredISPAPIKeys() || len(totalResultChan) == 0 || ctx.Err() != nil {
+		return
+	}
+	limit := config.RequestNum
+	if limit < 1 {
+		limit = DefaultOptions().RequestNum
+	}
+	targets := make([]string, 0, min(limit, len(totalResultChan)))
+	seen := make(map[string]struct{}, limit)
+	add := func(ip string) {
+		if ip == "" || len(targets) >= limit {
 			return
 		}
+		if _, ok := seen[ip]; ok {
+			return
+		}
+		seen[ip] = struct{}{}
+		targets = append(targets, ip)
 	}
+	for _, result := range completedQualified {
+		add(result.ip)
+	}
+	candidates := append([]latencyTestResult(nil), totalResultChan...)
+	sort.SliceStable(candidates, func(i, j int) bool {
+		return candidates[i].tcpDuration < candidates[j].tcpDuration
+	})
+	for _, result := range candidates {
+		add(result.ip)
+	}
+	if len(targets) == 0 {
+		return
+	}
+
+	printf("正在查询前 %d 个候选 IP 的运营商信息（仅查询优选数量，避免消耗整库 API 额度）\n", len(targets))
+	jobs := make(chan string)
+	workers := min(4, len(targets))
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for ip := range jobs {
+				if _, ok := ispInfoCache.Load(ip); ok {
+					continue
+				}
+				info, err := task.GetISPInfoContext(ctx, ip, task.ISPAPIKeys{
+					IPAPI: config.IPInfoAPIKey, ProxyCheck: config.IPInfoAPIKeyProxyCheck,
+					IPLocate: config.IPInfoAPIKeyIPLocate, IPData: config.IPInfoAPIKeyIPData,
+				})
+				if err != nil {
+					printf("查询 IP 信息失败 %s: %v\n", ip, err)
+					continue
+				}
+				if info != nil {
+					ispInfoCache.Store(ip, info)
+				}
+			}
+		}()
+	}
+	for _, ip := range targets {
+		if ctx.Err() != nil {
+			break
+		}
+		jobs <- ip
+	}
+	close(jobs)
+	wg.Wait()
 }
 
 func getIPTag(ip, dataCenterCountry, tag string) string {
-	info, err := task.GetIPInfo(ip, apiKey)
+	info, err := task.GetISPInfoContext(runCtx, ip, task.ISPAPIKeys{
+		IPAPI: config.IPInfoAPIKey, ProxyCheck: config.IPInfoAPIKeyProxyCheck,
+		IPLocate: config.IPInfoAPIKeyIPLocate, IPData: config.IPInfoAPIKeyIPData,
+	})
 	if err != nil {
 		printf("查询 IP 信息失败 %s: %v\n", ip, err)
 		return ""
 	}
-	uniIPStatus := "Bro"
-	if info.IsUniIP() {
-		uniIPStatus = "Uni"
-	}
-	ipType, err := info.GetIPType()
-	if err != nil {
-		printf("查询 IP 类型失败 %s: %v\n", ip, err)
+	if info == nil {
 		return ""
 	}
-	ipCountry := info.Location.Country_code
+	ispInfoCache.Store(ip, info)
+	ipCountry := info.CountryCode
+	if ipCountry == "" {
+		ipCountry = dataCenterCountry
+	}
 	ipLocation := ipCountry
 	cnProxy := ""
-	if dataCenterCountry != "" && ipCountry != dataCenterCountry {
+	if dataCenterCountry != "" && ipCountry != "" && ipCountry != dataCenterCountry {
 		ipLocation = ipCountry + "-" + dataCenterCountry
 		if ipCountry == "CN" {
 			cnProxy = "中转"
 		}
 	}
-	return fmt.Sprintf("%s-%s%s%s-%s-%d丨%s", ipLocation, uniIPStatus, ipType, cnProxy, info.GetOrgNameAbbr(), info.ASN.ASN, tag)
+	if info.Details == "" && info.CountryCode == "" {
+		return ""
+	}
+	uniIPStatus := "未知"
+	if info.NativeKnown {
+		uniIPStatus = "Bro"
+		if info.IsNative {
+			uniIPStatus = "Uni"
+		}
+	}
+	asn := strings.TrimPrefix(info.ASN, "AS")
+	return fmt.Sprintf("%s-%s%s%s-%s-%s丨%s", ipLocation, uniIPStatus, info.Details, cnProxy, task.AbbreviateISPOrg(info.Org), asn, tag)
 }

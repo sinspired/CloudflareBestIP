@@ -29,6 +29,9 @@ export interface ScanOptions {
     "httpLimit": number;
     "lossLimit": number;
     "speedTestURL": string;
+    "sniDomain": string;
+    "tcpAttempts": number;
+    "speedTestRounds": number;
     "multipleNum": number;
     "countries": string;
     "excludedCountries": string;
@@ -36,6 +39,9 @@ export interface ScanOptions {
     "maxCandidates": number;
     "downloadTestAll": boolean;
     "ipInfoAPIKey": string;
+    "ipInfoAPIKeyProxyCheck": string;
+    "ipInfoAPIKeyIPLocate": string;
+    "ipInfoAPIKeyIPData": string;
 }
 
 export interface ScanProgress {
@@ -58,6 +64,11 @@ export interface ScanResult {
     "latencyMs": number;
     "tcpLatencyMs": number;
     "downloadSpeed": number;
+    "ispType"?: string;
+    "ispSource"?: string;
+    "ipCountryCode"?: string;
+    "ipNative": boolean;
+    "ipNativeKnown": boolean;
     "speedTested": boolean;
     "speedPartial": boolean;
     "speedError"?: string;
