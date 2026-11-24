@@ -137,12 +137,25 @@ td:first-child { color: #37443a; }
 .mobile-tabs button.active { background: #e2e9e0; color: #3f5a46; box-shadow: 0 1px 5px rgba(48,48,36,.06); }
 .action-dock { backdrop-filter: blur(16px) saturate(1.1); -webkit-backdrop-filter: blur(16px) saturate(1.1); }
 
-/* Thin, unobtrusive scrollbars for each independently scrolling area. */
-* { scrollbar-width: thin; scrollbar-color: #c5ccbf transparent; }
-*::-webkit-scrollbar { width: 8px; height: 8px; }
+/* Quiet, narrow scrollbars: nearly blend into the card surface. */
+:root {
+  --scrollbar-thumb: #e1e4dc;
+  --scrollbar-thumb-hover: #d0d6cc;
+}
+* { scrollbar-width: thin; scrollbar-color: var(--scrollbar-thumb) transparent; }
+*::-webkit-scrollbar { width: 6px; height: 6px; }
 *::-webkit-scrollbar-track { background: transparent; }
-*::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 10px; background: #c5ccbf; background-clip: padding-box; }
-*::-webkit-scrollbar-thumb:hover { background: #aeb9a8; background-clip: padding-box; }
+*::-webkit-scrollbar-thumb {
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: var(--scrollbar-thumb);
+  background-clip: padding-box;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+  background-clip: padding-box;
+}
+*::-webkit-scrollbar-corner { background: transparent; }
 #scanForm, .log-box, .table-wrap { overscroll-behavior: contain; scrollbar-gutter: stable; }
 
 /* Make the log readable without taking space away from the result table. */
@@ -2296,3 +2309,15 @@ html:not([data-theme="dark"]) .custom-select-option:focus-visible {
 html:not([data-theme="dark"]) .custom-select-option[aria-selected="true"] { background: #e6ede6; color: #587563; }
 html:not([data-theme="dark"]) .result-tools .custom-select-trigger:hover,
 html:not([data-theme="dark"]) .result-tools button:hover:not(:disabled) { background: #e9eee8; color: #506a58; }
+
+/* Theme-aware scrollbar shades; keep contrast deliberately low. */
+html[data-theme="dark"] {
+  --scrollbar-thumb: #343936;
+  --scrollbar-thumb-hover: #414842;
+}
+@media (prefers-color-scheme: dark) {
+  html[data-theme="system"] {
+    --scrollbar-thumb: #343936;
+    --scrollbar-thumb-hover: #414842;
+  }
+}
