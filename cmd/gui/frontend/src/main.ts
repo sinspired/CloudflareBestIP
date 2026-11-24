@@ -65,6 +65,7 @@ const logUnreadBadge = document.querySelector<HTMLElement>("#logUnreadBadge")!;
 const logUnreadLabel = document.querySelector<HTMLElement>("#logUnreadLabel")!;
 const toastStack = document.querySelector<HTMLElement>("#toastStack")!;
 const resultFilter = document.querySelector<HTMLSelectElement>("#resultFilter")!;
+const resultSortSelect = document.querySelector<HTMLSelectElement>("#resultSortSelect")!;
 const librarySelect = document.querySelector<HTMLSelectElement>("#librarySelect")!;
 const proxyipLibrarySelect = document.querySelector<HTMLSelectElement>("#proxyipLibrarySelect")!;
 const inputFile = document.querySelector<HTMLInputElement>("#inputFile")!;
@@ -89,17 +90,39 @@ let logRenderFrame = 0;
 type ResultSortKey = "ip" | "location" | "ispType" | "tcpLatencyMs" | "latencyMs" | "downloadSpeed";
 type ResultSortState = { key: ResultSortKey; direction: 1 | -1 } | null;
 let resultSort: ResultSortState = null;
+const selectedResultKeys = new Set<string>();
+let selectionAnchorKey = "";
+let longPressTimer = 0;
+let suppressNextResultClick = false;
+let mobileSelectionMode = false;
 const resultSortDefaults: Record<ResultSortKey, 1 | -1> = {
   ip: 1, location: 1, ispType: 1, tcpLatencyMs: 1, latencyMs: 1, downloadSpeed: -1,
 };
 const naturalCollator = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" });
+
+// Android WebView does not reliably open target=_blank links. Route the
+// repository entry points through the Wails native browser bridge on mobile.
+if (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) {
+  document.addEventListener("click", event => {
+    const target = event.target as HTMLElement | null;
+    const link = target?.closest<HTMLAnchorElement>("a.brand-link, a.rail-brand, a.github-link");
+    if (!link || !link.href) return;
+    event.preventDefault();
+
+    // Use the generated Wails binding so Android opens the system browser,
+    // rather than relying on WebView's unreliable target=_blank handling.
+    void ScanService.OpenInBrowser(link.href).catch(error => {
+      console.error("通过系统浏览器打开 GitHub 仓库失败：", error);
+    });
+  });
+}
 
 const defaultProxyIPWorkerEndpoint = "https://check.proxyip.cmliussss.net";
 const edgeTunnelExampleProxyIP = "proxyip.cmliussss.net:443";
 
 const fallbackOptions: ScanOptions = {
   inputFile: "all", directIP: "", port: 443, maxThreads: 200,
-  speedTestThreads: 1, speedLimit: 5, requestNum: 6, enableTLS: true,
+  speedTestThreads: 1, speedLimit: 1, requestNum: 6, enableTLS: true,
   tcpLimit: 2000, httpLimit: 9999, lossLimit: 0.5,
   speedTestURL: "speed.cloudflare.com/__down?bytes=200000000", sniDomain: "", tcpAttempts: 4, speedTestRounds: 1,
   multipleNum: 1, countries: "", excludedCountries: "", cidrSamples: 64, maxCandidates: 5000,
@@ -918,12 +941,15 @@ function filteredResults(): ScanResult[] {
 
 function sortResultValue(item: ScanResult, key: ResultSortKey): string | number | null {
   switch (key) {
-    case "ip": return item.ip;
-    case "location": return [item.country, item.dataCenter, item.city].filter(Boolean).join(" / ");
-    case "ispType": return displayISPType(item.ispType);
-    case "tcpLatencyMs": return item.tcpLatencyMs;
-    case "latencyMs": return item.latencyMs;
-    case "downloadSpeed": return !item.speedTested || Boolean(item.speedError) ? null : item.downloadSpeed;
+    case "ip": return item.ip || null;
+    case "location": {
+      const location = [item.country, item.dataCenter, item.city].filter(Boolean).join(" / ");
+      return location || null;
+    }
+    case "ispType": return displayISPType(item.ispType) || null;
+    case "tcpLatencyMs": return item.tcpLatencyMs > 0 ? item.tcpLatencyMs : null;
+    case "latencyMs": return item.latencyMs > 0 ? item.latencyMs : null;
+    case "downloadSpeed": return !item.speedTested || Boolean(item.speedError) || item.downloadSpeed <= 0 ? null : item.downloadSpeed;
   }
 }
 
@@ -948,6 +974,7 @@ function sortedResults(items: ScanResult[]): ScanResult[] {
 }
 
 function updateSortHeaders() {
+  resultSortSelect.value = resultSort?.key || "none";
   resultHead.querySelectorAll<HTMLButtonElement>("button[data-sort]").forEach(button => {
     const key = button.dataset.sort as ResultSortKey;
     const th = button.closest("th");
@@ -1034,6 +1061,73 @@ function filteredMihomoResults(): MihomoResult[] {
   return resultFilter.value === "qualified" ? lastMihomoSummary.results.filter(item => item.chatGPT) : lastMihomoSummary.results;
 }
 
+function resultKey(item: ScanResult | ProxyIPWorkerResult | MihomoResult): string {
+  if (taskMode === "cdn" && lastSummary) return `cdn:${lastSummary.results.indexOf(item as ScanResult)}`;
+  if (taskMode === "proxyip" && lastProxyIPSummary) return `proxyip:${(lastProxyIPSummary.results || []).indexOf(item as ProxyIPWorkerResult)}`;
+  if (taskMode === "mihomo" && lastMihomoSummary) return `mihomo:${lastMihomoSummary.results.indexOf(item as MihomoResult)}`;
+  return "";
+}
+
+function visibleResultKeys(): string[] {
+  const items = taskMode === "cdn" ? sortedResults(filteredResults()) : taskMode === "proxyip" ? filteredProxyIPResults() : filteredMihomoResults();
+  return items.map(resultKey).filter(key => key && !key.endsWith(":-1"));
+}
+
+function updateSelectionUI() {
+  const tools = byId<HTMLElement>("selectionTools");
+  const visible = visibleResultKeys();
+  for (const key of Array.from(selectedResultKeys)) if (!visible.includes(key)) selectedResultKeys.delete(key);
+  const count = selectedResultKeys.size;
+  if (count === 0) mobileSelectionMode = false;
+  tools.hidden = count === 0;
+  byId<HTMLElement>("selectionCount").textContent = `已选 ${count} 项`;
+  byId<HTMLButtonElement>("copySelectedResults").disabled = count === 0;
+  resultBody.querySelectorAll<HTMLTableRowElement>("tr[data-result-key]").forEach(row => {
+    const selected = selectedResultKeys.has(row.dataset.resultKey || "");
+    row.classList.toggle("result-selected", selected);
+    row.setAttribute("aria-selected", String(selected));
+  });
+}
+
+function attachResultRow(row: HTMLTableRowElement, item: ScanResult | ProxyIPWorkerResult | MihomoResult) {
+  const key = resultKey(item);
+  if (!key || key.endsWith(":-1")) return;
+  row.dataset.resultKey = key;
+  row.tabIndex = 0;
+  row.setAttribute("aria-selected", String(selectedResultKeys.has(key)));
+  row.classList.toggle("result-selected", selectedResultKeys.has(key));
+}
+
+function selectResultRow(row: HTMLTableRowElement, event: MouseEvent | null, additive = false) {
+  const key = row.dataset.resultKey;
+  if (!key) return;
+  const keys = visibleResultKeys();
+  if (event?.shiftKey && selectionAnchorKey && keys.includes(selectionAnchorKey)) {
+    const start = keys.indexOf(selectionAnchorKey), end = keys.indexOf(key);
+    if (!event.ctrlKey && !event.metaKey) selectedResultKeys.clear();
+    keys.slice(Math.min(start, end), Math.max(start, end) + 1).forEach(item => selectedResultKeys.add(item));
+  } else if (additive || event?.ctrlKey || event?.metaKey) {
+    if (selectedResultKeys.has(key)) selectedResultKeys.delete(key); else selectedResultKeys.add(key);
+    selectionAnchorKey = key;
+  } else {
+    selectedResultKeys.clear();
+    selectedResultKeys.add(key);
+    selectionAnchorKey = key;
+  }
+  updateSelectionUI();
+}
+
+async function copySelectedResults() {
+  const keys = new Set(selectedResultKeys);
+  let content = "";
+  if (taskMode === "cdn") content = edgeTunnelText(sortedResults(filteredResults()).filter(item => keys.has(resultKey(item))));
+  else if (taskMode === "proxyip") content = filteredProxyIPResults().filter(item => item.success && keys.has(resultKey(item))).map(item => item.candidate).join("\n");
+  else content = filteredMihomoResults().filter(item => item.success && keys.has(resultKey(item))).map(item => item.proxyIP || `${item.server}:${item.port}`).join("\n");
+  if (!content) { addToast("选中的项目没有可复制的可用节点", "warning"); return; }
+  if (await copyText(content)) addToast(`已复制 ${content.split("\n").length} 项`, "success");
+  else addLog("复制选中节点失败：剪贴板不可用。");
+}
+
 function updateResultActions() {
   const available = taskMode === "cdn"
     ? filteredResults().length > 0
@@ -1041,6 +1135,7 @@ function updateResultActions() {
   for (const id of ["copyResults", "downloadTxt", "downloadCsv"]) {
     byId<HTMLButtonElement>(id).disabled = !available;
   }
+  updateSelectionUI();
 }
 
 const cdnResultHeadHTML = resultHead.innerHTML;
@@ -1076,6 +1171,8 @@ function workerStageSummary(item: ProxyIPWorkerResult): string {
 
 function setResultMode(mode: "cdn" | "proxyip" | "mihomo", resetFilter = true) {
   const selectedFilter = resetFilter ? "all" : resultFilter.value;
+  byId<HTMLElement>("mobileSortTools").hidden = mode !== "cdn";
+  byId<HTMLElement>("resultTools").dataset.sortHidden = mode !== "cdn" ? "true" : "false";
   const isProxy = mode === "proxyip";
   const isMihomo = mode === "mihomo";
   byId<HTMLElement>("metricTotalLabel").textContent = isProxy ? "候选地址" : isMihomo ? "代理节点" : "检测地址";
@@ -1127,6 +1224,7 @@ function renderProxyIPSummary(summary: ProxyIPTaskSummary) {
   } else {
     for (const item of items) {
       const row = resultBody.insertRow();
+      attachResultRow(row, item);
       const candidate = row.insertCell(); candidate.textContent = item.candidate || "—"; candidate.title = item.candidate || "";
       const status = row.insertCell(); status.textContent = item.runtime_error ? "环境错误" : item.success ? "可用" : "失败"; status.className = item.success ? "status-success" : item.runtime_error ? "status-pending" : "status-failed"; status.title = item.runtime_error || item.message || "";
       if (item.runtime_error || (!item.success && item.message)) {
@@ -1179,6 +1277,7 @@ function renderSummary(summary: ScanSummary) {
   }
   for (const item of items) {
     const row = resultBody.insertRow();
+    attachResultRow(row, item);
     const ip = row.insertCell(); ip.textContent = formatEndpoint(item);
     const locationText = [item.country, item.dataCenter, item.city].filter(Boolean).join(" / ") || "未知";
     const location = row.insertCell(); location.textContent = locationText; location.title = locationText;
@@ -1791,6 +1890,17 @@ resultFilter.addEventListener("change", () => {
   else if (taskMode === "mihomo" && lastMihomoSummary) renderMihomoSummary(lastMihomoSummary);
   else if (taskMode === "cdn" && lastSummary) renderSummary(lastSummary);
 });
+function applyResultSort(key: ResultSortKey | null) {
+  resultSort = key ? { key, direction: resultSort?.key === key ? resultSort.direction : resultSortDefaults[key] } : null;
+  updateSortHeaders();
+  if (taskMode === "cdn" && lastSummary) renderSummary(lastSummary);
+}
+
+resultSortSelect.addEventListener("change", () => {
+  if (taskMode !== "cdn") return;
+  const key = resultSortSelect.value === "none" ? null : resultSortSelect.value as ResultSortKey;
+  applyResultSort(key);
+});
 resultHead.addEventListener("click", event => {
   const button = (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-sort]");
   if (!button || taskMode !== "cdn") return;
@@ -1801,6 +1911,56 @@ resultHead.addEventListener("click", event => {
   resultSort = { key, direction };
   updateSortHeaders();
   if (lastSummary) renderSummary(lastSummary);
+});
+// Prevent the browser's native text selection while Shift-clicking result rows.
+resultBody.addEventListener("mousedown", event => {
+  if (!event.shiftKey || event.button !== 0) return;
+  const row = (event.target as HTMLElement).closest<HTMLTableRowElement>("tr[data-result-key]");
+  if (row) event.preventDefault();
+});
+resultBody.addEventListener("click", event => {
+  if (suppressNextResultClick) { suppressNextResultClick = false; event.preventDefault(); return; }
+  const row = (event.target as HTMLElement).closest<HTMLTableRowElement>("tr[data-result-key]");
+  if (row) { row.focus({ preventScroll: true }); selectResultRow(row, event as MouseEvent, mobileSelectionMode); }
+});
+resultBody.addEventListener("pointerdown", event => {
+  if (event.pointerType !== "touch") return;
+  const row = (event.target as HTMLElement).closest<HTMLTableRowElement>("tr[data-result-key]");
+  if (!row) return;
+  window.clearTimeout(longPressTimer);
+  longPressTimer = window.setTimeout(() => {
+    mobileSelectionMode = true;
+    selectResultRow(row, null, true);
+    suppressNextResultClick = true;
+  }, 480);
+});
+for (const eventName of ["pointerup", "pointercancel", "pointermove", "pointerleave"]) resultBody.addEventListener(eventName, () => window.clearTimeout(longPressTimer));
+resultBody.addEventListener("keydown", event => {
+  if (event.key !== "Enter" && event.key !== " ") return;
+  const row = (event.target as HTMLElement).closest<HTMLTableRowElement>("tr[data-result-key]");
+  if (!row) return;
+  event.preventDefault();
+  selectResultRow(row, null);
+});
+byId<HTMLButtonElement>("selectAllResults").addEventListener("click", () => {
+  visibleResultKeys().forEach(key => selectedResultKeys.add(key));
+  updateSelectionUI();
+});
+byId<HTMLButtonElement>("clearResultSelection").addEventListener("click", () => {
+  selectedResultKeys.clear(); selectionAnchorKey = ""; mobileSelectionMode = false; updateSelectionUI();
+});
+byId<HTMLButtonElement>("copySelectedResults").addEventListener("click", () => { void copySelectedResults(); });
+window.addEventListener("keydown", event => {
+  const target = event.target as HTMLElement | null;
+  const inEditable = Boolean(target?.closest("input, textarea, select, [contenteditable='true']"));
+  if (inEditable) return;
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a" && resultSection.contains(document.activeElement)) {
+    event.preventDefault(); visibleResultKeys().forEach(key => selectedResultKeys.add(key)); updateSelectionUI();
+  }
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "c" && selectedResultKeys.size && resultSection.contains(document.activeElement)) {
+    event.preventDefault(); void copySelectedResults();
+  }
+  if (event.key === "Escape" && selectedResultKeys.size) { selectedResultKeys.clear(); selectionAnchorKey = ""; mobileSelectionMode = false; updateSelectionUI(); }
 });
 byId<HTMLButtonElement>("copyResults").addEventListener("click", () => { void copyResults(); });
 byId<HTMLButtonElement>("downloadTxt").addEventListener("click", () => { void downloadResults("txt"); });
@@ -1843,6 +2003,7 @@ function renderMihomoSummary(summary: MihomoSummary) {
   }
   for (const item of items) {
     const row = resultBody.insertRow();
+    attachResultRow(row, item);
     const name = row.insertCell();
     name.title = `${item.protocol} ${item.server}:${item.port}${item.error ? `\n${item.error}` : ""}`;
     const nameLabel = document.createElement("span");

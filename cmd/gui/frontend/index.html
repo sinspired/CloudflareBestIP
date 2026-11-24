@@ -167,14 +167,24 @@
             <article class="metric-card"><span>本次耗时</span><strong id="metricTime">—</strong><small id="metricOutput">等待运行</small></article>
           </section>
           <section class="panel activity-panel" id="activityPanel">
-          <div class="panel-heading activity-panel-heading"><div><h2>检测结果</h2></div><span class="run-state" id="runState">待命</span></div>
+          <div class="panel-heading activity-panel-heading"><div class="result-title-group"><h2>检测结果</h2><span class="result-count-pill" id="resultCount">0 条结果</span></div><span class="run-state" id="runState">待命</span></div>
           <div class="activity-columns">
             <section class="result-section" id="resultSection">
               <div class="result-heading">
                 <div class="result-heading-copy"><small class="result-hint" id="resultHint">TXT 使用 IP:端口#备注格式；备注包含 TLS 类型、位置、速度和延迟。</small></div>
-                <div class="result-tools">
-                  <span id="resultCount">0 条结果</span>
+                <div class="result-tools" id="resultTools">
+                  <div class="mobile-sort-tools" id="mobileSortTools" aria-label="检测结果排序">
+                    <select id="resultSortSelect" aria-label="排序字段">
+                      <option value="none">默认顺序</option>
+                      <option value="ip">IP 地址</option>
+                      <option value="location">地理位置</option>
+                      <option value="tcpLatencyMs">TCP 延迟</option>
+                      <option value="latencyMs">HTTP 延迟</option>
+                      <option value="downloadSpeed">下载速度</option>
+                    </select>
+                  </div>
                   <select id="resultFilter" aria-label="筛选检测结果" title="选择导出范围"><option value="all">全部有效节点</option><option value="qualified">达标优选</option></select>
+                  <span class="selection-tools" id="selectionTools" hidden><span id="selectionCount">已选 0 项</span><button id="selectAllResults" type="button">全选</button><button id="copySelectedResults" type="button">复制选中</button><button id="clearResultSelection" type="button">取消选择</button></span>
                   <button id="copyResults" type="button" disabled>复制 TXT</button>
                   <button id="downloadTxt" type="button" disabled>下载 TXT</button>
                   <button id="downloadCsv" type="button" disabled>下载 CSV</button>

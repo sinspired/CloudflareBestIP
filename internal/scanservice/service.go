@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -126,6 +127,17 @@ type ScanService struct {
 
 func New(appProvider func() *application.App) *ScanService {
 	return &ScanService{appProvider: appProvider}
+}
+
+// OpenInBrowser opens an external HTTPS URL using the native mobile browser API.
+// It is exposed to the frontend for links that Android WebView cannot open itself.
+func (s *ScanService) OpenInBrowser(rawURL string) error {
+	parsed, err := url.ParseRequestURI(rawURL)
+	if err != nil || parsed.Scheme != "https" || parsed.Host != "github.com" {
+		return errors.New("仅允许打开 GitHub HTTPS 链接")
+	}
+	application.Mobile.OpenURL(rawURL)
+	return nil
 }
 
 func (s *ScanService) emit(event string, data any) {

@@ -47,6 +47,14 @@ export function InspectSubscription(input: string): $CancellablePromise<$models.
 }
 
 /**
+ * OpenInBrowser opens an external HTTPS URL using the native mobile browser API.
+ * It is exposed to the frontend for links that Android WebView cannot open itself.
+ */
+export function OpenInBrowser(rawURL: string): $CancellablePromise<void> {
+    return $Call.ByID(3750225904, rawURL);
+}
+
+/**
  * SaveResults opens the native save dialog and writes an exported result file.
  */
 export function SaveResults(content: string, filename: string, format: string): $CancellablePromise<string> {
