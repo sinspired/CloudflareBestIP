@@ -13,8 +13,18 @@ type ScanOptions = {
   lossLimit: number; speedTestURL: string; sniDomain: string; tcpAttempts: number; speedTestRounds: number;
   multipleNum: number; countries: string; excludedCountries: string; cidrSamples: number; maxCandidates: number;
   downloadTestAll: boolean; ipInfoAPIKey: string; ipInfoAPIKeyProxyCheck: string; ipInfoAPIKeyIPLocate: string; ipInfoAPIKeyIPData: string;
+  workerEndpoint?: string; workerToken?: string; workerProvider?: "auto" | "cmliu" | "toicf"; proxyIPCandidates?: string; subscriptionInput?: string; proxyIPLibrary?: string; taskMode?: "cdn" | "proxyip" | "mihomo"; mihomoMediaCheck?: boolean; mihomoSpeedTest?: boolean;
 };
 type IPLibraryInfo = { id: string; label: string; description: string; format: string };
+type ProxyIPCheckItem = { source: string; candidate: string; success: boolean };
+type WorkerExitInfo = { ip?: string; ipType?: string; colo?: string; asn?: number | string; asOrganization?: string; country?: string; city?: string; loc?: string };
+type WorkerProbeResult = { exit?: WorkerExitInfo; error?: string; status_code?: number; connect_ms?: number | null; tls_ms?: number | null; http_ms?: number | null; target?: string };
+type ProxyIPWorkerResult = { candidate: string; success: boolean; proxyIP?: string; portRemote?: number; inferred_stack?: string; supports_ipv4?: boolean; supports_ipv6?: boolean; dual_stack?: boolean; responseTime?: number | string; colo?: string; message?: string; probe_results?: Record<string, WorkerProbeResult>; runtime_error?: string };
+type ProxyIPTaskSummary = { provider?: string; stopped: boolean; total: number; success: number; runtimeErrors?: number; elapsedSeconds: number; results: ProxyIPWorkerResult[] | null; serviceError?: string };
+type SubscriptionInfo = { nodeCount: number; nodes: { name: string; scheme: string; server: string; port: number; proxyIP?: string; hasUUID: boolean; sni?: string; host?: string; network?: string; hasPath: boolean }[] };
+type MihomoResult = { name: string; protocol: string; server: string; port: number; proxyIP?: string; cloudflare: boolean; cfLocation?: string; cfColo?: string; cfExitIP?: string; chatGPT: boolean; openAIWeb: boolean; openAIClient: boolean; youtube?: string; netflix: boolean; disney: boolean; gemini?: string; tiktok?: string; speedMBps?: number; latencyMs: number; success: boolean; error?: string };
+type MihomoSummary = { stopped: boolean; total: number; success: number; elapsedSeconds: number; results: MihomoResult[]; serviceError?: string };
+
 
 const form = document.querySelector<HTMLFormElement>("#scanForm")!;
 const startButton = document.querySelector<HTMLButtonElement>("#startButton")!;
@@ -25,16 +35,26 @@ const resultBody = document.querySelector<HTMLTableSectionElement>("#resultBody"
 const resultHead = document.querySelector<HTMLTableSectionElement>("#resultHead")!;
 const workspaceGrid = document.querySelector<HTMLElement>("#workspaceGrid")!;
 const resultSection = document.querySelector<HTMLElement>("#resultSection")!;
-const logSection = document.querySelector<HTMLElement>("#logSection")!;
-const toggleLogButton = document.querySelector<HTMLButtonElement>("#toggleLog")!;
+const closeLogDrawerButton = document.querySelector<HTMLButtonElement>("#closeLogDrawer")!;
+const logDrawerBackdrop = document.querySelector<HTMLElement>("#logDrawerBackdrop")!;
+const openLogButton = document.querySelector<HTMLButtonElement>("#openLogButton")!;
+const logUnreadBadge = document.querySelector<HTMLElement>("#logUnreadBadge")!;
+const logUnreadLabel = document.querySelector<HTMLElement>("#logUnreadLabel")!;
+const toastStack = document.querySelector<HTMLElement>("#toastStack")!;
 const resultFilter = document.querySelector<HTMLSelectElement>("#resultFilter")!;
 const librarySelect = document.querySelector<HTMLSelectElement>("#librarySelect")!;
+const proxyipLibrarySelect = document.querySelector<HTMLSelectElement>("#proxyipLibrarySelect")!;
 const inputFile = document.querySelector<HTMLInputElement>("#inputFile")!;
 const sourceDescription = document.querySelector<HTMLElement>("#sourceDescription")!;
 let libraries: IPLibraryInfo[] = [];
 let running = false;
 let stopping = false;
-let formEdited = false;
+let taskMode: "cdn" | "proxyip" | "mihomo" = "cdn";
+let lastProxyIPSummary: ProxyIPTaskSummary | null = null;
+let lastMihomoSummary: MihomoSummary | null = null;
+let savedProxyIPLibrary = "default";
+let settingsSaveTimer: number | undefined;
+let settingsReady = false;
 let lastSummary: ScanSummary | null = null;
 const logHistory: string[] = [];
 const maxLogHistory = 10000;
@@ -45,6 +65,9 @@ const resultSortDefaults: Record<ResultSortKey, 1 | -1> = {
   ip: 1, location: 1, ispType: 1, tcpLatencyMs: 1, latencyMs: 1, downloadSpeed: -1,
 };
 const naturalCollator = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" });
+
+const defaultProxyIPWorkerEndpoint = "https://check.proxyip.cmliussss.net";
+const edgeTunnelExampleProxyIP = "proxyip.cmliussss.net:443";
 
 const fallbackOptions: ScanOptions = {
   inputFile: "all", directIP: "", port: 443, maxThreads: 200,
@@ -60,31 +83,57 @@ const value = (id: string) => byId<HTMLInputElement>(id).value;
 const setValue = (id: string, v: string | number) => { byId<HTMLInputElement>(id).value = String(v); };
 const checked = (id: string) => byId<HTMLInputElement>(id).checked;
 
+function updateModeToolbar() {
+  const descriptions: Record<typeof taskMode, string> = {
+    cdn: "本机检测 Cloudflare CDN 边缘 IP 的连接质量和下载速度。",
+    proxyip: "通过 Cloudflare Worker 对 ProxyIP 候选执行真实 TCP / TLS / HTTP 探测。",
+    mihomo: "解析订阅并通过 Mihomo 节点建立真实代理连接，验证出口与目标服务。",
+  };
+  const description = byId<HTMLElement>("modeDescription");
+  description.textContent = running
+    ? `${descriptions[taskMode]} 检测期间已锁定模式；停止或完成后可切换。`
+    : descriptions[taskMode];
+  description.dataset.mode = taskMode;
+  document.querySelectorAll<HTMLButtonElement>(".task-mode-switch button").forEach(button => {
+    const selected = button.dataset.mode === taskMode;
+    button.disabled = running;
+    button.setAttribute("aria-pressed", String(selected));
+    const label = button.dataset.label || button.textContent?.trim() || "该模式";
+    button.setAttribute("aria-label", label);
+    button.title = running ? "检测期间不能切换模式" : `切换到${label}`;
+  });
+  byId<HTMLElement>("taskModeToolbar").dataset.mode = taskMode;
+}
+
 function setRunning(next: boolean) {
   running = next;
   if (!next) stopping = false;
   startButton.disabled = next;
   stopButton.disabled = !next || stopping;
   stopButton.textContent = stopping ? "正在停止…" : "停止";
-  const completed = !next && lastSummary !== null;
-  const finalStopped = completed && lastSummary!.stopped;
+  const completed = !next && (taskMode === "cdn" ? lastSummary !== null : taskMode === "proxyip" ? lastProxyIPSummary !== null : lastMihomoSummary !== null);
+  const stoppedResult = taskMode === "cdn" ? Boolean(lastSummary?.stopped) : taskMode === "proxyip" ? Boolean(lastProxyIPSummary?.stopped) : Boolean(lastMihomoSummary?.stopped);
+  const finalStopped = completed && stoppedResult;
   runState.textContent = stopping ? "正在停止" : next ? "运行中" : completed ? (finalStopped ? "已停止" : "已完成") : "待命";
   runState.classList.toggle("running", next && !stopping);
   runState.classList.toggle("stopping", stopping);
   runState.classList.toggle("completed", completed && !finalStopped);
   runState.classList.toggle("stopped", finalStopped);
-  byId<HTMLElement>("connectionText").textContent = stopping ? "正在收集已完成结果" : next ? "引擎运行中" : completed ? (finalStopped ? "已停止，结果已保留" : "上次测速已完成") : "引擎就绪";
+  byId<HTMLElement>("connectionText").textContent = stopping ? "正在收集已完成结果" : next ? (taskMode === "proxyip" ? "Worker 探针运行中" : taskMode === "mihomo" ? "Mihomo 代理检测中" : "测速引擎运行中") : completed ? (finalStopped ? "已停止，结果已保留" : "上次任务已完成") : "引擎就绪";
   byId<HTMLElement>("connectionDot").style.background = next ? "#ba8b4a" : "#78947d";
-  byId<HTMLElement>("dockState").textContent = stopping ? "正在整理结果" : next ? "测速进行中" : completed ? (finalStopped ? "已停止 · 结果已保留" : "测速完成") : "准备就绪";
-  byId<HTMLElement>("dockDetail").textContent = stopping ? "停止后保留已完成的检测结果" : next ? "正在执行连接检测与测速" : completed ? `${lastSummary!.results.length} 条检测结果 · ${lastSummary!.elapsedSeconds.toFixed(1)} 秒` : "配置参数后开始测速";
+  byId<HTMLElement>("dockState").textContent = stopping ? "正在整理结果" : next ? (taskMode === "proxyip" ? "Worker ProxyIP 检测中" : taskMode === "mihomo" ? "Mihomo 真实代理检测中" : "CDN IP 测速中") : completed ? (finalStopped ? "已停止 · 结果已保留" : "检测完成") : "准备就绪";
+  const elapsed = taskMode === "cdn" ? lastSummary?.elapsedSeconds : taskMode === "proxyip" ? lastProxyIPSummary?.elapsedSeconds : lastMihomoSummary?.elapsedSeconds;
+  const count = taskMode === "cdn" ? (lastSummary?.results.length || 0) : taskMode === "proxyip" ? (lastProxyIPSummary?.results?.length || 0) : (lastMihomoSummary?.results?.length || 0);
+  byId<HTMLElement>("dockDetail").textContent = stopping ? "停止后保留已完成的检测结果" : next ? (taskMode === "proxyip" ? "正在 Cloudflare Worker 网络中检测候选" : taskMode === "mihomo" ? "正在通过 Mihomo 节点访问 Cloudflare / OpenAI / 媒体平台" : "正在执行连接检测与测速") : completed ? `${count} 条检测结果 · ${(elapsed || 0).toFixed(1)} 秒` : "配置参数后开始检测";
   byId<HTMLElement>("dockIndicator").classList.toggle("running", next && !stopping);
   byId<HTMLElement>("dockIndicator").classList.toggle("stopping", stopping);
+  updateModeToolbar();
 }
 
 function activateResultsView(scrollToResults = false) {
-  workspaceGrid.dataset.mobileTab = "activity";
+  workspaceGrid.dataset.mobileTab = "results";
   document.querySelectorAll<HTMLButtonElement>("#mobileTabs button").forEach(button => {
-    button.classList.toggle("active", button.dataset.tab === "activity");
+    button.classList.toggle("active", button.dataset.tab === "results");
   });
 
   if (scrollToResults && window.matchMedia("(max-width: 760px)").matches) {
@@ -93,6 +142,79 @@ function activateResultsView(scrollToResults = false) {
       window.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
     });
   }
+}
+
+let unreadLogCount = 0;
+updateUnreadLogUI();
+
+function updateUnreadLogUI() {
+  const hasUnread = unreadLogCount > 0;
+  logUnreadBadge.hidden = !hasUnread;
+  logUnreadBadge.textContent = unreadLogCount > 99 ? "99+" : String(unreadLogCount);
+  logUnreadLabel.textContent = hasUnread ? `${unreadLogCount.toLocaleString()} 条新日志` : "没有新日志";
+  openLogButton.setAttribute("aria-expanded", String(!logDrawerBackdrop.hidden));
+}
+
+function openLogDrawer() {
+  logDrawerBackdrop.hidden = false;
+  logDrawerBackdrop.classList.add("open");
+  unreadLogCount = 0;
+  updateUnreadLogUI();
+  logBox.scrollTop = logBox.scrollHeight;
+  window.requestAnimationFrame(() => closeLogDrawerButton.focus());
+}
+
+function closeLogDrawer() {
+  logDrawerBackdrop.classList.remove("open");
+  logDrawerBackdrop.hidden = true;
+  updateUnreadLogUI();
+  openLogButton.focus();
+}
+
+function resetRunLogs() {
+  logHistory.length = 0;
+  unreadLogCount = 0;
+  logBox.replaceChildren();
+  const empty = document.createElement("div");
+  empty.className = "log-empty";
+  empty.textContent = "运行信息将在这里显示";
+  logBox.appendChild(empty);
+  toastStack.replaceChildren();
+  updateUnreadLogUI();
+}
+
+function toastKind(message: string): "error" | "success" | "warning" | "info" | null {
+  // Per-candidate runtime errors stay in the full log; the batch summary is
+  // the single notification so a broken Worker cannot flood the toast stack.
+  if (message.startsWith("[Worker 运行环境错误]")) return null;
+  if (/警告|无法判定|运行环境错误|已停止/.test(message)) return "warning";
+  if (/错误|失败|异常|超时|中断/.test(message)) return "error";
+  if (/完成：|检测完成|实测完成|已全部完成|任务已完成/.test(message)) return "success";
+  if (/正在提交|任务已接收|API 协议|开始.*检测|Worker 检测任务已启动/.test(message)) return "info";
+  return null;
+}
+
+function addToast(message: string, kind: "error" | "success" | "warning" | "info") {
+  const toast = document.createElement("div");
+  toast.className = `log-toast log-toast-${kind}`;
+  toast.setAttribute("role", kind === "error" ? "alert" : "status");
+  const open = document.createElement("button");
+  open.className = "log-toast-message";
+  open.type = "button";
+  open.textContent = message;
+  open.title = "打开完整日志";
+  open.addEventListener("click", openLogDrawer);
+  const dismiss = document.createElement("button");
+  dismiss.className = "log-toast-dismiss";
+  dismiss.type = "button";
+  dismiss.setAttribute("aria-label", "关闭通知");
+  dismiss.textContent = "×";
+  dismiss.addEventListener("click", () => toast.remove());
+  toast.append(open, dismiss);
+  toastStack.appendChild(toast);
+  while (toastStack.childElementCount > 3) toastStack.firstElementChild?.remove();
+  const delay = kind === "error" ? 9000 : kind === "warning" ? 8000 : 5200;
+  window.setTimeout(() => toast.remove(), delay);
 }
 
 function addLog(message: string) {
@@ -104,22 +226,34 @@ function addLog(message: string) {
   line.className = "log-line";
   line.textContent = message;
   logBox.appendChild(line);
-  while (logBox.childElementCount > 160) logBox.firstElementChild?.remove();
-  logBox.scrollTop = logBox.scrollHeight;
+  while (logBox.childElementCount > maxLogHistory) logBox.firstElementChild?.remove();
+  if (logDrawerBackdrop.hidden) unreadLogCount++;
+  updateUnreadLogUI();
+  if (!logDrawerBackdrop.hidden) logBox.scrollTop = logBox.scrollHeight;
+  const kind = toastKind(message);
+  if (kind) addToast(message, kind);
 }
 
 function updateProgress(p: ScanProgress) {
-  const percent = p.total > 0 ? Math.min(100, Math.round(p.done / p.total * 100)) : 0;
+  let percent = p.total > 0 ? Math.min(100, Math.round(p.done / p.total * 100)) : 0;
+  if (taskMode === "proxyip") {
+    if (p.phase === "prepare") percent = 0;
+    else if (p.phase === "resolve") percent = Math.round(percent * 0.15);
+    else if (p.phase === "proxyip") percent = 15 + Math.round(percent * 0.85);
+  }
   byId<HTMLElement>("dockProgress").style.width = `${percent}%`;
   byId<HTMLElement>("dockPercent").textContent = `${percent}%`;
 
   const phaseTitles: Record<string, string> = {
-    prepare: "准备测速任务",
+    prepare: taskMode === "proxyip" ? "准备 Worker 检测任务" : taskMode === "mihomo" ? "准备 Mihomo 节点" : "准备测速任务",
     latency: "TCP / HTTP 延迟检测",
     speed: "下载速度测试",
-    complete: "测速完成",
+    resolve: "Worker DNS 解析完成",
+    proxyip: "Worker ProxyIP 探测",
+    mihomo: "Mihomo 真实代理检测",
+    complete: taskMode === "proxyip" ? "ProxyIP 检测完成" : taskMode === "mihomo" ? "Mihomo 实测完成" : "测速完成",
   };
-  const title = phaseTitles[p.phase] || "测速进行中";
+  const title = phaseTitles[p.phase] || (taskMode === "proxyip" ? "Worker 检测进行中" : taskMode === "mihomo" ? "Mihomo 检测进行中" : "测速进行中");
   byId<HTMLElement>("dockState").textContent = title;
   if (p.phase === "prepare") {
     byId<HTMLElement>("dockDetail").textContent = p.message || "正在读取 IP 数据";
@@ -127,12 +261,14 @@ function updateProgress(p: ScanProgress) {
     byId<HTMLElement>("dockDetail").textContent = `已检测 ${p.done.toLocaleString()} / ${p.total.toLocaleString()} · 存活 ${p.alive.toLocaleString()} 个`;
   } else if (p.phase === "speed") {
     byId<HTMLElement>("dockDetail").textContent = `已测速 ${p.done.toLocaleString()} / ${p.total.toLocaleString()} · 存活 ${p.alive.toLocaleString()} · 达标 ${p.qualified.toLocaleString()} 个`;
+  } else if (p.phase === "resolve" || p.phase === "proxyip") {
+    byId<HTMLElement>("dockDetail").textContent = p.message || `${p.done.toLocaleString()} / ${p.total.toLocaleString()}`;
   } else if (p.phase === "complete") {
     byId<HTMLElement>("dockProgress").style.width = "100%";
     byId<HTMLElement>("dockPercent").textContent = "100%";
   }
 
-  if (p.phase === "latency") byId<HTMLElement>("metricTotal").textContent = p.total.toLocaleString();
+  if (p.phase === "latency" || (taskMode === "proxyip" && p.phase === "proxyip") || (taskMode === "mihomo" && p.phase === "mihomo")) byId<HTMLElement>("metricTotal").textContent = p.total.toLocaleString();
   byId<HTMLElement>("metricAlive").textContent = p.alive.toLocaleString();
   byId<HTMLElement>("metricQualified").textContent = p.qualified.toLocaleString();
 }
@@ -234,11 +370,125 @@ function resultsCSV(items: ScanResult[]): string {
   return "\uFEFF" + rows.map(row => row.map(csvCell).join(",")).join("\r\n");
 }
 
+function filteredMihomoResults(): MihomoResult[] {
+  if (!lastMihomoSummary) return [];
+  return resultFilter.value === "qualified" ? lastMihomoSummary.results.filter(item => item.chatGPT) : lastMihomoSummary.results;
+}
+
 function updateResultActions() {
-  const available = filteredResults().length > 0;
+  const available = taskMode === "cdn"
+    ? filteredResults().length > 0
+    : taskMode === "proxyip" ? filteredProxyIPResults().length > 0 : filteredMihomoResults().length > 0;
   for (const id of ["copyResults", "downloadTxt", "downloadCsv"]) {
     byId<HTMLButtonElement>(id).disabled = !available;
   }
+}
+
+const cdnResultHeadHTML = resultHead.innerHTML;
+
+function filteredProxyIPResults(): ProxyIPWorkerResult[] {
+  if (!lastProxyIPSummary) return [];
+  const results = lastProxyIPSummary.results || [];
+  return resultFilter.value === "qualified"
+    ? results.filter(item => item.success)
+    : results;
+}
+
+function workerRTT(value: number | string | undefined): string {
+  if (value === undefined || value === null || value === "") return "—";
+  if (typeof value === "number") return `${value.toFixed(1)} ms`;
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? `${numeric.toFixed(1)} ms` : value;
+}
+
+function workerExitSummary(item: ProxyIPWorkerResult): string {
+  const exits = Object.values(item.probe_results || {}).map(probe => probe.exit?.ip).filter(Boolean);
+  return Array.from(new Set(exits)).join(" / ") || "—";
+}
+
+function workerStageSummary(item: ProxyIPWorkerResult): string {
+  const format = (value: number | null | undefined) => typeof value === "number" && Number.isFinite(value) ? `${value.toFixed(0)}ms` : "—";
+  const details = Object.entries(item.probe_results || {}).map(([name, probe]) => {
+    if (probe.connect_ms == null && probe.tls_ms == null && probe.http_ms == null) return "";
+    return `${name}: TCP ${format(probe.connect_ms)} / TLS ${format(probe.tls_ms)} / HTTP ${format(probe.http_ms)}`;
+  }).filter(Boolean);
+  return details.join("; ") || "上游未单独返回 TLS / HTTP 耗时";
+}
+
+function setResultMode(mode: "cdn" | "proxyip" | "mihomo", resetFilter = true) {
+  const selectedFilter = resetFilter ? "all" : resultFilter.value;
+  const isProxy = mode === "proxyip";
+  const isMihomo = mode === "mihomo";
+  byId<HTMLElement>("metricTotalLabel").textContent = isProxy ? "候选地址" : isMihomo ? "代理节点" : "检测地址";
+  byId<HTMLElement>("metricTotalHint").textContent = isProxy ? "Worker DNS 解析后" : isMihomo ? "Mihomo 解析节点" : "候选 IP";
+  byId<HTMLElement>("metricAliveLabel").textContent = isProxy ? "可用 ProxyIP" : isMihomo ? "可用代理" : "有效节点";
+  byId<HTMLElement>("metricAliveHint").textContent = isProxy ? "Worker 出口探针通过" : isMihomo ? "至少一项目标访问成功" : "通过连接检测";
+  byId<HTMLElement>("metricQualifiedLabel").textContent = isProxy ? "双栈节点" : isMihomo ? "ChatGPT 可用" : "优选结果";
+  byId<HTMLElement>("metricQualifiedHint").textContent = isProxy ? "IPv4 + IPv6" : isMihomo ? "OpenAI Web 检测通过" : "达到速度阈值";
+  byId<HTMLElement>("resultHint").textContent = isProxy
+    ? "结果来自 Worker 所在网络；本机网络连通性不参与有效性判断。"
+    : isMihomo ? "通过 Mihomo 实际代理连接检测 Cloudflare、OpenAI 和媒体平台；出口 IP / colo 来自 CF Trace。"
+    : "TXT 使用 IP:端口#备注格式；备注包含 TLS 类型、位置、速度和延迟。";
+  resultFilter.replaceChildren();
+  const all = document.createElement("option"); all.value = "all"; all.textContent = isProxy ? "全部候选" : isMihomo ? "全部代理节点" : "全部有效节点";
+  const qualified = document.createElement("option"); qualified.value = "qualified"; qualified.textContent = isProxy ? "仅可用节点" : isMihomo ? "ChatGPT 可用" : "达标优选";
+  resultFilter.append(all, qualified);
+  resultFilter.value = selectedFilter || "all";
+  if (isProxy) {
+    resultHead.innerHTML = `<tr><th>候选地址</th><th>检测状态</th><th>协议类型</th><th>机房</th><th>TCP 建连</th><th>分阶段耗时</th><th>出口 IP</th></tr>`;
+  } else if (isMihomo) {
+    resultHead.innerHTML = `<tr><th>节点</th><th>ProxyIP</th><th>Cloudflare</th><th>出口 / 机房</th><th>ChatGPT</th><th>媒体解锁</th><th>速度</th></tr>`;
+  } else {
+    resultHead.innerHTML = cdnResultHeadHTML;
+    updateSortHeaders();
+  }
+  byId<HTMLButtonElement>("copyResults").textContent = isProxy ? "复制可用 IP" : isMihomo ? "复制可用地址" : "复制 TXT";
+  byId<HTMLButtonElement>("downloadTxt").textContent = isProxy ? "下载可用 IP" : isMihomo ? "下载地址" : "下载 TXT";
+  byId<HTMLElement>("workspaceGrid").dataset.taskMode = mode;
+  updateResultActions();
+}
+
+function renderProxyIPSummary(summary: ProxyIPTaskSummary) {
+  lastProxyIPSummary = summary;
+  setResultMode("proxyip", false);
+  byId<HTMLElement>("metricTotal").textContent = summary.total.toLocaleString();
+  byId<HTMLElement>("metricAlive").textContent = summary.success.toLocaleString();
+  byId<HTMLElement>("metricQualified").textContent = (summary.results || []).filter(item => item.dual_stack).length.toLocaleString();
+  byId<HTMLElement>("metricTime").textContent = `${summary.elapsedSeconds.toFixed(1)}s`;
+  byId<HTMLElement>("metricOutput").textContent = summary.serviceError || (summary.runtimeErrors ? `${summary.runtimeErrors} 个环境错误，未判定` : summary.stopped ? "任务已停止" : "Worker 检测完成");
+  resultBody.replaceChildren();
+  const items = filteredProxyIPResults();
+  byId<HTMLElement>("resultCount").textContent = resultFilter.value === "qualified"
+    ? `${items.length} 个可用 / ${(summary.results || []).length} 个已检测`
+    : `${items.length} 个已检测候选`;
+  if (!items.length) {
+    const row = resultBody.insertRow(); const cell = row.insertCell(); cell.colSpan = 7; cell.className = "table-empty";
+    cell.textContent = summary.serviceError || (summary.total === 0 ? "Worker 未解析出候选；检查输入和 Worker DNS 接口。" : "当前筛选条件下没有可显示的结果。");
+  } else {
+    for (const item of items) {
+      const row = resultBody.insertRow();
+      const candidate = row.insertCell(); candidate.textContent = item.candidate || "—"; candidate.title = item.candidate || "";
+      const status = row.insertCell(); status.textContent = item.runtime_error ? "环境错误" : item.success ? "可用" : "失败"; status.className = item.success ? "status-success" : item.runtime_error ? "status-pending" : "status-failed"; status.title = item.runtime_error || item.message || "";
+      const stack = row.insertCell(); stack.textContent = ({ dual_stack: "双栈", ipv4_only: "仅 IPv4", ipv6_only: "仅 IPv6" } as Record<string, string>)[item.inferred_stack || ""] || "未知";
+      const colo = row.insertCell(); colo.textContent = item.colo || "—";
+      const rtt = row.insertCell(); rtt.textContent = workerRTT(item.responseTime);
+      const stages = row.insertCell(); stages.textContent = workerStageSummary(item); stages.title = stages.textContent;
+      const exit = row.insertCell(); exit.textContent = workerExitSummary(item); exit.title = exit.textContent;
+    }
+  }
+  if (summary.serviceError) addLog(`Worker 服务错误：${summary.serviceError}`);
+  if (summary.provider) {
+    const providerLabel = summary.provider === "toicf" ? "ToiCF /probe" : "CMLiu /check";
+    byId<HTMLElement>("resultHint").textContent = `${providerLabel}：真实 TCP / TLS / HTTP 探测由 Cloudflare Worker 执行；Trace 不作为 ProxyIP 成功依据。`;
+    byId<HTMLElement>("metricOutput").textContent = `${summary.provider.toUpperCase()} · ${summary.serviceError || (summary.runtimeErrors ? `${summary.runtimeErrors} 个环境错误，未判定` : summary.stopped ? "任务已停止" : "探测完成")}`;
+  }
+  updateResultActions();
+}
+
+function proxyIPCSV(items: ProxyIPWorkerResult[]): string {
+  const rows: (string | number | boolean)[][] = [["ProxyIP", "可用", "协议栈", "IPv4", "IPv6", "双栈", "Colo", "TCP 建连耗时", "分阶段耗时", "出口IP", "说明"]];
+  for (const item of items) rows.push([item.candidate, item.success, item.inferred_stack || "", Boolean(item.supports_ipv4), Boolean(item.supports_ipv6), Boolean(item.dual_stack), item.colo || "", workerRTT(item.responseTime), workerStageSummary(item), workerExitSummary(item), item.runtime_error || item.message || ""]);
+  return "\uFEFF" + rows.map(row => row.map(csvCell).join(",")).join("\r\n");
 }
 
 function renderSummary(summary: ScanSummary) {
@@ -292,6 +542,12 @@ function renderSummary(summary: ScanSummary) {
   updateResultActions();
 }
 
+function mihomoCSV(items: MihomoResult[]): string {
+  const rows: (string | number | boolean)[][] = [["节点", "协议", "服务器", "端口", "ProxyIP", "Cloudflare", "出口IP", "CF国家", "CF机房", "ChatGPT.com", "OpenAI Web", "ChatGPT客户端", "YouTube", "Netflix", "Disney", "Gemini", "TikTok", "速度MB/s", "延迟ms", "可用", "错误"]];
+  for (const item of items) rows.push([item.name, item.protocol, item.server, item.port, item.proxyIP || "", item.cloudflare, item.cfExitIP || "", item.cfLocation || "", item.cfColo || "", item.chatGPT, item.openAIWeb, item.openAIClient, item.youtube || "", item.netflix, item.disney, item.gemini || "", item.tiktok || "", item.speedMBps || "", item.latencyMs, item.success, item.error || ""]);
+  return "\uFEFF" + rows.map(row => row.map(csvCell).join(",")).join("\r\n");
+}
+
 async function copyText(text: string): Promise<boolean> {
   try {
     if (navigator.clipboard?.writeText) {
@@ -313,9 +569,13 @@ async function copyText(text: string): Promise<boolean> {
 
 
 async function copyResults() {
-  const items = sortedResults(filteredResults());
-  if (!items.length) return;
-  const copied = await copyText(edgeTunnelText(items));
+  const content = taskMode === "cdn"
+    ? edgeTunnelText(sortedResults(filteredResults()))
+    : taskMode === "proxyip"
+      ? filteredProxyIPResults().filter(item => item.success).map(item => item.candidate).join("\n")
+      : filteredMihomoResults().filter(item => item.success).map(item => item.proxyIP || `${item.server}:${item.port}`).join("\n");
+  if (!content) return;
+  const copied = await copyText(content);
   const button = byId<HTMLButtonElement>("copyResults");
   const original = button.textContent || "复制 TXT";
   button.textContent = copied ? "已复制" : "复制失败";
@@ -324,13 +584,25 @@ async function copyResults() {
 }
 
 async function downloadResults(kind: "txt" | "csv") {
-  const items = sortedResults(filteredResults());
-  if (!items.length) return;
   const suffix = resultFilter.value === "qualified" ? "qualified" : "all";
-  const filename = kind === "txt"
-    ? `CloudflareBestIP-${suffix}-Edgetunnel.txt`
-    : `CloudflareBestIP-${suffix}.csv`;
-  const content = kind === "txt" ? edgeTunnelText(items) : resultsCSV(items);
+  let filename: string;
+  let content: string;
+  if (taskMode === "cdn") {
+    const items = sortedResults(filteredResults());
+    if (!items.length) return;
+    filename = kind === "txt" ? `CloudflareBestIP-${suffix}-Edgetunnel.txt` : `CloudflareBestIP-${suffix}.csv`;
+    content = kind === "txt" ? edgeTunnelText(items) : resultsCSV(items);
+  } else if (taskMode === "proxyip") {
+    const items = filteredProxyIPResults();
+    if (!items.length) return;
+    filename = kind === "txt" ? `CloudflareBestIP-ProxyIP-${suffix}.txt` : `CloudflareBestIP-ProxyIP-${suffix}.csv`;
+    content = kind === "txt" ? items.filter(item => item.success).map(item => item.candidate).join("\n") : proxyIPCSV(items);
+  } else {
+    const items = filteredMihomoResults();
+    if (!items.length) return;
+    filename = kind === "txt" ? `CloudflareBestIP-Mihomo-${suffix}.txt` : `CloudflareBestIP-Mihomo-${suffix}.csv`;
+    content = kind === "txt" ? items.filter(item => item.success).map(item => item.proxyIP || `${item.server}:${item.port}`).join("\n") : mihomoCSV(items);
+  }
   try {
     const path = await ScanService.SaveResults(content, filename, kind) as string;
     if (path) addLog(`检测结果已保存：${path}`);
@@ -354,6 +626,7 @@ function readOptions(): ScanOptions {
     ipInfoAPIKeyProxyCheck: value("ipInfoAPIKeyProxyCheck").trim(),
     ipInfoAPIKeyIPLocate: value("ipInfoAPIKeyIPLocate").trim(),
     ipInfoAPIKeyIPData: value("ipInfoAPIKeyIPData").trim(),
+    mihomoMediaCheck: checked("mihomoMediaCheck"), mihomoSpeedTest: checked("mihomoSpeedTest"),
   };
 }
 
@@ -393,6 +666,31 @@ async function loadLibraries() {
     local.value = "__local";
     local.textContent = "本地文件 / 自定义 URL";
     librarySelect.appendChild(local);
+
+    proxyipLibrarySelect.replaceChildren();
+    const allProxy = document.createElement("option");
+    allProxy.value = "default";
+    allProxy.textContent = "默认组合：ProxyIPDB + BestProxy + EdgeTunnel 示例";
+    proxyipLibrarySelect.appendChild(allProxy);
+    const edgeTunnelExample = document.createElement("option");
+    edgeTunnelExample.value = "edgetunnel-example";
+    edgeTunnelExample.textContent = `EdgeTunnel 文档示例 · ${edgeTunnelExampleProxyIP}`;
+    proxyipLibrarySelect.appendChild(edgeTunnelExample);
+    for (const library of libraries) {
+      const option = document.createElement("option");
+      option.value = library.id;
+      option.textContent = `${library.label} · ${library.format}`;
+      proxyipLibrarySelect.appendChild(option);
+    }
+    const scanCurrent = document.createElement("option");
+    scanCurrent.value = "__scan_current__";
+    scanCurrent.textContent = "当前 CDN 地址库 / 自定义文件";
+    proxyipLibrarySelect.appendChild(scanCurrent);
+    const preferredLibrary = savedProxyIPLibrary || "default";
+    proxyipLibrarySelect.value = preferredLibrary === "default" || preferredLibrary === "__scan_current__" || preferredLibrary === "all" || preferredLibrary === "edgetunnel-example"
+      ? preferredLibrary
+      : (libraries.some(item => item.id === preferredLibrary) ? preferredLibrary : "default");
+    proxyipLibrarySelect.addEventListener("change", scheduleSettingsSave);
     selectSource(inputFile.value || fallbackOptions.inputFile);
   } catch (error) {
     addLog(`读取内置 IP 库清单失败：${String(error)}`);
@@ -405,17 +703,66 @@ function applyDefaults(defaults: ScanOptions) {
     setValue(key, defaults[key] ?? fallbackOptions[key]);
   }
   selectSource(defaults.inputFile || fallbackOptions.inputFile);
+  setValue("directIP", defaults.directIP || "");
   byId<HTMLInputElement>("enableTLS").checked = defaults.enableTLS;
   byId<HTMLInputElement>("downloadTestAll").checked = defaults.downloadTestAll;
 }
 
-async function loadDefaults() {
+async function loadAppSettings() {
   try {
-    const defaults = await ScanService.GetDefaults() as ScanOptions;
-    if (!formEdited && !running) applyDefaults({ ...fallbackOptions, ...defaults });
+    const settings = await ScanService.GetDefaults() as ScanOptions;
+    applyDefaults({ ...fallbackOptions, ...settings });
+    setValue("workerEndpoint", settings.workerEndpoint || defaultProxyIPWorkerEndpoint);
+    setValue("workerToken", settings.workerToken || "");
+    byId<HTMLSelectElement>("workerProvider").value = settings.workerProvider || "auto";
+    byId<HTMLSelectElement>("workerPreset").value = (settings.workerEndpoint || defaultProxyIPWorkerEndpoint) === defaultProxyIPWorkerEndpoint ? "community" : "custom";
+    byId<HTMLTextAreaElement>("proxyipInput").value = settings.proxyIPCandidates || "";
+    byId<HTMLTextAreaElement>("subscriptionInput").value = settings.subscriptionInput || "";
+    byId<HTMLInputElement>("mihomoMediaCheck").checked = settings.mihomoMediaCheck ?? true;
+    byId<HTMLInputElement>("mihomoSpeedTest").checked = settings.mihomoSpeedTest ?? false;
+    savedProxyIPLibrary = settings.proxyIPLibrary || "default";
+    if (settings.taskMode === "proxyip") setTaskMode("proxyip");
+    else if (settings.taskMode === "mihomo") setTaskMode("mihomo");
+    settingsReady = true;
   } catch (error) {
-    addLog(`无法从 Go 服务读取默认配置，已使用内置默认值：${String(error)}`);
+    applyDefaults(fallbackOptions);
+    setValue("workerEndpoint", defaultProxyIPWorkerEndpoint);
+    byId<HTMLSelectElement>("workerProvider").value = "auto";
+    byId<HTMLSelectElement>("workerPreset").value = "community";
+    settingsReady = true;
+    addLog(`读取配置失败，已使用默认配置：${String(error)}`);
   }
+}
+
+function collectAppSettings(): ScanOptions {
+  return {
+    ...readOptions(),
+    workerEndpoint: value("workerEndpoint").trim() || defaultProxyIPWorkerEndpoint,
+    workerToken: value("workerToken").trim(),
+    workerProvider: byId<HTMLSelectElement>("workerProvider").value as "auto" | "cmliu" | "toicf",
+    proxyIPCandidates: byId<HTMLTextAreaElement>("proxyipInput").value,
+    subscriptionInput: byId<HTMLTextAreaElement>("subscriptionInput").value,
+    proxyIPLibrary: proxyipLibrarySelect.value || savedProxyIPLibrary || "default",
+    taskMode,
+  };
+}
+
+async function saveAppSettings() {
+  if (!settingsReady) return;
+  try {
+    await ScanService.SaveResults(JSON.stringify(collectAppSettings()), "", "settings");
+  } catch (error) {
+    addLog(`保存配置失败：${String(error)}`);
+  }
+}
+
+function scheduleSettingsSave() {
+  if (!settingsReady) return;
+  if (settingsSaveTimer !== undefined) window.clearTimeout(settingsSaveTimer);
+  settingsSaveTimer = window.setTimeout(() => {
+    settingsSaveTimer = undefined;
+    void saveAppSettings();
+  }, 350);
 }
 
 async function startScan() {
@@ -430,15 +777,11 @@ async function startScan() {
     return;
   }
   lastSummary = null;
-  logSection.classList.remove("expanded");
-  logSection.classList.add("collapsed");
-  toggleLogButton.textContent = "展开日志";
-  toggleLogButton.setAttribute("aria-expanded", "false");
+  setResultMode("cdn");
   resultFilter.value = "all";
   updateResultActions();
   byId<HTMLElement>("resultCount").textContent = "等待检测结果";
-  logHistory.length = 0;
-  logBox.replaceChildren();
+  resetRunLogs();
   resultBody.replaceChildren();
   byId<HTMLElement>("metricTotal").textContent = "—";
   byId<HTMLElement>("metricAlive").textContent = "0";
@@ -450,6 +793,7 @@ async function startScan() {
   setRunning(true);
   addLog("正在向 Go 引擎提交测速任务...");
   try {
+    await saveAppSettings();
     await ScanService.Start(options);
     addLog("Go 引擎已接收任务，正在准备 IP 列表。");
     activateResultsView();
@@ -459,13 +803,149 @@ async function startScan() {
   }
 }
 
+async function startProxyIPScan() {
+  if (running) return;
+  const endpointValue = value("workerEndpoint").trim();
+  if (workerPresetSelect.value === "custom" && !endpointValue) {
+    addLog("请填写自建 Worker 根地址，或切换回上游公开探针。");
+    return;
+  }
+  const endpoint = endpointValue || defaultProxyIPWorkerEndpoint;
+  const token = value("workerToken").trim();
+  const provider = byId<HTMLSelectElement>("workerProvider").value;
+  const input = byId<HTMLTextAreaElement>("proxyipInput").value.trim() || "@default";
+  let endpointURL: URL;
+  try {
+    endpointURL = new URL(endpoint);
+    if (endpointURL.protocol !== "https:" && endpointURL.protocol !== "http:") throw new Error("URL 协议必须为 HTTP(S)");
+  } catch (error) { addLog(`检测服务地址无效：${String(error)}`); return; }
+  const detectedProvider = provider === "auto"
+    ? (endpointURL.pathname.replace(/\/+$/, "").endsWith("/probe") || endpointURL.searchParams.has("candidate") || endpointURL.searchParams.has("candidates") ? "ToiCF" : "CMLiu")
+    : provider === "toicf" ? "ToiCF" : "CMLiu";
+  lastProxyIPSummary = null;
+  setResultMode("proxyip");
+  byId<HTMLElement>("resultCount").textContent = "等待 Worker 检测结果";
+  resetRunLogs(); resultBody.replaceChildren();
+  byId<HTMLElement>("metricTotal").textContent = "—";
+  byId<HTMLElement>("metricAlive").textContent = "0";
+  byId<HTMLElement>("metricQualified").textContent = "0";
+  byId<HTMLElement>("metricTime").textContent = "—";
+  byId<HTMLElement>("metricOutput").textContent = "Worker 任务准备中";
+  byId<HTMLElement>("dockProgress").style.width = "0%";
+  byId<HTMLElement>("dockPercent").textContent = "0%";
+  setRunning(true);
+  addLog(`Worker API 协议：${detectedProvider}。${input === "@default" ? "正在读取默认候选并提交检测…" : "正在提交检测…"}`);
+  try {
+    await saveAppSettings();
+    await ScanService.CheckProxyIPInput(`@start|${JSON.stringify({ endpoint, token, provider, input })}`);
+    byId<HTMLElement>("proxyipStatus").textContent = "Worker 检测任务已启动。可使用底部停止按钮取消。";
+    activateResultsView();
+  } catch (error) {
+    setRunning(false);
+    addLog(`Worker 任务启动失败：${String(error)}`);
+  }
+}
+
+async function startMihomoScan() {
+  if (running) return;
+  const subscription = subscriptionInput.value.trim();
+  if (!subscription) { addLog("请先填写订阅 URL、节点 URI、Base64 或 Mihomo YAML。"); return; }
+  lastMihomoSummary = null;
+  setResultMode("mihomo");
+  resultFilter.value = "all";
+  resetRunLogs(); resultBody.replaceChildren();
+  byId<HTMLElement>("resultCount").textContent = "等待 Mihomo 实测";
+  byId<HTMLElement>("metricTotal").textContent = "—";
+  byId<HTMLElement>("metricAlive").textContent = "0";
+  byId<HTMLElement>("metricQualified").textContent = "0";
+  byId<HTMLElement>("metricTime").textContent = "—";
+  byId<HTMLElement>("metricOutput").textContent = "Mihomo 代理任务准备中";
+  byId<HTMLElement>("dockProgress").style.width = "0%"; byId<HTMLElement>("dockPercent").textContent = "0%";
+  setRunning(true);
+  addLog("正在通过 Mihomo 解析订阅并启动真实代理检测…");
+  try {
+    const options = collectAppSettings();
+    options.taskMode = "mihomo";
+    await saveAppSettings();
+    await ScanService.Start(options);
+    activateResultsView();
+  } catch (error) {
+    setRunning(false);
+    addLog(`Mihomo 任务启动失败：${String(error)}`);
+  }
+}
+
+function setTaskMode(mode: "cdn" | "proxyip" | "mihomo") {
+  if (running) return;
+  taskMode = mode;
+  const panel = byId<HTMLElement>("configurationPanel");
+  panel.dataset.taskMode = mode;
+  byId<HTMLFormElement>("scanForm").hidden = mode !== "cdn";
+  byId<HTMLElement>("proxyipConfig").hidden = mode === "cdn";
+  document.querySelectorAll<HTMLButtonElement>(".task-mode-switch button").forEach(button => button.classList.toggle("active", button.dataset.mode === mode));
+  document.querySelectorAll<HTMLElement>(".worker-only").forEach(element => { element.hidden = mode !== "proxyip"; });
+  byId<HTMLElement>("mihomoSettings").hidden = mode !== "mihomo";
+  byId<HTMLElement>("proxyipStatus").textContent = mode === "mihomo"
+    ? "可选：导入候选后，对支持的 EdgeTunnel URI 逐个替换 ProxyIP Path；留空只测试订阅原节点。"
+    : "留空时自动读取 ProxyIPDB / BestProxy 候选，并额外加入 EdgeTunnel 文档中的社区示例域名，由 Worker 网络检测。";
+  byId<HTMLElement>("proxyipLibraryStatus").textContent = mode === "mihomo"
+    ? "先粘贴并解析订阅，再按需导入候选；建议先用少量候选确认端到端效果。"
+    : "默认候选会自动下载和去重，无需手动导入。";
+  byId<HTMLTextAreaElement>("proxyipInput").placeholder = mode === "mihomo"
+    ? "每行一个 ProxyIP（IP、[IPv6]、域名或 host:port）；留空测试订阅原节点"
+    : "每行一个 IP:端口、[IPv6]:端口或域名；留空使用内置候选组合";
+  setResultMode(mode);
+  if (mode === "cdn" && lastSummary) renderSummary(lastSummary);
+  else if (mode === "proxyip" && lastProxyIPSummary) renderProxyIPSummary(lastProxyIPSummary);
+  else if (mode === "mihomo" && lastMihomoSummary) renderMihomoSummary(lastMihomoSummary);
+  else {
+    resultBody.replaceChildren();
+    const row = resultBody.insertRow(); const cell = row.insertCell(); cell.colSpan = mode === "mihomo" ? 7 : 6; cell.className = "table-empty";
+    cell.textContent = mode === "proxyip" ? "配置 Worker 并开始筛选后显示结果" : mode === "mihomo" ? "粘贴订阅并开始 Mihomo 实测" : "完成检测后显示结果";
+  }
+  startButton.innerHTML = `<span class="button-play">▶</span> ${mode === "proxyip" ? "开始筛选" : mode === "mihomo" ? "开始代理实测" : "开始测速"}`;
+  byId<HTMLElement>("dockDetail").textContent = mode === "proxyip" ? "公共探针或自建 Worker · 默认候选可直接开始" : mode === "mihomo" ? "填入订阅即可实测；ProxyIP 候选可选" : "配置参数后开始测速";
+  updateModeToolbar();
+}
+
+type ThemeMode = "system" | "light" | "dark";
+const themeModes: ThemeMode[] = ["system", "light", "dark"];
+const themeLabels: Record<ThemeMode, string> = { system: "主题：系统", light: "主题：浅色", dark: "主题：深色" };
+function applyTheme(mode: ThemeMode) {
+  document.documentElement.dataset.theme = mode;
+  byId<HTMLButtonElement>("themeToggle").textContent = themeLabels[mode];
+  byId<HTMLButtonElement>("themeToggle").setAttribute("aria-label", `当前${themeLabels[mode]}，点击切换主题`);
+  const prefersDark = window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
+  const themeColor = mode === "dark" || (mode === "system" && prefersDark) ? "#111713" : "#f4f3ed";
+  document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.setAttribute("content", themeColor);
+  try { localStorage.setItem("cfbestip.theme", mode); } catch { /* WebView storage may be disabled. */ }
+}
+let themeMode: ThemeMode = "system";
+try {
+  const savedTheme = localStorage.getItem("cfbestip.theme");
+  if (savedTheme === "system" || savedTheme === "light" || savedTheme === "dark") themeMode = savedTheme;
+} catch { /* Fall back to system theme. */ }
+applyTheme(themeMode);
+window.matchMedia?.("(prefers-color-scheme: dark)").addEventListener("change", () => {
+  if (themeMode === "system") applyTheme("system");
+});
+byId<HTMLButtonElement>("themeToggle").addEventListener("click", () => {
+  const index = themeModes.indexOf(themeMode);
+  themeMode = themeModes[(index + 1) % themeModes.length];
+  applyTheme(themeMode);
+});
+
+document.querySelectorAll<HTMLButtonElement>(".task-mode-switch button").forEach(button => {
+  button.addEventListener("click", () => { const mode = button.dataset.mode === "proxyip" ? "proxyip" : button.dataset.mode === "mihomo" ? "mihomo" : "cdn"; setTaskMode(mode); scheduleSettingsSave(); });
+});
+
 librarySelect.addEventListener("change", () => {
   const selected = librarySelect.value;
   const library = libraries.find(item => item.id === selected);
   if (selected === "all") selectSource("all");
   else if (library) selectSource(library.id);
   else selectSource("");
-  formEdited = true;
+  scheduleSettingsSave();
 });
 inputFile.addEventListener("input", () => {
   const sourceValue = inputFile.value.trim();
@@ -483,14 +963,14 @@ inputFile.addEventListener("input", () => {
       ? "自定义 HTTP(S) 地址；开始时下载到临时目录，并验证内容确实包含 IP。"
       : source ? "本地文件或自定义路径；程序不会覆盖该文件。" : "请选择内置地址库、浏览本地文件或粘贴 HTTP(S) 地址。";
   }
-  formEdited = true;
+  scheduleSettingsSave();
 });
 byId<HTMLButtonElement>("chooseFile").addEventListener("click", async () => {
   try {
     const path = await ScanService.ChooseInputFile() as string;
     if (path) {
       selectSource(path);
-      formEdited = true;
+      scheduleSettingsSave();
       addLog(`已选择本地 IP 文件：${path}`);
     }
   } catch (error) {
@@ -498,10 +978,16 @@ byId<HTMLButtonElement>("chooseFile").addEventListener("click", async () => {
   }
 });
 
-startButton.addEventListener("click", () => { void startScan(); });
+startButton.addEventListener("click", () => { if (taskMode === "proxyip") void startProxyIPScan(); else if (taskMode === "mihomo") void startMihomoScan(); else void startScan(); });
 form.noValidate = true;
-form.addEventListener("input", () => { formEdited = true; });
-form.addEventListener("submit", event => { event.preventDefault(); void startScan(); });
+form.addEventListener("input", scheduleSettingsSave);
+form.addEventListener("change", scheduleSettingsSave);
+for (const control of Array.from(document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>("#proxyipConfig input, #proxyipConfig textarea, #proxyipConfig select"))) {
+  control.addEventListener("input", scheduleSettingsSave);
+  control.addEventListener("change", scheduleSettingsSave);
+}
+form.addEventListener("submit", event => { event.preventDefault(); if (taskMode === "cdn") void startScan(); });
+for (const control of Array.from(document.querySelectorAll<HTMLInputElement>("#mihomoSettings input"))) { control.addEventListener("change", scheduleSettingsSave); }
 
 stopButton.addEventListener("click", async () => {
   if (!running || stopping) return;
@@ -535,15 +1021,16 @@ async function copyLogHistory() {
 
 byId<HTMLButtonElement>("copyLog").addEventListener("click", () => { void copyLogHistory(); });
 byId<HTMLButtonElement>("clearLog").addEventListener("click", () => {
-  logHistory.length = 0;
-  logBox.innerHTML = '<div class="log-empty">运行信息将在这里显示</div>';
+  resetRunLogs();
 });
 resultFilter.addEventListener("change", () => {
-  if (lastSummary) renderSummary(lastSummary);
+  if (taskMode === "proxyip" && lastProxyIPSummary) renderProxyIPSummary(lastProxyIPSummary);
+  else if (taskMode === "mihomo" && lastMihomoSummary) renderMihomoSummary(lastMihomoSummary);
+  else if (taskMode === "cdn" && lastSummary) renderSummary(lastSummary);
 });
 resultHead.addEventListener("click", event => {
   const button = (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-sort]");
-  if (!button) return;
+  if (!button || taskMode !== "cdn") return;
   const key = button.dataset.sort as ResultSortKey;
   const direction: 1 | -1 = resultSort?.key === key
     ? (resultSort.direction === 1 ? -1 : 1)
@@ -556,20 +1043,54 @@ byId<HTMLButtonElement>("copyResults").addEventListener("click", () => { void co
 byId<HTMLButtonElement>("downloadTxt").addEventListener("click", () => { void downloadResults("txt"); });
 byId<HTMLButtonElement>("downloadCsv").addEventListener("click", () => { void downloadResults("csv"); });
 
-toggleLogButton.addEventListener("click", () => {
-  const expanded = logSection.classList.toggle("expanded");
-  logSection.classList.toggle("collapsed", !expanded);
-  toggleLogButton.textContent = expanded ? "收起日志" : "展开日志";
-  toggleLogButton.setAttribute("aria-expanded", String(expanded));
-  if (expanded) logBox.scrollTop = logBox.scrollHeight;
+openLogButton.addEventListener("click", () => {
+  if (logDrawerBackdrop.hidden) openLogDrawer();
+  else closeLogDrawer();
+});
+closeLogDrawerButton.addEventListener("click", closeLogDrawer);
+logDrawerBackdrop.addEventListener("click", event => {
+  if (event.target === logDrawerBackdrop) closeLogDrawer();
+});
+window.addEventListener("keydown", event => {
+  if (event.key === "Escape" && !logDrawerBackdrop.hidden) closeLogDrawer();
 });
 
 document.querySelectorAll<HTMLButtonElement>("#mobileTabs button").forEach(button => {
   button.addEventListener("click", () => {
-    workspaceGrid.dataset.mobileTab = button.dataset.tab || "config";
+    const tab = button.dataset.tab || "config";
+    workspaceGrid.dataset.mobileTab = tab;
     document.querySelectorAll<HTMLButtonElement>("#mobileTabs button").forEach(item => item.classList.toggle("active", item === button));
   });
 });
+
+function renderMihomoSummary(summary: MihomoSummary) {
+  lastMihomoSummary = summary;
+  setResultMode("mihomo", false);
+  byId<HTMLElement>("metricTotal").textContent = summary.total.toLocaleString();
+  byId<HTMLElement>("metricAlive").textContent = summary.success.toLocaleString();
+  byId<HTMLElement>("metricQualified").textContent = summary.results.filter(item => item.chatGPT).length.toLocaleString();
+  byId<HTMLElement>("metricTime").textContent = `${summary.elapsedSeconds.toFixed(1)}s`;
+  byId<HTMLElement>("metricOutput").textContent = summary.serviceError || (summary.stopped ? "任务已停止" : "Mihomo 实测完成");
+  resultBody.replaceChildren();
+  const items = filteredMihomoResults();
+  byId<HTMLElement>("resultCount").textContent = `${items.length} / ${summary.results.length} 个代理节点`;
+  if (!items.length) {
+    const row = resultBody.insertRow(); const cell = row.insertCell(); cell.colSpan = 7; cell.className = "table-empty";
+    cell.textContent = summary.serviceError || "没有可展示的 Mihomo 检测结果。";
+  }
+  for (const item of items) {
+    const row = resultBody.insertRow();
+    const name = row.insertCell(); name.textContent = item.name || `${item.server}:${item.port}`; name.title = `${item.protocol} ${item.server}:${item.port}`;
+    const proxy = row.insertCell(); proxy.textContent = item.proxyIP || "原节点";
+    const cf = row.insertCell(); cf.textContent = item.cloudflare ? "可访问" : "失败";
+    const exit = row.insertCell(); exit.textContent = [item.cfExitIP, item.cfLocation, item.cfColo].filter(Boolean).join(" / ") || "—";
+    const openai = row.insertCell(); openai.textContent = item.chatGPT ? (item.openAIClient ? "ChatGPT 网页 + 客户端" : "ChatGPT 网页") : item.openAIWeb ? "仅 OpenAI API" : "不可用";
+    const media = row.insertCell(); media.textContent = [item.youtube ? `YT:${item.youtube}` : "", item.netflix ? "NF" : "", item.disney ? "Disney" : "", item.gemini ? `Gemini:${item.gemini}` : "", item.tiktok ? `TikTok:${item.tiktok}` : ""].filter(Boolean).join(" · ") || "—";
+    const speed = row.insertCell(); speed.textContent = item.speedMBps ? `${item.speedMBps.toFixed(2)} MB/s` : "未测速";
+    if (item.error) row.title = item.error;
+  }
+  updateResultActions();
+}
 
 const eventData = <T,>(event: unknown): T => {
   if (event && typeof event === "object" && "data" in event) return (event as { data: T }).data;
@@ -601,15 +1122,183 @@ try {
     if (!summary.stopped) updateProgress({ phase: "complete", done: 1, total: 1, alive: summary.alive, qualified: summary.qualified });
     activateResultsView(true);
   });
+  Events.On("proxyip:complete", event => {
+    const summary = eventData<ProxyIPTaskSummary>(event);
+    renderProxyIPSummary(summary);
+    setRunning(false);
+    const checkedCount = summary.results?.length || 0;
+    addLog(summary.serviceError
+      ? `Worker 请求异常：已收到 ${checkedCount}/${summary.total} 个候选结果。原因：${summary.serviceError}`
+      : summary.stopped
+        ? `Worker 检测已停止：已完成 ${checkedCount}/${summary.total} 个候选，其中 ${summary.success} 个可用。`
+        : summary.runtimeErrors
+          ? `Worker 检测请求已全部完成：${checkedCount}/${summary.total} 个候选已返回；${summary.success} 个可用，${summary.runtimeErrors} 个因 Worker 运行环境错误无法判定。`
+          : `Worker 检测完成：${summary.success}/${summary.total} 个候选可用。`);
+    byId<HTMLElement>("dockState").textContent = summary.serviceError ? "Worker 请求异常 · 结果已保留" : summary.stopped ? "已停止 · 结果已保留" : "Worker 检测完成";
+    byId<HTMLElement>("dockDetail").textContent = `${checkedCount}/${summary.total} 个候选${summary.runtimeErrors ? ` · ${summary.runtimeErrors} 个环境错误` : ""} · ${summary.elapsedSeconds.toFixed(1)} 秒`;
+    byId<HTMLElement>("metricOutput").textContent = summary.serviceError || (summary.runtimeErrors ? `${summary.runtimeErrors} 个环境错误，未判定` : "Worker 检测完成");
+    byId<HTMLElement>("proxyipStatus").textContent = summary.serviceError || (summary.stopped ? "Worker 检测已停止，已保留已完成结果。" : summary.runtimeErrors ? `全部请求已完成：${summary.success} 个可用，${summary.runtimeErrors} 个因 Worker 环境错误未能判定。` : `Worker 检测完成：${summary.success}/${summary.total} 个候选可用。`);
+    const percent = summary.total > 0 ? Math.round(checkedCount / summary.total * 100) : (summary.stopped ? 0 : 100);
+    byId<HTMLElement>("dockProgress").style.width = `${percent}%`;
+    byId<HTMLElement>("dockPercent").textContent = `${percent}%`;
+    activateResultsView(true);
+  });
+  Events.On("mihomo:complete", event => {
+    const summary = eventData<MihomoSummary>(event);
+    renderMihomoSummary(summary);
+    setRunning(false);
+    addLog(summary.stopped
+      ? `Mihomo 实测已停止：完成 ${summary.results.length}/${summary.total} 个节点，${summary.success} 个可用。`
+      : `Mihomo 实测完成：${summary.success}/${summary.total} 个节点可用。`);
+    byId<HTMLElement>("dockState").textContent = summary.stopped ? "已停止 · 结果已保留" : "Mihomo 实测完成";
+    byId<HTMLElement>("dockDetail").textContent = `${summary.results.length} 个节点 · ${summary.elapsedSeconds.toFixed(1)} 秒`;
+    byId<HTMLElement>("metricOutput").textContent = summary.serviceError || "Mihomo 实测完成";
+    byId<HTMLElement>("dockProgress").style.width = "100%"; byId<HTMLElement>("dockPercent").textContent = "100%";
+    activateResultsView(true);
+  });
 } catch (error) {
   addLog(`事件监听初始化失败：${String(error)}`);
 }
 
+window.addEventListener("pagehide", () => { void saveAppSettings(); });
 window.addEventListener("error", event => addLog(`前端异常：${event.message}`));
 window.addEventListener("unhandledrejection", event => addLog(`异步异常：${String(event.reason)}`));
 
+const subscriptionInput = byId<HTMLTextAreaElement>("subscriptionInput");
+const proxyipInput = byId<HTMLTextAreaElement>("proxyipInput");
+const subscriptionOutput = byId<HTMLElement>("subscriptionOutput");
+const inspectSubscriptionButton = byId<HTMLButtonElement>("inspectSubscription");
+const workerPresetSelect = byId<HTMLSelectElement>("workerPreset");
+const workerProviderSelect = byId<HTMLSelectElement>("workerProvider");
+workerProviderSelect.addEventListener("change", scheduleSettingsSave);
+const copyWorkerSourceButton = byId<HTMLButtonElement>("copyWorkerSource");
+copyWorkerSourceButton.addEventListener("click", async () => {
+  copyWorkerSourceButton.disabled = true;
+  try {
+    const response = await fetch("/worker-api.js", { cache: "no-store" });
+    if (!response.ok) throw new Error(`读取源码失败（HTTP ${response.status}）`);
+    const source = await response.text();
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(source);
+    } else {
+      const textarea = document.createElement("textarea");
+      textarea.value = source; textarea.style.position = "fixed"; textarea.style.opacity = "0";
+      document.body.append(textarea); textarea.select();
+      const copied = document.execCommand("copy"); textarea.remove();
+      if (!copied) throw new Error("当前 WebView 不支持剪贴板写入，请打开源码链接手动复制");
+    }
+    addLog("已复制本项目 API-only Worker 网关源码。探测核心依赖由部署脚本从 CMLiu 指定 revision 下载。");
+    copyWorkerSourceButton.textContent = "已复制";
+  } catch (error) {
+    addLog(`复制 Worker 源码失败：${String(error)}`);
+    copyWorkerSourceButton.textContent = "复制失败";
+  } finally {
+    copyWorkerSourceButton.disabled = false;
+  }
+});
+const loadProxyIPLibraryButton = byId<HTMLButtonElement>("loadProxyIPLibrary");
+const importScanResultsButton = byId<HTMLButtonElement>("importScanResults");
+const proxyipLibraryStatus = byId<HTMLElement>("proxyipLibraryStatus");
+
+workerPresetSelect.addEventListener("change", () => {
+  if (workerPresetSelect.value === "community") {
+    setValue("workerEndpoint", defaultProxyIPWorkerEndpoint);
+    setValue("workerToken", "");
+    workerProviderSelect.value = "auto";
+  } else {
+    if (value("workerEndpoint").trim() === defaultProxyIPWorkerEndpoint) setValue("workerEndpoint", "");
+    byId<HTMLInputElement>("workerEndpoint").focus();
+  }
+  scheduleSettingsSave();
+});
+
+byId<HTMLInputElement>("workerEndpoint").addEventListener("input", () => {
+  workerPresetSelect.value = value("workerEndpoint").trim() === defaultProxyIPWorkerEndpoint ? "community" : "custom";
+  scheduleSettingsSave();
+});
+
+loadProxyIPLibraryButton.addEventListener("click", async () => {
+  let sourceInput = proxyipLibrarySelect.value;
+  if (sourceInput === "__scan_current__") sourceInput = byId<HTMLInputElement>("inputFile").value.trim() || librarySelect.value;
+  const source = /^https?:\/\//i.test(sourceInput) ? "last" : sourceInput;
+  const port = Number(byId<HTMLInputElement>("port").value) || 443;
+  if (source === "last" && !lastSummary) {
+    proxyipLibraryStatus.textContent = "自定义 URL 尚未下载；请先用该地址库完成一次测速，再导入其候选。";
+    return;
+  }
+  loadProxyIPLibraryButton.disabled = true;
+  proxyipLibraryStatus.textContent = "正在读取候选地址…";
+  try {
+    const candidates = source === "edgetunnel-example"
+      ? [edgeTunnelExampleProxyIP]
+      : (await ScanService.CheckProxyIPInput(source === "default" ? "@default" : `@library|${port}|${source}`) as ProxyIPCheckItem[]).map(item => item.candidate).filter(Boolean);
+    if (!candidates.length) throw new Error("当前 IP 库没有可解析的 IP 候选");
+    const merged = Array.from(new Set(proxyipInput.value.split(/[\s,;]+/).filter(Boolean).concat(candidates)));
+    proxyipInput.value = merged.join("\n");
+    scheduleSettingsSave();
+    proxyipLibraryStatus.textContent = source === "edgetunnel-example"
+      ? `已填入 EdgeTunnel README 示例 ${edgeTunnelExampleProxyIP}。这是文档参数示例，仍需运行检测确认当前可用。`
+      : `已导入 ${candidates.length} 个候选；去重后共 ${merged.length} 个。`;
+  } catch (error) {
+    proxyipLibraryStatus.textContent = `读取失败：${String(error)}。请先下载/扫描该地址库，或确认文件路径有效。`;
+  } finally {
+    loadProxyIPLibraryButton.disabled = false;
+  }
+});
+
+importScanResultsButton.addEventListener("click", () => {
+  if (!lastSummary?.results?.length) {
+    proxyipLibraryStatus.textContent = "当前没有测速结果；先完成一次 IP 测速。";
+    return;
+  }
+  const candidates = lastSummary.results.map(item => `${item.ip.includes(":") ? `[${item.ip}]` : item.ip}:${item.port}`);
+  const merged = Array.from(new Set(proxyipInput.value.split(/[\s,;]+/).filter(Boolean).concat(candidates)));
+  proxyipInput.value = merged.join("\n");
+  scheduleSettingsSave();
+  proxyipLibraryStatus.textContent = `已从本次测速结果导入 ${candidates.length} 个候选；去重后共 ${merged.length} 个。`;
+});
+
+inspectSubscriptionButton.addEventListener("click", async () => {
+  const input = subscriptionInput.value.trim();
+  if (!input) { subscriptionOutput.textContent = "请粘贴订阅 URL、节点 URI 或 Base64 订阅内容。"; return; }
+  inspectSubscriptionButton.disabled = true;
+  subscriptionOutput.textContent = "正在解析订阅…";
+  try {
+    const info = await ScanService.InspectSubscription(input) as SubscriptionInfo;
+    const lines = [`解析成功：${info.nodeCount} 个节点`];
+    for (let index = 0; index < info.nodes.length; index++) {
+      const node = info.nodes[index];
+      const name = node.name || `节点 ${index + 1}`;
+      lines.push(`${index + 1}. ${name} | ${node.scheme.toUpperCase()} | ${node.server}:${node.port}`);
+      lines.push(`   Network=${node.network || "unknown"} | SNI=${node.sni || "未设置"} | Host=${node.host || "未设置"} | UUID=${node.hasUUID ? "已识别（隐藏）" : "无/非 VLESS"} | Path=${node.hasPath ? "已识别（内容隐藏）" : "无"}`);
+      if (node.proxyIP) lines.push(`   已配置 ProxyIP：${node.proxyIP}`);
+    }
+    const embedded = Array.from(new Set(info.nodes.map(node => node.proxyIP).filter((value): value is string => Boolean(value))));
+    if (embedded.length) {
+      proxyipInput.value = Array.from(new Set(proxyipInput.value.split(/[\s,;]+/).filter(Boolean).concat(embedded))).join("\n");
+      scheduleSettingsSave();
+      lines.push(`\n已自动提取 ${embedded.length} 个现有 ProxyIP，并填入检测框。`);
+    } else {
+      lines.push("\n未发现已嵌入的 ProxyIP。UUID 是节点认证信息，不是 ProxyIP；请在下方单独输入待测候选地址。");
+    }
+    subscriptionOutput.textContent = lines.join("\n");
+  } catch (error) {
+    subscriptionOutput.textContent = `订阅解析失败：${String(error)}`;
+  } finally {
+    inspectSubscriptionButton.disabled = false;
+  }
+});
+
+
+
+setTaskMode("cdn");
+updateModeToolbar();
 updateResultActions();
 updateSortHeaders();
 applyDefaults(fallbackOptions);
-void loadDefaults();
-void loadLibraries();
+setValue("workerEndpoint", defaultProxyIPWorkerEndpoint);
+byId<HTMLSelectElement>("workerProvider").value = "auto";
+void (async () => {
+  await loadAppSettings();
+  await loadLibraries();
+})();

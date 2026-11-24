@@ -42,6 +42,15 @@ export interface ScanOptions {
     "ipInfoAPIKeyProxyCheck": string;
     "ipInfoAPIKeyIPLocate": string;
     "ipInfoAPIKeyIPData": string;
+    "workerEndpoint"?: string;
+    "workerToken"?: string;
+    "workerProvider"?: string;
+    "proxyIPCandidates"?: string;
+    "subscriptionInput"?: string;
+    "proxyIPLibrary"?: string;
+    "taskMode"?: string;
+    "mihomoMediaCheck"?: boolean;
+    "mihomoSpeedTest"?: boolean;
 }
 
 export interface ScanProgress {
@@ -87,4 +96,95 @@ export interface ScanSummary {
     "outputFile": string;
     "elapsedSeconds": number;
     "results": ScanResult[] | null;
+}
+
+export interface ProxyIPProbeInfo {
+    "family": string;
+    "ok": boolean;
+    "connect_time": number;
+    "tls_handshake_time": number;
+    "http_time": number;
+    "status_code"?: number;
+    "exit_ip"?: string;
+    "exit_ip_type"?: string;
+    "exit_country"?: string;
+    "exit_city"?: string;
+    "exit_asn"?: string;
+    "exit_org"?: string;
+    "exit_colo"?: string;
+    "error"?: string;
+}
+
+export interface ProxyIPResultInfo {
+    "candidate": string;
+    "success": boolean;
+    "proxyIP": string;
+    "portRemote": number;
+    "inferred_stack": string;
+    "supports_ipv4": boolean;
+    "supports_ipv6": boolean;
+    "dual_stack": boolean;
+    "response_time": number;
+    "checked_at": string;
+    "probe_results": { [key: string]: ProxyIPProbeInfo };
+}
+
+export interface ProxyIPCheckItem {
+    "source": string;
+    "candidate": string;
+    "success": boolean;
+    "result": ProxyIPResultInfo;
+    "error"?: string;
+}
+
+
+export interface MihomoResult {
+    "name": string;
+    "protocol": string;
+    "server": string;
+    "port": number;
+    "proxyIP"?: string;
+    "cloudflare": boolean;
+    "cfLocation"?: string;
+    "cfColo"?: string;
+    "cfExitIP"?: string;
+    "chatGPT": boolean;
+    "openAIWeb": boolean;
+    "openAIClient": boolean;
+    "youtube"?: string;
+    "netflix": boolean;
+    "disney": boolean;
+    "gemini"?: string;
+    "tiktok"?: string;
+    "speedMBps"?: number;
+    "latencyMs": number;
+    "success": boolean;
+    "error"?: string;
+}
+
+export interface MihomoSummary {
+    "stopped": boolean;
+    "total": number;
+    "success": number;
+    "elapsedSeconds": number;
+    "results": MihomoResult[];
+    "serviceError"?: string;
+}
+
+export interface SubscriptionNodeInfo {
+    "name": string;
+    "scheme": string;
+    "server": string;
+    "port": number;
+    "proxyIP"?: string;
+    "hasUUID": boolean;
+    "sni"?: string;
+    "host"?: string;
+    "network"?: string;
+    "hasPath": boolean;
+}
+
+export interface SubscriptionInfo {
+    "nodeCount": number;
+    "nodes": SubscriptionNodeInfo[];
 }

@@ -1,0 +1,401 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package edgetunnel
+
+import (
+	"bufio"
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/netip"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	DefaultIPv4ProbeHost  = "ipv4.090227.xyz"
+	DefaultIPv6ProbeHost  = "ipv6.090227.xyz"
+	defaultProbeTimeout   = 4 * time.Second
+	defaultProbeReadLimit = 64 * 1024
+)
+
+// ProxyIPProbeResult describes one protocol-family probe. A successful result
+// means the candidate completed TCP + TLS + HTTP and returned a valid exit IP.
+type ProxyIPProbeResult struct {
+	Family       string        `json:"family"`
+	OK           bool          `json:"ok"`
+	ConnectTime  time.Duration `json:"connect_time"`
+	TLSHandshake time.Duration `json:"tls_handshake_time"`
+	HTTPTime     time.Duration `json:"http_time"`
+	StatusCode   int           `json:"status_code,omitempty"`
+	ExitIP       string        `json:"exit_ip,omitempty"`
+	ExitIPType   string        `json:"exit_ip_type,omitempty"`
+	ExitCountry  string        `json:"exit_country,omitempty"`
+	ExitCity     string        `json:"exit_city,omitempty"`
+	ExitASN      string        `json:"exit_asn,omitempty"`
+	ExitOrg      string        `json:"exit_org,omitempty"`
+	ExitColo     string        `json:"exit_colo,omitempty"`
+	Error        string        `json:"error,omitempty"`
+}
+
+// LocalProxyIPResult is the native Go equivalent of the useful /check fields.
+// CheckerRegion is intentionally empty: a local probe is not running in a
+// Cloudflare Worker colo.
+type LocalProxyIPResult struct {
+	Candidate     string                        `json:"candidate"`
+	Success       bool                          `json:"success"`
+	ProxyIP       string                        `json:"proxyIP"`
+	PortRemote    int                           `json:"portRemote"`
+	InferredStack string                        `json:"inferred_stack"`
+	SupportsIPv4  bool                          `json:"supports_ipv4"`
+	SupportsIPv6  bool                          `json:"supports_ipv6"`
+	DualStack     bool                          `json:"dual_stack"`
+	ResponseTime  time.Duration                 `json:"response_time"`
+	CheckedAt     time.Time                     `json:"checked_at"`
+	ProbeResults  map[string]ProxyIPProbeResult `json:"probe_results"`
+}
+
+type ProxyIPProbeConfig struct {
+	IPv4ProbeHost string
+	IPv6ProbeHost string
+	Timeout       time.Duration
+	ReadLimit     int64
+	Dialer        *net.Dialer
+}
+
+func (c ProxyIPProbeConfig) normalized() ProxyIPProbeConfig {
+	if c.IPv4ProbeHost == "" {
+		c.IPv4ProbeHost = DefaultIPv4ProbeHost
+	}
+	if c.IPv6ProbeHost == "" {
+		c.IPv6ProbeHost = DefaultIPv6ProbeHost
+	}
+	if c.Timeout <= 0 {
+		c.Timeout = defaultProbeTimeout
+	}
+	if c.ReadLimit <= 0 {
+		c.ReadLimit = defaultProbeReadLimit
+	}
+	if c.Dialer == nil {
+		c.Dialer = &net.Dialer{Timeout: c.Timeout, KeepAlive: 0}
+	}
+	return c
+}
+
+// CheckProxyIP performs the same essential test as CF-Workers-CheckProxyIP:
+// connect to the candidate, TLS handshake with each probe hostname as SNI,
+// then GET / and parse the returned exit-IP JSON. It is a local-network probe,
+// not a Cloudflare-colo probe.
+func CheckProxyIP(ctx context.Context, candidate string, config ProxyIPProbeConfig) (LocalProxyIPResult, error) {
+	endpoint, err := normalizeProbeCandidate(candidate)
+	if err != nil {
+		return LocalProxyIPResult{}, err
+	}
+	config = config.normalized()
+	host, port, _ := net.SplitHostPort(endpoint)
+	result := LocalProxyIPResult{
+		Candidate: candidate, ProxyIP: host,
+		PortRemote: mustPort(port), CheckedAt: time.Now().UTC(),
+		ProbeResults: make(map[string]ProxyIPProbeResult, 2),
+	}
+
+	probes := []struct{ key, host, family string }{
+		{"ipv4", config.IPv4ProbeHost, "ipv4"},
+		{"ipv6", config.IPv6ProbeHost, "ipv6"},
+	}
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	for _, probe := range probes {
+		probe := probe
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			probeResult := runProxyIPProbe(ctx, endpoint, probe.host, probe.family, config)
+			mu.Lock()
+			result.ProbeResults[probe.key] = probeResult
+			mu.Unlock()
+		}()
+	}
+	wg.Wait()
+
+	v4, v6 := result.ProbeResults["ipv4"], result.ProbeResults["ipv6"]
+	result.SupportsIPv4 = v4.OK && v4.ExitIPType == "ipv4"
+	result.SupportsIPv6 = v6.OK && v6.ExitIPType == "ipv6"
+	result.DualStack = result.SupportsIPv4 && result.SupportsIPv6
+	switch {
+	case result.DualStack:
+		result.InferredStack = "dual_stack"
+	case result.SupportsIPv4:
+		result.InferredStack = "ipv4_only"
+	case result.SupportsIPv6:
+		result.InferredStack = "ipv6_only"
+	default:
+		result.InferredStack = "unknown"
+	}
+	result.Success = v4.OK || v6.OK
+	// Match the upstream metric: average the TCP connect times of both probes.
+	result.ResponseTime = (v4.ConnectTime + v6.ConnectTime) / 2
+	if !result.Success {
+		return result, fmt.Errorf("ProxyIP %s failed both exit probes: IPv4: %s; IPv6: %s", endpoint, v4.Error, v6.Error)
+	}
+	return result, nil
+}
+
+func runProxyIPProbe(ctx context.Context, endpoint, probeHost, family string, config ProxyIPProbeConfig) ProxyIPProbeResult {
+	result := ProxyIPProbeResult{Family: family}
+	stageCtx, cancel := context.WithTimeout(ctx, config.Timeout)
+	defer cancel()
+
+	started := time.Now()
+	conn, err := config.Dialer.DialContext(stageCtx, "tcp", endpoint)
+	result.ConnectTime = time.Since(started)
+	if err != nil {
+		result.Error = "tcp connect: " + err.Error()
+		return result
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(config.Timeout))
+
+	// The upstream Worker intentionally ignores chain/date validation but
+	// checks the leaf certificate hostname. Reproduce that policy explicitly.
+	started = time.Now()
+	tlsConn := tls.Client(conn, &tls.Config{
+		ServerName:         probeHost,
+		InsecureSkipVerify: true, //nolint:gosec -- VerifyHostname below is intentional.
+		MinVersion:         tls.VersionTLS12,
+	})
+	if err := tlsConn.HandshakeContext(stageCtx); err != nil {
+		result.TLSHandshake = time.Since(started)
+		result.Error = "tls handshake: " + err.Error()
+		return result
+	}
+	result.TLSHandshake = time.Since(started)
+	if state := tlsConn.ConnectionState(); len(state.PeerCertificates) > 0 {
+		if err := state.PeerCertificates[0].VerifyHostname(probeHost); err != nil {
+			result.Error = "tls certificate hostname mismatch: " + err.Error()
+			return result
+		}
+	}
+
+	started = time.Now()
+	request, _ := http.NewRequestWithContext(stageCtx, http.MethodGet, "https://"+probeHost+"/", nil)
+	request.Header.Set("Host", probeHost)
+	request.Header.Set("Accept", "application/json, text/plain, */*")
+	request.Header.Set("Accept-Language", "en-US,en;q=0.9")
+	request.Header.Set("User-Agent", "Mozilla/5.0 (compatible; CloudflareBestIP/1.0)")
+	request.Close = true
+	if err := request.Write(tlsConn); err != nil {
+		result.HTTPTime = time.Since(started)
+		result.Error = "http write: " + err.Error()
+		return result
+	}
+	response, err := http.ReadResponse(bufio.NewReader(io.LimitReader(tlsConn, config.ReadLimit)), request)
+	result.HTTPTime = time.Since(started)
+	if err != nil {
+		result.Error = "http read: " + err.Error()
+		return result
+	}
+	defer response.Body.Close()
+	result.StatusCode = response.StatusCode
+	if response.StatusCode != http.StatusOK {
+		result.Error = fmt.Sprintf("unexpected HTTP status %d", response.StatusCode)
+		return result
+	}
+	var payload struct {
+		IP             string `json:"ip"`
+		IPAddress      string `json:"ipAddress"`
+		IPType         string `json:"ipType"`
+		Country        string `json:"country"`
+		City           string `json:"city"`
+		ASN            string `json:"asn"`
+		ASOrganization string `json:"asOrganization"`
+		Colo           string `json:"colo"`
+	}
+	if err := json.NewDecoder(io.LimitReader(response.Body, config.ReadLimit)).Decode(&payload); err != nil {
+		result.Error = "decode probe JSON: " + err.Error()
+		return result
+	}
+	result.ExitIP = payload.IP
+	if result.ExitIP == "" {
+		result.ExitIP = payload.IPAddress
+	}
+	if result.ExitIP == "" {
+		result.Error = "probe JSON missing exit IP"
+		return result
+	}
+	if parsed, err := netip.ParseAddr(result.ExitIP); err == nil {
+		if parsed.Is4() {
+			result.ExitIPType = "ipv4"
+		} else {
+			result.ExitIPType = "ipv6"
+		}
+	} else {
+		result.ExitIPType = strings.ToLower(payload.IPType)
+	}
+	result.ExitCountry, result.ExitCity = payload.Country, payload.City
+	result.ExitASN, result.ExitOrg, result.ExitColo = payload.ASN, payload.ASOrganization, payload.Colo
+	result.OK = true
+	return result
+}
+
+func normalizeProbeCandidate(candidate string) (string, error) {
+	candidate = strings.TrimSpace(candidate)
+	if candidate == "" {
+		return "", errors.New("ProxyIP candidate is empty")
+	}
+	if addrPort, err := netip.ParseAddrPort(candidate); err == nil {
+		if addrPort.Port() == 0 {
+			return "", errors.New("ProxyIP port must be 1..65535")
+		}
+		return net.JoinHostPort(addrPort.Addr().String(), strconv.Itoa(int(addrPort.Port()))), nil
+	}
+	if addr, err := netip.ParseAddr(strings.Trim(candidate, "[]")); err == nil {
+		return net.JoinHostPort(addr.String(), "443"), nil
+	}
+	host, port, err := net.SplitHostPort(candidate)
+	if err != nil {
+		if strings.Contains(candidate, ":") {
+			return "", fmt.Errorf("invalid ProxyIP candidate %q: %w", candidate, err)
+		}
+		host, port = candidate, "443"
+	}
+	if host == "" || strings.ContainsAny(host, "/?#@ \t\r\n") {
+		return "", errors.New("invalid ProxyIP hostname")
+	}
+	portNumber, err := strconv.ParseUint(port, 10, 16)
+	if err != nil || portNumber == 0 {
+		return "", errors.New("ProxyIP port must be 1..65535")
+	}
+	return net.JoinHostPort(host, strconv.Itoa(int(portNumber))), nil
+}
+
+func mustPort(value string) int { port, _ := strconv.Atoi(value); return port }
+
+// ProxyIPResolver is the DNS subset used by ResolveProxyCandidates.
+type ProxyIPResolver interface {
+	LookupTXT(ctx context.Context, name string) ([]string, error)
+	LookupIPAddr(ctx context.Context, host string) ([]net.IPAddr, error)
+}
+
+// ResolveProxyCandidates mirrors upstream /resolve: direct IPs are retained;
+// hostnames are expanded through TXT, A and AAAA records and deduplicated.
+func ResolveProxyCandidates(ctx context.Context, input string, resolver ProxyIPResolver) ([]string, error) {
+	input = strings.TrimSpace(input)
+	if input == "" {
+		return nil, errors.New("ProxyIP input is empty")
+	}
+	if resolver == nil {
+		resolver = net.DefaultResolver
+	}
+	host, port, err := parseResolveTarget(input)
+	if err != nil {
+		return nil, err
+	}
+	if match := tpPortPattern.FindStringSubmatch(strings.ToLower(host)); len(match) == 2 {
+		if p, parseErr := strconv.Atoi(match[1]); parseErr == nil && p > 0 && p <= 65535 {
+			port = p
+		}
+	}
+	if addr, parseErr := netip.ParseAddr(strings.Trim(host, "[]")); parseErr == nil {
+		return []string{net.JoinHostPort(addr.String(), strconv.Itoa(port))}, nil
+	}
+
+	type txtAnswer struct {
+		values []string
+		err    error
+	}
+	type ipAnswer struct {
+		values []net.IPAddr
+		err    error
+	}
+	txtCh := make(chan txtAnswer, 1)
+	ipCh := make(chan ipAnswer, 1)
+	go func() { values, e := resolver.LookupTXT(ctx, host); txtCh <- txtAnswer{values, e} }()
+	go func() { values, e := resolver.LookupIPAddr(ctx, host); ipCh <- ipAnswer{values, e} }()
+	txtResult, ipResult := <-txtCh, <-ipCh
+	seen := map[string]struct{}{}
+	results := make([]string, 0, len(txtResult.values)+len(ipResult.values))
+	add := func(candidate string) {
+		candidate = strings.TrimSpace(strings.Trim(candidate, `"`))
+		if candidate == "" {
+			return
+		}
+		if _, ok := seen[candidate]; ok {
+			return
+		}
+		seen[candidate] = struct{}{}
+		results = append(results, candidate)
+	}
+	if txtResult.err == nil {
+		for _, record := range txtResult.values {
+			for _, part := range strings.Split(record, ",") {
+				add(part)
+			}
+		}
+	}
+	if ipResult.err == nil {
+		for _, ip := range ipResult.values {
+			if v4 := ip.IP.To4(); v4 != nil {
+				add(net.JoinHostPort(v4.String(), strconv.Itoa(port)))
+			} else if v6 := ip.IP.To16(); v6 != nil {
+				add(net.JoinHostPort(v6.String(), strconv.Itoa(port)))
+			}
+		}
+	}
+	valid := results[:0]
+	canonicalSeen := map[string]struct{}{}
+	for _, candidate := range results {
+		canonical, err := normalizeProbeCandidate(candidate)
+		if err != nil {
+			continue
+		}
+		if _, ok := canonicalSeen[canonical]; ok {
+			continue
+		}
+		canonicalSeen[canonical] = struct{}{}
+		valid = append(valid, canonical)
+	}
+	results = valid
+	if len(results) == 0 {
+		return nil, fmt.Errorf("could not resolve ProxyIP domain %q", host)
+	}
+	return results, nil
+}
+
+var tpPortPattern = regexp.MustCompile(`\.tp([0-9]{1,5})\.`)
+
+func parseResolveTarget(input string) (host string, port int, err error) {
+	port = 443
+	if strings.HasPrefix(input, "[") {
+		end := strings.LastIndex(input, "]")
+		if end < 0 {
+			return "", 0, fmt.Errorf("invalid IPv6 target %q", input)
+		}
+		host = input[1:end]
+		if len(input) > end+1 {
+			if input[end+1] != ':' {
+				return "", 0, fmt.Errorf("invalid target %q", input)
+			}
+			port, err = strconv.Atoi(input[end+2:])
+		}
+	} else if strings.Count(input, ":") == 1 {
+		var p string
+		host, p, _ = strings.Cut(input, ":")
+		if p != "" {
+			port, err = strconv.Atoi(p)
+		}
+	} else {
+		host = input
+	}
+	if err != nil || port < 1 || port > 65535 || host == "" {
+		return "", 0, fmt.Errorf("invalid ProxyIP target %q", input)
+	}
+	return host, port, nil
+}

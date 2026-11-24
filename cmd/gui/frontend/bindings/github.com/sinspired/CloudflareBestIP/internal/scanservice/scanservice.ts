@@ -35,3 +35,11 @@ export function Start(options: $models.ScanOptions): $CancellablePromise<void> {
 export function Stop(): $CancellablePromise<void> {
     return $Call.ByID(1168845519);
 }
+
+export function CheckProxyIPInput(input: string): $CancellablePromise<$models.ProxyIPCheckItem[]> {
+    return $Call.ByID(1415747034, input);
+}
+
+export function InspectSubscription(input: string): $CancellablePromise<$models.SubscriptionInfo> {
+    return $Call.ByID(1017581360, input);
+}

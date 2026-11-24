@@ -16,3 +16,11 @@ export type {
     ScanState,
     ScanSummary
 } from "./models.js";
+
+export type {
+    ProxyIPProbeInfo,
+    ProxyIPResultInfo,
+    ProxyIPCheckItem,
+    SubscriptionNodeInfo,
+    SubscriptionInfo
+} from "./models.js";

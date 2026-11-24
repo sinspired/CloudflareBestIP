@@ -8,10 +8,13 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/sinspired/CloudflareBestIP/internal/edgetunnel"
 	"github.com/sinspired/CloudflareBestIP/internal/engine"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -49,6 +52,15 @@ type ScanOptions struct {
 	IPInfoAPIKeyProxyCheck string  `json:"ipInfoAPIKeyProxyCheck"`
 	IPInfoAPIKeyIPLocate   string  `json:"ipInfoAPIKeyIPLocate"`
 	IPInfoAPIKeyIPData     string  `json:"ipInfoAPIKeyIPData"`
+	WorkerEndpoint         string  `json:"workerEndpoint"`
+	WorkerToken            string  `json:"workerToken"`
+	WorkerProvider         string  `json:"workerProvider"`
+	ProxyIPCandidates      string  `json:"proxyIPCandidates"`
+	SubscriptionInput      string  `json:"subscriptionInput"`
+	ProxyIPLibrary         string  `json:"proxyIPLibrary"`
+	TaskMode               string  `json:"taskMode"`
+	MihomoMediaCheck       bool    `json:"mihomoMediaCheck"`
+	MihomoSpeedTest        bool    `json:"mihomoSpeedTest"`
 }
 
 type ScanProgress struct {
@@ -107,6 +119,7 @@ type ScanError struct {
 type ScanService struct {
 	appProvider func() *application.App
 	mu          sync.Mutex
+	settingsMu  sync.Mutex
 	cancel      context.CancelFunc
 }
 
@@ -146,6 +159,18 @@ func (s *ScanService) ChooseInputFile() (string, error) {
 
 // SaveResults opens the native save dialog and writes an exported result file.
 func (s *ScanService) SaveResults(content, filename, format string) (string, error) {
+	// Settings are application data, not an export. Save them without opening
+	// the native file dialog and before requiring a desktop window.
+	if format == "settings" {
+		var settings ScanOptions
+		if err := json.Unmarshal([]byte(content), &settings); err != nil {
+			return "", fmt.Errorf("配置内容格式错误: %w", err)
+		}
+		if err := s.saveSettings(settings); err != nil {
+			return "", err
+		}
+		return "", nil
+	}
 	app := s.appProvider()
 	if app == nil {
 		return "", errors.New("应用窗口尚未初始化")
@@ -200,7 +225,148 @@ func (s *ScanService) SaveResults(content, filename, format string) (string, err
 	return path, nil
 }
 
-func (s *ScanService) GetDefaults() ScanOptions {
+const defaultProxyIPWorkerEndpoint = edgetunnel.FallbackProxyCheckEndpoint
+
+func (s *ScanService) settingsFilePath() (string, error) {
+	base := ""
+	if application.System.IsMobile() {
+		base = application.Mobile.StoragePath()
+		if strings.TrimSpace(base) == "" {
+			return "", errors.New("应用私有存储目录不可用")
+		}
+	} else {
+		var err error
+		base, err = os.UserConfigDir()
+		if err != nil {
+			return "", fmt.Errorf("获取用户配置目录失败: %w", err)
+		}
+		base = filepath.Join(base, "CloudflareBestIP")
+	}
+	return filepath.Join(base, "settings.json"), nil
+}
+
+func (s *ScanService) loadSettings() (ScanOptions, error) {
+	defaults := s.defaultScanOptions()
+	path, err := s.settingsFilePath()
+	if err != nil {
+		return defaults, err
+	}
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return defaults, nil
+	}
+	if err != nil {
+		return defaults, fmt.Errorf("读取配置失败: %w", err)
+	}
+	if len(data) == 0 || len(data) > 8<<20 {
+		return defaults, errors.New("配置文件为空或超过 8 MiB")
+	}
+	var saved ScanOptions
+	if err := json.Unmarshal(data, &saved); err != nil {
+		return defaults, fmt.Errorf("配置文件格式错误: %w", err)
+	}
+	var savedFields map[string]json.RawMessage
+	_ = json.Unmarshal(data, &savedFields)
+	mergeScanOptions(&defaults, saved)
+	if _, exists := savedFields["mihomoMediaCheck"]; !exists {
+		defaults.MihomoMediaCheck = true
+	}
+	if strings.TrimSpace(defaults.WorkerEndpoint) == "" {
+		defaults.WorkerEndpoint = defaultProxyIPWorkerEndpoint
+	}
+	if defaults.ProxyIPLibrary == "" {
+		defaults.ProxyIPLibrary = "default"
+	}
+	return defaults, nil
+}
+
+func (s *ScanService) saveSettings(settings ScanOptions) error {
+	if len(settings.ProxyIPCandidates) > 2<<20 || len(settings.SubscriptionInput) > 4<<20 {
+		return errors.New("ProxyIP 候选超过 2 MiB 或订阅内容超过 4 MiB")
+	}
+	s.settingsMu.Lock()
+	defer s.settingsMu.Unlock()
+	path, err := s.settingsFilePath()
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(settings.WorkerEndpoint) == "" {
+		settings.WorkerEndpoint = defaultProxyIPWorkerEndpoint
+	}
+	settings.WorkerProvider = strings.ToLower(strings.TrimSpace(settings.WorkerProvider))
+	if settings.WorkerProvider != "cmliu" && settings.WorkerProvider != "toicf" {
+		settings.WorkerProvider = "auto"
+	}
+	if settings.ProxyIPLibrary == "" {
+		settings.ProxyIPLibrary = "default"
+	}
+	if settings.TaskMode != "proxyip" && settings.TaskMode != "mihomo" {
+		settings.TaskMode = "cdn"
+	}
+	data, err := json.MarshalIndent(settings, "", "  ")
+	if err != nil {
+		return fmt.Errorf("编码配置失败: %w", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return fmt.Errorf("创建配置目录失败: %w", err)
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".settings-*.tmp")
+	if err != nil {
+		return fmt.Errorf("创建配置临时文件失败: %w", err)
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("写入配置失败: %w", err)
+	}
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("同步配置文件失败: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if runtime.GOOS == "windows" {
+		backupPath := path + ".bak"
+		_ = os.Remove(backupPath)
+		if err := os.Rename(path, backupPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("备份旧配置失败: %w", err)
+		}
+		if err := os.Rename(tmpName, path); err != nil {
+			if _, statErr := os.Stat(backupPath); statErr == nil {
+				_ = os.Rename(backupPath, path)
+			}
+			return fmt.Errorf("保存配置失败: %w", err)
+		}
+		_ = os.Remove(backupPath)
+		return nil
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		return fmt.Errorf("保存配置失败: %w", err)
+	}
+	return nil
+}
+
+func mergeScanOptions(dst *ScanOptions, src ScanOptions) {
+	if src.InputFile == "" && src.DirectIP == "" && src.Port == 0 {
+		return
+	}
+	*dst = src
+}
+
+func (s *ScanService) proxyIPDataDir() string {
+	if application.System.IsMobile() {
+		return application.Mobile.StoragePath()
+	}
+	return ""
+}
+
+func (s *ScanService) defaultScanOptions() ScanOptions {
 	o := engine.DefaultOptions()
 	return ScanOptions{
 		InputFile: o.File, Port: o.DefaultPort, MaxThreads: o.MaxThreads,
@@ -209,7 +375,16 @@ func (s *ScanService) GetDefaults() ScanOptions {
 		HTTPLimit: o.HTTPLimit, LossLimit: o.LossLimit, SpeedTestURL: o.SpeedTestURL,
 		SNIDomain: o.SNIDomain, TCPAttempts: o.TCPAttempts, SpeedTestRounds: o.SpeedTestRounds,
 		MultipleNum: o.MultipleNum, CIDRSamples: o.CIDRSamples, MaxCandidates: o.MaxCandidates,
+		WorkerEndpoint: defaultProxyIPWorkerEndpoint, WorkerProvider: "auto", ProxyIPLibrary: "default", TaskMode: "cdn", MihomoMediaCheck: true,
 	}
+}
+
+func (s *ScanService) GetDefaults() ScanOptions {
+	settings, err := s.loadSettings()
+	if err != nil {
+		return s.defaultScanOptions()
+	}
+	return settings
 }
 
 func (s *ScanService) Start(options ScanOptions) error {
@@ -271,6 +446,11 @@ func (s *ScanService) run(ctx context.Context, options ScanOptions) {
 		s.mu.Unlock()
 		s.emit("scan:state", ScanState{Running: false})
 	}()
+
+	if options.TaskMode == "mihomo" {
+		s.runMihomoCheck(ctx, options)
+		return
+	}
 
 	o := engine.DefaultOptions()
 	// StoragePath is empty on desktop and points to the app-private writable
@@ -382,4 +562,404 @@ func toScanSummary(summary engine.Summary) ScanSummary {
 		result.Results = append(result.Results, ScanResult{IP: item.IP, Port: item.Port, TLS: item.TLS, DataCenter: item.DataCenter, Region: item.Region, Country: item.Country, City: item.City, LatencyMS: item.LatencyMS, TCPLatencyMS: item.TCPLatencyMS, DownloadSpeed: item.DownloadSpeed, ISPType: item.ISPType, ISPSource: item.ISPSource, IPCountryCode: item.IPCountryCode, IPNative: item.IPNative, IPNativeKnown: item.IPNativeKnown, SpeedTested: item.SpeedTested, SpeedPartial: item.SpeedPartial, SpeedError: item.SpeedError, Qualified: item.Qualified})
 	}
 	return result
+}
+
+// SubscriptionNodeInfo is the credential-free node metadata exposed to the UI.
+type SubscriptionNodeInfo struct {
+	Name    string `json:"name"`
+	Scheme  string `json:"scheme"`
+	Server  string `json:"server"`
+	Port    int    `json:"port"`
+	ProxyIP string `json:"proxyIP,omitempty"`
+	HasUUID bool   `json:"hasUUID"`
+	SNI     string `json:"sni,omitempty"`
+	Host    string `json:"host,omitempty"`
+	Network string `json:"network,omitempty"`
+	HasPath bool   `json:"hasPath"`
+}
+
+type SubscriptionInfo struct {
+	NodeCount int                    `json:"nodeCount"`
+	Nodes     []SubscriptionNodeInfo `json:"nodes"`
+}
+
+// InspectSubscription parses URI and Mihomo YAML subscriptions for the GUI.
+func (s *ScanService) InspectSubscription(input string) (SubscriptionInfo, error) {
+	data, source, err := fetchMihomoSubscription(context.Background(), input)
+	if err != nil {
+		return SubscriptionInfo{}, err
+	}
+	return inspectMihomoSubscription(data, source)
+}
+
+// ProxyIPCandidateInfo is a normalized candidate returned by the existing IP library parser.
+type ProxyIPCandidateInfo struct {
+	Source    string `json:"source"`
+	Candidate string `json:"candidate"`
+}
+
+type ProxyIPTaskSummary struct {
+	Provider       string                        `json:"provider"`
+	Stopped        bool                          `json:"stopped"`
+	Total          int                           `json:"total"`
+	Success        int                           `json:"success"`
+	RuntimeErrors  int                           `json:"runtimeErrors"`
+	ElapsedSeconds float64                       `json:"elapsedSeconds"`
+	Results        []edgetunnel.ProxyCheckResult `json:"results"`
+	ServiceError   string                        `json:"serviceError,omitempty"`
+}
+
+// getProxyIPCandidates reuses the existing IP library parser without probing.
+func (s *ScanService) getProxyIPCandidates(input string) ([]ProxyIPCandidateInfo, error) {
+	if !strings.HasPrefix(input, "@library|") {
+		return nil, errors.New("候选库导入参数无效")
+	}
+	parts := strings.SplitN(strings.TrimPrefix(input, "@library|"), "|", 2)
+	if len(parts) != 2 {
+		return nil, errors.New("IP 库导入参数无效")
+	}
+	port := 443
+	if parsed, parseErr := strconv.Atoi(parts[0]); parseErr == nil && parsed > 0 && parsed <= 65535 {
+		port = parsed
+	}
+	candidates, err := engine.ReadProxyIPCandidatesWithDataDir(parts[1], port, 0, s.proxyIPDataDir())
+	if err != nil {
+		return nil, err
+	}
+	items := make([]ProxyIPCandidateInfo, 0, len(candidates))
+	for _, candidate := range candidates {
+		host := candidate.IP
+		if strings.Contains(host, ":") {
+			host = "[" + strings.Trim(host, "[]") + "]"
+		}
+		items = append(items, ProxyIPCandidateInfo{Source: "IP 地址库", Candidate: fmt.Sprintf("%s:%d", host, candidate.Port)})
+	}
+	return items, nil
+}
+
+// getDefaultProxyIPCandidates provides a zero-configuration baseline. It
+// combines small samples from the most relevant existing proxy libraries;
+// Worker-side probing remains the only validity check.
+func (s *ScanService) getDefaultProxyIPCandidates() ([]ProxyIPCandidateInfo, error) {
+	libraries := []string{"ip_ProxyIPDB.txt", "ip_BestProxy.txt"}
+	seen := make(map[string]struct{})
+	items := make([]ProxyIPCandidateInfo, 0, 201)
+	// EdgeTunnel's upstream README documents this as its example default
+	// PROXYIP value. It is a community candidate, not a guaranteed live host.
+	const edgeTunnelExample = "proxyip.cmliussss.net:443"
+	seen[edgeTunnelExample] = struct{}{}
+	items = append(items, ProxyIPCandidateInfo{Source: "EdgeTunnel 文档示例", Candidate: edgeTunnelExample})
+	var failures []string
+	for _, library := range libraries {
+		candidates, err := engine.ReadProxyIPCandidatesWithDataDir(library, 443, 100, s.proxyIPDataDir())
+		if err != nil {
+			failures = append(failures, library+": "+err.Error())
+			continue
+		}
+		for _, candidate := range candidates {
+			host := candidate.IP
+			if strings.Contains(host, ":") {
+				host = "[" + strings.Trim(host, "[]") + "]"
+			}
+			value := fmt.Sprintf("%s:%d", host, candidate.Port)
+			if _, ok := seen[value]; ok {
+				continue
+			}
+			seen[value] = struct{}{}
+			items = append(items, ProxyIPCandidateInfo{Source: library, Candidate: value})
+		}
+	}
+	if len(items) == 0 {
+		return nil, fmt.Errorf("默认候选库均不可用（%s）", strings.Join(failures, "；"))
+	}
+	return items, nil
+}
+
+// startProxyIPCheck runs the authoritative ProxyIP workflow asynchronously.
+// Candidate DNS and TCP/TLS/HTTP checks execute inside the configured Worker.
+func (s *ScanService) startProxyIPCheck(endpoint, token, provider, input string) error {
+	endpoint = strings.TrimSpace(endpoint)
+	if endpoint == "" {
+		endpoint = defaultProxyIPWorkerEndpoint
+	}
+	if strings.TrimSpace(input) == "" {
+		input = "@default"
+	}
+	var inputs []string
+	if input == "@default" || strings.HasPrefix(strings.TrimSpace(input), "@library|") {
+		inputs = []string{strings.TrimSpace(input)}
+	} else {
+		inputs = splitProxyIPInputs(input)
+	}
+	if len(inputs) == 0 {
+		return errors.New("没有可检测的候选输入")
+	}
+
+	s.mu.Lock()
+	if s.cancel != nil {
+		s.mu.Unlock()
+		return errors.New("已有检测任务正在运行")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	s.cancel = cancel
+	s.mu.Unlock()
+
+	s.emit("scan:state", ScanState{Running: true})
+	go s.runProxyIPCheck(ctx, edgetunnel.ProxyIPChecker{Endpoint: endpoint, Token: token, Provider: provider}, inputs)
+	return nil
+}
+
+// CheckProxyIPInput is kept as the stable Wails binding entry point. It now
+// only imports candidates from existing libraries or starts the Worker task;
+// it never performs a local ProxyIP TCP/TLS probe.
+func (s *ScanService) CheckProxyIPInput(input string) ([]ProxyIPCheckItem, error) {
+	if strings.HasPrefix(input, "@settings|") {
+		var settings ScanOptions
+		if err := json.Unmarshal([]byte(strings.TrimPrefix(input, "@settings|")), &settings); err != nil {
+			return nil, fmt.Errorf("配置数据无效: %w", err)
+		}
+		if err := s.saveSettings(settings); err != nil {
+			return nil, err
+		}
+		return nil, nil
+	}
+	if strings.TrimSpace(input) == "@default" {
+		items, err := s.getDefaultProxyIPCandidates()
+		if err != nil {
+			return nil, err
+		}
+		out := make([]ProxyIPCheckItem, 0, len(items))
+		for _, item := range items {
+			out = append(out, ProxyIPCheckItem{Source: item.Source, Candidate: item.Candidate})
+		}
+		return out, nil
+	}
+	if strings.HasPrefix(input, "@start|") {
+		var request struct {
+			Endpoint string `json:"endpoint"`
+			Token    string `json:"token"`
+			Provider string `json:"provider"`
+			Input    string `json:"input"`
+		}
+		if err := json.Unmarshal([]byte(strings.TrimPrefix(input, "@start|")), &request); err != nil {
+			return nil, fmt.Errorf("ProxyIP 任务参数无效: %w", err)
+		}
+		if err := s.startProxyIPCheck(request.Endpoint, request.Token, request.Provider, request.Input); err != nil {
+			return nil, err
+		}
+		return nil, nil
+	}
+	items, err := s.getProxyIPCandidates(input)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ProxyIPCheckItem, 0, len(items))
+	for _, item := range items {
+		out = append(out, ProxyIPCheckItem{Source: item.Source, Candidate: item.Candidate})
+	}
+	return out, nil
+}
+
+type ProxyIPProbeInfo struct {
+	Family string `json:"family"`
+	OK     bool   `json:"ok"`
+	Error  string `json:"error,omitempty"`
+}
+type ProxyIPResultInfo struct {
+	InferredStack string                      `json:"inferred_stack"`
+	SupportsIPv4  bool                        `json:"supports_ipv4"`
+	SupportsIPv6  bool                        `json:"supports_ipv6"`
+	DualStack     bool                        `json:"dual_stack"`
+	ResponseTime  float64                     `json:"response_time"`
+	ProbeResults  map[string]ProxyIPProbeInfo `json:"probe_results"`
+}
+type ProxyIPCheckItem struct {
+	Source    string            `json:"source"`
+	Candidate string            `json:"candidate"`
+	Success   bool              `json:"success"`
+	Result    ProxyIPResultInfo `json:"result"`
+	Error     string            `json:"error,omitempty"`
+}
+
+func splitProxyIPInputs(input string) []string {
+	fields := strings.FieldsFunc(input, func(r rune) bool {
+		return r == '\n' || r == '\r' || r == ',' || r == ';' || r == ' ' || r == '\t'
+	})
+	seen := make(map[string]struct{}, len(fields))
+	out := make([]string, 0, len(fields))
+	for _, field := range fields {
+		field = strings.TrimSpace(field)
+		if field == "" {
+			continue
+		}
+		if _, ok := seen[field]; ok {
+			continue
+		}
+		seen[field] = struct{}{}
+		out = append(out, field)
+	}
+	return out
+}
+
+func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.ProxyIPChecker, inputs []string) {
+	started := time.Now()
+	summary := ProxyIPTaskSummary{Provider: string(checker.APIProvider()), Results: make([]edgetunnel.ProxyCheckResult, 0)}
+	summary.Total = len(inputs)
+	defer func() {
+		summary.Stopped = errors.Is(ctx.Err(), context.Canceled)
+		summary.ElapsedSeconds = time.Since(started).Seconds()
+		s.mu.Lock()
+		s.cancel = nil
+		s.mu.Unlock()
+		s.emit("proxyip:complete", summary)
+		s.emit("scan:state", ScanState{Running: false})
+	}()
+
+	s.emit("scan:progress", ScanProgress{Phase: "prepare", Total: len(inputs), Message: "正在准备候选地址"})
+	if len(inputs) == 1 && inputs[0] == "@default" {
+		s.emit("scan:log", ScanLog{Message: "正在读取默认候选库：ProxyIPDB、BestProxy、EdgeTunnel 文档示例"})
+		items, err := s.getDefaultProxyIPCandidates()
+		if err != nil {
+			summary.ServiceError = "默认候选库读取失败：" + err.Error()
+			return
+		}
+		inputs = make([]string, 0, len(items))
+		for _, item := range items {
+			inputs = append(inputs, item.Candidate)
+		}
+		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("默认候选库已准备：%d 个地址", len(inputs))})
+	} else if len(inputs) == 1 && strings.HasPrefix(inputs[0], "@library|") {
+		items, err := s.getProxyIPCandidates(inputs[0])
+		if err != nil {
+			summary.ServiceError = "候选库读取失败：" + err.Error()
+			return
+		}
+		inputs = make([]string, 0, len(items))
+		for _, item := range items {
+			inputs = append(inputs, item.Candidate)
+		}
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	if len(inputs) == 0 {
+		summary.ServiceError = "没有可检测的候选地址"
+		return
+	}
+	s.emit("scan:progress", ScanProgress{Phase: "prepare", Total: len(inputs), Message: fmt.Sprintf("已准备 %d 个候选", len(inputs))})
+	providerName := "CMLiu API（/resolve-batch + /check）"
+	if checker.APIProvider() == edgetunnel.ProxyCheckProviderToiCF {
+		providerName = "ToiCF API（POST /probe，批量 candidates[]），域名由本机 DNS 展开"
+	}
+	s.emit("scan:log", ScanLog{Message: fmt.Sprintf("ProxyIP 任务开始：%d 个输入，协议：%s；真实 TCP/TLS 探测由 Cloudflare Worker 执行", len(inputs), providerName)})
+	resolved, err := checker.ResolveMany(ctx, inputs)
+	if err != nil {
+		if ctx.Err() != nil {
+			return
+		}
+		summary.ServiceError = err.Error()
+		s.emit("scan:error", ScanError{Message: err.Error()})
+		return
+	}
+	candidateSet := make(map[string]struct{})
+	candidates := make([]string, 0)
+	resolveLabel := "Worker DNS"
+	if checker.APIProvider() == edgetunnel.ProxyCheckProviderToiCF {
+		resolveLabel = "本机 DNS"
+	}
+	for _, item := range resolved {
+		if item.Error != "" {
+			s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[%s 解析失败] %s | %s", resolveLabel, item.Input, item.Error)})
+		}
+		for _, target := range item.Targets {
+			target = strings.TrimSpace(target)
+			if target == "" {
+				continue
+			}
+			if _, exists := candidateSet[target]; exists {
+				continue
+			}
+			candidateSet[target] = struct{}{}
+			candidates = append(candidates, target)
+		}
+	}
+	summary.Total = len(candidates)
+	if summary.Total == 0 {
+		summary.Total = len(inputs)
+	}
+	s.emit("scan:progress", ScanProgress{Phase: "resolve", Done: len(inputs), Total: len(inputs), Message: fmt.Sprintf("%s 解析完成：%d 个候选", resolveLabel, len(candidates))})
+	s.emit("scan:log", ScanLog{Message: fmt.Sprintf("%s 解析完成：%d 个输入解析为 %d 个唯一候选", resolveLabel, len(inputs), len(candidates))})
+	if len(candidates) == 0 {
+		if summary.ServiceError == "" {
+			if checker.APIProvider() == edgetunnel.ProxyCheckProviderToiCF {
+				summary.ServiceError = "ToiCF /probe 没有可检测的 IP:PORT 候选；域名只通过本机 DNS 查询 A / AAAA，不支持 TXT 展开。可切换 CMLiu API 使用 Worker DoH / TXT 解析。"
+			} else {
+				summary.ServiceError = "CMLiu Worker 没有解析出任何 ProxyIP 候选"
+			}
+		}
+		return
+	}
+
+	const batchSize = 12
+	for start := 0; start < len(candidates); start += batchSize {
+		if ctx.Err() != nil {
+			return
+		}
+		end := min(start+batchSize, len(candidates))
+		batch := candidates[start:end]
+		results, checkErr := checker.CheckBatch(ctx, batch)
+		// ToiCF may successfully answer the HTTP API while its deployed Worker
+		// runtime cannot execute cloudflare:sockets. Such a result is not a
+		// candidate failure and must not terminate the remaining batches.
+		summary.Results = append(summary.Results, results...)
+		if checkErr != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			summary.ServiceError = checkErr.Error()
+			s.emit("scan:error", ScanError{Message: checkErr.Error()})
+			return
+		}
+		for _, result := range results {
+			if result.RuntimeError != "" {
+				summary.RuntimeErrors++
+				s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[Worker 运行环境错误] %s | %s", result.Candidate, result.RuntimeError)})
+				continue
+			}
+			if result.Success {
+				summary.Success++
+				s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[Worker 可用] %s | %s | %s | %s", result.Candidate, result.InferredStack, result.Colo, formatWorkerResponseTime(result.ResponseTime))})
+			} else {
+				detail := strings.TrimSpace(result.Message)
+				if detail == "" {
+					detail = "Worker 探针未确认可用"
+				}
+				s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[Worker 不可用] %s | %s", result.Candidate, detail)})
+			}
+		}
+		done := min(end, len(candidates))
+		s.emit("scan:progress", ScanProgress{Phase: "proxyip", Done: done, Total: len(candidates), Alive: summary.Success, Qualified: summary.Success, Message: fmt.Sprintf("Worker 已检测 %d/%d", done, len(candidates))})
+	}
+	if ctx.Err() != nil {
+		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("ProxyIP 检测已停止：已收到 %d/%d 个候选结果，保留已完成结果", len(summary.Results), summary.Total)})
+	} else if summary.RuntimeErrors > 0 {
+		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("Worker 批量检测请求已全部完成：已收到 %d/%d 个候选结果，可用 %d 个；%d 个候选因 Worker 运行环境错误而无法判定（不是候选 IP 检测失败）", len(summary.Results), summary.Total, summary.Success, summary.RuntimeErrors)})
+	} else {
+		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("Worker 检测完成：%d/%d 个候选可用", summary.Success, summary.Total)})
+	}
+}
+
+func formatWorkerResponseTime(raw json.RawMessage) string {
+	if len(raw) == 0 || string(raw) == "null" {
+		return "耗时未知"
+	}
+	var number float64
+	if err := json.Unmarshal(raw, &number); err == nil {
+		return fmt.Sprintf("%.1f ms", number)
+	}
+	var text string
+	if err := json.Unmarshal(raw, &text); err == nil && text != "" {
+		return text
+	}
+	return string(raw)
 }

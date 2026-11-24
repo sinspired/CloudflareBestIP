@@ -187,13 +187,16 @@ func Run(ctx context.Context, opts Options, writer io.Writer, onProgress func(Pr
 	totalResultChan = nil
 	countAlive, countQualified, baseLens, totalCandidates = 0, 0, 0, 0
 	ispInfoCache.Clear()
+	ispInfoAttempted.Clear()
 	completedQualified = nil
 	completedSpeedResults = nil
 	outputCreated = false
 	unqualifiedOutputCreated = false
 	emitProgress(Progress{Phase: "prepare", Message: "正在准备测速任务"})
 	err := run()
-	if ctx.Err() == nil {
+	if ctx.Err() == nil && config.SpeedTestThreads == 0 {
+		// Without a download-test phase there is no earlier point to prefetch
+		// ISP metadata. Speed-test runs enrich before CSV export instead.
 		enrichTopISPInfo(ctx)
 	}
 	stopped := errors.Is(err, context.Canceled)
@@ -888,4 +891,160 @@ func isAutoUploadFile(fileName string) bool {
 
 func formatDuration(d time.Duration) string {
 	return strconv.FormatInt(d.Milliseconds(), 10)
+}
+
+// ReadProxyIPCandidates reads the currently selected IP library using the same
+// parser as the scanner. It is intentionally independent from the scan run so
+// users can reuse any compatible library as a ProxyIP candidate source.
+func ReadProxyIPCandidates(fileName string, fallbackPort, limit int) ([]IPPort, error) {
+	return readProxyIPCandidates(fileName, fallbackPort, limit)
+}
+
+// ReadProxyIPCandidatesWithDataDir reads a library using an explicit writable
+// cache directory. The engine has package-level scan state, so serialize this
+// short operation with Run and restore the previous configuration afterwards.
+func ReadProxyIPCandidatesWithDataDir(fileName string, fallbackPort, limit int, dataDir string) ([]IPPort, error) {
+	runMu.Lock()
+	defer runMu.Unlock()
+	previous := config
+	config.DataDir = strings.TrimSpace(dataDir)
+	defer func() { config = previous }()
+	return readProxyIPCandidates(fileName, fallbackPort, limit)
+}
+
+func readProxyIPCandidates(fileName string, fallbackPort, limit int) ([]IPPort, error) {
+	fileName = strings.TrimSpace(fileName)
+	if fileName == "" {
+		return nil, errors.New("未指定 IP 地址库")
+	}
+	if strings.EqualFold(fileName, "last") {
+		fileName = strings.TrimSpace(config.File)
+		if fileName == "" || strings.EqualFold(fileName, "all") {
+			return nil, errors.New("没有已解析的自定义 IP 库；请先运行一次该地址库的测速")
+		}
+	}
+	if fallbackPort < 1 || fallbackPort > 65535 {
+		fallbackPort = 443
+	}
+	if strings.EqualFold(fileName, "all") {
+		all := make([]IPPort, 0)
+		for _, library := range ipLibs {
+			if err := checkIPLib(library); err != nil {
+				continue
+			}
+			remaining := 0
+			if limit > 0 {
+				remaining = limit - len(all)
+				if remaining <= 0 {
+					break
+				}
+			}
+			items, err := readProxyIPCandidates(library.Name, fallbackPort, remaining)
+			if err == nil {
+				all = append(all, items...)
+			}
+		}
+		return dedupeIPPorts(all, limit), nil
+	}
+	// Built-in library IDs are downloaded/refreshed through the same validated
+	// cache path as the scanner when they have not been materialized yet.
+	for _, library := range ipLibs {
+		if strings.EqualFold(fileName, library.Name) {
+			path := dataPath(library.Name)
+			if info, err := os.Stat(path); err != nil || info.IsDir() || info.Size() == 0 {
+				if err := checkIPLib(library); err != nil {
+					return nil, err
+				}
+			}
+			break
+		}
+	}
+	resolved := fileName
+	if !filepath.IsAbs(resolved) {
+		if config.DataDir != "" {
+			candidate := filepath.Join(config.DataDir, resolved)
+			if _, err := os.Stat(candidate); err == nil {
+				resolved = candidate
+			}
+		}
+	}
+	if info, err := os.Stat(resolved); err != nil || info.IsDir() {
+		if err != nil {
+			return nil, fmt.Errorf("IP 地址库尚未下载或文件不存在：%s: %w", resolved, err)
+		}
+		return nil, fmt.Errorf("IP 地址库路径是目录：%s", resolved)
+	}
+
+	if strings.EqualFold(filepath.Ext(resolved), ".zip") || isZipFile(resolved) {
+		tmpDir := tempRootDir()
+		if err := os.MkdirAll(tmpDir, 0o700); err != nil {
+			return nil, err
+		}
+		merged, err := os.CreateTemp(tmpDir, "proxyip-library-*.txt")
+		if err != nil {
+			return nil, err
+		}
+		mergedPath := merged.Name()
+		_ = merged.Close()
+		defer os.Remove(mergedPath)
+		infos, err := task.UnZip2txtFile(resolved, mergedPath)
+		if err != nil {
+			return nil, fmt.Errorf("解析 ZIP IP 库失败: %w", err)
+		}
+		if len(infos) > 0 {
+			all := make([]IPPort, 0)
+			for _, info := range infos {
+				port := info.Port
+				if port < 1 || port > 65535 {
+					port = fallbackPort
+				}
+				remaining := 0
+				if limit > 0 {
+					remaining = limit - len(all)
+					if remaining <= 0 {
+						break
+					}
+				}
+				items, parseErr := parseIPTargetsLimited(bytes.NewReader(info.Content), port, remaining)
+				if parseErr != nil {
+					return nil, parseErr
+				}
+				all = append(all, items...)
+			}
+			return dedupeIPPorts(all, limit), nil
+		}
+		file, err := os.Open(mergedPath)
+		if err != nil {
+			return nil, err
+		}
+		defer file.Close()
+		return parseIPTargetsLimited(file, fallbackPort, limit)
+	}
+
+	file, err := os.Open(resolved)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	base := strings.ToLower(filepath.Base(resolved))
+	if base == "ip_cfv4_cidr.txt" || base == "ip_cfv6_cidr.txt" {
+		return parseOfficialCloudflareCIDR(file, fallbackPort, limit, 4)
+	}
+	return parseIPTargetsLimited(file, fallbackPort, limit)
+}
+
+func dedupeIPPorts(items []IPPort, limit int) []IPPort {
+	seen := make(map[IPPort]struct{}, len(items))
+	out := make([]IPPort, 0, len(items))
+	for _, item := range items {
+		if _, ok := seen[item]; ok {
+			continue
+		}
+		seen[item] = struct{}{}
+		out = append(out, item)
+		if limit > 0 && len(out) >= limit {
+			break
+		}
+	}
+	return out
 }

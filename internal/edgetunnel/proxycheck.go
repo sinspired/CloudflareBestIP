@@ -5,18 +5,23 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 )
 
-const DefaultProxyCheckEndpoint = "https://check.proxyip.cmliussss.net"
+// FallbackProxyCheckEndpoint is the zero-configuration public compatibility endpoint.
+// Users can override it with their own workers.dev deployment.
+const FallbackProxyCheckEndpoint = "https://check.proxyip.cmliussss.net"
 
-// ProxyCheckResult mirrors the stable public fields returned by
-// CF-Workers-CheckProxyIP's GET /check endpoint. responseTime is kept as
-// json.RawMessage because deployed Worker versions have returned both number
-// and human-readable string representations.
+// DefaultProxyCheckEndpoint is used when the user has not configured a custom Worker.
+const DefaultProxyCheckEndpoint = FallbackProxyCheckEndpoint
+
+// ProxyCheckResult is the normalized result shared by CMLiu /check and
+// ToiCF /probe. responseTime is kept as json.RawMessage because deployed
+// Worker versions have returned both number and human-readable strings.
 type ProxyCheckResult struct {
 	Candidate     string          `json:"candidate"`
 	Success       bool            `json:"success"`
@@ -32,35 +37,38 @@ type ProxyCheckResult struct {
 	TimeStamp     string          `json:"timeStamp"`
 	Timestamp     string          `json:"timestamp"` // compatibility with older deployments
 	ProbeResults  json.RawMessage `json:"probe_results"`
+	RuntimeError  string          `json:"runtime_error,omitempty"`
 }
 
 type ProxyIPChecker struct {
 	Endpoint string
 	Token    string
+	Provider string // auto, cmliu, or toicf
 	Client   *http.Client
 }
 
 func (c ProxyIPChecker) Check(ctx context.Context, candidate string) (ProxyCheckResult, error) {
+	if c.apiProvider() == ProxyCheckProviderToiCF {
+		results, err := c.CheckMany(ctx, []string{candidate})
+		if err != nil {
+			return ProxyCheckResult{}, err
+		}
+		if len(results) == 0 {
+			return ProxyCheckResult{}, errors.New("ToiCF /probe 未返回检测结果")
+		}
+		return results[0], nil
+	}
 	candidate = strings.TrimSpace(candidate)
 	if candidate == "" {
 		return ProxyCheckResult{}, errors.New("ProxyIP candidate is empty")
 	}
-	base := strings.TrimSpace(c.Endpoint)
-	if base == "" {
-		base = DefaultProxyCheckEndpoint
+	base, err := c.endpointURL("/check")
+	if err != nil {
+		return ProxyCheckResult{}, err
 	}
-	u, err := url.Parse(base)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" {
-		return ProxyCheckResult{}, fmt.Errorf("invalid ProxyIP checker endpoint %q", base)
-	}
-	if !strings.HasSuffix(strings.TrimRight(u.Path, "/"), "/check") {
-		u.Path = strings.TrimRight(u.Path, "/") + "/check"
-	}
+	u, _ := url.Parse(base)
 	q := u.Query()
 	q.Set("proxyip", candidate)
-	if c.Token != "" {
-		q.Set("token", c.Token)
-	}
 	u.RawQuery = q.Encode()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
@@ -68,18 +76,17 @@ func (c ProxyIPChecker) Check(ctx context.Context, candidate string) (ProxyCheck
 		return ProxyCheckResult{}, err
 	}
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "CloudflareBestIP/ProxyIP-Checker")
-	client := c.Client
-	if client == nil {
-		client = &http.Client{Timeout: 12 * time.Second}
+	req.Header.Set("User-Agent", "CloudflareBestIP/1.1 (+https://github.com/sinspired/CloudflareBestIP)")
+	if c.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}
-	resp, err := client.Do(req)
+	resp, err := c.httpClient(45 * time.Second).Do(req)
 	if err != nil {
 		return ProxyCheckResult{}, fmt.Errorf("ProxyIP checker request failed: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return ProxyCheckResult{}, fmt.Errorf("ProxyIP checker returned HTTP %d", resp.StatusCode)
+		return ProxyCheckResult{}, workerHTTPError(resp)
 	}
 	var result ProxyCheckResult
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
@@ -94,6 +101,9 @@ func (c ProxyIPChecker) Check(ctx context.Context, candidate string) (ProxyCheck
 // CheckMany uses the checker's documented POST /check JSON batch interface.
 // Small batches avoid creating an unbounded Promise.all inside a Worker request.
 func (c ProxyIPChecker) CheckMany(ctx context.Context, candidates []string) ([]ProxyCheckResult, error) {
+	if c.apiProvider() == ProxyCheckProviderToiCF {
+		return c.checkToiCFMany(ctx, candidates)
+	}
 	const batchSize = 12
 	clean := make([]string, 0, len(candidates))
 	seen := make(map[string]struct{}, len(candidates))
@@ -121,44 +131,31 @@ func (c ProxyIPChecker) CheckMany(ctx context.Context, candidates []string) ([]P
 }
 
 func (c ProxyIPChecker) checkBatch(ctx context.Context, candidates []string) ([]ProxyCheckResult, error) {
-	base := strings.TrimSpace(c.Endpoint)
-	if base == "" {
-		base = DefaultProxyCheckEndpoint
-	}
-	u, err := url.Parse(base)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" {
-		return nil, fmt.Errorf("invalid ProxyIP checker endpoint %q", base)
-	}
-	if !strings.HasSuffix(strings.TrimRight(u.Path, "/"), "/check") {
-		u.Path = strings.TrimRight(u.Path, "/") + "/check"
-	}
-	if c.Token != "" {
-		q := u.Query()
-		q.Set("token", c.Token)
-		u.RawQuery = q.Encode()
+	base, err := c.endpointURL("/check")
+	if err != nil {
+		return nil, err
 	}
 	payload, err := json.Marshal(map[string]any{"proxyips": candidates})
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), strings.NewReader(string(payload)))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base, strings.NewReader(string(payload)))
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "CloudflareBestIP/ProxyIP-Checker")
-	client := c.Client
-	if client == nil {
-		client = &http.Client{Timeout: 30 * time.Second}
+	req.Header.Set("User-Agent", "CloudflareBestIP/1.1 (+https://github.com/sinspired/CloudflareBestIP)")
+	if c.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}
-	resp, err := client.Do(req)
+	resp, err := c.httpClient(60 * time.Second).Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("ProxyIP checker batch request failed: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("ProxyIP checker returned HTTP %d", resp.StatusCode)
+		return nil, workerHTTPError(resp)
 	}
 	var raw json.RawMessage
 	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
@@ -177,4 +174,166 @@ func (c ProxyIPChecker) checkBatch(ctx context.Context, candidates []string) ([]
 		results = append(results, one)
 	}
 	return results, nil
+}
+
+// ProxyIPResolveItem mirrors one entry returned by POST /resolve-batch.
+type ProxyIPResolveItem struct {
+	Input   string   `json:"input"`
+	Targets []string `json:"targets"`
+	Error   string   `json:"error,omitempty"`
+}
+
+// ResolveMany asks the Worker to resolve inputs using its own DNS-over-HTTPS
+// environment. This is intentionally not replaced with net.Resolver: DNS
+// visibility at the user's device can differ from the Worker network.
+func (c ProxyIPChecker) ResolveMany(ctx context.Context, inputs []string) ([]ProxyIPResolveItem, error) {
+	if c.apiProvider() == ProxyCheckProviderToiCF {
+		return resolveToiCFInputs(ctx, inputs)
+	}
+	const batchSize = 15 // upstream /resolve-batch limit
+	clean := make([]string, 0, len(inputs))
+	seen := make(map[string]struct{}, len(inputs))
+	for _, input := range inputs {
+		input = strings.TrimSpace(input)
+		if input == "" {
+			continue
+		}
+		if _, ok := seen[input]; ok {
+			continue
+		}
+		seen[input] = struct{}{}
+		clean = append(clean, input)
+	}
+	all := make([]ProxyIPResolveItem, 0, len(clean))
+	for start := 0; start < len(clean); start += batchSize {
+		end := min(start+batchSize, len(clean))
+		items, err := c.resolveBatch(ctx, clean[start:end])
+		if err != nil {
+			return all, err
+		}
+		all = append(all, items...)
+	}
+	return all, nil
+}
+
+func (c ProxyIPChecker) resolveBatch(ctx context.Context, inputs []string) ([]ProxyIPResolveItem, error) {
+	base, err := c.endpointURL("/resolve-batch")
+	if err != nil {
+		return nil, err
+	}
+	payload, err := json.Marshal(map[string]any{"targets": inputs})
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base, strings.NewReader(string(payload)))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "CloudflareBestIP/1.1 (+https://github.com/sinspired/CloudflareBestIP)")
+	if c.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.Token)
+	}
+	resp, err := c.httpClient(35 * time.Second).Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("Worker /resolve-batch 请求失败: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, workerHTTPError(resp)
+	}
+	var body struct {
+		Results []ProxyIPResolveItem `json:"results"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		return nil, fmt.Errorf("解析 Worker DNS 结果失败: %w", err)
+	}
+	if body.Results == nil {
+		return nil, errors.New("Worker /resolve-batch 未返回 results 数组")
+	}
+	return body.Results, nil
+}
+
+// CheckBatch submits one bounded batch to the Worker's /check endpoint.
+func (c ProxyIPChecker) CheckBatch(ctx context.Context, candidates []string) ([]ProxyCheckResult, error) {
+	return c.CheckMany(ctx, candidates)
+}
+
+func (c ProxyIPChecker) endpointURL(path string) (string, error) {
+	base := strings.TrimSpace(c.Endpoint)
+	if base == "" {
+		return "", errors.New("Worker 探针未配置（disabled）：请显式填写 Cloudflare Worker Endpoint")
+	}
+	u, err := url.Parse(base)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" {
+		return "", fmt.Errorf("无效的 Worker 探针地址 %q", base)
+	}
+	// Users may paste a root URL, a route URL, or the full README test URL
+	// containing a sample candidate. Strip known API routes before building
+	// the selected provider's route, and never replay sample query parameters.
+	trimmedPath := strings.TrimRight(u.Path, "/")
+	for _, route := range []string{"/probe", "/check", "/resolve-batch", "/resolve", "/locations"} {
+		if strings.HasSuffix(trimmedPath, route) {
+			trimmedPath = strings.TrimSuffix(trimmedPath, route)
+			break
+		}
+	}
+	if path == "" || !strings.HasPrefix(path, "/") {
+		return "", fmt.Errorf("invalid Worker API route %q", path)
+	}
+	u.Path = trimmedPath + path
+	u.RawPath = ""
+	allowed := url.Values{}
+	for _, key := range []string{"timeoutMs", "readLimit"} {
+		if value := u.Query().Get(key); value != "" {
+			allowed.Set(key, value)
+		}
+	}
+	// Prefer the Authorization header over a query token to avoid leaking
+	// credentials through URL logs. Preserve an explicitly pasted legacy token.
+	if c.Token == "" {
+		if value := u.Query().Get("token"); value != "" {
+			allowed.Set("token", value)
+		}
+	}
+	u.RawQuery = allowed.Encode()
+	u.Fragment = ""
+	return u.String(), nil
+}
+
+func workerHTTPError(resp *http.Response) error {
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+	detail := strings.TrimSpace(string(body))
+	if len(detail) > 500 {
+		detail = detail[:500]
+	}
+	switch resp.StatusCode {
+	case http.StatusBadRequest:
+		lower := strings.ToLower(detail)
+		switch {
+		case strings.Contains(lower, "missing candidate"):
+			return errors.New("ToiCF Worker 返回 missing candidate：请确认 API 协议选择 ToiCF，地址指向 /probe；CloudflareBestIP 会使用 POST JSON {candidates:[...]} 提交实际候选。若仍报错，请检查部署版本是否支持 ToiCF 批量 API。")
+		case strings.Contains(lower, "missing proxyip"), strings.Contains(lower, "missing targets"):
+			return errors.New("CMLiu Worker 返回缺少 proxyip / targets：请检查 API 协议是否选择 CMLiu，以及 Worker 根地址是否指向正确部署。")
+		default:
+			return fmt.Errorf("Worker 拒绝检测请求（HTTP 400）：%s", detail)
+		}
+	case http.StatusForbidden:
+		if resp.Header.Get("cf-mitigated") == "challenge" || strings.Contains(strings.ToLower(detail), "just a moment") || strings.Contains(strings.ToLower(detail), "challenge-platform") {
+			return errors.New("请求被 Cloudflare 安全规则拦截（边缘 Managed Challenge / WAF，HTTP 403），Worker API 可能尚未执行。程序不会尝试绕过验证；先确认描述性 User-Agent 已被允许。生产环境建议部署自有 Worker 并绑定 Custom Domain，只对自己的 API 路径配置必要的安全规则。workers.dev 也受 Cloudflare 管理的 Browser Integrity Check 评估。")
+		}
+		return fmt.Errorf("Worker 拒绝访问（HTTP 403）：检查 API 路由、Token、Cloudflare Access 和 WAF 规则。workers.dev 可能触发 Browser Integrity Check；自有 Worker 可考虑 Custom Domain，并仅调整对应 API 路径的安全策略。")
+	case http.StatusTooManyRequests:
+		return errors.New("Worker 请求过于频繁（HTTP 429），请稍后重试。")
+	default:
+		return fmt.Errorf("Worker 请求失败（HTTP %d）: %s", resp.StatusCode, detail)
+	}
+}
+
+func (c ProxyIPChecker) httpClient(timeout time.Duration) *http.Client {
+	if c.Client != nil {
+		return c.Client
+	}
+	return &http.Client{Timeout: timeout}
 }

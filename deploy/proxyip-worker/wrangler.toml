@@ -1,0 +1,7 @@
+name = "cloudflarebestip-proxyip-checker"
+main = "worker-api.js"
+compatibility_date = "2026-11-23"
+workers_dev = true
+
+# Optional: bind a custom domain in Cloudflare Dashboard after deployment.
+# Optional secret: npx wrangler secret put API_TOKEN

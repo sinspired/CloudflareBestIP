@@ -13,20 +13,59 @@
     <header class="topbar">
       <div class="brand">
         <img class="brand-icon" src="/appicon.png" alt="Cloudflare Best IP" />
-        <div class="brand-copy"><strong>Cloudflare Best IP</strong><small>NETWORK SCANNER</small></div>
+        <div class="brand-copy"><strong>Cloudflare Best IP</strong><small>网络检测工具</small></div>
       </div>
-      <div class="topbar-status"><span class="status-dot" id="connectionDot"></span><span id="connectionText">引擎就绪</span><span class="version-pill">DESKTOP</span></div>
+      <div class="topbar-status"><button class="theme-toggle" id="themeToggle" type="button" aria-label="切换主题">主题：系统</button><span class="status-dot" id="connectionDot"></span><span id="connectionText">引擎就绪</span><span class="version-pill">桌面版</span></div>
     </header>
 
     <main class="main-content">
+      <div class="workspace-shell">
+      <section class="task-mode-toolbar" id="taskModeToolbar" aria-label="全局检测模式">
+        <div class="task-mode-switch" role="group" aria-label="检测模式">
+          <button type="button" class="active" data-mode="cdn" data-label="CDN IP 测速" aria-label="CDN IP 测速" aria-pressed="true">
+            <svg class="mode-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 17.5a8.5 8.5 0 1 1 15 0"/><path d="M12 13.5 16.2 9.3"/><circle cx="12" cy="13.5" r="1.4" fill="currentColor" stroke="none"/><path d="M6.5 17.5h11"/></svg>
+            <span>CDN</span>
+          </button>
+          <button type="button" data-mode="proxyip" data-label="ProxyIP 检测" aria-label="ProxyIP 检测" aria-pressed="false">
+            <svg class="mode-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 19 6v5c0 4.5-3 7.5-7 10-4-2.5-7-5.5-7-10V6z"/><path d="m9 12 2 2 4-4"/></svg>
+            <span>ProxyIP</span>
+          </button>
+          <button type="button" data-mode="mihomo" data-label="Mihomo 实测" aria-label="Mihomo 实测" aria-pressed="false">
+            <svg class="mode-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="6" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="12" cy="18" r="2"/><path d="M7 6h10M7 7.5l3.7 8.7M17 7.5l-3.7 8.7"/></svg>
+            <span>Mihomo</span>
+          </button>
+        </div>
+        <p id="modeDescription" class="mode-description">本机检测 Cloudflare CDN 边缘 IP 的连接质量和下载速度。</p>
+      </section>
+      <div class="workspace-content">
       <nav class="mobile-tabs" id="mobileTabs" aria-label="工作区视图">
-        <button type="button" class="active" data-tab="config">测速配置</button>
-        <button type="button" data-tab="activity">检测结果</button>
+        <button type="button" class="active" data-tab="config">配置</button>
+        <button type="button" data-tab="results">检测结果</button>
       </nav>
 
       <div class="workspace-grid" id="workspaceGrid" data-mobile-tab="config">
         <section class="panel configuration-panel" id="configurationPanel">
-          <div class="panel-heading"><div><span class="section-kicker">SCAN SETTINGS</span><h2>测速配置</h2></div><span class="panel-note">01 / CONFIG</span></div>
+          <section class="proxyip-config" id="proxyipConfig" hidden>
+            <div class="proxyip-intro worker-only"><strong>Worker 网络筛选</strong><p>只需探针地址；Token 非必需。留空候选时自动读取内置候选库，检测由 Cloudflare Worker 节点发起，不依赖本机网络出口。</p></div>
+            <div class="worker-only field-group worker-preset-field"><label for="workerPreset">Worker 实例</label><select id="workerPreset"><option value="community">CMLiu 上游公共探针（免 Token，可能受限）</option><option value="custom">使用自建 Worker</option></select></div>
+            <div class="worker-only field-group"><label for="workerProvider">API 协议</label><select id="workerProvider"><option value="auto">自动识别（根地址默认 CMLiu）</option><option value="cmliu">CMLiu API（/resolve-batch + /check）</option><option value="toicf">ToiCF API（/probe）</option></select><p class="field-hint">优先使用 CMLiu 现行接口；粘贴 ToiCF README 的完整 /probe 测试 URL 时可自动识别并移除示例 candidate 参数；检测使用 POST /probe 的 candidates 数组分批提交。</p></div>
+            <div class="worker-only field-group proxyip-endpoint-field"><label for="workerEndpoint">Worker 地址</label><input id="workerEndpoint" type="url" spellcheck="false" placeholder="https://你的 Worker.workers.dev 或 https://pr-apis.ekt.me/probe?candidate=..." /><p class="field-hint">支持根地址、/check、/probe 和 README 完整测试 URL。CMLiu 支持 Worker 侧 DNS / TXT 展开；ToiCF 仅提供 /probe，域名由本机 DNS 展开。<a href="https://github.com/cmliu/CF-Workers-CheckProxyIP/blob/main/_worker.js" target="_blank" rel="noreferrer">CMLiu 检测核心</a> · <a href="https://github.com/ToiCF/CF-Workers-CheckProxyIP/blob/main/Check_Proxy.js" target="_blank" rel="noreferrer">ToiCF 检测核心</a> · <a href="https://github.com/sinspired/CloudflareBestIP/tree/main/deploy/proxyip-worker" target="_blank" rel="noreferrer">部署教程</a> · <a href="https://github.com/sinspired/CloudflareBestIP/blob/main/deploy/proxyip-worker/worker-api.js" target="_blank" rel="noopener noreferrer">本项目网关源码</a>。</p><div class="proxyip-actions"><button class="button button-secondary" id="copyWorkerSource" type="button">复制 API 网关源码</button></div></div>
+            <details class="worker-only worker-advanced"><summary>高级选项 <span>自建 Worker 鉴权</span></summary><div class="field-group"><label for="workerToken">访问令牌 <em>可选 · 仅自定义服务需要</em></label><input id="workerToken" type="password" autocomplete="off" placeholder="自建服务启用鉴权时填写" /></div></details>
+            <div class="field-group proxyip-library-field"><label for="proxyipLibrarySelect">ProxyIP 候选来源</label><select id="proxyipLibrarySelect"><option value="default">默认组合：ProxyIPDB + BestProxy + EdgeTunnel 示例</option></select><p class="field-hint">候选地址不是可用性结论；Worker 模式由 Cloudflare 网络筛选，Mihomo 模式会将候选注入支持的 EdgeTunnel URI 后真实连接。</p></div>
+            <div class="proxyip-actions proxyip-import-actions"><button class="button button-secondary" id="loadProxyIPLibrary" type="button">导入候选</button><button class="button button-secondary" id="importScanResults" type="button">导入测速结果</button></div>
+            <div class="field-group proxyip-candidate-field"><label for="proxyipInput">ProxyIP 候选 <em>可选</em></label><textarea id="proxyipInput" rows="5" spellcheck="false" placeholder="每行一个 IP:端口、[IPv6]:端口或域名；留空使用默认候选（Worker）/原始节点（Mihomo）"></textarea><p class="field-hint" id="proxyipStatus">留空时自动使用默认候选库，由 Worker 网络检测。</p></div>
+            <p class="field-hint" id="proxyipLibraryStatus">默认候选无需手动导入。</p>
+            <section class="mihomo-settings" id="mihomoSettings" hidden>
+              <div class="field-group"><label for="subscriptionInput">Mihomo 订阅 / 节点配置</label><textarea id="subscriptionInput" rows="4" spellcheck="false" placeholder="粘贴自己的订阅 URL、VLESS / Trojan / SS URI、Base64 或 Mihomo YAML"></textarea><p class="field-hint">必填：你有权使用的 Mihomo 兼容订阅或节点（可使用自己部署的 EdgeTunnel）。官方仓库没有发布通用匿名订阅；每个部署的域名、KEY / UUID 都是独立的。<a href="https://github.com/cmliu/edgetunnel" target="_blank" rel="noreferrer">查看部署说明</a></p></div>
+              <div class="mihomo-options">
+                <label><input id="mihomoMediaCheck" type="checkbox" checked /> 检测 ChatGPT、YouTube、Netflix、Disney、Gemini</label>
+                <label><input id="mihomoSpeedTest" type="checkbox" /> 通过节点下载测速（流量消耗较大）</label>
+              </div>
+              <div class="proxyip-actions"><button class="button button-secondary" id="inspectSubscription" type="button">解析订阅</button></div>
+              <pre class="proxyip-output" id="subscriptionOutput">Mihomo 将通过每个节点真实建立代理连接，再检测 Cloudflare、OpenAI 和媒体服务。</pre>
+              <p class="field-hint">Mihomo 最少只需订阅/节点；不需要 Worker 地址或 Token。ProxyIP 候选为可选项：填写后会对支持的 VLESS / Trojan / SS URI 注入 Path 并做端到端实测；留空测试原始节点。普通 Mihomo YAML 不会被自动改写。</p>
+            </section>
+          </section>
           <form id="scanForm">
             <div class="field-group source-group">
               <label for="librarySelect">IP 地址库 <em id="libraryCount">内置来源</em></label>
@@ -88,17 +127,17 @@
 
         <div class="activity-workspace">
           <section class="metrics" aria-label="测速统计">
-            <article class="metric-card"><span>检测地址</span><strong id="metricTotal">—</strong><small>候选 IP</small></article>
-            <article class="metric-card"><span>有效节点</span><strong id="metricAlive">—</strong><small>通过连接检测</small></article>
-            <article class="metric-card"><span>优选结果</span><strong id="metricQualified">—</strong><small>达到速度阈值</small></article>
+            <article class="metric-card"><span id="metricTotalLabel">检测地址</span><strong id="metricTotal">—</strong><small id="metricTotalHint">候选 IP</small></article>
+            <article class="metric-card"><span id="metricAliveLabel">有效节点</span><strong id="metricAlive">—</strong><small id="metricAliveHint">通过连接检测</small></article>
+            <article class="metric-card"><span id="metricQualifiedLabel">优选结果</span><strong id="metricQualified">—</strong><small id="metricQualifiedHint">达到速度阈值</small></article>
             <article class="metric-card"><span>本次耗时</span><strong id="metricTime">—</strong><small id="metricOutput">等待运行</small></article>
           </section>
           <section class="panel activity-panel" id="activityPanel">
-          <div class="panel-heading activity-panel-heading"><div><span class="section-kicker">SCAN OUTPUT</span><h2>检测结果</h2></div><span class="run-state" id="runState">待命</span></div>
+          <div class="panel-heading activity-panel-heading"><div><h2>检测结果</h2></div><span class="run-state" id="runState">待命</span></div>
           <div class="activity-columns">
             <section class="result-section" id="resultSection">
               <div class="result-heading">
-                <div><span class="section-kicker">EDGETUNNEL / RESULTS</span><h3>节点列表</h3><small class="result-hint">TXT 使用 IP:端口#备注格式；备注包含 TLS 类型、位置、速度和延迟。</small></div>
+                <div class="result-heading-copy"><small class="result-hint" id="resultHint">TXT 使用 IP:端口#备注格式；备注包含 TLS 类型、位置、速度和延迟。</small></div>
                 <div class="result-tools">
                   <span id="resultCount">0 条结果</span>
                   <select id="resultFilter" aria-label="筛选检测结果" title="选择导出范围"><option value="all">全部有效节点</option><option value="qualified">达标优选</option></select>
@@ -109,26 +148,39 @@
               </div>
               <div class="table-wrap"><table><thead id="resultHead"><tr><th aria-sort="none"><button type="button" class="sort-button" data-sort="ip">IP 地址 <span class="sort-indicator" aria-hidden="true">↕</span></button></th><th aria-sort="none"><button type="button" class="sort-button" data-sort="location">位置 <span class="sort-indicator" aria-hidden="true">↕</span></button></th><th aria-sort="none"><button type="button" class="sort-button" data-sort="ispType">IP 类型 <span class="sort-indicator" aria-hidden="true">↕</span></button></th><th aria-sort="none"><button type="button" class="sort-button" data-sort="tcpLatencyMs">TCP <span class="sort-indicator" aria-hidden="true">↕</span></button></th><th aria-sort="none"><button type="button" class="sort-button" data-sort="latencyMs">HTTP <span class="sort-indicator" aria-hidden="true">↕</span></button></th><th aria-sort="none"><button type="button" class="sort-button" data-sort="downloadSpeed">下载速度 <span class="sort-indicator" aria-hidden="true">↕</span></button></th></tr></thead><tbody id="resultBody"><tr><td colspan="6" class="table-empty">完成检测后显示结果</td></tr></tbody></table></div>
             </section>
-            <section class="log-section collapsed" id="logSection">
-              <div class="activity-heading">
-                <h3>运行日志</h3>
-                <div class="log-actions">
-                  <button id="toggleLog" type="button" aria-expanded="false">展开日志</button>
-                  <button id="copyLog" type="button" title="复制本次运行的完整日志">复制日志</button>
-                  <button id="clearLog" type="button">清空</button>
-                </div>
-              </div>
-              <div class="log-box" id="logBox"><div class="log-empty">运行信息将在这里显示</div></div>
-            </section>
           </div>
           </section>
+
         </div>
+
       </div>
+      </div><!-- .workspace-content -->
+      </div><!-- .workspace-shell -->
     </main>
+
+    <div class="log-drawer-backdrop" id="logDrawerBackdrop" hidden>
+      <aside class="log-drawer" id="logDrawer" role="dialog" aria-modal="true" aria-labelledby="logDrawerTitle">
+        <div class="log-drawer-header">
+          <div><strong id="logDrawerTitle">运行日志</strong><small id="logUnreadLabel">没有新日志</small></div>
+          <button class="log-drawer-close" id="closeLogDrawer" type="button" aria-label="关闭日志">关闭</button>
+        </div>
+        <section class="log-section" id="logSection">
+          <div class="activity-heading">
+            <h3>本次任务完整记录</h3>
+            <div class="log-actions">
+              <button id="copyLog" type="button" title="复制本次运行的完整日志">复制日志</button>
+              <button id="clearLog" type="button">清空</button>
+            </div>
+          </div>
+          <div class="log-box" id="logBox"><div class="log-empty">运行信息将在这里显示</div></div>
+        </section>
+      </aside>
+    </div>
+    <div class="toast-stack" id="toastStack" aria-live="polite" aria-relevant="additions"></div>
 
     <footer class="action-dock" id="actionDock">
       <div class="dock-status"><span class="dock-indicator" id="dockIndicator"></span><div class="dock-status-copy"><strong id="dockState">准备就绪</strong><small id="dockDetail">选择地址库并配置参数</small></div><div class="dock-progress"><span id="dockProgress"></span></div><span class="dock-percent" id="dockPercent">0%</span></div>
-      <div class="dock-actions"><button class="button button-primary" id="startButton" type="button"><span class="button-play">▶</span> 开始检测</button><button class="button button-stop" id="stopButton" type="button" disabled>停止</button></div>
+      <div class="dock-actions"><button class="button dock-log-button" id="openLogButton" type="button" aria-expanded="false">日志 <span id="logUnreadBadge" hidden>0</span></button><button class="button button-primary" id="startButton" type="button"><span class="button-play">▶</span> 开始检测</button><button class="button button-stop" id="stopButton" type="button" disabled>停止</button></div>
     </footer>
   </div>
   <script type="module" src="/src/main.ts"></script>

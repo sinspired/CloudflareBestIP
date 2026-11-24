@@ -25,6 +25,7 @@ func init() {
 	application.RegisterEvent[scanservice.ScanState]("scan:state")
 	application.RegisterEvent[scanservice.ScanError]("scan:error")
 	application.RegisterEvent[scanservice.ScanSummary]("scan:complete")
+	application.RegisterEvent[scanservice.ProxyIPTaskSummary]("proxyip:complete")
 }
 
 func main() {

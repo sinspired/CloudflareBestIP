@@ -1,17 +1,23 @@
 package task
 
 import (
+	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/mattn/go-ieproxy"
 )
 
 // ISPAPIKeys contains optional credentials for supported IP intelligence providers.
@@ -38,30 +44,88 @@ type ISPInfo struct {
 }
 
 type ispSignals struct {
-	IP          string
-	CompanyType string
-	ASNType     string
-	IsMobile    bool
-	LocationCC  string
-	ASNCC       string
-	Org         string
-	ASN         string
+	IP           string
+	CompanyType  string
+	ASNType      string
+	IsMobile     bool
+	IsDatacenter bool
+	IsProxy      bool
+	IsVPN        bool
+	IsTor        bool
+	IsSatellite  bool
+	IsAnycast    bool
+	LocationCC   string
+	ASNCC        string
+	Org          string
+	ASN          string
 }
 
 var ispProviderCounter atomic.Uint64
 
 const (
-	ispAPIRequestTimeout = 3 * time.Second
-	ispAPITotalTimeout   = 10 * time.Second
+	ispAPIRequestTimeout = 8 * time.Second
+	ispAPITotalTimeout   = 25 * time.Second
 	ispAPIMaxResponse    = 1 << 20
 )
+
+// api.ipapi.is is reachable in desktop browsers but may stall in Go when the
+// browser and Go process select different proxy or HTTP protocol paths. Try the
+// Windows system proxy over HTTP/2 and HTTP/1.1, then environment proxy settings,
+// and finally a direct HTTP/1.1 connection. Each route is bounded by
+// ispAPIRequestTimeout, and HTTP status errors are never retried.
+var ispAPIHTTPClients = []*http.Client{
+	// Prefer the same Windows system proxy that Edge / WebView normally use.
+	newISPAPIHTTPClient(ieproxy.GetProxyFunc(), true),
+	newISPAPIHTTPClient(ieproxy.GetProxyFunc(), false),
+	// Some desktop setups expose their proxy only through HTTP_PROXY / HTTPS_PROXY.
+	newISPAPIHTTPClient(http.ProxyFromEnvironment, false),
+	// Last resort for networks where the browser is direct-connected.
+	newISPAPIHTTPClient(nil, false),
+}
+
+func newISPAPIHTTPClient(proxy func(*http.Request) (*url.URL, error), enableHTTP2 bool) *http.Client {
+	transport := &http.Transport{
+		Proxy:                 proxy,
+		ForceAttemptHTTP2:     enableHTTP2,
+		TLSHandshakeTimeout:   ispAPIRequestTimeout,
+		ResponseHeaderTimeout: ispAPIRequestTimeout,
+		MaxIdleConns:          24,
+		MaxIdleConnsPerHost:   6,
+		IdleConnTimeout:       45 * time.Second,
+	}
+	if !enableHTTP2 {
+		// An explicit empty map disables automatic HTTP/2 setup for this
+		// transport. This gives the fallback a real HTTP/1.1 negotiation path.
+		transport.TLSNextProto = map[string]func(string, *tls.Conn) http.RoundTripper{}
+	}
+	return &http.Client{Timeout: ispAPIRequestTimeout, Transport: transport}
+}
+
+func ispAPIUserAgent() string {
+	switch runtime.GOOS {
+	case "windows":
+		return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0"
+	case "darwin":
+		return "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+	default:
+		return "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+	}
+}
 
 func classifyISP(source string, in ispSignals) *ISPInfo {
 	info := &ISPInfo{IP: in.IP, Source: source}
 	info.CountryCode = strings.ToUpper(strings.TrimSpace(in.LocationCC))
 	companyType := strings.ToLower(strings.TrimSpace(in.CompanyType))
 	asnType := strings.ToLower(strings.TrimSpace(in.ASNType))
-	if companyType == "" && asnType == "" && !in.IsMobile {
+	if companyType == "" && asnType == "" && !in.IsMobile && !in.IsDatacenter && !in.IsProxy && !in.IsVPN && !in.IsTor && !in.IsSatellite && !in.IsAnycast {
+		// The provider returned an IP record but did not classify its network.
+		// Keep the record visible as unknown instead of leaving the UI blank;
+		// never infer residential/hosting from missing fields.
+		if strings.TrimSpace(in.IP) != "" {
+			info.Type, info.Details = "unknown", "未知"
+			info.Org = strings.TrimSpace(in.Org)
+			info.ASN = normalizeASN(in.ASN)
+		}
 		return info
 	}
 	if in.LocationCC != "" && in.ASNCC != "" {
@@ -72,8 +136,20 @@ func classifyISP(source string, in ispSignals) *ISPInfo {
 	info.Org = strings.TrimSpace(in.Org)
 	info.ASN = normalizeASN(in.ASN)
 	switch {
+	case in.IsTor:
+		info.Type, info.Details = "tor", "Tor 出口"
+	case in.IsVPN:
+		info.Type, info.Details = "vpn", "VPN 出口"
+	case in.IsProxy:
+		info.Type, info.Details = "proxy", "公开代理"
 	case in.IsMobile || companyType == "mobile" || asnType == "mobile":
 		info.Type, info.Details = "mobile", "移动"
+	case in.IsSatellite:
+		info.Type, info.Details = "satellite", "卫星网络"
+	case in.IsAnycast:
+		info.Type, info.Details = "anycast", "Anycast"
+	case in.IsDatacenter:
+		info.Type, info.Details = "hosting", "机房"
 	case companyType == "government" || asnType == "government":
 		info.Type, info.Details = "government", "政府"
 	case companyType == "banking" || asnType == "banking":
@@ -96,43 +172,149 @@ func classifyISP(source string, in ispSignals) *ISPInfo {
 	return info
 }
 
+type ispAPIStatusError struct {
+	status int
+}
+
+func (e ispAPIStatusError) Error() string { return fmt.Sprintf("API 返回 HTTP %d", e.status) }
+
+// ispAPITransportError marks a request that did not receive an HTTP response
+// from any configured network path. Retrying the same API with another key
+// cannot repair a broken proxy or direct route.
+type ispAPITransportError struct {
+	err error
+}
+
+func (e *ispAPITransportError) Error() string {
+	if e == nil || e.err == nil {
+		return "ISP API 网络请求失败"
+	}
+	return e.err.Error()
+}
+
+func (e *ispAPITransportError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.err
+}
+
+func shouldStopIPAPIKeyRotation(err error) bool {
+	if err == nil {
+		return false
+	}
+	var transportErr *ispAPITransportError
+	if errors.As(err, &transportErr) {
+		return true
+	}
+	var statusErr ispAPIStatusError
+	return errors.As(err, &statusErr) && (statusErr.status == http.StatusForbidden || statusErr.status == http.StatusTooManyRequests)
+}
+
 func apiGet(ctx context.Context, rawURL string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	return apiGetWithClients(ctx, rawURL, ispAPIHTTPClients)
+}
+
+func apiGetWithClients(ctx context.Context, rawURL string, clients []*http.Client) ([]byte, error) {
+	return apiRequestWithClients(ctx, http.MethodGet, rawURL, nil, clients)
+}
+
+func apiPostJSONWithClients(ctx context.Context, rawURL string, payload []byte, clients []*http.Client) ([]byte, error) {
+	return apiRequestWithClients(ctx, http.MethodPost, rawURL, payload, clients)
+}
+
+func apiRequestWithClients(ctx context.Context, method, rawURL string, payload []byte, clients []*http.Client) ([]byte, error) {
+	routes := []string{"Windows 系统代理 HTTP/2", "Windows 系统代理 HTTP/1.1", "环境变量代理 HTTP/1.1", "直连 HTTP/1.1"}
+	var failures []error
+	for index, client := range clients {
+		body, err := apiRequestWithClient(ctx, method, rawURL, payload, client)
+		if err == nil {
+			return body, nil
+		}
+		var statusErr ispAPIStatusError
+		if errors.As(err, &statusErr) {
+			return nil, err
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		route := fmt.Sprintf("网络路径 %d", index+1)
+		if index < len(routes) {
+			route = routes[index]
+		}
+		failures = append(failures, fmt.Errorf("%s: %w", route, err))
+	}
+	if len(failures) == 0 {
+		return nil, errors.New("没有可用的 ISP API HTTP 客户端")
+	}
+	return nil, &ispAPITransportError{err: fmt.Errorf("网络请求失败，Windows 系统代理、环境变量代理及直连路径均未成功：%w", errors.Join(failures...))}
+}
+
+func apiGetWithClient(ctx context.Context, rawURL string, client *http.Client) ([]byte, error) {
+	return apiRequestWithClient(ctx, http.MethodGet, rawURL, nil, client)
+}
+
+func apiRequestWithClient(ctx context.Context, method, rawURL string, payload []byte, client *http.Client) ([]byte, error) {
+	var body io.Reader
+	if payload != nil {
+		body = bytes.NewReader(payload)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, rawURL, body)
 	if err != nil {
 		return nil, fmt.Errorf("创建请求失败: %w", err)
 	}
-	req.Header.Set("User-Agent", "CloudflareBestIP/ip-info")
-	client := &http.Client{Timeout: ispAPIRequestTimeout}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Accept-Language", "en-US,en;q=0.9")
+	req.Header.Set("User-Agent", ispAPIUserAgent())
+	if method == http.MethodPost {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		// Do not include url.Error.Error(): it embeds the full query string and can leak API keys.
 		var urlErr *url.Error
 		if errors.As(err, &urlErr) {
+			if errors.Is(urlErr.Err, context.DeadlineExceeded) {
+				return nil, fmt.Errorf("请求等待响应超时（%s）: %w", ispAPIRequestTimeout, urlErr.Err)
+			}
+			var netErr net.Error
+			if errors.As(urlErr.Err, &netErr) && netErr.Timeout() {
+				return nil, fmt.Errorf("网络连接超时: %w", urlErr.Err)
+			}
 			return nil, fmt.Errorf("网络请求失败: %w", urlErr.Err)
 		}
 		return nil, fmt.Errorf("网络请求失败: %w", err)
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, ispAPIMaxResponse+1))
+	responseBody, err := io.ReadAll(io.LimitReader(resp.Body, ispAPIMaxResponse+1))
 	if err != nil {
 		return nil, fmt.Errorf("读取响应失败: %w", err)
 	}
-	if len(body) > ispAPIMaxResponse {
+	if len(responseBody) > ispAPIMaxResponse {
 		return nil, errors.New("API 响应超过 1 MiB 限制")
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		// Do not echo response bodies; some APIs may include request details in errors.
-		return nil, fmt.Errorf("API 返回 HTTP %d", resp.StatusCode)
+		return nil, ispAPIStatusError{status: resp.StatusCode}
 	}
-	return body, nil
+	return responseBody, nil
 }
 
 type ipapiIsResponse struct {
-	IP       string          `json:"ip"`
-	IsMobile bool            `json:"is_mobile"`
-	Company  json.RawMessage `json:"company"`
-	ASN      json.RawMessage `json:"asn"`
-	Location struct {
+	Error        string          `json:"error"`
+	ErrorCode    string          `json:"error_code"`
+	Message      string          `json:"message"`
+	IP           string          `json:"ip"`
+	IsMobile     bool            `json:"is_mobile"`
+	IsDatacenter bool            `json:"is_datacenter"`
+	IsProxy      bool            `json:"is_proxy"`
+	IsVPN        bool            `json:"is_vpn"`
+	IsTor        bool            `json:"is_tor"`
+	IsSatellite  bool            `json:"is_satellite"`
+	IsAnycast    bool            `json:"is_anycast"`
+	Company      json.RawMessage `json:"company"`
+	ASN          json.RawMessage `json:"asn"`
+	Location     struct {
 		CountryCode string `json:"country_code"`
 	} `json:"location"`
 }
@@ -189,6 +371,29 @@ func decodeIPAPIASN(raw json.RawMessage) (asn, org, country, asnType string) {
 	return rawJSONNumber(value.ASN), firstNonEmpty(value.Org, value.Name), firstNonEmpty(value.CountryCode, value.Country), strings.TrimSpace(value.Type)
 }
 
+func parseIPAPIIsInfo(ip string, body []byte) (*ISPInfo, error) {
+	var data ipapiIsResponse
+	if err := json.Unmarshal(body, &data); err != nil {
+		return nil, fmt.Errorf("ipapi.is: 解析响应失败: %w", err)
+	}
+	if message := firstNonEmpty(data.Error, data.Message); message != "" {
+		if data.ErrorCode != "" {
+			message += " (" + data.ErrorCode + ")"
+		}
+		return nil, fmt.Errorf("ipapi.is: API 返回错误: %s", message)
+	}
+	companyName, companyType := decodeIPAPICompany(data.Company)
+	asn, asnOrg, asnCountry, asnType := decodeIPAPIASN(data.ASN)
+	return classifyISP("ipapi.is", ispSignals{
+		IP: firstNonEmpty(data.IP, ip), CompanyType: companyType, ASNType: asnType,
+		IsMobile: data.IsMobile, IsDatacenter: data.IsDatacenter,
+		IsProxy: data.IsProxy, IsVPN: data.IsVPN, IsTor: data.IsTor,
+		IsSatellite: data.IsSatellite, IsAnycast: data.IsAnycast,
+		LocationCC: data.Location.CountryCode,
+		ASNCC:      asnCountry, Org: firstNonEmpty(companyName, asnOrg), ASN: asn,
+	}), nil
+}
+
 func fetchIPAPIIs(ctx context.Context, ip, key string) (*ISPInfo, error) {
 	u, _ := url.Parse("https://api.ipapi.is/")
 	q := u.Query()
@@ -201,19 +406,123 @@ func fetchIPAPIIs(ctx context.Context, ip, key string) (*ISPInfo, error) {
 	u.RawQuery = q.Encode()
 	body, err := apiGet(ctx, u.String())
 	if err != nil {
-		return nil, fmt.Errorf("ipapi.is: %w", err)
+		return nil, fmt.Errorf("ipapi.is 请求失败: %w", err)
 	}
-	var data ipapiIsResponse
-	if err := json.Unmarshal(body, &data); err != nil {
-		return nil, fmt.Errorf("ipapi.is: 解析响应失败: %w", err)
+	return parseIPAPIIsInfo(ip, body)
+}
+
+// GetIPAPIIsBatchContext uses ipapi.is's keyed bulk endpoint. The provider
+// accepts up to 100 IP addresses per POST and returns an object keyed by IP.
+// The function is deliberately separate from GetISPInfoContext so other
+// providers and anonymous lookups keep their existing fallback semantics.
+func GetIPAPIIsBatchContext(parent context.Context, ips []string, keyList string) (map[string]*ISPInfo, error) {
+	return getIPAPIIsBatchWithClients(parent, ips, keyList, ispAPIHTTPClients)
+}
+
+func getIPAPIIsBatchWithClients(parent context.Context, ips []string, keyList string, clients []*http.Client) (map[string]*ISPInfo, error) {
+	keys := splitAPIKeys(keyList)
+	if len(keys) == 0 {
+		return nil, errors.New("ipapi.is 批量查询需要配置 API Key")
 	}
-	companyName, companyType := decodeIPAPICompany(data.Company)
-	asn, asnOrg, asnCountry, asnType := decodeIPAPIASN(data.ASN)
-	return classifyISP("ipapi.is", ispSignals{
-		IP: data.IP, CompanyType: companyType, ASNType: asnType,
-		IsMobile: data.IsMobile, LocationCC: data.Location.CountryCode,
-		ASNCC: asnCountry, Org: firstNonEmpty(companyName, asnOrg), ASN: asn,
-	}), nil
+	clean := make([]string, 0, len(ips))
+	seen := make(map[string]struct{}, len(ips))
+	for _, ip := range ips {
+		ip = strings.TrimSpace(ip)
+		if ip == "" {
+			continue
+		}
+		if _, ok := seen[ip]; ok {
+			continue
+		}
+		seen[ip] = struct{}{}
+		clean = append(clean, ip)
+	}
+	if len(clean) == 0 {
+		return map[string]*ISPInfo{}, nil
+	}
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parent, ispAPITotalTimeout)
+	defer cancel()
+
+	var errs []error
+	for _, key := range keys {
+		all := make(map[string]*ISPInfo, len(clean))
+		var keyErr error
+		for start := 0; start < len(clean); start += 100 {
+			end := min(start+100, len(clean))
+			batch, err := fetchIPAPIIsBatchWithClients(ctx, clean[start:end], key, clients)
+			for ip, info := range batch {
+				all[ip] = info
+			}
+			if err != nil {
+				keyErr = errors.Join(keyErr, err)
+				if ctx.Err() != nil || shouldStopIPAPIKeyRotation(err) {
+					break
+				}
+			}
+		}
+		if len(all) == len(clean) {
+			return all, nil
+		}
+		if keyErr != nil {
+			errs = append(errs, keyErr)
+		}
+		if len(all) > 0 {
+			// Preserve records already returned by the API. A non-nil error tells
+			// the caller that the batch itself failed and should not trigger a
+			// second wave of per-IP requests.
+			return all, errors.Join(errs...)
+		}
+		if ctx.Err() != nil || shouldStopIPAPIKeyRotation(keyErr) {
+			return nil, errors.Join(errs...)
+		}
+	}
+	if len(errs) == 0 {
+		return nil, errors.New("ipapi.is 批量响应未包含请求的 IP")
+	}
+	return nil, errors.Join(errs...)
+}
+
+func fetchIPAPIIsBatchWithClients(ctx context.Context, ips []string, key string, clients []*http.Client) (map[string]*ISPInfo, error) {
+	payload, err := json.Marshal(struct {
+		IPs []string `json:"ips"`
+		Key string   `json:"key"`
+	}{IPs: ips, Key: key})
+	if err != nil {
+		return nil, fmt.Errorf("ipapi.is: 编码批量请求失败: %w", err)
+	}
+	body, err := apiPostJSONWithClients(ctx, "https://api.ipapi.is/", payload, clients)
+	if err != nil {
+		return nil, fmt.Errorf("ipapi.is 批量请求失败: %w", err)
+	}
+	var response map[string]json.RawMessage
+	if err := json.Unmarshal(body, &response); err != nil {
+		return nil, fmt.Errorf("ipapi.is: 解析批量响应失败: %w", err)
+	}
+	if rawErr, ok := response["error"]; ok {
+		var message string
+		if json.Unmarshal(rawErr, &message) == nil && strings.TrimSpace(message) != "" {
+			return nil, fmt.Errorf("ipapi.is: API 返回错误: %s", message)
+		}
+	}
+	results := make(map[string]*ISPInfo, len(ips))
+	for _, ip := range ips {
+		raw, ok := response[ip]
+		if !ok || len(raw) == 0 || string(raw) == "null" {
+			continue
+		}
+		info, err := parseIPAPIIsInfo(ip, raw)
+		if err != nil {
+			return results, fmt.Errorf("ipapi.is: %s: %w", ip, err)
+		}
+		results[ip] = info
+	}
+	if len(results) == 0 {
+		return nil, errors.New("ipapi.is: 批量响应未包含任何请求 IP")
+	}
+	return results, nil
 }
 
 type ipLocateResponse struct {

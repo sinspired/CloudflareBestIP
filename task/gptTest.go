@@ -1,94 +1,84 @@
 package task
 
 import (
-	"bytes"
 	"context"
-	"crypto/tls"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
-	// "regexp"
 	"strings"
 	"time"
 )
 
 const (
-	timeout     = 50 * time.Second // 连接超时时间
-	maxDuration = 50 * time.Second // 请求和读取响应的最大持续时间
-	// requestURL  = "https://speed.cloudflare.com/cdn-cgi/trace" // 请求trace URL
-	// requestURL = "https://chatgpt.com/cdn-cgi/trace/" // 请求trace URL
-	requestURL = "https://chatgpt.com" // 请求trace URL
+	gptProbeTimeout = 8 * time.Second
+	gptProbeURL     = "https://chatgpt.com/"
 )
 
-// checkIPPort 尝试连接到给定的IP和端口，并发送HTTP请求以获取响应内容
+// CheckGptProxy performs a local TCP/TLS/HTTP reachability check against the
+// supplied endpoint. It is only a local diagnostic, not authoritative proof
+// that the endpoint works as a Cloudflare Worker-side ProxyIP.
 func CheckGptProxy(ip, port string) bool {
-
-	// 设置连接超时的拨号器
-	dialer := &net.Dialer{
-		Timeout:   timeout,
-		KeepAlive: 0,
-	}
-
-	// 创建一个带有超时的连接
-	conn, err := dialer.DialContext(context.Background(), "tcp", net.JoinHostPort(ip, port))
-	if err != nil {
-		// fmt.Printf("建立TCP连接错误 %s:%s - %s\n", ip, port, err)
+	if strings.TrimSpace(ip) == "" || strings.TrimSpace(port) == "" {
 		return false
 	}
-	defer conn.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), gptProbeTimeout)
+	defer cancel()
 
-	// 设置HTTP客户端，使用自定义的拨号器
-	client := http.Client{
-		Transport: &http.Transport{
-			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-				return conn, nil
-			},
-			// 为HTTPS设置TLS配置
-			TLSClientConfig: &tls.Config{
-				InsecureSkipVerify: true, // 如果需要验证证书，请删除此行
-			},
+	dialer := &net.Dialer{Timeout: 3 * time.Second, KeepAlive: 0}
+	transport := &http.Transport{
+		Proxy: nil,
+		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return dialer.DialContext(ctx, network, net.JoinHostPort(ip, port))
 		},
-		Timeout: maxDuration,
+		ForceAttemptHTTP2:     true,
+		TLSHandshakeTimeout:   3 * time.Second,
+		ResponseHeaderTimeout: 4 * time.Second,
+		DisableKeepAlives:     true,
 	}
+	defer transport.CloseIdleConnections()
 
-	// 创建新的HTTP GET请求
-	req, _ := http.NewRequest("GET", requestURL, nil)
+	client := &http.Client{
+		Transport: transport,
+		Timeout:   gptProbeTimeout,
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, gptProbeURL, nil)
+	if err != nil {
+		return false
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36")
+	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+	req.Header.Set("Accept-Language", "en-US,en;q=0.9")
 
-	// 设置请求头中的用户代理
-	req.Header.Set("User-Agent", "Mozilla/5.0")
-	req.Close = true
-
-	// 发送请求并获取响应
 	resp, err := client.Do(req)
 	if err != nil {
-		// fmt.Printf("访问错误 %s - %s\n", net.JoinHostPort(ip, port), err)
 		return false
 	}
 	defer resp.Body.Close()
-
-	// 将响应体内容复制到缓冲区
-	var buf bytes.Buffer
-	_, err = io.Copy(&buf, resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	if err != nil {
-		// fmt.Printf("读取响应体错误: %v\n", err)
 		return false
 	}
+	return isChatGPTResponseAccessible(resp.StatusCode, resp.Header, body)
+}
 
-	content := buf.String()
-	// fmt.Printf("来自 %s 的响应内容:\n%s\n", net.JoinHostPort(ip, port), content)
-	// if strings.Contains(content, "html") {
-	// fmt.Printf("来自 %s 的请求，成功\n", net.JoinHostPort(ip, port))
-	// }
-	// fmt.Println(resp.Header)
-	// fmt.Println(resp.StatusCode)
-	fmt.Println(resp.Header.Get("Cf-Mitigated"))
-
-	if strings.Contains(content, "blocked") {
-		fmt.Println("已被封锁")
+// isChatGPTResponseAccessible rejects redirects, HTTP errors and Cloudflare
+// challenge/error pages. A generic HTTP 200 is not sufficient: require both a
+// Cloudflare response marker and a ChatGPT page marker.
+func isChatGPTResponseAccessible(status int, header http.Header, body []byte) bool {
+	if status < http.StatusOK || status >= http.StatusMultipleChoices {
 		return false
-	} else {
-		fmt.Println("网页端正常")
-		return true
 	}
+	if strings.EqualFold(strings.TrimSpace(header.Get("Cf-Mitigated")), "challenge") {
+		return false
+	}
+	content := strings.ToLower(string(body))
+	if content == "" || strings.Contains(content, "cf-error-code") ||
+		strings.Contains(content, "cf-chl-") || strings.Contains(content, "challenge-platform") ||
+		strings.Contains(content, "just a moment") {
+		return false
+	}
+	return strings.TrimSpace(header.Get("Cf-Ray")) != "" && strings.Contains(content, "chatgpt")
 }

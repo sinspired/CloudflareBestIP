@@ -283,7 +283,7 @@ func checkGptProxy() {
 	if len(totalResultChan) == 0 {
 		return
 	}
-	println("\n检测反代 IP 是否可用于 ChatGPT...")
+	println("\n检测候选 IP 的 ChatGPT 可达性...")
 
 	type job struct {
 		index  int
@@ -313,13 +313,13 @@ func checkGptProxy() {
 	for i, ok := range alive {
 		if ok {
 			count++
-			printf("可以访问 ChatGPT 的 IP: %s:%d\n", totalResultChan[i].ip, totalResultChan[i].port)
+			printf("ChatGPT 可访问候选 IP: %s:%d\n", totalResultChan[i].ip, totalResultChan[i].port)
 		}
 	}
 	if count == 0 {
-		println("没有可以访问 ChatGPT 的 Proxy IP")
+		println("没有可以直接访问 ChatGPT 的候选 IP")
 	} else {
-		printf("ChatGPT 可用 IP: %d\n", count)
+		printf("ChatGPT 可访问候选 IP 数量: %d\n", count)
 	}
 	pause()
 }
@@ -372,6 +372,13 @@ func downloadSpeedTest(ctx context.Context) error {
 	// were finishing. The result summary is still marked as stopped by Run.
 	sort.Slice(results, func(i, j int) bool { return results[i].downloadSpeed > results[j].downloadSpeed })
 	sort.Slice(badResults, func(i, j int) bool { return badResults[i].downloadSpeed > badResults[j].downloadSpeed })
+	if ctx.Err() == nil {
+		// Enrich the fastest qualified IPs before CSV tagging. This lets the
+		// exporter reuse the cache instead of issuing a second set of per-IP
+		// requests after the batch enrichment completes.
+		completedQualified = append(completedQualified[:0], results...)
+		enrichTopISPInfo(ctx)
+	}
 	writeResults(results, badResults)
 	return ctx.Err()
 }
@@ -540,7 +547,8 @@ func renderSpeedProgress(doneGroups, totalGroups, tested, totalCandidates, quali
 	printf("\r\033[2K测速 %s %6.2f%% 网段 %d/%d IP测试 %d/%d 优选 %d/%d", bar, percent, doneGroups, totalGroups, tested, totalCandidates, qualified, config.RequestNum)
 }
 
-var ispInfoCache sync.Map // map[string]*task.ISPInfo; populated for enriched CSV/GUI results.
+var ispInfoCache sync.Map     // map[string]*task.ISPInfo; populated for enriched CSV/GUI results.
+var ispInfoAttempted sync.Map // map[string]struct{}; prevents duplicate provider calls within one run.
 
 func measureDownloadSpeed(parent context.Context, result latencyTestResult) (float64, bool, error) {
 	rounds := config.SpeedTestRounds
@@ -832,6 +840,50 @@ func hasConfiguredISPAPIKeys() bool {
 		strings.TrimSpace(config.IPInfoAPIKeyIPData) != ""
 }
 
+// selectISPEnrichmentTargets ranks API enrichment candidates deterministically:
+// fastest qualified download results first, then the lowest-TCP-latency remainder.
+func selectISPEnrichmentTargets(qualifiedResults []speedTestResult, latencyResults []latencyTestResult, limit int) []string {
+	if limit <= 0 {
+		return nil
+	}
+	qualified := append([]speedTestResult(nil), qualifiedResults...)
+	sort.SliceStable(qualified, func(i, j int) bool {
+		if qualified[i].downloadSpeed != qualified[j].downloadSpeed {
+			return qualified[i].downloadSpeed > qualified[j].downloadSpeed
+		}
+		if qualified[i].latencyTestResult.tcpDuration != qualified[j].latencyTestResult.tcpDuration {
+			return qualified[i].latencyTestResult.tcpDuration < qualified[j].latencyTestResult.tcpDuration
+		}
+		return qualified[i].ip < qualified[j].ip
+	})
+	latency := append([]latencyTestResult(nil), latencyResults...)
+	sort.SliceStable(latency, func(i, j int) bool {
+		if latency[i].tcpDuration != latency[j].tcpDuration {
+			return latency[i].tcpDuration < latency[j].tcpDuration
+		}
+		return latency[i].ip < latency[j].ip
+	})
+	targets := make([]string, 0, min(limit, len(qualified)+len(latency)))
+	seen := make(map[string]struct{}, limit)
+	add := func(ip string) {
+		if ip == "" || len(targets) >= limit {
+			return
+		}
+		if _, exists := seen[ip]; exists {
+			return
+		}
+		seen[ip] = struct{}{}
+		targets = append(targets, ip)
+	}
+	for _, result := range qualified {
+		add(result.ip)
+	}
+	for _, result := range latency {
+		add(result.ip)
+	}
+	return targets
+}
+
 // enrichTopISPInfo keeps API consumption bounded by RequestNum. Qualified
 // speed-test results are preferred; remaining slots are filled by TCP latency.
 func enrichTopISPInfo(ctx context.Context) {
@@ -842,33 +894,55 @@ func enrichTopISPInfo(ctx context.Context) {
 	if limit < 1 {
 		limit = DefaultOptions().RequestNum
 	}
-	targets := make([]string, 0, min(limit, len(totalResultChan)))
-	seen := make(map[string]struct{}, limit)
-	add := func(ip string) {
-		if ip == "" || len(targets) >= limit {
-			return
-		}
-		if _, ok := seen[ip]; ok {
-			return
-		}
-		seen[ip] = struct{}{}
-		targets = append(targets, ip)
-	}
-	for _, result := range completedQualified {
-		add(result.ip)
-	}
-	candidates := append([]latencyTestResult(nil), totalResultChan...)
-	sort.SliceStable(candidates, func(i, j int) bool {
-		return candidates[i].tcpDuration < candidates[j].tcpDuration
-	})
-	for _, result := range candidates {
-		add(result.ip)
-	}
+	targets := selectISPEnrichmentTargets(completedQualified, totalResultChan, limit)
 	if len(targets) == 0 {
 		return
 	}
+	// Mark every selected address before attempting network calls. Failed lookups
+	// must not be reissued by getIPTag while CSV rows are being written.
+	for _, ip := range targets {
+		ispInfoAttempted.Store(ip, struct{}{})
+	}
 
 	printf("正在查询前 %d 个候选 IP 的运营商信息（仅查询优选数量，避免消耗整库 API 额度）\n", len(targets))
+	keys := task.ISPAPIKeys{
+		IPAPI: config.IPInfoAPIKey, ProxyCheck: config.IPInfoAPIKeyProxyCheck,
+		IPLocate: config.IPInfoAPIKeyIPLocate, IPData: config.IPInfoAPIKeyIPData,
+	}
+
+	// ipapi.is supports a keyed bulk POST (up to 100 IPs). When it is the only
+	// configured provider, use one request instead of six parallel GETs. Any
+	// partial response is cached and only missing IPs proceed through the
+	// normal per-provider fallback below.
+	if strings.TrimSpace(keys.IPAPI) != "" && strings.TrimSpace(keys.ProxyCheck) == "" &&
+		strings.TrimSpace(keys.IPLocate) == "" && strings.TrimSpace(keys.IPData) == "" {
+		batchInfo, batchErr := task.GetIPAPIIsBatchContext(ctx, targets, keys.IPAPI)
+		for ip, info := range batchInfo {
+			if info != nil {
+				ispInfoCache.Store(ip, info)
+			}
+		}
+		if batchErr != nil {
+			if len(batchInfo) == 0 {
+				printf("ipapi.is 批量查询失败（0/%d），已停止单 IP 重试：%v\n", len(targets), batchErr)
+			} else {
+				printf("ipapi.is 批量查询部分成功（%d/%d），已保留成功结果；本次网络请求失败，不再逐 IP 重试：%v\n", len(batchInfo), len(targets), batchErr)
+			}
+			return
+		}
+		missing := make([]string, 0, len(targets)-len(batchInfo))
+		for _, ip := range targets {
+			if _, ok := batchInfo[ip]; !ok {
+				missing = append(missing, ip)
+			}
+		}
+		if len(missing) == 0 {
+			return
+		}
+		printf("ipapi.is 批量响应缺少 %d 个 IP，回退查询缺失项\n", len(missing))
+		targets = missing
+	}
+
 	jobs := make(chan string)
 	workers := min(4, len(targets))
 	var wg sync.WaitGroup
@@ -880,10 +954,7 @@ func enrichTopISPInfo(ctx context.Context) {
 				if _, ok := ispInfoCache.Load(ip); ok {
 					continue
 				}
-				info, err := task.GetISPInfoContext(ctx, ip, task.ISPAPIKeys{
-					IPAPI: config.IPInfoAPIKey, ProxyCheck: config.IPInfoAPIKeyProxyCheck,
-					IPLocate: config.IPInfoAPIKeyIPLocate, IPData: config.IPInfoAPIKeyIPData,
-				})
+				info, err := task.GetISPInfoContext(ctx, ip, keys)
 				if err != nil {
 					printf("查询 IP 信息失败 %s: %v\n", ip, err)
 					continue
@@ -905,18 +976,33 @@ func enrichTopISPInfo(ctx context.Context) {
 }
 
 func getIPTag(ip, dataCenterCountry, tag string) string {
-	info, err := task.GetISPInfoContext(runCtx, ip, task.ISPAPIKeys{
-		IPAPI: config.IPInfoAPIKey, ProxyCheck: config.IPInfoAPIKeyProxyCheck,
-		IPLocate: config.IPInfoAPIKeyIPLocate, IPData: config.IPInfoAPIKeyIPData,
-	})
-	if err != nil {
-		printf("查询 IP 信息失败 %s: %v\n", ip, err)
-		return ""
+	var info *task.ISPInfo
+	if cached, ok := ispInfoCache.Load(ip); ok {
+		info, _ = cached.(*task.ISPInfo)
+	}
+	if info == nil {
+		if _, attempted := ispInfoAttempted.Load(ip); attempted {
+			return ""
+		}
+		if _, loaded := ispInfoAttempted.LoadOrStore(ip, struct{}{}); loaded {
+			return ""
+		}
+		var err error
+		info, err = task.GetISPInfoContext(runCtx, ip, task.ISPAPIKeys{
+			IPAPI: config.IPInfoAPIKey, ProxyCheck: config.IPInfoAPIKeyProxyCheck,
+			IPLocate: config.IPInfoAPIKeyIPLocate, IPData: config.IPInfoAPIKeyIPData,
+		})
+		if err != nil {
+			printf("查询 IP 信息失败 %s: %v\n", ip, err)
+			return ""
+		}
+		if info != nil {
+			ispInfoCache.Store(ip, info)
+		}
 	}
 	if info == nil {
 		return ""
 	}
-	ispInfoCache.Store(ip, info)
 	ipCountry := info.CountryCode
 	if ipCountry == "" {
 		ipCountry = dataCenterCountry

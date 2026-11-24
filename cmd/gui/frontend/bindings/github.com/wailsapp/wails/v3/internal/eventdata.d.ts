@@ -17,6 +17,7 @@ declare module "@wailsio/runtime" {
             "scan:log": scanservice$0.ScanLog;
             "scan:progress": scanservice$0.ScanProgress;
             "scan:state": scanservice$0.ScanState;
+            "mihomo:complete": scanservice$0.MihomoSummary;
         }
     }
 }

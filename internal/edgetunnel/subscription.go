@@ -5,15 +5,19 @@ package edgetunnel
 
 import (
 	"bufio"
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"net"
+	"net/http"
 	"net/netip"
 	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Node is one supported proxy URI from an EdgeTunnel mixed subscription.
@@ -24,6 +28,11 @@ type Node struct {
 	Server  string
 	Port    int
 	ProxyIP string
+	HasUUID bool
+	SNI     string
+	Host    string
+	Network string
+	Path    string
 }
 
 var supportedSchemes = map[string]struct{}{
@@ -50,6 +59,26 @@ func MihomoSubscriptionURL(rawURL string) (string, error) {
 	q.Del("b64")
 	q.Del("base64")
 	q.Set("target", "clash")
+	u.RawQuery = q.Encode()
+	return u.String(), nil
+}
+
+// MixedSubscriptionURL asks EdgeTunnel for its mixed URI subscription format.
+// It preserves the user's UUID/token and all unrelated query parameters while
+// removing target=clash, which would return YAML not handled by this URI parser.
+func MixedSubscriptionURL(rawURL string) (string, error) {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil {
+		return "", err
+	}
+	if !strings.EqualFold(u.Scheme, "https") && !strings.EqualFold(u.Scheme, "http") {
+		return "", errors.New("subscription URL must use HTTP or HTTPS")
+	}
+	if u.Hostname() == "" {
+		return "", errors.New("subscription URL has no host")
+	}
+	q := u.Query()
+	q.Del("target")
 	u.RawQuery = q.Encode()
 	return u.String(), nil
 }
@@ -113,9 +142,16 @@ func ParseSubscription(text string) ([]Node, error) {
 		}
 		seen[line] = struct{}{}
 		port, _ := strconv.Atoi(u.Port())
+		query := u.Query()
+		pluginOptions := parsePluginOptions(query.Get("plugin"))
+		network := firstNonEmpty(query.Get("type"), pluginOptions["mode"])
+		path := firstNonEmpty(query.Get("path"), query.Get("serviceName"), pluginOptions["path"])
 		nodes = append(nodes, Node{
 			URI: line, Name: u.Fragment, Scheme: scheme,
 			Server: u.Hostname(), Port: port, ProxyIP: ExtractProxyIP(line),
+			HasUUID: scheme == "vless" && u.User != nil && u.User.Username() != "",
+			SNI:     firstNonEmpty(query.Get("sni"), query.Get("servername"), pluginOptions["sni"]),
+			Host:    firstNonEmpty(query.Get("host"), pluginOptions["host"]), Network: network, Path: path,
 		})
 	}
 	if err := scanner.Err(); err != nil {
@@ -337,4 +373,83 @@ func appendProxyPathMarker(pathValue, endpoint string) string {
 		return pathPart + "?" + query
 	}
 	return pathPart
+}
+
+// LoadSubscription accepts either raw proxy URI text or an HTTP(S) subscription
+// URL. Subscription bodies are decoded locally; authentication material stays
+// in the returned Go objects and must not be logged.
+func LoadSubscription(ctx context.Context, input string, client *http.Client) ([]Node, error) {
+	input = strings.TrimSpace(input)
+	if input == "" {
+		return nil, errors.New("subscription input is empty")
+	}
+	var body []byte
+	if strings.HasPrefix(strings.ToLower(input), "vless://") || strings.HasPrefix(strings.ToLower(input), "trojan://") || strings.HasPrefix(strings.ToLower(input), "ss://") {
+		body = []byte(input)
+	} else {
+		u, parseErr := url.Parse(input)
+		if parseErr != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" {
+			body = []byte(input) // also accepts a pasted Base64 subscription body
+		} else {
+			if client == nil {
+				client = &http.Client{Timeout: 15 * time.Second}
+			}
+			// EdgeTunnel target=clash is YAML; this parser needs mixed URI output.
+			if _, hasTarget := u.Query()["target"]; hasTarget {
+				if mixedURL, mixErr := MixedSubscriptionURL(u.String()); mixErr == nil {
+					u, _ = url.Parse(mixedURL)
+				}
+			}
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+			if err != nil {
+				return nil, err
+			}
+			req.Header.Set("Accept", "text/plain, */*")
+			req.Header.Set("User-Agent", "CloudflareBestIP/SubscriptionParser")
+			resp, err := client.Do(req)
+			if err != nil {
+				return nil, fmt.Errorf("fetch subscription: %w", err)
+			}
+			defer resp.Body.Close()
+			if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+				return nil, fmt.Errorf("subscription server returned HTTP %d", resp.StatusCode)
+			}
+			body, err = io.ReadAll(io.LimitReader(resp.Body, 8*1024*1024+1))
+			if err != nil {
+				return nil, fmt.Errorf("read subscription: %w", err)
+			}
+			if len(body) > 8*1024*1024 {
+				return nil, errors.New("subscription response exceeds 8 MiB")
+			}
+		}
+	}
+	decoded, err := DecodeSubscription(body)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSubscription(decoded)
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+func parsePluginOptions(raw string) map[string]string {
+	options := make(map[string]string)
+	parts := strings.Split(raw, ";")
+	if len(parts) == 0 || !strings.Contains(strings.ToLower(parts[0]), "v2ray-plugin") {
+		return options
+	}
+	for _, part := range parts[1:] {
+		key, value, ok := strings.Cut(part, "=")
+		if ok {
+			options[strings.ToLower(strings.TrimSpace(key))] = strings.TrimSpace(value)
+		}
+	}
+	return options
 }

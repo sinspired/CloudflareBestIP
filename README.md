@@ -73,6 +73,20 @@ pnpm run build
 ```
 
 
+## ProxyIP Worker 筛选
+
+ProxyIP 与普通 CDN IP 测速是两种不同任务。ProxyIP 模式支持 CMLiu 与 ToiCF 两种 API 协议：**CMLiu 为默认主方案**，ToiCF `/probe` 为兼容方案。程序会识别粘贴的完整 `/probe?candidate=...` 测试 URL，并清除 README 示例候选参数，改为 POST 批量提交真正的候选地址。
+
+- CMLiu：调用 `POST /resolve-batch`（每批最多 15 个输入）和 `POST /check`（每批最多 12 个候选）；DNS / TXT 展开由 Worker 执行。
+- ToiCF：调用 `POST /probe`，每批最多 8 个候选；API 本身没有 `/resolve-batch`，域名仅使用本机 DNS 的 A / AAAA 记录展开，不支持 TXT 记录。
+- 两种协议都执行真实 TCP / TLS / HTTP 探测。`/cdn-cgi/trace` 只能作为辅助观测，不能单独作为 ProxyIP 可用性的通过标准。
+- 如果 API 返回 `connect() is not available in Snippets`，程序会标记为 Worker 运行环境不支持 TCP Sockets，不会误报为候选 IP 失效。必须部署为 Cloudflare Workers Module Worker，不能部署成 Snippets。
+- 默认预填 CMLiu 社区探针；公共服务可能被 WAF、BIC、Access 或限流策略阻止。遇到 403/1010 时，建议部署本仓库的 API-only Worker 并使用自有 Custom Domain。API-only 不是绕过 Cloudflare 安全盾的方法。
+- `deploy/proxyip-worker/` 提供本仓库维护的 API 网关源码、源码复制入口，以及 Windows PowerShell / macOS / Linux 部署脚本。部署脚本下载 CMLiu 上游探测核心（其 `LICENSE` 标为 GPL-3.0，但 README 仍写 MIT，许可证声明冲突见第三方说明），使用本仓库 `worker-api.js` 隐藏网页 UI，只暴露 `/health`、`/resolve`、`/resolve-batch`、`/check` JSON API，并支持可选 `API_TOKEN`、CORS 和批量限制。
+- ToiCF 兼容资料：<https://github.com/ToiCF/CF-Workers-CheckProxyIP>；CMLiu 主方案：<https://github.com/cmliu/CF-Workers-CheckProxyIP>。
+
+Worker 预筛选不等于真实 EdgeTunnel 代理验证。端到端验证仍需提供有权使用的 EdgeTunnel 节点订阅/URI，再由 Mihomo 对原始节点或注入 ProxyIP 的节点变体执行连接和媒体检测。
+
 ## Stage 8 修复记录
 
 - 运行日志增加“复制日志”按钮；复制范围是本次完整日志（最多保留 10,000 行），不受界面仅显示最近 160 行的限制。
