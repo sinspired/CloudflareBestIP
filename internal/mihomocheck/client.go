@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -26,6 +27,54 @@ type Client struct {
 type countingTransport struct {
 	base    http.RoundTripper
 	counter *atomic.Uint64
+}
+
+type contextTransport struct {
+	base http.RoundTripper
+	ctx  context.Context
+}
+
+type cancelOnCloseBody struct {
+	io.ReadCloser
+	stop   func() bool
+	cancel context.CancelFunc
+	once   sync.Once
+}
+
+func (b *cancelOnCloseBody) Close() error {
+	err := b.ReadCloser.Close()
+	b.once.Do(func() {
+		if b.stop != nil {
+			b.stop()
+		}
+		if b.cancel != nil {
+			b.cancel()
+		}
+	})
+	return err
+}
+
+func (t contextTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if t.ctx == nil {
+		return t.base.RoundTrip(req)
+	}
+	ctx, cancel := context.WithCancel(t.ctx)
+	// Preserve the request context created by net/http for Client.Timeout.
+	// Both scan cancellation and the per-request deadline must be honored.
+	stop := context.AfterFunc(req.Context(), cancel)
+	resp, err := t.base.RoundTrip(req.WithContext(ctx))
+	if err != nil {
+		stop()
+		cancel()
+		return nil, err
+	}
+	if resp == nil || resp.Body == nil {
+		stop()
+		cancel()
+		return resp, nil
+	}
+	resp.Body = &cancelOnCloseBody{ReadCloser: resp.Body, stop: stop, cancel: cancel}
+	return resp, nil
 }
 
 type countingBody struct {
@@ -52,6 +101,16 @@ func (t countingTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 // CreateClient builds an HTTP client that sends TCP connections through a
 // Mihomo proxy adapter. No subs-check-pro runtime/config package is required.
 func CreateClient(mapping map[string]any) (*Client, error) {
+	return CreateClientWithContext(context.Background(), mapping)
+}
+
+// CreateClientWithContext binds every outgoing HTTP request to the task context.
+// Cancelling a Mihomo scan therefore aborts active trace / site / speed requests,
+// not just the dispatch of the next node.
+func CreateClientWithContext(ctx context.Context, mapping map[string]any) (*Client, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	proxy, err := mihomoadapter.ParseProxy(mapping)
 	if err != nil {
 		return nil, fmt.Errorf("解析代理节点失败: %w", err)
@@ -76,8 +135,9 @@ func CreateClient(mapping map[string]any) (*Client, error) {
 		MaxIdleConns:          8,
 		MaxIdleConnsPerHost:   4,
 	}
+	counted := countingTransport{base: transport, counter: &result.BytesRead}
 	result.Client = &http.Client{
-		Transport: countingTransport{base: transport, counter: &result.BytesRead},
+		Transport: contextTransport{base: counted, ctx: ctx},
 		Timeout:   25 * time.Second,
 	}
 	return result, nil

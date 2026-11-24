@@ -424,6 +424,21 @@ func parseLocations(body []byte) (map[string]location, error) {
 	return result, nil
 }
 
+func locationsJSONSources() []string {
+	return []string{
+		// This mirror has been confirmed by Android runtime logs to return the
+		// complete location dataset. Prefer it over the Cloudflare endpoint,
+		// which currently returns a WAF HTTP 403 for this application request.
+		"https://iata.isteed.cc/cloudflare-iata-full.json",
+		// GitHub Raw is the second source and can use the built-in GitHub proxy
+		// group after the direct origin request fails.
+		"https://raw.githubusercontent.com/LufsX/Cloudflare-Data-Center-IATA-Code-list/main/cloudflare-iata-full.json",
+		// Keep the official endpoint as a final attempt; HTTP/2 cannot bypass
+		// its access policy, so it should not block known-good mirrors.
+		locationsJsonUrl,
+	}
+}
+
 func locationsJsonDownload() error {
 	const cacheAge = 7 * 24 * time.Hour
 	fileName := dataPath("locations.json")
@@ -453,14 +468,7 @@ func locationsJsonDownload() error {
 		printf("\033[90m检查本地位置数据库失败: %v\033[0m\n", err)
 	}
 
-	sources := []string{
-		locationsJsonUrl,
-		"https://iata.isteed.cc/cloudflare-iata-full.json",
-		// Use the official GitHub Raw host as the final mirror so a failed
-		// direct download can be retried through the built-in GitHub proxy group.
-		"https://raw.githubusercontent.com/LufsX/Cloudflare-Data-Center-IATA-Code-list/main/cloudflare-iata-full.json",
-	}
-	for _, source := range sources {
+	for _, source := range locationsJSONSources() {
 		printf("\033[90m正在尝试下载位置数据库: %s\033[0m\n", source)
 		body, err := downloadWithIEProxy(source)
 		if err != nil {

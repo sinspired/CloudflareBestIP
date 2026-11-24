@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -49,7 +50,10 @@ func (c ProxyIPChecker) apiProvider() ProxyCheckProvider {
 // A candidate-level runtime error is data, not a transport error: it must not
 // abort the remaining batches or be counted as a failed ProxyIP candidate.
 func (c ProxyIPChecker) checkToiCFMany(ctx context.Context, candidates []string) ([]ProxyCheckResult, error) {
-	const batchSize = 3
+	const (
+		batchSize       = 3 // each candidate performs two Worker-side outbound probes
+		maxBatchWorkers = 3 // bound concurrent Worker invocations and preserve CF headroom
+	)
 	clean := make([]string, 0, len(candidates))
 	seen := make(map[string]struct{}, len(candidates))
 	for _, candidate := range candidates {
@@ -63,49 +67,113 @@ func (c ProxyIPChecker) checkToiCFMany(ctx context.Context, candidates []string)
 		seen[candidate] = struct{}{}
 		clean = append(clean, candidate)
 	}
-	all := make([]ProxyCheckResult, 0, len(clean))
+	if len(clean) == 0 {
+		return []ProxyCheckResult{}, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	batches := make([][]string, 0, (len(clean)+batchSize-1)/batchSize)
 	for start := 0; start < len(clean); start += batchSize {
 		end := min(start+batchSize, len(clean))
-		batch := clean[start:end]
-		results, err := c.checkToiCFBatch(ctx, batch)
-		if err != nil {
-			if ctx.Err() != nil {
-				return all, ctx.Err()
-			}
-			// A failed HTTP batch should be represented against each candidate in
-			// that batch. Continue with later batches so one transient failure does
-			// not silently leave the rest of the candidate list unchecked.
-			for _, candidate := range batch {
-				all = append(all, ProxyCheckResult{
-					Candidate:    candidate,
-					RuntimeError: "ToiCF API 批次请求失败：" + err.Error(),
-					Message:      err.Error(),
-				})
-			}
-			continue
-		}
+		batches = append(batches, clean[start:end])
+	}
 
-		// The ToiCF contract returns one result per submitted candidate. Match by
-		// candidate instead of relying on JSON array order, then mark omissions
-		// explicitly so result rows and progress counts remain accurate.
-		byCandidate := make(map[string]ProxyCheckResult, len(results))
-		for _, result := range results {
-			key := normalizeToiCFCandidate(result.Candidate)
-			if key != "" {
-				byCandidate[key] = result
+	// Run a small bounded pool rather than serializing every three-candidate
+	// request. Results are stored by batch index, so completion order cannot
+	// reorder candidates in the UI. A fatal auth/rate-limit response cancels
+	// outstanding requests; transient failures remain scoped to their batch.
+	requestCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	batchResults := make([][]ProxyCheckResult, len(batches))
+	var fatalErr error
+	var fatalOnce sync.Once
+	jobs := make(chan int)
+	workerCount := min(maxBatchWorkers, len(batches))
+	var wg sync.WaitGroup
+	for range workerCount {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for batchIndex := range jobs {
+				if err := requestCtx.Err(); err != nil {
+					continue
+				}
+				batch := batches[batchIndex]
+				results, err := c.checkToiCFBatch(requestCtx, batch)
+				if err != nil {
+					if ctx.Err() != nil || errors.Is(err, context.Canceled) && requestCtx.Err() != nil {
+						continue
+					}
+					if shouldStopOnWorkerStatus(err) {
+						fatalOnce.Do(func() {
+							fatalErr = err
+							cancel()
+						})
+						continue
+					}
+					// A transient HTTP/network failure is represented per candidate;
+					// remaining batches are still checked.
+					rows := make([]ProxyCheckResult, 0, len(batch))
+					for _, candidate := range batch {
+						rows = append(rows, ProxyCheckResult{
+							Candidate:    candidate,
+							RuntimeError: "ToiCF API 批次请求失败：" + err.Error(),
+							Message:      err.Error(),
+						})
+					}
+					batchResults[batchIndex] = rows
+					continue
+				}
+
+				byCandidate := make(map[string]ProxyCheckResult, len(results))
+				for _, result := range results {
+					key := normalizeToiCFCandidate(result.Candidate)
+					if key != "" {
+						if _, exists := byCandidate[key]; !exists {
+							byCandidate[key] = result
+						}
+					}
+				}
+				rows := make([]ProxyCheckResult, 0, len(batch))
+				for _, candidate := range batch {
+					if result, ok := byCandidate[normalizeToiCFCandidate(candidate)]; ok {
+						result.Candidate = candidate
+						rows = append(rows, result)
+						continue
+					}
+					rows = append(rows, ProxyCheckResult{
+						Candidate:    candidate,
+						RuntimeError: "ToiCF API 响应缺少该候选的结果；请检查 Worker 批量响应。",
+						Message:      "ToiCF /probe 未返回此候选的检测结果",
+					})
+				}
+				batchResults[batchIndex] = rows
 			}
+		}()
+	}
+
+feed:
+	for index := range batches {
+		select {
+		case <-requestCtx.Done():
+			break feed
+		case jobs <- index:
 		}
-		for _, candidate := range batch {
-			if result, ok := byCandidate[normalizeToiCFCandidate(candidate)]; ok {
-				all = append(all, result)
-				continue
-			}
-			all = append(all, ProxyCheckResult{
-				Candidate:    candidate,
-				RuntimeError: "ToiCF API 响应缺少该候选的结果；请检查 Worker 批量响应。",
-				Message:      "ToiCF /probe 未返回此候选的检测结果",
-			})
-		}
+	}
+	close(jobs)
+	wg.Wait()
+
+	all := make([]ProxyCheckResult, 0, len(clean))
+	for index := range batches {
+		all = append(all, batchResults[index]...)
+	}
+	if ctx.Err() != nil {
+		return all, ctx.Err()
+	}
+	if fatalErr != nil {
+		return all, fatalErr
 	}
 	return all, nil
 }
@@ -146,7 +214,7 @@ func (c ProxyIPChecker) checkToiCFBatch(ctx context.Context, candidates []string
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return nil, workerHTTPError(resp)
+		return nil, wrapProxyWorkerStatusError(resp)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
@@ -292,6 +360,9 @@ func resolveToiCFInputs(ctx context.Context, inputs []string) ([]ProxyIPResolveI
 	items := make([]ProxyIPResolveItem, 0, len(inputs))
 	resolver := net.DefaultResolver
 	for _, raw := range inputs {
+		if err := ctx.Err(); err != nil {
+			return items, err
+		}
 		input := strings.TrimSpace(raw)
 		if input == "" {
 			continue

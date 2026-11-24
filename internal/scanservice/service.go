@@ -687,6 +687,7 @@ type ProxyIPTaskSummary struct {
 	Total          int                           `json:"total"`
 	Success        int                           `json:"success"`
 	RuntimeErrors  int                           `json:"runtimeErrors"`
+	ResolveErrors  int                           `json:"resolveErrors"`
 	ElapsedSeconds float64                       `json:"elapsedSeconds"`
 	Results        []edgetunnel.ProxyCheckResult `json:"results"`
 	ServiceError   string                        `json:"serviceError,omitempty"`
@@ -930,20 +931,12 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 		return
 	}
 	s.emit("scan:progress", ScanProgress{Phase: "prepare", Total: len(inputs), Message: fmt.Sprintf("已准备 %d 个候选", len(inputs))})
-	providerName := "CMLiu API（/resolve-batch + /check）"
+	providerName := "CMLiu API（/resolve-batch + /check；每批最多 15 个解析目标、12 个检测候选）"
 	if checker.APIProvider() == edgetunnel.ProxyCheckProviderToiCF {
-		providerName = "ToiCF API（POST /probe，批量 candidates[]），域名由本机 DNS 展开"
+		providerName = "ToiCF API（POST /probe；每批 3 个候选，最多 3 批并发），域名由本机 DNS 展开"
 	}
 	s.emit("scan:log", ScanLog{Message: fmt.Sprintf("ProxyIP 任务开始：%d 个输入，协议：%s；真实 TCP/TLS 探测由 Cloudflare Worker 执行", len(inputs), providerName)})
-	resolved, err := checker.ResolveMany(ctx, inputs)
-	if err != nil {
-		if ctx.Err() != nil {
-			return
-		}
-		summary.ServiceError = err.Error()
-		s.emit("scan:error", ScanError{Message: err.Error()})
-		return
-	}
+	resolved, resolveErr := checker.ResolveMany(ctx, inputs)
 	candidateSet := make(map[string]struct{})
 	candidates := make([]string, 0)
 	resolveLabel := "Worker DNS"
@@ -952,6 +945,7 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 	}
 	for _, item := range resolved {
 		if item.Error != "" {
+			summary.ResolveErrors++
 			s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[%s 解析失败] %s | %s", resolveLabel, item.Input, item.Error)})
 		}
 		for _, target := range item.Targets {
@@ -966,12 +960,21 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 			candidates = append(candidates, target)
 		}
 	}
+	if resolveErr != nil && ctx.Err() == nil {
+		missing := max(0, len(inputs)-len(resolved))
+		summary.ResolveErrors += missing
+		summary.ServiceError = resolveErr.Error()
+		s.emit("scan:error", ScanError{Message: resolveErr.Error()})
+	}
 	summary.Total = len(candidates)
 	if summary.Total == 0 {
 		summary.Total = len(inputs)
 	}
-	s.emit("scan:progress", ScanProgress{Phase: "resolve", Done: len(inputs), Total: len(inputs), Message: fmt.Sprintf("%s 解析完成：%d 个候选", resolveLabel, len(candidates))})
-	s.emit("scan:log", ScanLog{Message: fmt.Sprintf("%s 解析完成：%d 个输入解析为 %d 个唯一候选", resolveLabel, len(inputs), len(candidates))})
+	s.emit("scan:progress", ScanProgress{Phase: "resolve", Done: len(resolved), Total: len(inputs), Message: fmt.Sprintf("%s 已处理 %d/%d 个输入，解析出 %d 个候选", resolveLabel, len(resolved), len(inputs), len(candidates))})
+	s.emit("scan:log", ScanLog{Message: fmt.Sprintf("%s 已处理 %d/%d 个输入，解析为 %d 个唯一候选", resolveLabel, len(resolved), len(inputs), len(candidates))})
+	if resolveErr != nil || ctx.Err() != nil {
+		return
+	}
 	if len(candidates) == 0 {
 		if summary.ServiceError == "" {
 			if checker.APIProvider() == edgetunnel.ProxyCheckProviderToiCF {
@@ -983,7 +986,13 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 		return
 	}
 
-	const batchSize = 12
+	batchSize := 12 // CMLiu /check accepts up to 12 candidates per request.
+	if checker.APIProvider() == edgetunnel.ProxyCheckProviderToiCF {
+		// ToiCF batches contain 3 candidates and checkToiCFMany runs at most
+		// 3 Worker requests concurrently. Nine per service round fills that
+		// bounded pool without leaving a fourth batch waiting for another wave.
+		batchSize = 9
+	}
 	for start := 0; start < len(candidates); start += batchSize {
 		if ctx.Err() != nil {
 			return
@@ -995,14 +1004,6 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 		// runtime cannot execute cloudflare:sockets. Such a result is not a
 		// candidate failure and must not terminate the remaining batches.
 		summary.Results = append(summary.Results, results...)
-		if checkErr != nil {
-			if ctx.Err() != nil {
-				return
-			}
-			summary.ServiceError = checkErr.Error()
-			s.emit("scan:error", ScanError{Message: checkErr.Error()})
-			return
-		}
 		for _, result := range results {
 			if result.RuntimeError != "" {
 				summary.RuntimeErrors++
@@ -1020,13 +1021,21 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 				s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[Worker 不可用] %s | %s", result.Candidate, detail)})
 			}
 		}
-		done := min(end, len(candidates))
-		s.emit("scan:progress", ScanProgress{Phase: "proxyip", Done: done, Total: len(candidates), Alive: summary.Success, Qualified: summary.Success, Message: fmt.Sprintf("Worker 已检测 %d/%d", done, len(candidates))})
+		done := len(summary.Results)
+		s.emit("scan:progress", ScanProgress{Phase: "proxyip", Done: done, Total: len(candidates), Alive: summary.Success, Qualified: summary.Success, Message: fmt.Sprintf("Worker 已返回 %d/%d 个结果", done, len(candidates))})
+		if checkErr != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			summary.ServiceError = checkErr.Error()
+			s.emit("scan:error", ScanError{Message: checkErr.Error()})
+			return
+		}
 	}
 	if ctx.Err() != nil {
 		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("ProxyIP 检测已停止：已收到 %d/%d 个候选结果，保留已完成结果", len(summary.Results), summary.Total)})
-	} else if summary.RuntimeErrors > 0 {
-		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("Worker 批量检测请求已全部完成：已收到 %d/%d 个候选结果，可用 %d 个；%d 个候选因 Worker 运行环境错误而无法判定（不是候选 IP 检测失败）", len(summary.Results), summary.Total, summary.Success, summary.RuntimeErrors)})
+	} else if summary.RuntimeErrors > 0 || summary.ResolveErrors > 0 {
+		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("Worker 检测完成：已收到 %d/%d 个候选结果，可用 %d 个；%d 个候选探测异常，%d 个输入解析失败（均未计为 IP 不可用）", len(summary.Results), summary.Total, summary.Success, summary.RuntimeErrors, summary.ResolveErrors)})
 	} else {
 		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("Worker 检测完成：%d/%d 个候选可用", summary.Success, summary.Total)})
 	}

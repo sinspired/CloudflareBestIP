@@ -1,6 +1,7 @@
 package edgetunnel
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -47,6 +48,46 @@ type ProxyIPChecker struct {
 	Client   *http.Client
 }
 
+type proxyWorkerStatusError struct {
+	StatusCode int
+	Err        error
+}
+
+func (e *proxyWorkerStatusError) Error() string {
+	if e == nil || e.Err == nil {
+		return "Worker HTTP 请求失败"
+	}
+	return e.Err.Error()
+}
+
+func (e *proxyWorkerStatusError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.Err
+}
+
+func wrapProxyWorkerStatusError(resp *http.Response) error {
+	return &proxyWorkerStatusError{StatusCode: resp.StatusCode, Err: workerHTTPError(resp)}
+}
+
+// Configuration, authorization and rate-limit responses should stop the
+// whole workflow. Retrying every remaining batch cannot repair those errors.
+func shouldStopOnWorkerStatus(err error) bool {
+	var statusErr *proxyWorkerStatusError
+	if !errors.As(err, &statusErr) {
+		return false
+	}
+	switch statusErr.StatusCode {
+	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden,
+		http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusRequestEntityTooLarge,
+		http.StatusTooManyRequests:
+		return true
+	default:
+		return false
+	}
+}
+
 func (c ProxyIPChecker) Check(ctx context.Context, candidate string) (ProxyCheckResult, error) {
 	if c.apiProvider() == ProxyCheckProviderToiCF {
 		results, err := c.CheckMany(ctx, []string{candidate})
@@ -86,10 +127,17 @@ func (c ProxyIPChecker) Check(ctx context.Context, candidate string) (ProxyCheck
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return ProxyCheckResult{}, workerHTTPError(resp)
+		return ProxyCheckResult{}, wrapProxyWorkerStatusError(resp)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, (1<<20)+1))
+	if err != nil {
+		return ProxyCheckResult{}, fmt.Errorf("读取 ProxyIP 响应失败: %w", err)
+	}
+	if len(body) > 1<<20 {
+		return ProxyCheckResult{}, errors.New("ProxyIP 单项响应超过 1 MiB 限制")
 	}
 	var result ProxyCheckResult
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+	if err := json.Unmarshal(body, &result); err != nil {
 		return ProxyCheckResult{}, fmt.Errorf("decode ProxyIP checker response: %w", err)
 	}
 	if result.Candidate == "" {
@@ -120,14 +168,71 @@ func (c ProxyIPChecker) CheckMany(ctx context.Context, candidates []string) ([]P
 	}
 	all := make([]ProxyCheckResult, 0, len(clean))
 	for start := 0; start < len(clean); start += batchSize {
-		end := min(start+batchSize, len(clean))
-		results, err := c.checkBatch(ctx, clean[start:end])
-		if err != nil {
+		if err := ctx.Err(); err != nil {
 			return all, err
 		}
-		all = append(all, results...)
+		end := min(start+batchSize, len(clean))
+		batch := clean[start:end]
+		results, err := c.checkBatch(ctx, batch)
+		if err != nil {
+			if ctx.Err() != nil {
+				return all, ctx.Err()
+			}
+			if shouldStopOnWorkerStatus(err) {
+				return all, err
+			}
+			// A transient Worker/API failure is scoped to this batch. Preserve an
+			// explicit runtime-error row for every requested candidate and continue
+			// with later batches instead of silently abandoning the rest.
+			for _, candidate := range batch {
+				all = append(all, ProxyCheckResult{
+					Candidate:    candidate,
+					RuntimeError: "CMLiu /check 批量请求失败：" + err.Error(),
+					Message:      err.Error(),
+				})
+			}
+			continue
+		}
+		all = append(all, correlateCheckBatch(batch, results)...)
 	}
 	return all, nil
+}
+
+func normalizeProxyCandidate(candidate string) string {
+	return strings.ToLower(strings.TrimSpace(candidate))
+}
+
+// correlateCheckBatch aligns Worker responses with the exact request list.
+// Never rely on response ordering: Cloudflare Worker versions may reorder or
+// omit records, and an absent response must not shift the next candidate's row.
+func correlateCheckBatch(requested []string, received []ProxyCheckResult) []ProxyCheckResult {
+	byCandidate := make(map[string]ProxyCheckResult, len(received))
+	for index, result := range received {
+		key := normalizeProxyCandidate(result.Candidate)
+		if key == "" && len(received) == len(requested) && index < len(requested) {
+			key = normalizeProxyCandidate(requested[index])
+			result.Candidate = requested[index]
+		}
+		if key != "" {
+			if _, exists := byCandidate[key]; !exists {
+				byCandidate[key] = result
+			}
+		}
+	}
+	aligned := make([]ProxyCheckResult, 0, len(requested))
+	for _, candidate := range requested {
+		if result, ok := byCandidate[normalizeProxyCandidate(candidate)]; ok {
+			result.Candidate = candidate
+			aligned = append(aligned, result)
+			continue
+		}
+		aligned = append(aligned, ProxyCheckResult{
+			Candidate:    candidate,
+			RuntimeError: "Worker 批量响应未包含该候选的结果",
+			Message:      "Worker 未返回此候选的检测结果",
+		})
+	}
+	return aligned
 }
 
 func (c ProxyIPChecker) checkBatch(ctx context.Context, candidates []string) ([]ProxyCheckResult, error) {
@@ -139,7 +244,7 @@ func (c ProxyIPChecker) checkBatch(ctx context.Context, candidates []string) ([]
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base, strings.NewReader(string(payload)))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base, bytes.NewReader(payload))
 	if err != nil {
 		return nil, err
 	}
@@ -155,10 +260,17 @@ func (c ProxyIPChecker) checkBatch(ctx context.Context, candidates []string) ([]
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, workerHTTPError(resp)
+		return nil, wrapProxyWorkerStatusError(resp)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, (4<<20)+1))
+	if err != nil {
+		return nil, fmt.Errorf("读取 ProxyIP 批量响应失败: %w", err)
+	}
+	if len(body) > 4<<20 {
+		return nil, errors.New("ProxyIP 批量响应超过 4 MiB 限制")
 	}
 	var raw json.RawMessage
-	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
+	if err := json.Unmarshal(body, &raw); err != nil {
 		return nil, fmt.Errorf("decode ProxyIP checker batch response: %w", err)
 	}
 	var results []ProxyCheckResult
@@ -206,14 +318,53 @@ func (c ProxyIPChecker) ResolveMany(ctx context.Context, inputs []string) ([]Pro
 	}
 	all := make([]ProxyIPResolveItem, 0, len(clean))
 	for start := 0; start < len(clean); start += batchSize {
-		end := min(start+batchSize, len(clean))
-		items, err := c.resolveBatch(ctx, clean[start:end])
-		if err != nil {
+		if err := ctx.Err(); err != nil {
 			return all, err
 		}
-		all = append(all, items...)
+		end := min(start+batchSize, len(clean))
+		batch := clean[start:end]
+		items, err := c.resolveBatch(ctx, batch)
+		if err != nil {
+			if ctx.Err() != nil {
+				return all, ctx.Err()
+			}
+			if shouldStopOnWorkerStatus(err) {
+				return all, err
+			}
+			for _, input := range batch {
+				all = append(all, ProxyIPResolveItem{Input: input, Error: "Worker /resolve-batch 请求失败：" + err.Error()})
+			}
+			continue
+		}
+		all = append(all, correlateResolveBatch(batch, items)...)
 	}
 	return all, nil
+}
+
+func correlateResolveBatch(requested []string, received []ProxyIPResolveItem) []ProxyIPResolveItem {
+	byInput := make(map[string]ProxyIPResolveItem, len(received))
+	for index, item := range received {
+		key := normalizeProxyCandidate(item.Input)
+		if key == "" && len(received) == len(requested) && index < len(requested) {
+			key = normalizeProxyCandidate(requested[index])
+			item.Input = requested[index]
+		}
+		if key != "" {
+			if _, exists := byInput[key]; !exists {
+				byInput[key] = item
+			}
+		}
+	}
+	aligned := make([]ProxyIPResolveItem, 0, len(requested))
+	for _, input := range requested {
+		if item, ok := byInput[normalizeProxyCandidate(input)]; ok {
+			item.Input = input
+			aligned = append(aligned, item)
+			continue
+		}
+		aligned = append(aligned, ProxyIPResolveItem{Input: input, Error: "Worker /resolve-batch 未返回该输入的解析结果"})
+	}
+	return aligned
 }
 
 func (c ProxyIPChecker) resolveBatch(ctx context.Context, inputs []string) ([]ProxyIPResolveItem, error) {
@@ -225,7 +376,7 @@ func (c ProxyIPChecker) resolveBatch(ctx context.Context, inputs []string) ([]Pr
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base, strings.NewReader(string(payload)))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base, bytes.NewReader(payload))
 	if err != nil {
 		return nil, err
 	}
@@ -241,12 +392,19 @@ func (c ProxyIPChecker) resolveBatch(ctx context.Context, inputs []string) ([]Pr
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, workerHTTPError(resp)
+		return nil, wrapProxyWorkerStatusError(resp)
+	}
+	responseBody, err := io.ReadAll(io.LimitReader(resp.Body, (4<<20)+1))
+	if err != nil {
+		return nil, fmt.Errorf("读取 Worker DNS 响应失败: %w", err)
+	}
+	if len(responseBody) > 4<<20 {
+		return nil, errors.New("Worker DNS 响应超过 4 MiB 限制")
 	}
 	var body struct {
 		Results []ProxyIPResolveItem `json:"results"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+	if err := json.Unmarshal(responseBody, &body); err != nil {
 		return nil, fmt.Errorf("解析 Worker DNS 结果失败: %w", err)
 	}
 	if body.Results == nil {

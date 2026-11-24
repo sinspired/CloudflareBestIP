@@ -359,7 +359,7 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 		result.Port = int(port)
 	}
 
-	client, clientErr := mihomocheck.CreateClient(task.mapping)
+	client, clientErr := mihomocheck.CreateClientWithContext(ctx, task.mapping)
 	if clientErr != nil || client == nil || client.Client == nil {
 		result.Error = "Mihomo 无法创建该节点的代理客户端"
 		if clientErr != nil {

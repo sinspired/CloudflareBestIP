@@ -41,6 +41,7 @@ export interface ProxyIPTaskSummary {
     "total": number;
     "success": number;
     "runtimeErrors": number;
+    "resolveErrors": number;
     "elapsedSeconds": number;
     "results": edgetunnel$0.ProxyCheckResult[] | null;
     "serviceError"?: string;

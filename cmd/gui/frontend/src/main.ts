@@ -43,7 +43,7 @@ type ProxyIPCheckItem = { source: string; candidate: string; success: boolean };
 type WorkerExitInfo = { ip?: string; ipType?: string; colo?: string; asn?: number | string; asOrganization?: string; country?: string; city?: string; loc?: string };
 type WorkerProbeResult = { exit?: WorkerExitInfo; error?: string; status_code?: number; connect_ms?: number | null; tls_ms?: number | null; http_ms?: number | null; target?: string };
 type ProxyIPWorkerResult = { candidate: string; success: boolean; proxyIP?: string; portRemote?: number; inferred_stack?: string; supports_ipv4?: boolean; supports_ipv6?: boolean; dual_stack?: boolean; responseTime?: number | string; colo?: string; message?: string; probe_results?: Record<string, WorkerProbeResult>; runtime_error?: string };
-type ProxyIPTaskSummary = { provider?: string; stopped: boolean; total: number; success: number; runtimeErrors?: number; elapsedSeconds: number; results: ProxyIPWorkerResult[] | null; serviceError?: string };
+type ProxyIPTaskSummary = { provider?: string; stopped: boolean; total: number; success: number; runtimeErrors?: number; resolveErrors?: number; elapsedSeconds: number; results: ProxyIPWorkerResult[] | null; serviceError?: string };
 type SubscriptionInfo = { nodeCount: number; nodes: { name: string; scheme: string; server: string; port: number; proxyIP?: string; hasUUID: boolean; sni?: string; host?: string; network?: string; hasPath: boolean }[] };
 type MihomoResult = { name: string; protocol: string; server: string; port: number; proxyIP?: string; cloudflare: boolean; cfLocation?: string; cfColo?: string; cfExitIP?: string; chatGPT: boolean; openAIWeb: boolean; openAIClient: boolean; youtube?: string; netflix: boolean; disney: boolean; gemini?: string; tiktok?: string; speedMBps?: number; latencyMs: number; success: boolean; error?: string };
 type MihomoSummary = { stopped: boolean; total: number; success: number; elapsedSeconds: number; results: MihomoResult[]; serviceError?: string };
@@ -191,7 +191,60 @@ type CustomSelectState = {
 };
 
 const customSelectStates: CustomSelectState[] = [];
+let lastAnyTouchStartAt = 0;
+let lastCustomSelectScrollEndAt = 0;
 const nativeSelectValueDescriptor = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
+
+type CustomSelectScrollSnapshot = {
+  scrollY: number;
+  body: { position: string; top: string; left: string; right: string; width: string; overflow: string };
+  htmlOverflow: string;
+};
+let customSelectScrollSnapshot: CustomSelectScrollSnapshot | null = null;
+
+function lockCustomSelectBackground() {
+  if (customSelectScrollSnapshot) return;
+  const body = document.body;
+  const html = document.documentElement;
+  const scrollY = window.pageYOffset || html.scrollTop || 0;
+  customSelectScrollSnapshot = {
+    scrollY,
+    body: {
+      position: body.style.position,
+      top: body.style.top,
+      left: body.style.left,
+      right: body.style.right,
+      width: body.style.width,
+      overflow: body.style.overflow,
+    },
+    htmlOverflow: html.style.overflow,
+  };
+  // Fix the body in place rather than relying on overflow:hidden alone. Older
+  // Android WebViews can still propagate nested-list momentum to the document.
+  body.style.position = "fixed";
+  body.style.top = `-${scrollY}px`;
+  body.style.left = "0";
+  body.style.right = "0";
+  body.style.width = "100%";
+  body.style.overflow = "hidden";
+  html.style.overflow = "hidden";
+}
+
+function unlockCustomSelectBackground() {
+  const snapshot = customSelectScrollSnapshot;
+  if (!snapshot || customSelectStates.some(state => state.open)) return;
+  customSelectScrollSnapshot = null;
+  const body = document.body;
+  const html = document.documentElement;
+  body.style.position = snapshot.body.position;
+  body.style.top = snapshot.body.top;
+  body.style.left = snapshot.body.left;
+  body.style.right = snapshot.body.right;
+  body.style.width = snapshot.body.width;
+  body.style.overflow = snapshot.body.overflow;
+  html.style.overflow = snapshot.htmlOverflow;
+  window.scrollTo(0, snapshot.scrollY);
+}
 
 function closeCustomSelect(state: CustomSelectState, returnFocus = false) {
   if (!state.open) return;
@@ -199,6 +252,7 @@ function closeCustomSelect(state: CustomSelectState, returnFocus = false) {
   state.panel.hidden = true;
   state.trigger.setAttribute("aria-expanded", "false");
   state.trigger.classList.remove("is-open");
+  unlockCustomSelectBackground();
   if (returnFocus) state.trigger.focus();
 }
 
@@ -316,6 +370,7 @@ function openCustomSelect(state: CustomSelectState) {
   if (state.select.disabled || state.select.options.length === 0) return;
   closeAllCustomSelects(state);
   state.open = true;
+  lockCustomSelectBackground();
   state.panel.hidden = false;
   state.trigger.classList.add("is-open");
   state.trigger.setAttribute("aria-expanded", "true");
@@ -367,34 +422,57 @@ function enhanceCustomSelect(select: HTMLSelectElement) {
   trigger.setAttribute("aria-controls", panel.id);
   panel.hidden = true;
 
-  // Old Android WebViews do not consistently support overscroll-behavior.
-  // Prevent touch/wheel scroll chaining at the listbox boundaries so reaching
-  // the first/last option never scrolls the page underneath and closes the list.
+  // Old Android WebViews may ignore overscroll-behavior and chain a touch
+  // gesture from the fixed listbox to the document. Predict the next scroll
+  // position before the browser applies it; when the gesture would cross an
+  // edge, consume it here and clamp the listbox instead of scrolling the page.
   let lastTouchY = 0;
+  let panelTouchMoved = false;
   panel.addEventListener("touchstart", event => {
-    if (event.touches.length === 1) lastTouchY = event.touches[0].clientY;
-  }, false);
+    if (event.touches.length === 1) {
+      lastTouchY = event.touches[0].clientY;
+      panelTouchMoved = false;
+    }
+  }, { passive: true });
   panel.addEventListener("touchmove", event => {
     if (event.touches.length !== 1) return;
     const currentY = event.touches[0].clientY;
     const deltaY = currentY - lastTouchY;
     lastTouchY = currentY;
+    if (Math.abs(deltaY) > 4) panelTouchMoved = true;
 
     const maxScrollTop = Math.max(0, panel.scrollHeight - panel.clientHeight);
-    const atTop = panel.scrollTop <= 0;
-    const atBottom = panel.scrollTop >= maxScrollTop - 1;
-    const cannotScroll = maxScrollTop <= 1;
-    const wouldOverscroll = cannotScroll || (atTop && deltaY > 0) || (atBottom && deltaY < 0);
-    if (wouldOverscroll) event.preventDefault();
-  }, false);
+    const nextScrollTop = panel.scrollTop - deltaY;
+    // Consume movement at the exact edge as well as movement beyond it.
+    // Some older Android WebViews dispatch the synthetic click that closes a
+    // popup before a second overscroll event is delivered.
+    const pullingPastTop = panel.scrollTop <= 0 && deltaY > 0;
+    const pushingPastBottom = panel.scrollTop >= maxScrollTop && deltaY < 0;
+    if (maxScrollTop <= 1 || nextScrollTop < 0 || nextScrollTop > maxScrollTop || pullingPastTop || pushingPastBottom) {
+      if (event.cancelable) event.preventDefault();
+      panel.scrollTop = Math.max(0, Math.min(maxScrollTop, nextScrollTop));
+    }
+  }, { passive: false });
+  const finishPanelTouch = () => {
+    if (panelTouchMoved) lastCustomSelectScrollEndAt = Date.now();
+    panelTouchMoved = false;
+  };
+  panel.addEventListener("touchend", finishPanelTouch, { passive: true });
+  panel.addEventListener("touchcancel", finishPanelTouch, { passive: true });
   panel.addEventListener("wheel", event => {
     const maxScrollTop = Math.max(0, panel.scrollHeight - panel.clientHeight);
-    const atTop = panel.scrollTop <= 0;
-    const atBottom = panel.scrollTop >= maxScrollTop - 1;
-    if (maxScrollTop <= 1 || (atTop && event.deltaY < 0) || (atBottom && event.deltaY > 0)) {
+    const nextScrollTop = panel.scrollTop + event.deltaY;
+    if (maxScrollTop <= 1 || nextScrollTop < 0 || nextScrollTop > maxScrollTop) {
       event.preventDefault();
+      panel.scrollTop = Math.max(0, Math.min(maxScrollTop, nextScrollTop));
     }
-  }, false);
+  }, { passive: false });
+
+  // Android WebView may synthesize a click after a touch-scroll gesture. If
+  // that click is retargeted to the page instead of the listbox, the global
+  // outside-click handler would close the popup. A new touchstart (real tap)
+  // clears this guard, so selecting an item or dismissing by a later tap still
+  // works normally.
 
   const parent = select.parentNode;
   if (!parent) return;
@@ -456,6 +534,23 @@ function enhanceCustomSelect(select: HTMLSelectElement) {
 
 for (const select of Array.from(document.querySelectorAll<HTMLSelectElement>("select"))) enhanceCustomSelect(select);
 
+document.addEventListener("touchstart", () => {
+  lastAnyTouchStartAt = Date.now();
+}, { capture: true, passive: true });
+
+// Capture phase is essential here: a synthetic click can be dispatched on an
+// option before a bubbling document listener runs. Suppress it before the
+// option's click handler can select an item or the outside-click handler closes
+// the list. A subsequent deliberate tap starts a new touch and is unaffected.
+document.addEventListener("click", event => {
+  if (lastCustomSelectScrollEndAt > 0 &&
+      Date.now() - lastCustomSelectScrollEndAt < 1200 &&
+      lastAnyTouchStartAt < lastCustomSelectScrollEndAt) {
+    if (event.cancelable) event.preventDefault();
+    event.stopImmediatePropagation();
+  }
+}, true);
+
 document.addEventListener("click", event => {
   const target = event.target as Node | null;
   if (!target) return;
@@ -463,13 +558,52 @@ document.addEventListener("click", event => {
     if (state.open && !state.wrapper.contains(target) && !state.panel.contains(target)) closeCustomSelect(state);
   }
 });
+// While a custom list is open, lock touch scrolling outside that list. This
+// is required for older Android WebViews where edge overscroll can otherwise
+// scroll the page and synthesize an outside click that dismisses the popup.
+document.addEventListener("touchmove", event => {
+  const target = event.target as Node | null;
+  const openState = customSelectStates.find(state => state.open);
+  if (!openState || (target && openState.panel.contains(target))) return;
+  if (event.cancelable) event.preventDefault();
+}, { capture: true, passive: false });
+
+document.addEventListener("wheel", event => {
+  const target = event.target as Node | null;
+  const openState = customSelectStates.find(state => state.open);
+  if (!openState || (target && openState.panel.contains(target))) return;
+  event.preventDefault();
+}, { capture: true, passive: false });
+
+let customSelectRepositionFrame = 0;
 document.addEventListener("scroll", event => {
   const target = event.target as Node | null;
   for (const state of customSelectStates) {
-    if (state.open && target !== state.panel && (!target || !state.panel.contains(target))) closeCustomSelect(state);
+    if (!state.open || (target && (target === state.panel || state.panel.contains(target)))) continue;
+    // Do not dismiss on document scroll. Keep the popup anchored to its trigger;
+    // this is safer than closing during Android's touch-scroll event sequence.
+    if (!customSelectRepositionFrame) {
+      customSelectRepositionFrame = window.requestAnimationFrame(() => {
+        customSelectRepositionFrame = 0;
+        for (const current of customSelectStates) if (current.open) positionCustomSelect(current);
+      });
+    }
   }
 }, true);
-window.addEventListener("resize", () => closeAllCustomSelects());
+let customSelectResizeFrame = 0;
+const repositionOpenCustomSelects = () => {
+  if (customSelectResizeFrame) return;
+  customSelectResizeFrame = window.requestAnimationFrame(() => {
+    customSelectResizeFrame = 0;
+    for (const state of customSelectStates) {
+      if (state.open) positionCustomSelect(state);
+    }
+  });
+};
+// Android WebView can emit resize while a nested scrolling surface settles.
+// Resizing must never dismiss an open list; only explicit user actions close it.
+window.addEventListener("resize", repositionOpenCustomSelects);
+window.addEventListener("orientationchange", repositionOpenCustomSelects);
 
 // Fixed-capacity ring buffer: avoid shifting 10,000 entries on every new log line.
 function storeLogMessage(message: string) {
@@ -711,12 +845,16 @@ function updateProgress(p: ScanProgress) {
     prepare: taskMode === "proxyip" ? "准备 Worker 检测任务" : taskMode === "mihomo" ? "准备 Mihomo 节点" : "准备测速任务",
     latency: "TCP / HTTP 延迟检测",
     speed: "下载速度测试",
-    resolve: "Worker DNS 解析完成",
+    resolve: "候选 DNS 解析",
     proxyip: "Worker ProxyIP 探测",
     mihomo: "Mihomo 真实代理检测",
     complete: taskMode === "proxyip" ? "ProxyIP 检测完成" : taskMode === "mihomo" ? "Mihomo 实测完成" : "测速完成",
   };
-  const title = phaseTitles[p.phase] || (taskMode === "proxyip" ? "Worker 检测进行中" : taskMode === "mihomo" ? "Mihomo 检测进行中" : "测速进行中");
+  const title = p.phase === "resolve" && taskMode === "proxyip" && p.message?.startsWith("本机 DNS")
+    ? "本机 DNS 解析"
+    : p.phase === "resolve" && taskMode === "proxyip"
+      ? "Worker DNS 解析"
+      : phaseTitles[p.phase] || (taskMode === "proxyip" ? "Worker 检测进行中" : taskMode === "mihomo" ? "Mihomo 检测进行中" : "测速进行中");
   byId<HTMLElement>("dockState").textContent = title;
   if (p.phase === "prepare") {
     byId<HTMLElement>("dockDetail").textContent = p.message || "正在读取 IP 数据";
@@ -909,22 +1047,22 @@ function setResultMode(mode: "cdn" | "proxyip" | "mihomo", resetFilter = true) {
   byId<HTMLElement>("metricTotalHint").textContent = isProxy ? "Worker DNS 解析后" : isMihomo ? "Mihomo 解析节点" : "候选 IP";
   byId<HTMLElement>("metricAliveLabel").textContent = isProxy ? "可用 ProxyIP" : isMihomo ? "可用代理" : "有效节点";
   byId<HTMLElement>("metricAliveHint").textContent = isProxy ? "Worker 出口探针通过" : isMihomo ? "至少一项目标访问成功" : "通过连接检测";
-  byId<HTMLElement>("metricQualifiedLabel").textContent = isProxy ? "双栈节点" : isMihomo ? "ChatGPT 可用" : "优选结果";
-  byId<HTMLElement>("metricQualifiedHint").textContent = isProxy ? "IPv4 + IPv6" : isMihomo ? "OpenAI Web 检测通过" : "达到速度阈值";
+  byId<HTMLElement>("metricQualifiedLabel").textContent = isProxy ? "可用双栈" : isMihomo ? "ChatGPT 可访问" : "优选结果";
+  byId<HTMLElement>("metricQualifiedHint").textContent = isProxy ? "检测成功且支持 IPv4 + IPv6" : isMihomo ? "网页可访问，不代表账号已登录" : "达到速度阈值";
   byId<HTMLElement>("resultHint").textContent = isProxy
     ? "结果来自 Worker 所在网络；本机网络连通性不参与有效性判断。"
-    : isMihomo ? "通过 Mihomo 实际代理连接检测 Cloudflare、OpenAI 和媒体平台；出口 IP / colo 来自 CF Trace。"
+    : isMihomo ? "通过 Mihomo 实际代理连接检测 Cloudflare、OpenAI 和媒体站点可访问性；不等同于账号登录或流媒体解锁，出口 IP / colo 来自 CF Trace。"
     : "TXT 使用 IP:端口#备注格式；备注包含 TLS 类型、位置、速度和延迟。";
   clearChildren(resultFilter);
   const all = document.createElement("option"); all.value = "all"; all.textContent = isProxy ? "全部候选" : isMihomo ? "全部代理节点" : "全部有效节点";
-  const qualified = document.createElement("option"); qualified.value = "qualified"; qualified.textContent = isProxy ? "仅可用节点" : isMihomo ? "ChatGPT 可用" : "达标优选";
+  const qualified = document.createElement("option"); qualified.value = "qualified"; qualified.textContent = isProxy ? "仅可用节点" : isMihomo ? "ChatGPT 网站可访问" : "达标优选";
   resultFilter.appendChild(all);
   resultFilter.appendChild(qualified);
   resultFilter.value = selectedFilter || "all";
   if (isProxy) {
     resultHead.innerHTML = `<tr><th>候选地址</th><th>检测状态</th><th>协议类型</th><th>机房</th><th>TCP 建连</th><th>分阶段耗时</th><th>出口 IP</th></tr>`;
   } else if (isMihomo) {
-    resultHead.innerHTML = `<tr><th>节点</th><th>ProxyIP</th><th>Cloudflare</th><th>出口 / 机房</th><th>ChatGPT</th><th>媒体解锁</th><th>速度</th></tr>`;
+    resultHead.innerHTML = `<tr><th>节点</th><th>ProxyIP</th><th>Cloudflare</th><th>出口 / 机房</th><th>ChatGPT 网站</th><th>平台访问</th><th>速度</th></tr>`;
   } else {
     resultHead.innerHTML = cdnResultHeadHTML;
     updateSortHeaders();
@@ -940,9 +1078,9 @@ function renderProxyIPSummary(summary: ProxyIPTaskSummary) {
   setResultMode("proxyip", false);
   byId<HTMLElement>("metricTotal").textContent = summary.total.toLocaleString();
   byId<HTMLElement>("metricAlive").textContent = summary.success.toLocaleString();
-  byId<HTMLElement>("metricQualified").textContent = (summary.results || []).filter(item => item.dual_stack).length.toLocaleString();
+  byId<HTMLElement>("metricQualified").textContent = (summary.results || []).filter(item => item.success && item.dual_stack).length.toLocaleString();
   byId<HTMLElement>("metricTime").textContent = `${summary.elapsedSeconds.toFixed(1)}s`;
-  byId<HTMLElement>("metricOutput").textContent = summary.serviceError || (summary.runtimeErrors ? `${summary.runtimeErrors} 个环境错误，未判定` : summary.stopped ? "任务已停止" : "Worker 检测完成");
+  byId<HTMLElement>("metricOutput").textContent = summary.serviceError || ((summary.runtimeErrors || summary.resolveErrors) ? `探测异常 ${summary.runtimeErrors || 0} · 解析失败 ${summary.resolveErrors || 0}` : summary.stopped ? "任务已停止" : "Worker 检测完成");
   clearChildren(resultBody);
   const items = filteredProxyIPResults();
   byId<HTMLElement>("resultCount").textContent = resultFilter.value === "qualified"
@@ -956,6 +1094,12 @@ function renderProxyIPSummary(summary: ProxyIPTaskSummary) {
       const row = resultBody.insertRow();
       const candidate = row.insertCell(); candidate.textContent = item.candidate || "—"; candidate.title = item.candidate || "";
       const status = row.insertCell(); status.textContent = item.runtime_error ? "环境错误" : item.success ? "可用" : "失败"; status.className = item.success ? "status-success" : item.runtime_error ? "status-pending" : "status-failed"; status.title = item.runtime_error || item.message || "";
+      if (item.runtime_error || (!item.success && item.message)) {
+        const detail = document.createElement("small");
+        detail.className = "result-inline-error";
+        detail.textContent = item.runtime_error || item.message || "";
+        status.appendChild(detail);
+      }
       const stack = row.insertCell(); stack.textContent = ({ dual_stack: "双栈", ipv4_only: "仅 IPv4", ipv6_only: "仅 IPv6" } as Record<string, string>)[item.inferred_stack || ""] || "未知";
       const colo = row.insertCell(); colo.textContent = item.colo || "—";
       const rtt = row.insertCell(); rtt.textContent = workerRTT(item.responseTime);
@@ -967,7 +1111,7 @@ function renderProxyIPSummary(summary: ProxyIPTaskSummary) {
   if (summary.provider) {
     const providerLabel = summary.provider === "toicf" ? "ToiCF /probe" : "CMLiu /check";
     byId<HTMLElement>("resultHint").textContent = `${providerLabel}：真实 TCP / TLS / HTTP 探测由 Cloudflare Worker 执行；Trace 不作为 ProxyIP 成功依据。`;
-    byId<HTMLElement>("metricOutput").textContent = `${summary.provider.toUpperCase()} · ${summary.serviceError || (summary.runtimeErrors ? `${summary.runtimeErrors} 个环境错误，未判定` : summary.stopped ? "任务已停止" : "探测完成")}`;
+    byId<HTMLElement>("metricOutput").textContent = `${summary.provider.toUpperCase()} · ${summary.serviceError || ((summary.runtimeErrors || summary.resolveErrors) ? `探测异常 ${summary.runtimeErrors || 0} · 解析失败 ${summary.resolveErrors || 0}` : summary.stopped ? "任务已停止" : "探测完成")}`;
   }
   updateResultActions();
 }
@@ -1655,7 +1799,17 @@ function renderMihomoSummary(summary: MihomoSummary) {
   }
   for (const item of items) {
     const row = resultBody.insertRow();
-    const name = row.insertCell(); name.textContent = item.name || `${item.server}:${item.port}`; name.title = `${item.protocol} ${item.server}:${item.port}`;
+    const name = row.insertCell();
+    name.title = `${item.protocol} ${item.server}:${item.port}${item.error ? `\n${item.error}` : ""}`;
+    const nameLabel = document.createElement("span");
+    nameLabel.textContent = item.name || `${item.server}:${item.port}`;
+    name.appendChild(nameLabel);
+    if (item.error) {
+      const detail = document.createElement("small");
+      detail.className = "result-inline-error";
+      detail.textContent = item.error;
+      name.appendChild(detail);
+    }
     const proxy = row.insertCell(); proxy.textContent = item.proxyIP || "原节点";
     const cf = row.insertCell(); cf.textContent = item.cloudflare ? "可访问" : "失败";
     const exit = row.insertCell(); exit.textContent = [item.cfExitIP, item.cfLocation, item.cfColo].filter(Boolean).join(" / ") || "—";
@@ -1706,13 +1860,13 @@ try {
       ? `Worker 请求异常：已收到 ${checkedCount}/${summary.total} 个候选结果。原因：${summary.serviceError}`
       : summary.stopped
         ? `Worker 检测已停止：已完成 ${checkedCount}/${summary.total} 个候选，其中 ${summary.success} 个可用。`
-        : summary.runtimeErrors
-          ? `Worker 检测请求已全部完成：${checkedCount}/${summary.total} 个候选已返回；${summary.success} 个可用，${summary.runtimeErrors} 个因 Worker 运行环境错误无法判定。`
+        : (summary.runtimeErrors || summary.resolveErrors)
+          ? `Worker 检测已完成：${checkedCount}/${summary.total} 个候选已返回；${summary.success} 个可用，探测异常 ${summary.runtimeErrors || 0} 个，解析失败 ${summary.resolveErrors || 0} 个。`
           : `Worker 检测完成：${summary.success}/${summary.total} 个候选可用。`);
     byId<HTMLElement>("dockState").textContent = summary.serviceError ? "Worker 请求异常 · 结果已保留" : summary.stopped ? "已停止 · 结果已保留" : "Worker 检测完成";
-    byId<HTMLElement>("dockDetail").textContent = `${checkedCount}/${summary.total} 个候选${summary.runtimeErrors ? ` · ${summary.runtimeErrors} 个环境错误` : ""} · ${summary.elapsedSeconds.toFixed(1)} 秒`;
-    byId<HTMLElement>("metricOutput").textContent = summary.serviceError || (summary.runtimeErrors ? `${summary.runtimeErrors} 个环境错误，未判定` : "Worker 检测完成");
-    byId<HTMLElement>("proxyipStatus").textContent = summary.serviceError || (summary.stopped ? "Worker 检测已停止，已保留已完成结果。" : summary.runtimeErrors ? `全部请求已完成：${summary.success} 个可用，${summary.runtimeErrors} 个因 Worker 环境错误未能判定。` : `Worker 检测完成：${summary.success}/${summary.total} 个候选可用。`);
+    byId<HTMLElement>("dockDetail").textContent = `${checkedCount}/${summary.total} 个候选${summary.runtimeErrors ? ` · 探测异常 ${summary.runtimeErrors}` : ""}${summary.resolveErrors ? ` · 解析失败 ${summary.resolveErrors}` : ""} · ${summary.elapsedSeconds.toFixed(1)} 秒`;
+    byId<HTMLElement>("metricOutput").textContent = summary.serviceError || ((summary.runtimeErrors || summary.resolveErrors) ? `探测异常 ${summary.runtimeErrors || 0} · 解析失败 ${summary.resolveErrors || 0}` : "Worker 检测完成");
+    byId<HTMLElement>("proxyipStatus").textContent = summary.serviceError || (summary.stopped ? "Worker 检测已停止，已保留已完成结果。" : (summary.runtimeErrors || summary.resolveErrors) ? `检测完成：${summary.success} 个可用，探测异常 ${summary.runtimeErrors || 0} 个，解析失败 ${summary.resolveErrors || 0} 个；异常项未计为 IP 不可用。` : `Worker 检测完成：${summary.success}/${summary.total} 个候选可用。`);
     const percent = summary.total > 0 ? Math.round(checkedCount / summary.total * 100) : (summary.stopped ? 0 : 100);
     byId<HTMLElement>("dockProgress").style.width = `${percent}%`;
     byId<HTMLElement>("dockPercent").textContent = `${percent}%`;

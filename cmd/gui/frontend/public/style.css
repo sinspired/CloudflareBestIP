@@ -1014,7 +1014,7 @@ html[data-theme="dark"] .log-toast-dismiss { color:#a0b0a2; }
   overflow-x:hidden; overflow-y:auto; border:1px solid var(--line); border-radius:10px;
   background:var(--panel); color:var(--ink); box-shadow:0 14px 36px rgba(0,0,0,.22);
   -webkit-overflow-scrolling:touch; touch-action:pan-y;
-  overscroll-behavior:contain; overscroll-behavior-y:contain;
+  overscroll-behavior:none; overscroll-behavior-y:none;
 }
 .custom-select-listbox[hidden] { display:none !important; }
 .custom-select-option {
@@ -1110,3 +1110,5 @@ html[data-theme="dark"] .log-toast-dismiss { color:#a0b0a2; }
   .log-drawer-header strong { font-size:14px; }
   .log-drawer-header small { margin-top:2px; line-height:1.5; }
 }
+
+.result-inline-error { display:block; max-width:240px; margin-top:3px; color:var(--muted,#839184); font-size:8px; font-weight:400; line-height:1.35; white-space:normal; overflow-wrap:anywhere; }
