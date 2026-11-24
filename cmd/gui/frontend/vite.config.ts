@@ -9,4 +9,12 @@ export default defineConfig({
     strictPort: true,
   },
   plugins: [wails("./bindings")],
+  build: {
+    // Keep syntax consumable by older Android System WebView versions.
+    // Vite 8 applies this target through Oxc; ES2019 lowers optional chaining
+    // and nullish coalescing even when the second target is a modern baseline.
+    target: ["es2019", "chrome120"],
+    // Keep CSS output at Vite’s native-ESM compatibility floor for older Android System WebView versions.
+    cssTarget: "chrome64",
+  },
 });

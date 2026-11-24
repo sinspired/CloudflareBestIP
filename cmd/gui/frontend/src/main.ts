@@ -1,6 +1,29 @@
 import { Events } from "@wailsio/runtime";
 import { ScanService } from "../bindings/github.com/sinspired/CloudflareBestIP/internal/scanservice";
 
+// Flexbox gap support appeared later than CSS Grid gap in Chromium.
+// Enable the CSS margin fallback only on WebViews that fail this layout test.
+function supportsFlexGap(): boolean {
+  const probe = document.createElement("div");
+  const first = document.createElement("div");
+  const second = document.createElement("div");
+  probe.style.display = "flex";
+  probe.style.flexDirection = "column";
+  probe.style.rowGap = "1px";
+  probe.style.position = "absolute";
+  probe.style.visibility = "hidden";
+  first.style.height = "1px";
+  second.style.height = "1px";
+  probe.appendChild(first);
+  probe.appendChild(second);
+  document.body.appendChild(probe);
+  const supported = probe.scrollHeight === 3;
+  document.body.removeChild(probe);
+  return supported;
+}
+
+if (!supportsFlexGap()) document.documentElement.classList.add("no-flex-gap");
+
 type ScanProgress = { phase: string; done: number; total: number; alive: number; qualified: number; message?: string };
 type ScanResult = { ip: string; port: number; tls: boolean; dataCenter: string; region: string; country: string; city: string; latencyMs: number; tcpLatencyMs: number; downloadSpeed: number; ispType?: string; ispSource?: string; ipCountryCode?: string; ipNative: boolean; ipNativeKnown: boolean; speedTested: boolean; speedPartial: boolean; speedError?: string; qualified: boolean };
 type ScanSummary = {
@@ -58,6 +81,10 @@ let settingsReady = false;
 let lastSummary: ScanSummary | null = null;
 const logHistory: string[] = [];
 const maxLogHistory = 10000;
+const maxRenderedLogLines = 1200;
+let logHistoryStart = 0;
+let pendingLogLines: string[] = [];
+let logRenderFrame = 0;
 type ResultSortKey = "ip" | "location" | "ispType" | "tcpLatencyMs" | "latencyMs" | "downloadSpeed";
 type ResultSortState = { key: ResultSortKey; direction: 1 | -1 } | null;
 let resultSort: ResultSortState = null;
@@ -145,7 +172,99 @@ function activateResultsView(scrollToResults = false) {
 }
 
 let unreadLogCount = 0;
+let unreadLogUpdateFrame = 0;
 updateUnreadLogUI();
+
+function clearChildren(element: Element) {
+  while (element.firstChild) element.removeChild(element.firstChild);
+}
+
+// Fixed-capacity ring buffer: avoid shifting 10,000 entries on every new log line.
+function storeLogMessage(message: string) {
+  if (logHistory.length < maxLogHistory) {
+    logHistory.push(message);
+    return;
+  }
+  logHistory[logHistoryStart] = message;
+  logHistoryStart = (logHistoryStart + 1) % maxLogHistory;
+}
+
+function getRecentLogLines(limit: number): string[] {
+  const count = Math.min(logHistory.length, limit);
+  if (count <= 0) return [];
+  const start = logHistory.length < maxLogHistory
+    ? logHistory.length - count
+    : (logHistoryStart + logHistory.length - count) % maxLogHistory;
+  const lines: string[] = [];
+  for (let index = 0; index < count; index++) {
+    lines.push(logHistory[(start + index) % maxLogHistory]);
+  }
+  return lines;
+}
+
+function isLogNearBottom(): boolean {
+  return logBox.scrollHeight - logBox.scrollTop - logBox.clientHeight <= 36;
+}
+
+function createLogLine(message: string): HTMLElement {
+  const line = document.createElement("div");
+  line.className = "log-line";
+  line.textContent = message;
+  return line;
+}
+
+function renderLogHistory(scrollToBottom = false) {
+  if (logRenderFrame) {
+    window.cancelAnimationFrame(logRenderFrame);
+    logRenderFrame = 0;
+  }
+  pendingLogLines = [];
+  const fragment = document.createDocumentFragment();
+  const visibleLines = getRecentLogLines(maxRenderedLogLines);
+  if (visibleLines.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "log-empty";
+    empty.textContent = "运行信息将在这里显示";
+    fragment.appendChild(empty);
+  } else {
+    for (const message of visibleLines) fragment.appendChild(createLogLine(message));
+  }
+  clearChildren(logBox);
+  logBox.appendChild(fragment);
+  if (scrollToBottom) logBox.scrollTop = logBox.scrollHeight;
+}
+
+function flushPendingLogLines() {
+  logRenderFrame = 0;
+  if (logDrawerBackdrop.hidden || pendingLogLines.length === 0) {
+    pendingLogLines = [];
+    return;
+  }
+
+  const followTail = isLogNearBottom();
+  const oldScrollTop = logBox.scrollTop;
+  const fragment = document.createDocumentFragment();
+  const empty = logBox.querySelector(".log-empty");
+  if (empty) empty.remove();
+  for (const message of pendingLogLines) fragment.appendChild(createLogLine(message));
+  pendingLogLines = [];
+  logBox.appendChild(fragment);
+
+  let removedHeight = 0;
+  while (logBox.childElementCount > maxRenderedLogLines) {
+    const first = logBox.firstElementChild;
+    if (!first) break;
+    removedHeight += first.getBoundingClientRect().height;
+    logBox.removeChild(first);
+  }
+  if (followTail) logBox.scrollTop = logBox.scrollHeight;
+  else if (removedHeight > 0) logBox.scrollTop = Math.max(0, oldScrollTop - removedHeight);
+}
+
+function scheduleLogRender(message: string) {
+  pendingLogLines.push(message);
+  if (!logRenderFrame) logRenderFrame = window.requestAnimationFrame(flushPendingLogLines);
+}
 
 function updateUnreadLogUI() {
   const hasUnread = unreadLogCount > 0;
@@ -155,31 +274,56 @@ function updateUnreadLogUI() {
   openLogButton.setAttribute("aria-expanded", String(!logDrawerBackdrop.hidden));
 }
 
+function scheduleUnreadLogUI() {
+  if (unreadLogUpdateFrame) return;
+  unreadLogUpdateFrame = window.requestAnimationFrame(() => {
+    unreadLogUpdateFrame = 0;
+    updateUnreadLogUI();
+  });
+}
+
+function flushUnreadLogUI() {
+  if (unreadLogUpdateFrame) {
+    window.cancelAnimationFrame(unreadLogUpdateFrame);
+    unreadLogUpdateFrame = 0;
+  }
+  updateUnreadLogUI();
+}
+
 function openLogDrawer() {
   logDrawerBackdrop.hidden = false;
   logDrawerBackdrop.classList.add("open");
+  renderLogHistory(true);
   unreadLogCount = 0;
-  updateUnreadLogUI();
-  logBox.scrollTop = logBox.scrollHeight;
+  flushUnreadLogUI();
   window.requestAnimationFrame(() => closeLogDrawerButton.focus());
 }
 
 function closeLogDrawer() {
   logDrawerBackdrop.classList.remove("open");
   logDrawerBackdrop.hidden = true;
-  updateUnreadLogUI();
+  flushUnreadLogUI();
   openLogButton.focus();
 }
 
 function resetRunLogs() {
   logHistory.length = 0;
+  logHistoryStart = 0;
+  pendingLogLines = [];
+  if (logRenderFrame) {
+    window.cancelAnimationFrame(logRenderFrame);
+    logRenderFrame = 0;
+  }
   unreadLogCount = 0;
-  logBox.replaceChildren();
-  const empty = document.createElement("div");
-  empty.className = "log-empty";
-  empty.textContent = "运行信息将在这里显示";
-  logBox.appendChild(empty);
-  toastStack.replaceChildren();
+  if (unreadLogUpdateFrame) {
+    window.cancelAnimationFrame(unreadLogUpdateFrame);
+    unreadLogUpdateFrame = 0;
+  }
+  renderLogHistory(false);
+  clearChildren(toastStack);
+  toastTimers.forEach(timer => window.clearTimeout(timer));
+  toastTimers.clear();
+  toastCooldown.clear();
   updateUnreadLogUI();
 }
 
@@ -194,7 +338,34 @@ function toastKind(message: string): "error" | "success" | "warning" | "info" | 
   return null;
 }
 
+const toastCooldown = new Map<string, number>();
+const toastTimers = new Map<HTMLElement, number>();
+
+function removeToast(toast: HTMLElement) {
+  const timer = toastTimers.get(toast);
+  if (timer !== undefined) window.clearTimeout(timer);
+  toastTimers.delete(toast);
+  if (toast.parentNode) toast.parentNode.removeChild(toast);
+}
+
 function addToast(message: string, kind: "error" | "success" | "warning" | "info") {
+  const now = Date.now();
+  const normalizedMessage = message
+    .replace(/\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b/g, "{IP}")
+    .replace(/\b(?:[0-9a-f]{0,4}:){2,}[0-9a-f:]+\b/gi, "{IP}")
+    .replace(/\s+/g, " ")
+    .slice(0, 120);
+  const toastKey = `${kind}:${normalizedMessage}`;
+  const previousToastAt = toastCooldown.get(toastKey);
+  if (previousToastAt !== undefined && now - previousToastAt < 1600) return;
+  toastCooldown.set(toastKey, now);
+  if (toastCooldown.size > 128) {
+    for (const [key, timestamp] of toastCooldown) {
+      if (now - timestamp > 10000) toastCooldown.delete(key);
+    }
+    if (toastCooldown.size > 128) toastCooldown.clear();
+  }
+
   const toast = document.createElement("div");
   toast.className = `log-toast log-toast-${kind}`;
   toast.setAttribute("role", kind === "error" ? "alert" : "status");
@@ -209,27 +380,31 @@ function addToast(message: string, kind: "error" | "success" | "warning" | "info
   dismiss.type = "button";
   dismiss.setAttribute("aria-label", "关闭通知");
   dismiss.textContent = "×";
-  dismiss.addEventListener("click", () => toast.remove());
-  toast.append(open, dismiss);
+  dismiss.addEventListener("click", () => removeToast(toast));
+  toast.appendChild(open);
+  toast.appendChild(dismiss);
   toastStack.appendChild(toast);
-  while (toastStack.childElementCount > 3) toastStack.firstElementChild?.remove();
+  while (toastStack.childElementCount > 3) {
+    const first = toastStack.firstElementChild;
+    if (!first) break;
+    removeToast(first as HTMLElement);
+  }
   const delay = kind === "error" ? 9000 : kind === "warning" ? 8000 : 5200;
-  window.setTimeout(() => toast.remove(), delay);
+  const timer = window.setTimeout(() => removeToast(toast), delay);
+  toastTimers.set(toast, timer);
 }
 
 function addLog(message: string) {
-  logHistory.push(message);
-  if (logHistory.length > maxLogHistory) logHistory.splice(0, logHistory.length - maxLogHistory);
-  const empty = logBox.querySelector(".log-empty");
-  empty?.remove();
-  const line = document.createElement("div");
-  line.className = "log-line";
-  line.textContent = message;
-  logBox.appendChild(line);
-  while (logBox.childElementCount > maxLogHistory) logBox.firstElementChild?.remove();
-  if (logDrawerBackdrop.hidden) unreadLogCount++;
-  updateUnreadLogUI();
-  if (!logDrawerBackdrop.hidden) logBox.scrollTop = logBox.scrollHeight;
+  storeLogMessage(message);
+
+  if (logDrawerBackdrop.hidden) {
+    // Do not create hidden log DOM nodes. Coalesce unread badge writes to one per frame.
+    unreadLogCount++;
+    scheduleUnreadLogUI();
+  } else {
+    // Batch bursts into one DOM write per animation frame; preserve manual scrolling.
+    scheduleLogRender(message);
+  }
   const kind = toastKind(message);
   if (kind) addToast(message, kind);
 }
@@ -284,7 +459,7 @@ function sortResultValue(item: ScanResult, key: ResultSortKey): string | number 
   switch (key) {
     case "ip": return item.ip;
     case "location": return [item.country, item.dataCenter, item.city].filter(Boolean).join(" / ");
-    case "ispType": return item.ispType || "";
+    case "ispType": return displayISPType(item.ispType);
     case "tcpLatencyMs": return item.tcpLatencyMs;
     case "latencyMs": return item.latencyMs;
     case "downloadSpeed": return !item.speedTested || Boolean(item.speedError) ? null : item.downloadSpeed;
@@ -323,6 +498,28 @@ function updateSortHeaders() {
   });
 }
 
+const ispTypeLabels: Record<string, string> = {
+  anycast: "任播网络",
+  datacenter: "机房",
+  hosting: "机房",
+  mobile: "移动网络",
+  vpn: "VPN 出口",
+  proxy: "公开代理",
+  tor: "Tor 出口",
+  satellite: "卫星网络",
+  residential: "住宅",
+  business: "商宽",
+  government: "政府",
+  banking: "银行",
+  military: "军事",
+  education: "教育",
+};
+
+function displayISPType(value?: string): string {
+  const label = (value || "").trim();
+  return ispTypeLabels[label.toLowerCase()] || label;
+}
+
 function formatSpeed(speed: number): string {
   if (speed < 0.01) return speed.toFixed(6);
   if (speed < 1) return speed.toFixed(4);
@@ -341,7 +538,8 @@ function edgeTunnelRemark(item: ScanResult): string {
   const speed = item.speedTested
     ? (item.speedError ? "测速失败" : `${formatSpeed(item.downloadSpeed)}MB/s`)
     : "未测速";
-  const isp = item.ispType ? `${item.ipCountryCode || "IP"}-${item.ispType}` : "";
+  const ispType = displayISPType(item.ispType);
+  const isp = ispType ? `${item.ipCountryCode || "IP"}-${ispType}` : "";
   return [protocol, location, city, isp, speed, `${item.latencyMs}ms`].filter(Boolean).join("|");
 }
 
@@ -361,7 +559,7 @@ function resultsCSV(items: ScanResult[]): string {
   for (const item of items) {
     rows.push([
       item.ip, item.port, item.tls, item.dataCenter, item.region, item.country, item.city,
-      item.ispType || "", item.ipCountryCode || "", item.ipNativeKnown ? (item.ipNative ? "原生" : "广播") : "未知", item.ispSource || "",
+      displayISPType(item.ispType), item.ipCountryCode || "", item.ipNativeKnown ? (item.ipNative ? "原生" : "广播") : "未知", item.ispSource || "",
       item.tcpLatencyMs, item.latencyMs, item.speedTested ? item.downloadSpeed : "",
       !item.speedTested ? "未测速" : item.speedError ? "失败" : item.speedPartial ? "采样" : "完成",
       item.qualified,
@@ -429,10 +627,11 @@ function setResultMode(mode: "cdn" | "proxyip" | "mihomo", resetFilter = true) {
     ? "结果来自 Worker 所在网络；本机网络连通性不参与有效性判断。"
     : isMihomo ? "通过 Mihomo 实际代理连接检测 Cloudflare、OpenAI 和媒体平台；出口 IP / colo 来自 CF Trace。"
     : "TXT 使用 IP:端口#备注格式；备注包含 TLS 类型、位置、速度和延迟。";
-  resultFilter.replaceChildren();
+  clearChildren(resultFilter);
   const all = document.createElement("option"); all.value = "all"; all.textContent = isProxy ? "全部候选" : isMihomo ? "全部代理节点" : "全部有效节点";
   const qualified = document.createElement("option"); qualified.value = "qualified"; qualified.textContent = isProxy ? "仅可用节点" : isMihomo ? "ChatGPT 可用" : "达标优选";
-  resultFilter.append(all, qualified);
+  resultFilter.appendChild(all);
+  resultFilter.appendChild(qualified);
   resultFilter.value = selectedFilter || "all";
   if (isProxy) {
     resultHead.innerHTML = `<tr><th>候选地址</th><th>检测状态</th><th>协议类型</th><th>机房</th><th>TCP 建连</th><th>分阶段耗时</th><th>出口 IP</th></tr>`;
@@ -456,7 +655,7 @@ function renderProxyIPSummary(summary: ProxyIPTaskSummary) {
   byId<HTMLElement>("metricQualified").textContent = (summary.results || []).filter(item => item.dual_stack).length.toLocaleString();
   byId<HTMLElement>("metricTime").textContent = `${summary.elapsedSeconds.toFixed(1)}s`;
   byId<HTMLElement>("metricOutput").textContent = summary.serviceError || (summary.runtimeErrors ? `${summary.runtimeErrors} 个环境错误，未判定` : summary.stopped ? "任务已停止" : "Worker 检测完成");
-  resultBody.replaceChildren();
+  clearChildren(resultBody);
   const items = filteredProxyIPResults();
   byId<HTMLElement>("resultCount").textContent = resultFilter.value === "qualified"
     ? `${items.length} 个可用 / ${(summary.results || []).length} 个已检测`
@@ -497,7 +696,7 @@ function renderSummary(summary: ScanSummary) {
   byId<HTMLElement>("metricQualified").textContent = summary.qualified.toLocaleString();
   byId<HTMLElement>("metricTime").textContent = `${summary.elapsedSeconds.toFixed(1)}s`;
   byId<HTMLElement>("metricOutput").textContent = summary.outputFile || "请使用下方下载按钮导出结果";
-  resultBody.replaceChildren();
+  clearChildren(resultBody);
   const items = sortedResults(filteredResults());
   byId<HTMLElement>("resultCount").textContent = resultFilter.value === "qualified"
     ? `${items.length} 条达标 / ${summary.results.length} 条有效`
@@ -517,7 +716,7 @@ function renderSummary(summary: ScanSummary) {
     const locationText = [item.country, item.dataCenter, item.city].filter(Boolean).join(" / ") || "未知";
     const location = row.insertCell(); location.textContent = locationText; location.title = locationText;
     const isp = row.insertCell();
-    isp.textContent = item.ispType || "—";
+    isp.textContent = displayISPType(item.ispType) || "—";
     const nativeLabel = item.ipNativeKnown ? (item.ipNative ? "原生" : "广播") : "原生属性未知";
     isp.title = item.ispSource
       ? [item.ispSource, item.ipCountryCode, nativeLabel].filter(Boolean).join(" · ")
@@ -651,7 +850,7 @@ async function loadLibraries() {
   try {
     libraries = await ScanService.GetIPLibraries() as IPLibraryInfo[];
     byId<HTMLElement>("libraryCount").textContent = `内置 ${libraries.length} 个`;
-    librarySelect.replaceChildren();
+    clearChildren(librarySelect);
     const all = document.createElement("option");
     all.value = "all";
     all.textContent = "全部内置 IP 库（合并去重）";
@@ -667,7 +866,7 @@ async function loadLibraries() {
     local.textContent = "本地文件 / 自定义 URL";
     librarySelect.appendChild(local);
 
-    proxyipLibrarySelect.replaceChildren();
+    clearChildren(proxyipLibrarySelect);
     const allProxy = document.createElement("option");
     allProxy.value = "default";
     allProxy.textContent = "默认组合：ProxyIPDB + BestProxy + EdgeTunnel 示例";
@@ -782,7 +981,7 @@ async function startScan() {
   updateResultActions();
   byId<HTMLElement>("resultCount").textContent = "等待检测结果";
   resetRunLogs();
-  resultBody.replaceChildren();
+  clearChildren(resultBody);
   byId<HTMLElement>("metricTotal").textContent = "—";
   byId<HTMLElement>("metricAlive").textContent = "0";
   byId<HTMLElement>("metricQualified").textContent = "0";
@@ -825,7 +1024,7 @@ async function startProxyIPScan() {
   lastProxyIPSummary = null;
   setResultMode("proxyip");
   byId<HTMLElement>("resultCount").textContent = "等待 Worker 检测结果";
-  resetRunLogs(); resultBody.replaceChildren();
+  resetRunLogs(); clearChildren(resultBody);
   byId<HTMLElement>("metricTotal").textContent = "—";
   byId<HTMLElement>("metricAlive").textContent = "0";
   byId<HTMLElement>("metricQualified").textContent = "0";
@@ -853,7 +1052,7 @@ async function startMihomoScan() {
   lastMihomoSummary = null;
   setResultMode("mihomo");
   resultFilter.value = "all";
-  resetRunLogs(); resultBody.replaceChildren();
+  resetRunLogs(); clearChildren(resultBody);
   byId<HTMLElement>("resultCount").textContent = "等待 Mihomo 实测";
   byId<HTMLElement>("metricTotal").textContent = "—";
   byId<HTMLElement>("metricAlive").textContent = "0";
@@ -899,7 +1098,7 @@ function setTaskMode(mode: "cdn" | "proxyip" | "mihomo") {
   else if (mode === "proxyip" && lastProxyIPSummary) renderProxyIPSummary(lastProxyIPSummary);
   else if (mode === "mihomo" && lastMihomoSummary) renderMihomoSummary(lastMihomoSummary);
   else {
-    resultBody.replaceChildren();
+    clearChildren(resultBody);
     const row = resultBody.insertRow(); const cell = row.insertCell(); cell.colSpan = mode === "mihomo" ? 7 : 6; cell.className = "table-empty";
     cell.textContent = mode === "proxyip" ? "配置 Worker 并开始筛选后显示结果" : mode === "mihomo" ? "粘贴订阅并开始 Mihomo 实测" : "完成检测后显示结果";
   }
@@ -926,9 +1125,17 @@ try {
   if (savedTheme === "system" || savedTheme === "light" || savedTheme === "dark") themeMode = savedTheme;
 } catch { /* Fall back to system theme. */ }
 applyTheme(themeMode);
-window.matchMedia?.("(prefers-color-scheme: dark)").addEventListener("change", () => {
-  if (themeMode === "system") applyTheme("system");
-});
+const colorSchemeQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+if (colorSchemeQuery) {
+  const handleColorSchemeChange = () => {
+    if (themeMode === "system") applyTheme("system");
+  };
+  if (typeof colorSchemeQuery.addEventListener === "function") {
+    colorSchemeQuery.addEventListener("change", handleColorSchemeChange);
+  } else if (typeof colorSchemeQuery.addListener === "function") {
+    colorSchemeQuery.addListener(handleColorSchemeChange);
+  }
+}
 byId<HTMLButtonElement>("themeToggle").addEventListener("click", () => {
   const index = themeModes.indexOf(themeMode);
   themeMode = themeModes[(index + 1) % themeModes.length];
@@ -1002,7 +1209,7 @@ stopButton.addEventListener("click", async () => {
 });
 
 async function copyLogHistory() {
-  const text = logHistory.join("\n");
+  const text = getRecentLogLines(maxLogHistory).join("\n");
   if (!text) {
     addLog("当前没有可复制的日志。");
     return;
@@ -1071,7 +1278,7 @@ function renderMihomoSummary(summary: MihomoSummary) {
   byId<HTMLElement>("metricQualified").textContent = summary.results.filter(item => item.chatGPT).length.toLocaleString();
   byId<HTMLElement>("metricTime").textContent = `${summary.elapsedSeconds.toFixed(1)}s`;
   byId<HTMLElement>("metricOutput").textContent = summary.serviceError || (summary.stopped ? "任务已停止" : "Mihomo 实测完成");
-  resultBody.replaceChildren();
+  clearChildren(resultBody);
   const items = filteredMihomoResults();
   byId<HTMLElement>("resultCount").textContent = `${items.length} / ${summary.results.length} 个代理节点`;
   if (!items.length) {
@@ -1183,7 +1390,7 @@ copyWorkerSourceButton.addEventListener("click", async () => {
     } else {
       const textarea = document.createElement("textarea");
       textarea.value = source; textarea.style.position = "fixed"; textarea.style.opacity = "0";
-      document.body.append(textarea); textarea.select();
+      document.body.appendChild(textarea); textarea.select();
       const copied = document.execCommand("copy"); textarea.remove();
       if (!copied) throw new Error("当前 WebView 不支持剪贴板写入，请打开源码链接手动复制");
     }

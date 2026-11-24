@@ -147,7 +147,7 @@ func classifyISP(source string, in ispSignals) *ISPInfo {
 	case in.IsSatellite:
 		info.Type, info.Details = "satellite", "卫星网络"
 	case in.IsAnycast:
-		info.Type, info.Details = "anycast", "Anycast"
+		info.Type, info.Details = "anycast", "任播网络"
 	case in.IsDatacenter:
 		info.Type, info.Details = "hosting", "机房"
 	case companyType == "government" || asnType == "government":
