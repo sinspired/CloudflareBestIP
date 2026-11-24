@@ -3172,3 +3172,29 @@ html[data-theme="dark"] .activity-heading-status .result-count-pill {
     color: #aeb8b0;
   }
 }
+
+/* Mobile: result hint and count on the same row */
+@media (max-width: 760px) {
+  .result-heading-copy {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    min-width: 0;
+    gap: 8px;
+  }
+
+  .result-heading-copy .result-hint {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    line-height: 1.4;
+  }
+
+  .result-heading-copy .result-count-pill {
+    flex: 0 0 auto;
+    margin-left: auto;
+    white-space: nowrap;
+  }
+}
