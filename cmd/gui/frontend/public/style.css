@@ -816,8 +816,37 @@ html[data-theme="dark"] .dock-progress { background:#344539; }
 .action-dock { position:relative; z-index:41; }
 .dock-actions { align-items:center; }
 .dock-log-button { min-width:76px; min-height:42px; border:1px solid var(--line); background:rgba(128,145,125,.10); color:var(--muted); }
-.dock-log-button span { min-width:17px; padding:2px 4px; border-radius:999px; background:#bd7256; color:#fff; font-size:8px; font-weight:750; }
+.dock-log-button span {
+  display:inline-flex;
+  min-width:18px;
+  min-height:18px;
+  align-items:center;
+  justify-content:center;
+  padding:1px 5px;
+  border:1px solid rgba(113,130,118,.12);
+  border-radius:999px;
+  background:#e8ede9;
+  color:#77827a;
+  font-size:8px;
+  font-weight:700;
+  line-height:1;
+  font-variant-numeric:tabular-nums;
+  box-shadow:none;
+  transition:background-color .14s ease, color .14s ease, border-color .14s ease;
+}
 .dock-log-button span[hidden] { display:none; }
+
+/* Unread log badge: neutral by default, semantic color only for warnings/errors. */
+.dock-log-button span[data-level="warning"] { border-color:#e8dcc5; background:#f3ecdf; color:#967747; }
+.dock-log-button span[data-level="error"] { border-color:#ead7d2; background:#f3e7e4; color:#a15f55; }
+html[data-theme="dark"] .dock-log-button span[data-level="normal"] { border-color:#424843; background:#343936; color:#aeb6af; }
+html[data-theme="dark"] .dock-log-button span[data-level="warning"] { border-color:#5a4a36; background:#453b2e; color:#d1b17d; }
+html[data-theme="dark"] .dock-log-button span[data-level="error"] { border-color:#60433e; background:#493633; color:#d39489; }
+@media (prefers-color-scheme:dark) {
+  html[data-theme="system"] .dock-log-button span[data-level="normal"] { border-color:#424843; background:#343936; color:#aeb6af; }
+  html[data-theme="system"] .dock-log-button span[data-level="warning"] { border-color:#5a4a36; background:#453b2e; color:#d1b17d; }
+  html[data-theme="system"] .dock-log-button span[data-level="error"] { border-color:#60433e; background:#493633; color:#d39489; }
+}
 
 /* Full history drawer: independent scroll area; the dock remains the sole entry point. */
 .log-drawer-backdrop[hidden] { display:none !important; }

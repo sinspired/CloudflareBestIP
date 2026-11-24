@@ -170,7 +170,10 @@ function activateResultsView(scrollToResults = false) {
   }
 }
 
+type UnreadLogLevel = "normal" | "warning" | "error";
+
 let unreadLogCount = 0;
+let unreadLogLevel: UnreadLogLevel = "normal";
 let unreadLogUpdateFrame = 0;
 updateUnreadLogUI();
 
@@ -692,10 +695,38 @@ function scheduleLogRender(message: string) {
 
 function updateUnreadLogUI() {
   const hasUnread = unreadLogCount > 0;
+  const levelLabels: Record<UnreadLogLevel, string> = {
+    normal: "普通日志",
+    warning: "包含警告",
+    error: "包含错误",
+  };
   logUnreadBadge.hidden = !hasUnread;
   logUnreadBadge.textContent = unreadLogCount > 99 ? "99+" : String(unreadLogCount);
+  logUnreadBadge.dataset.level = unreadLogLevel;
+  logUnreadBadge.title = hasUnread ? `${unreadLogCount.toLocaleString()} 条新日志 · ${levelLabels[unreadLogLevel]}` : "";
+  logUnreadBadge.setAttribute("aria-label", hasUnread ? `${unreadLogCount.toLocaleString()} 条新日志，${levelLabels[unreadLogLevel]}` : "");
   logUnreadLabel.textContent = hasUnread ? `${unreadLogCount.toLocaleString()} 条新日志` : "没有新日志";
   openLogButton.setAttribute("aria-expanded", String(!logDrawerBackdrop.hidden));
+}
+
+function classifyUnreadLogLevel(message: string): UnreadLogLevel {
+  const stoppedNotice = /^(已停止：|Worker 检测已停止：|Mihomo 实测已停止：)/.test(message);
+  const toastLevel = toastKind(message);
+
+  // Errors that should remain visible even when they are not task-level toasts.
+  if (toastLevel === "error" || /^(保存结果失败：|保存配置失败：|停止请求失败：|复制检测结果失败：|复制日志失败：|复制 Worker 源码失败：|读取内置 IP 库清单失败：)/.test(message)) {
+    return "error";
+  }
+
+  // A normal stop is informational, not a warning. Node-level failures are
+  // expected scan outcomes; only input/resolve/runtime issues raise a warning.
+  if (!stoppedNotice && toastLevel === "warning") return "warning";
+  if (/^(Worker 请求异常：|读取配置失败，已使用默认配置：)/.test(message)
+    || /^\[[^\]]*(?:解析失败|运行环境错误)\]/.test(message)) {
+    return "warning";
+  }
+
+  return "normal";
 }
 
 function scheduleUnreadLogUI() {
@@ -719,6 +750,7 @@ function openLogDrawer() {
   logDrawerBackdrop.classList.add("open");
   renderLogHistory(true);
   unreadLogCount = 0;
+  unreadLogLevel = "normal";
   flushUnreadLogUI();
   window.requestAnimationFrame(() => closeLogDrawerButton.focus());
 }
@@ -739,6 +771,7 @@ function resetRunLogs() {
     logRenderFrame = 0;
   }
   unreadLogCount = 0;
+  unreadLogLevel = "normal";
   if (unreadLogUpdateFrame) {
     window.cancelAnimationFrame(unreadLogUpdateFrame);
     unreadLogUpdateFrame = 0;
@@ -820,6 +853,10 @@ function addLog(message: string) {
   if (logDrawerBackdrop.hidden) {
     // Do not create hidden log DOM nodes. Coalesce unread badge writes to one per frame.
     unreadLogCount++;
+    const level = classifyUnreadLogLevel(message);
+    if (level === "error" || (level === "warning" && unreadLogLevel === "normal")) {
+      unreadLogLevel = level;
+    }
     scheduleUnreadLogUI();
   } else {
     // Batch bursts into one DOM write per animation frame; preserve manual scrolling.
