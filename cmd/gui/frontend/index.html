@@ -11,16 +11,31 @@
 <body>
   <div class="app-shell">
     <header class="topbar">
-      <div class="brand">
-        <img class="brand-icon" src="/appicon.png" alt="Cloudflare Best IP" />
-        <div class="brand-copy"><strong>Cloudflare Best IP</strong><small>网络检测工具</small></div>
+      <a class="brand brand-link" href="https://github.com/sinspired/CloudflareBestIP" target="_blank" rel="noopener noreferrer" aria-label="访问 Cloudflare Best IP GitHub 仓库">
+        <img class="brand-icon" src="/appicon.png" alt="" />
+        <span class="brand-copy"><strong>Cloudflare Best IP</strong><small>网络检测工具</small></span>
+      </a>
+      <div class="topbar-status">
+        <a class="github-link mobile-github-link" href="https://github.com/sinspired/CloudflareBestIP" target="_blank" rel="noopener noreferrer" aria-label="GitHub 仓库" title="GitHub 仓库">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 .9a11.1 11.1 0 0 0-3.51 21.63c.55.1.76-.24.76-.54v-2.08c-3.1.67-3.75-1.32-3.75-1.32-.5-1.28-1.23-1.62-1.23-1.62-1.01-.69.08-.68.08-.68 1.12.08 1.71 1.15 1.71 1.15.99 1.7 2.6 1.21 3.23.92.1-.72.39-1.21.7-1.49-2.47-.28-5.07-1.24-5.07-5.5 0-1.22.44-2.22 1.15-3-.12-.28-.5-1.42.11-2.96 0 0 .94-.3 3.05 1.15a10.6 10.6 0 0 1 5.55 0c2.11-1.45 3.05-1.15 3.05-1.15.61 1.54.23 2.68.11 2.96.72.78 1.15 1.78 1.15 3 0 4.27-2.6 5.21-5.08 5.49.4.35.75 1.02.75 2.06v3.07c0 .3.2.65.77.54A11.1 11.1 0 0 0 12 .9Z"/></svg>
+        </a>
+        <button class="theme-toggle mobile-theme-toggle" id="mobileThemeToggle" type="button" aria-label="切换主题" title="切换主题">
+          <svg class="theme-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <g class="theme-icon-sun"><circle cx="12" cy="12" r="3.6"/><path d="M12 2.5v2M12 19.5v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2.5 12h2m15 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/></g>
+            <g class="theme-icon-moon"><path d="M20.2 15.2A8.5 8.5 0 0 1 8.8 3.8 8.6 8.6 0 1 0 20.2 15.2Z"/></g>
+            <g class="theme-icon-system"><rect x="4" y="5" width="16" height="12" rx="2"/><path d="M9 21h6m-3-4v4"/></g>
+          </svg>
+        </button>
       </div>
-      <div class="topbar-status"><button class="theme-toggle" id="themeToggle" type="button" aria-label="切换主题">主题：系统</button><span class="status-dot" id="connectionDot"></span><span id="connectionText">引擎就绪</span><span class="version-pill">桌面版</span></div>
     </header>
+    <div class="window-drag-region" aria-hidden="true"></div>
 
     <main class="main-content">
       <div class="workspace-shell">
       <section class="task-mode-toolbar" id="taskModeToolbar" aria-label="全局检测模式">
+        <a class="rail-brand" href="https://github.com/sinspired/CloudflareBestIP" target="_blank" rel="noopener noreferrer" aria-label="访问 Cloudflare Best IP GitHub 仓库" title="Cloudflare Best IP · GitHub">
+          <img class="rail-brand-icon" src="/appicon.png" alt="" />
+        </a>
         <div class="task-mode-switch" role="group" aria-label="检测模式">
           <button type="button" class="active" data-mode="cdn" data-label="CDN IP 测速" aria-label="CDN IP 测速" aria-pressed="true">
             <svg class="mode-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 17.5a8.5 8.5 0 1 1 15 0"/><path d="M12 13.5 16.2 9.3"/><circle cx="12" cy="13.5" r="1.4" fill="currentColor" stroke="none"/><path d="M6.5 17.5h11"/></svg>
@@ -33,6 +48,18 @@
           <button type="button" data-mode="mihomo" data-label="Mihomo 实测" aria-label="Mihomo 实测" aria-pressed="false">
             <svg class="mode-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="6" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="12" cy="18" r="2"/><path d="M7 6h10M7 7.5l3.7 8.7M17 7.5l-3.7 8.7"/></svg>
             <span>Mihomo</span>
+          </button>
+        </div>
+        <div class="rail-bottom">
+          <a class="github-link rail-github-link" href="https://github.com/sinspired/CloudflareBestIP" target="_blank" rel="noopener noreferrer" aria-label="GitHub 仓库" title="GitHub 仓库">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 .9a11.1 11.1 0 0 0-3.51 21.63c.55.1.76-.24.76-.54v-2.08c-3.1.67-3.75-1.32-3.75-1.32-.5-1.28-1.23-1.62-1.23-1.62-1.01-.69.08-.68.08-.68 1.12.08 1.71 1.15 1.71 1.15.99 1.7 2.6 1.21 3.23.92.1-.72.39-1.21.7-1.49-2.47-.28-5.07-1.24-5.07-5.5 0-1.22.44-2.22 1.15-3-.12-.28-.5-1.42.11-2.96 0 0 .94-.3 3.05 1.15a10.6 10.6 0 0 1 5.55 0c2.11-1.45 3.05-1.15 3.05-1.15.61 1.54.23 2.68.11 2.96.72.78 1.15 1.78 1.15 3 0 4.27-2.6 5.21-5.08 5.49.4.35.75 1.02.75 2.06v3.07c0 .3.2.65.77.54A11.1 11.1 0 0 0 12 .9Z"/></svg>
+          </a>
+          <button class="theme-toggle rail-theme-toggle" id="themeToggle" type="button" aria-label="切换主题" title="切换主题">
+            <svg class="theme-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <g class="theme-icon-sun"><circle cx="12" cy="12" r="3.6"/><path d="M12 2.5v2M12 19.5v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2.5 12h2m15 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/></g>
+              <g class="theme-icon-moon"><path d="M20.2 15.2A8.5 8.5 0 0 1 8.8 3.8 8.6 8.6 0 1 0 20.2 15.2Z"/></g>
+              <g class="theme-icon-system"><rect x="4" y="5" width="16" height="12" rx="2"/><path d="M9 21h6m-3-4v4"/></g>
+            </svg>
           </button>
         </div>
         <p id="modeDescription" class="mode-description">本机检测 Cloudflare CDN 边缘 IP 的连接质量和下载速度。</p>

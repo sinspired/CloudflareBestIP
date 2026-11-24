@@ -147,8 +147,6 @@ function setRunning(next: boolean) {
   runState.classList.toggle("stopping", stopping);
   runState.classList.toggle("completed", completed && !finalStopped);
   runState.classList.toggle("stopped", finalStopped);
-  byId<HTMLElement>("connectionText").textContent = stopping ? "正在收集已完成结果" : next ? (taskMode === "proxyip" ? "Worker 探针运行中" : taskMode === "mihomo" ? "Mihomo 代理检测中" : "测速引擎运行中") : completed ? (finalStopped ? "已停止，结果已保留" : "上次任务已完成") : "引擎就绪";
-  byId<HTMLElement>("connectionDot").style.background = next ? "#ba8b4a" : "#78947d";
   byId<HTMLElement>("dockState").textContent = stopping ? "正在整理结果" : next ? (taskMode === "proxyip" ? "Worker ProxyIP 检测中" : taskMode === "mihomo" ? "Mihomo 真实代理检测中" : "CDN IP 测速中") : completed ? (finalStopped ? "已停止 · 结果已保留" : "检测完成") : "准备就绪";
   const elapsed = taskMode === "cdn" ? lastSummary?.elapsedSeconds : taskMode === "proxyip" ? lastProxyIPSummary?.elapsedSeconds : lastMihomoSummary?.elapsedSeconds;
   const count = taskMode === "cdn" ? (lastSummary?.results.length || 0) : taskMode === "proxyip" ? (lastProxyIPSummary?.results?.length || 0) : (lastMihomoSummary?.results?.length || 0);
@@ -1611,13 +1609,19 @@ function setTaskMode(mode: "cdn" | "proxyip" | "mihomo") {
 type ThemeMode = "system" | "light" | "dark";
 const themeModes: ThemeMode[] = ["system", "light", "dark"];
 const themeLabels: Record<ThemeMode, string> = { system: "主题：系统", light: "主题：浅色", dark: "主题：深色" };
+function updateThemeControls(mode: ThemeMode) {
+  const mobileThemeButton = byId<HTMLButtonElement>("mobileThemeToggle");
+  const accessibleLabel = `当前${themeLabels[mode]}，点击切换主题`;
+  mobileThemeButton.setAttribute("aria-label", accessibleLabel);
+  mobileThemeButton.title = `${themeLabels[mode]}，点击切换`;
+  const dockThemeButton = byId<HTMLButtonElement>("themeToggle");
+  dockThemeButton.setAttribute("aria-label", accessibleLabel);
+  dockThemeButton.title = `${themeLabels[mode]}，点击切换`;
+}
+
 function applyTheme(mode: ThemeMode) {
   document.documentElement.dataset.theme = mode;
-  const themeButton = byId<HTMLButtonElement>("themeToggle");
-  const compactThemeLabels: Record<ThemeMode, string> = { system: "系统", light: "浅色", dark: "深色" };
-  const compact = window.matchMedia && window.matchMedia("(max-width: 760px)").matches;
-  themeButton.textContent = compact ? compactThemeLabels[mode] : themeLabels[mode];
-  themeButton.setAttribute("aria-label", `当前${themeLabels[mode]}，点击切换主题`);
+  updateThemeControls(mode);
   const prefersDark = window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
   const isDark = mode === "dark" || (mode === "system" && prefersDark);
   effectiveTheme = isDark ? "dark" : "light";
@@ -1644,11 +1648,14 @@ if (colorSchemeQuery) {
     colorSchemeQuery.addListener(handleColorSchemeChange);
   }
 }
-byId<HTMLButtonElement>("themeToggle").addEventListener("click", () => {
+function cycleTheme() {
   const index = themeModes.indexOf(themeMode);
   themeMode = themeModes[(index + 1) % themeModes.length];
   applyTheme(themeMode);
-});
+}
+byId<HTMLButtonElement>("themeToggle").addEventListener("click", cycleTheme);
+byId<HTMLButtonElement>("mobileThemeToggle").addEventListener("click", cycleTheme);
+window.addEventListener("resize", () => updateThemeControls(themeMode));
 
 document.querySelectorAll<HTMLButtonElement>(".task-mode-switch button").forEach(button => {
   button.addEventListener("click", () => { const mode = button.dataset.mode === "proxyip" ? "proxyip" : button.dataset.mode === "mihomo" ? "mihomo" : "cdn"; setTaskMode(mode); scheduleSettingsSave(); });
@@ -1847,7 +1854,7 @@ try {
       : `完成：${summary.alive}/${summary.total} 个 IP 存活，优选 ${summary.qualified} 个。`);
     byId<HTMLElement>("dockState").textContent = summary.stopped ? "已停止 · 结果已保留" : "测速完成";
     byId<HTMLElement>("dockDetail").textContent = `${summary.results.length} 条检测结果 · ${summary.elapsedSeconds.toFixed(1)} 秒`;
-    byId<HTMLElement>("metricOutput").textContent = summary.outputFile || "尚未生成结果文件";
+      byId<HTMLElement>("metricOutput").textContent = summary.outputFile || "尚未生成结果文件";
     if (!summary.stopped) updateProgress({ phase: "complete", done: 1, total: 1, alive: summary.alive, qualified: summary.qualified });
     activateResultsView(true);
   });
@@ -1865,7 +1872,7 @@ try {
           : `Worker 检测完成：${summary.success}/${summary.total} 个候选可用。`);
     byId<HTMLElement>("dockState").textContent = summary.serviceError ? "Worker 请求异常 · 结果已保留" : summary.stopped ? "已停止 · 结果已保留" : "Worker 检测完成";
     byId<HTMLElement>("dockDetail").textContent = `${checkedCount}/${summary.total} 个候选${summary.runtimeErrors ? ` · 探测异常 ${summary.runtimeErrors}` : ""}${summary.resolveErrors ? ` · 解析失败 ${summary.resolveErrors}` : ""} · ${summary.elapsedSeconds.toFixed(1)} 秒`;
-    byId<HTMLElement>("metricOutput").textContent = summary.serviceError || ((summary.runtimeErrors || summary.resolveErrors) ? `探测异常 ${summary.runtimeErrors || 0} · 解析失败 ${summary.resolveErrors || 0}` : "Worker 检测完成");
+      byId<HTMLElement>("metricOutput").textContent = summary.serviceError || ((summary.runtimeErrors || summary.resolveErrors) ? `探测异常 ${summary.runtimeErrors || 0} · 解析失败 ${summary.resolveErrors || 0}` : "Worker 检测完成");
     byId<HTMLElement>("proxyipStatus").textContent = summary.serviceError || (summary.stopped ? "Worker 检测已停止，已保留已完成结果。" : (summary.runtimeErrors || summary.resolveErrors) ? `检测完成：${summary.success} 个可用，探测异常 ${summary.runtimeErrors || 0} 个，解析失败 ${summary.resolveErrors || 0} 个；异常项未计为 IP 不可用。` : `Worker 检测完成：${summary.success}/${summary.total} 个候选可用。`);
     const percent = summary.total > 0 ? Math.round(checkedCount / summary.total * 100) : (summary.stopped ? 0 : 100);
     byId<HTMLElement>("dockProgress").style.width = `${percent}%`;
@@ -1881,7 +1888,7 @@ try {
       : `Mihomo 实测完成：${summary.success}/${summary.total} 个节点可用。`);
     byId<HTMLElement>("dockState").textContent = summary.stopped ? "已停止 · 结果已保留" : "Mihomo 实测完成";
     byId<HTMLElement>("dockDetail").textContent = `${summary.results.length} 个节点 · ${summary.elapsedSeconds.toFixed(1)} 秒`;
-    byId<HTMLElement>("metricOutput").textContent = summary.serviceError || "Mihomo 实测完成";
+      byId<HTMLElement>("metricOutput").textContent = summary.serviceError || "Mihomo 实测完成";
     byId<HTMLElement>("dockProgress").style.width = "100%"; byId<HTMLElement>("dockPercent").textContent = "100%";
     activateResultsView(true);
   });

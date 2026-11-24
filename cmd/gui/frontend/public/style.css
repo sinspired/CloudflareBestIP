@@ -1112,3 +1112,1158 @@ html[data-theme="dark"] .log-toast-dismiss { color:#a0b0a2; }
 }
 
 .result-inline-error { display:block; max-width:240px; margin-top:3px; color:var(--muted,#839184); font-size:8px; font-weight:400; line-height:1.35; white-space:normal; overflow-wrap:anywhere; }
+
+/* Desktop navigation rail: logo at the top, task modes in the middle,
+   and task status/theme controls at the bottom. Keep the rail at 48px. */
+.window-drag-region { display:none; }
+@media (min-width:1001px) {
+  .app-shell {
+    position:relative;
+    grid-template-rows:minmax(0,1fr) 76px;
+  }
+  .topbar { display:none; }
+  .window-drag-region {
+    position:absolute;
+    top:0;
+    right:0;
+    left:82px;
+    z-index:5;
+    display:block;
+    height:24px;
+    --wails-draggable:drag;
+    -webkit-app-region:drag;
+    app-region:drag;
+    background:transparent;
+  }
+  .main-content {
+    height:100%;
+    min-height:0;
+    padding:26px 24px 12px;
+    overflow:hidden;
+  }
+  .workspace-shell {
+    height:100%;
+    min-height:0;
+    grid-template-columns:48px minmax(0,1fr);
+  }
+  .task-mode-toolbar {
+    width:48px;
+    min-width:48px;
+    height:100%;
+    min-height:0;
+    align-self:stretch;
+    align-items:center;
+    justify-content:space-between;
+    gap:0;
+    margin:0;
+    padding:10px 0 9px;
+  }
+  .rail-brand {
+    width:36px;
+    height:36px;
+    flex:0 0 36px;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+  }
+  .rail-brand-icon {
+    display:block;
+    width:31px;
+    height:31px;
+    border-radius:8px;
+    box-shadow:0 2px 9px rgba(23,130,210,.16);
+  }
+  .task-mode-switch {
+    width:100%;
+    margin-top:auto;
+    margin-bottom:auto;
+  }
+  .rail-bottom {
+    width:100%;
+    flex:0 0 auto;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    gap:12px;
+  }
+  .rail-task-status {
+    width:100%;
+    min-height:29px;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+    gap:5px;
+    color:var(--muted);
+    cursor:default;
+  }
+  .rail-status-indicator {
+    width:8px;
+    height:8px;
+    flex:0 0 8px;
+    border-radius:50%;
+    background:#a2a99d;
+    box-shadow:0 0 0 3px rgba(162,169,157,.12);
+  }
+  .rail-status-indicator.completed {
+    background:#78947d;
+    box-shadow:0 0 0 3px rgba(120,148,125,.13);
+  }
+  .rail-status-indicator.running {
+    background:#31baf1;
+    box-shadow:0 0 0 3px rgba(49,186,241,.13);
+    animation:pulse 1.7s ease-in-out infinite;
+  }
+  .rail-status-indicator.stopping,
+  .rail-status-indicator.stopped {
+    background:var(--amber);
+    box-shadow:0 0 0 3px rgba(186,139,74,.14);
+  }
+  .rail-status-label {
+    max-width:46px;
+    overflow:hidden;
+    color:var(--muted);
+    font-size:8px;
+    line-height:1.1;
+    text-align:center;
+    white-space:nowrap;
+  }
+  .rail-theme-toggle {
+    width:34px;
+    min-width:34px;
+    min-height:34px;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    padding:0;
+    border:0;
+    border-radius:8px;
+    background:transparent;
+    color:var(--muted);
+    font-size:0;
+  }
+  .rail-theme-toggle::before {
+    content:"◐";
+    font-size:19px;
+    line-height:1;
+  }
+  html[data-theme="light"] .rail-theme-toggle::before { content:"☼"; }
+  html[data-theme="dark"] .rail-theme-toggle::before { content:"☾"; }
+  .rail-theme-toggle:hover { background:rgba(128,145,125,.12); color:var(--ink); }
+  .rail-theme-toggle:focus-visible { outline:2px solid var(--blue); outline-offset:1px; }
+}
+
+/* Keep the compact top bar for narrow desktop windows and mobile devices. */
+@media (max-width:1000px) {
+  .window-drag-region,
+  .rail-brand,
+  .rail-bottom { display:none; }
+}
+@media (min-width:1001px) and (max-height:690px) {
+  .app-shell { grid-template-rows:minmax(0,1fr) 66px; }
+}
+.no-flex-gap .rail-bottom > * + * { margin-top:12px; }
+.no-flex-gap .rail-task-status > * + * { margin-top:5px; }
+@media (prefers-reduced-motion:reduce) {
+  .rail-status-indicator.running { animation:none; }
+}
+
+/* Desktop polish: visually separate the rail, group modes closer to the logo,
+   and reclaim the redundant top inset below the native window title bar. */
+@media (min-width:1001px) {
+  .window-drag-region { display:none; }
+  .main-content { padding-top:8px; }
+  .task-mode-toolbar {
+    justify-content:flex-start;
+    gap:0;
+    padding:10px 0 9px;
+    border:1px solid rgba(89,111,91,.10);
+    border-radius:11px;
+    background:#e9ede6;
+    box-shadow:inset -1px 0 0 rgba(255,255,255,.55), 0 2px 8px rgba(44,58,42,.035);
+  }
+  .rail-brand { margin-bottom:22px; }
+  .rail-brand-icon { width:30px; height:30px; box-shadow:0 2px 7px rgba(48,83,59,.13); }
+  .task-mode-switch { margin-top:0; margin-bottom:0; gap:3px; }
+  .task-mode-switch button { min-height:51px; color:#78877a; }
+  .task-mode-switch button:hover:not(:disabled) { color:#3f624b; background:rgba(83,111,89,.055); }
+  .task-mode-switch button.active { color:#426c50; }
+  .task-mode-switch button.active::before { top:10px; bottom:10px; width:3px; border-radius:0 3px 3px 0; }
+  .rail-bottom { margin-top:auto; gap:10px; }
+  .rail-task-status { min-height:34px; }
+  .rail-status-label { color:#6f7f70; }
+  .rail-theme-toggle { color:#6f806f; }
+}
+html[data-theme="dark"] .task-mode-toolbar { background:#1a261e; border-color:#304236; box-shadow:inset -1px 0 0 rgba(255,255,255,.025),0 2px 9px rgba(0,0,0,.12); }
+html[data-theme="dark"] .task-mode-switch button { color:#9aaa9c; }
+html[data-theme="dark"] .task-mode-switch button:hover:not(:disabled) { color:#d2e5d4; background:rgba(128,169,133,.08); }
+html[data-theme="dark"] .task-mode-switch button.active { color:#a6d2ad; }
+html[data-theme="dark"] .rail-status-label,
+html[data-theme="dark"] .rail-theme-toggle { color:#a0b2a2; }
+@media (prefers-color-scheme:dark) {
+  html[data-theme="system"] .task-mode-toolbar { background:#1a261e; border-color:#304236; box-shadow:inset -1px 0 0 rgba(255,255,255,.025),0 2px 9px rgba(0,0,0,.12); }
+  html[data-theme="system"] .task-mode-switch button { color:#9aaa9c; }
+  html[data-theme="system"] .task-mode-switch button:hover:not(:disabled) { color:#d2e5d4; background:rgba(128,169,133,.08); }
+  html[data-theme="system"] .task-mode-switch button.active { color:#a6d2ad; }
+  html[data-theme="system"] .rail-status-label,
+  html[data-theme="system"] .rail-theme-toggle { color:#a0b2a2; }
+}
+
+/* Monet glass refinement: compact rail edges, softer geometry and a restrained
+   mineral palette (mist blue, celadon, lilac and warm apricot). */
+@media (min-width:1001px) {
+  .main-content { padding-left:16px; padding-right:16px; }
+  .workspace-shell { column-gap:9px; }
+  .task-mode-toolbar {
+    border-radius:12px;
+    border:1px solid rgba(139,151,177,.20);
+    background:
+      radial-gradient(ellipse at 18% 8%, rgba(193,218,218,.62), transparent 46%),
+      radial-gradient(ellipse at 92% 88%, rgba(218,205,231,.52), transparent 48%),
+      linear-gradient(155deg, rgba(248,249,250,.92), rgba(232,237,241,.88));
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.78), 0 3px 12px rgba(78,91,119,.055);
+    -webkit-backdrop-filter:blur(18px) saturate(1.18);
+    backdrop-filter:blur(18px) saturate(1.18);
+  }
+  .rail-brand { margin-bottom:18px; }
+  .rail-brand-icon { border-radius:9px; }
+  .task-mode-switch { gap:2px; }
+  .task-mode-switch button { min-height:50px; }
+  .task-mode-switch button[data-mode="cdn"].active { color:#668eaa; }
+  .task-mode-switch button[data-mode="proxyip"].active { color:#6d9a8c; }
+  .task-mode-switch button[data-mode="mihomo"].active { color:#b18a79; }
+  .task-mode-switch button[data-mode="cdn"]:hover:not(:disabled) { color:#668eaa; background:rgba(142,185,208,.10); }
+  .task-mode-switch button[data-mode="proxyip"]:hover:not(:disabled) { color:#6d9a8c; background:rgba(144,190,169,.11); }
+  .task-mode-switch button[data-mode="mihomo"]:hover:not(:disabled) { color:#b18a79; background:rgba(213,174,151,.11); }
+  .task-mode-switch button.active::before { border-radius:0 4px 4px 0; }
+  .rail-bottom { gap:8px; }
+  .rail-task-status { border-radius:8px; }
+}
+
+:root {
+  --bg:#f1f1f5;
+  --panel:#fffefa;
+  --panel2:#f7f7f8;
+  --line:#e5e5eb;
+  --muted:#858b9a;
+  --ink:#343947;
+  --blue:#789bb8;
+  --cyan:#83b8aa;
+  --amber:#c49a7d;
+}
+html:not([data-theme="dark"]) .app-shell {
+  background:
+    radial-gradient(ellipse at 8% 0%, rgba(196,218,222,.34), transparent 38%),
+    radial-gradient(ellipse at 92% 4%, rgba(222,211,234,.30), transparent 40%),
+    linear-gradient(135deg,#f4f4f6 0%,#eff2f1 52%,#f5f0f0 100%);
+}
+html:not([data-theme="dark"]) .panel {
+  border-color:rgba(207,211,220,.76);
+  background:linear-gradient(145deg,rgba(255,255,253,.94),rgba(250,250,249,.90));
+  box-shadow:0 9px 28px rgba(87,96,119,.055), inset 0 1px 0 rgba(255,255,255,.9);
+}
+html:not([data-theme="dark"]) .metric-card {
+  border-color:rgba(207,211,220,.72);
+  background:linear-gradient(135deg,rgba(255,255,253,.92),rgba(244,247,247,.92));
+}
+html:not([data-theme="dark"]) .stage-card {
+  border-color:rgba(196,211,213,.62);
+  background:linear-gradient(110deg,rgba(230,241,239,.78),rgba(241,237,246,.72));
+}
+html:not([data-theme="dark"]) .button-primary {
+  border-color:#789b91;
+  background:linear-gradient(130deg,#91b5a9,#779b91);
+  box-shadow:0 5px 16px rgba(105,147,136,.18);
+}
+html:not([data-theme="dark"]) .mobile-tabs button.active {
+  background:linear-gradient(120deg,#e2eeeb,#ece8f2);
+  color:#587b72;
+}
+html[data-theme="dark"] {
+  --bg:#151922;
+  --panel:#202632;
+  --panel2:#28313e;
+  --line:#394352;
+  --muted:#a0aaba;
+  --ink:#e6eaf0;
+  --blue:#91b4d0;
+  --cyan:#91c5b6;
+  --amber:#d1a58b;
+}
+html[data-theme="dark"] .app-shell {
+  background:
+    radial-gradient(ellipse at 8% 0%,rgba(90,135,150,.16),transparent 40%),
+    radial-gradient(ellipse at 92% 4%,rgba(135,112,157,.15),transparent 42%),
+    linear-gradient(140deg,#1a202b,#141922 72%);
+}
+html[data-theme="dark"] .task-mode-toolbar {
+  border-radius:12px;
+  border-color:rgba(133,151,177,.22);
+  background:
+    radial-gradient(ellipse at 12% 8%,rgba(103,153,158,.20),transparent 48%),
+    radial-gradient(ellipse at 90% 90%,rgba(139,113,158,.20),transparent 48%),
+    linear-gradient(155deg,rgba(40,51,65,.94),rgba(31,39,52,.94));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.055),0 4px 14px rgba(0,0,0,.14);
+}
+html[data-theme="dark"] .panel {
+  border-color:#394454;
+  background:linear-gradient(145deg,rgba(35,44,58,.96),rgba(29,37,50,.97));
+}
+html[data-theme="dark"] .metric-card {
+  border-color:#3a4656;
+  background:linear-gradient(135deg,rgba(43,57,72,.94),rgba(35,43,58,.94));
+}
+html[data-theme="dark"] .stage-card {
+  border-color:rgba(112,151,155,.24);
+  background:linear-gradient(110deg,rgba(54,82,86,.28),rgba(76,63,91,.24));
+}
+html[data-theme="dark"] .task-mode-switch button[data-mode="cdn"].active { color:#a2c7df; }
+html[data-theme="dark"] .task-mode-switch button[data-mode="proxyip"].active { color:#a0d0bd; }
+html[data-theme="dark"] .task-mode-switch button[data-mode="mihomo"].active { color:#dfb69d; }
+html[data-theme="dark"] .task-mode-switch button[data-mode="cdn"]:hover:not(:disabled) { background:rgba(125,174,204,.10); }
+html[data-theme="dark"] .task-mode-switch button[data-mode="proxyip"]:hover:not(:disabled) { background:rgba(128,184,157,.10); }
+html[data-theme="dark"] .task-mode-switch button[data-mode="mihomo"]:hover:not(:disabled) { background:rgba(199,151,125,.10); }
+@media (prefers-color-scheme:dark) {
+  html[data-theme="system"] {
+    --bg:#151922; --panel:#202632; --panel2:#28313e; --line:#394352;
+    --muted:#a0aaba; --ink:#e6eaf0; --blue:#91b4d0; --cyan:#91c5b6; --amber:#d1a58b;
+  }
+  html[data-theme="system"] .app-shell {
+    background:radial-gradient(ellipse at 8% 0%,rgba(90,135,150,.16),transparent 40%),radial-gradient(ellipse at 92% 4%,rgba(135,112,157,.15),transparent 42%),linear-gradient(140deg,#1a202b,#141922 72%);
+  }
+  html[data-theme="system"] .task-mode-toolbar {
+    border-radius:12px; border-color:rgba(133,151,177,.22);
+    background:radial-gradient(ellipse at 12% 8%,rgba(103,153,158,.20),transparent 48%),radial-gradient(ellipse at 90% 90%,rgba(139,113,158,.20),transparent 48%),linear-gradient(155deg,rgba(40,51,65,.94),rgba(31,39,52,.94));
+  }
+  html[data-theme="system"] .panel { border-color:#394454; background:linear-gradient(145deg,rgba(35,44,58,.96),rgba(29,37,50,.97)); }
+  html[data-theme="system"] .metric-card { border-color:#3a4656; background:linear-gradient(135deg,rgba(43,57,72,.94),rgba(35,43,58,.94)); }
+  html[data-theme="system"] .stage-card { border-color:rgba(112,151,155,.24); background:linear-gradient(110deg,rgba(54,82,86,.28),rgba(76,63,91,.24)); }
+  html[data-theme="system"] .task-mode-switch button[data-mode="cdn"].active { color:#a2c7df; }
+  html[data-theme="system"] .task-mode-switch button[data-mode="proxyip"].active { color:#a0d0bd; }
+  html[data-theme="system"] .task-mode-switch button[data-mode="mihomo"].active { color:#dfb69d; }
+}
+
+/* Quiet Monet palette: solid mineral colors first, translucent glass only as a surface. */
+:root {
+  color-scheme: light;
+  --bg: #f2f4f1;
+  --panel: rgba(251, 252, 249, .88);
+  --panel2: #f4f6f2;
+  --line: #dfe6df;
+  --muted: #818d83;
+  --ink: #35443b;
+  --blue: #789bb2;
+  --cyan: #82a99a;
+  --amber: #b99a7d;
+}
+html:not([data-theme="dark"]) body,
+html:not([data-theme="dark"]) .app-shell {
+  background: #f2f4f1;
+  background-image: none;
+  color: #35443b;
+}
+html:not([data-theme="dark"]) .topbar {
+  background: rgba(248, 250, 247, .88);
+  border-color: #e1e8e1;
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+html:not([data-theme="dark"]) .brand-copy strong { color: #3c4b42; }
+html:not([data-theme="dark"]) .brand-copy small { color: #89978d; }
+html:not([data-theme="dark"]) .panel {
+  background: rgba(252, 253, 250, .84);
+  background-image: none;
+  border-color: rgba(207, 218, 208, .82);
+  box-shadow: 0 5px 18px rgba(66, 83, 69, .035), inset 0 1px 0 rgba(255,255,255,.82);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+html:not([data-theme="dark"]) .metric-card {
+  background: rgba(249, 251, 248, .88);
+  background-image: none;
+  border-color: #dfe7df;
+  box-shadow: 0 3px 12px rgba(66, 83, 69, .03);
+}
+html:not([data-theme="dark"]) .stage-card {
+  background: #edf3ef;
+  background-image: none;
+  border-color: #dce7df;
+}
+html:not([data-theme="dark"]) .stage-top { color: #566c5d; }
+html:not([data-theme="dark"]) .stage-top strong { color: #668f80; }
+html:not([data-theme="dark"]) .progress-track { background: #dfe9e2; }
+html:not([data-theme="dark"]) .progress-value,
+html:not([data-theme="dark"]) .dock-progress span {
+  background: #83a99a;
+  box-shadow: none;
+}
+html:not([data-theme="dark"]) .button-primary {
+  background: #789d8d;
+  background-image: none;
+  border-color: #789d8d;
+  color: #fff;
+  box-shadow: 0 3px 9px rgba(91, 129, 111, .12);
+}
+html:not([data-theme="dark"]) .button-primary:hover:not(:disabled) { background: #6f9484; }
+html:not([data-theme="dark"]) .task-mode-toolbar {
+  border: 1px solid #dce5de;
+  border-radius: 12px;
+  background: rgba(232, 239, 233, .82);
+  background-image: none;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.72), 0 3px 12px rgba(66,83,69,.035);
+  -webkit-backdrop-filter: blur(14px) saturate(1.08);
+  backdrop-filter: blur(14px) saturate(1.08);
+}
+html:not([data-theme="dark"]) .task-mode-switch button { color: #829187; }
+html:not([data-theme="dark"]) .task-mode-switch button[data-mode="cdn"].active { color: #6d94ad; }
+html:not([data-theme="dark"]) .task-mode-switch button[data-mode="proxyip"].active { color: #6f9b88; }
+html:not([data-theme="dark"]) .task-mode-switch button[data-mode="mihomo"].active { color: #ad927b; }
+html:not([data-theme="dark"]) .task-mode-switch button[data-mode="cdn"]:hover:not(:disabled) { background: rgba(130,166,190,.10); }
+html:not([data-theme="dark"]) .task-mode-switch button[data-mode="proxyip"]:hover:not(:disabled) { background: rgba(132,174,151,.11); }
+html:not([data-theme="dark"]) .task-mode-switch button[data-mode="mihomo"]:hover:not(:disabled) { background: rgba(190,158,130,.10); }
+html:not([data-theme="dark"]) .rail-status-label,
+html:not([data-theme="dark"]) .rail-theme-toggle { color: #75877b; }
+html:not([data-theme="dark"]) .mobile-tabs {
+  background: #e9efea;
+  border-color: #dce5de;
+}
+html:not([data-theme="dark"]) .mobile-tabs button { color: #7b8b80; }
+html:not([data-theme="dark"]) .mobile-tabs button.active {
+  background: #d9e7df;
+  color: #4f705e;
+  box-shadow: none;
+}
+html:not([data-theme="dark"]) .action-dock {
+  background: rgba(248, 250, 247, .92);
+  border-color: #dce5de;
+  box-shadow: 0 7px 24px rgba(56, 75, 61, .12);
+  -webkit-backdrop-filter: blur(16px) saturate(1.08);
+  backdrop-filter: blur(16px) saturate(1.08);
+}
+html:not([data-theme="dark"]) .dock-status-copy strong { color: #405348; }
+html:not([data-theme="dark"]) .dock-status-copy small { color: #87958a; }
+html:not([data-theme="dark"]) .dock-progress { background: #e0e9e2; }
+
+/* Repository entry points: clickable brand marks plus compact GitHub icons on desktop and mobile. */
+.brand-link {
+  color: inherit;
+  text-decoration: none;
+  -webkit-app-region: no-drag;
+}
+.brand-link:focus-visible,
+.github-link:focus-visible,
+.rail-brand:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 3px;
+  border-radius: 8px;
+}
+.brand-link:hover .brand-icon,
+.rail-brand:hover .rail-brand-icon { transform: translateY(-1px); }
+.brand-icon,
+.rail-brand-icon { transition: transform .16s ease, box-shadow .16s ease; }
+.rail-brand { text-decoration: none; }
+.github-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  color: #829187;
+  text-decoration: none;
+  transition: color .15s ease, background-color .15s ease, border-color .15s ease;
+  -webkit-app-region: no-drag;
+}
+.github-link svg { display: block; width: 17px; height: 17px; }
+.github-link:hover {
+  color: #526e5d;
+  background: rgba(127, 159, 137, .11);
+  border-color: rgba(127, 159, 137, .16);
+}
+.mobile-github-link { display: none; }
+.rail-github-link { width: 30px; height: 30px; flex-basis: 30px; }
+@media (min-width: 1001px) {
+  .rail-bottom { gap: 7px; }
+  .rail-github-link { order: 0; }
+  .rail-task-status { order: 1; }
+  .rail-theme-toggle { order: 2; }
+}
+@media (max-width: 1000px) {
+  .mobile-github-link { display: inline-flex; }
+  .topbar-status { gap: 9px; }
+  .brand-link { min-width: 0; }
+}
+@media (max-width: 390px) {
+  .topbar { padding-right: 10px; padding-left: 10px; }
+  .brand { gap: 8px; }
+  .brand-copy strong { font-size: 11px; }
+  .mobile-github-link { width: 29px; height: 29px; flex-basis: 29px; }
+}
+
+/* Dark mode uses the same restrained palette, with opaque enough surfaces for contrast. */
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #1c2422;
+  --panel: rgba(36, 46, 43, .94);
+  --panel2: #2b3732;
+  --line: #3b4a43;
+  --muted: #a1afa5;
+  --ink: #e2eae4;
+  --blue: #9abbd0;
+  --cyan: #9bc4b2;
+  --amber: #c9aa8c;
+}
+html[data-theme="dark"] body,
+html[data-theme="dark"] .app-shell { background: #1c2422; background-image: none; color: #e2eae4; }
+html[data-theme="dark"] .topbar { background: rgba(31, 41, 37, .92); border-color: #394941; }
+html[data-theme="dark"] .brand-copy strong { color: #e1eae3; }
+html[data-theme="dark"] .brand-copy small { color: #9aaa9e; }
+html[data-theme="dark"] .panel { background: rgba(37, 48, 44, .92); background-image: none; border-color: #3b4b43; box-shadow: 0 6px 20px rgba(0,0,0,.10); }
+html[data-theme="dark"] .metric-card { background: #27332e; background-image: none; border-color: #3b4a42; box-shadow: none; }
+html[data-theme="dark"] .stage-card { background: #2a3a33; background-image: none; border-color: #40554a; }
+html[data-theme="dark"] .stage-top { color: #c5d5ca; }
+html[data-theme="dark"] .stage-top strong { color: #a2c9b4; }
+html[data-theme="dark"] .progress-track,
+html[data-theme="dark"] .dock-progress { background: #3a4b42; }
+html[data-theme="dark"] .progress-value,
+html[data-theme="dark"] .dock-progress span { background: #8db9a3; background-image: none; box-shadow: none; }
+html[data-theme="dark"] .button-primary { background: #6f9b85; background-image: none; border-color: #6f9b85; box-shadow: none; }
+html[data-theme="dark"] .task-mode-toolbar { background: rgba(42, 57, 49, .90); background-image: none; border-color: #405448; box-shadow: inset 0 1px 0 rgba(255,255,255,.035), 0 3px 12px rgba(0,0,0,.10); }
+html[data-theme="dark"] .task-mode-switch button { color: #a0b0a5; }
+html[data-theme="dark"] .task-mode-switch button[data-mode="cdn"].active { color: #a5c9dc; }
+html[data-theme="dark"] .task-mode-switch button[data-mode="proxyip"].active { color: #a4cfb8; }
+html[data-theme="dark"] .task-mode-switch button[data-mode="mihomo"].active { color: #d5b79d; }
+html[data-theme="dark"] .task-mode-switch button[data-mode="cdn"]:hover:not(:disabled) { background: rgba(130,174,202,.10); }
+html[data-theme="dark"] .task-mode-switch button[data-mode="proxyip"]:hover:not(:disabled) { background: rgba(132,183,155,.10); }
+html[data-theme="dark"] .task-mode-switch button[data-mode="mihomo"]:hover:not(:disabled) { background: rgba(190,157,128,.10); }
+html[data-theme="dark"] .rail-status-label,
+html[data-theme="dark"] .rail-theme-toggle,
+html[data-theme="dark"] .github-link { color: #a2b2a7; }
+html[data-theme="dark"] .github-link:hover { color: #d1e3d6; background: rgba(145,183,157,.12); }
+html[data-theme="dark"] .mobile-tabs { background: #26332d; border-color: #3d4d44; }
+html[data-theme="dark"] .mobile-tabs button { color: #a2b1a6; }
+html[data-theme="dark"] .mobile-tabs button.active { background: #3a5044; color: #d1e2d6; box-shadow: none; }
+html[data-theme="dark"] .action-dock { background: rgba(34, 45, 40, .94); border-color: #405047; box-shadow: 0 8px 26px rgba(0,0,0,.24); }
+html[data-theme="dark"] .dock-status-copy strong { color: #e0e9e2; }
+html[data-theme="dark"] .dock-status-copy small { color: #a0afa4; }
+@media (prefers-color-scheme: dark) {
+  html[data-theme="system"] {
+    color-scheme: dark;
+    --bg: #1c2422; --panel: rgba(36,46,43,.94); --panel2: #2b3732;
+    --line: #3b4a43; --muted: #a1afa5; --ink: #e2eae4;
+    --blue: #9abbd0; --cyan: #9bc4b2; --amber: #c9aa8c;
+  }
+  html[data-theme="system"] body,
+  html[data-theme="system"] .app-shell { background: #1c2422; background-image: none; color: #e2eae4; }
+  html[data-theme="system"] .topbar { background: rgba(31,41,37,.92); border-color: #394941; }
+  html[data-theme="system"] .brand-copy strong { color: #e1eae3; }
+  html[data-theme="system"] .brand-copy small { color: #9aaa9e; }
+  html[data-theme="system"] .panel { background: rgba(37,48,44,.92); background-image: none; border-color: #3b4b43; }
+  html[data-theme="system"] .metric-card { background: #27332e; background-image: none; border-color: #3b4a42; box-shadow: none; }
+  html[data-theme="system"] .stage-card { background: #2a3a33; background-image: none; border-color: #40554a; }
+  html[data-theme="system"] .stage-top { color: #c5d5ca; }
+  html[data-theme="system"] .stage-top strong { color: #a2c9b4; }
+  html[data-theme="system"] .progress-track,
+  html[data-theme="system"] .dock-progress { background: #3a4b42; }
+  html[data-theme="system"] .progress-value,
+  html[data-theme="system"] .dock-progress span { background: #8db9a3; background-image: none; box-shadow: none; }
+  html[data-theme="system"] .button-primary { background: #6f9b85; background-image: none; border-color: #6f9b85; box-shadow: none; }
+  html[data-theme="system"] .task-mode-toolbar { background: rgba(42,57,49,.90); background-image: none; border-color: #405448; }
+  html[data-theme="system"] .task-mode-switch button { color: #a0b0a5; }
+  html[data-theme="system"] .task-mode-switch button[data-mode="cdn"].active { color: #a5c9dc; }
+  html[data-theme="system"] .task-mode-switch button[data-mode="proxyip"].active { color: #a4cfb8; }
+  html[data-theme="system"] .task-mode-switch button[data-mode="mihomo"].active { color: #d5b79d; }
+  html[data-theme="system"] .rail-status-label,
+  html[data-theme="system"] .rail-theme-toggle,
+  html[data-theme="system"] .github-link { color: #a2b2a7; }
+  html[data-theme="system"] .mobile-tabs { background: #26332d; border-color: #3d4d44; }
+  html[data-theme="system"] .mobile-tabs button { color: #a2b1a6; }
+  html[data-theme="system"] .mobile-tabs button.active { background: #3a5044; color: #d1e2d6; box-shadow: none; }
+  html[data-theme="system"] .action-dock { background: rgba(34,45,40,.94); border-color: #405047; }
+  html[data-theme="system"] .dock-status-copy strong { color: #e0e9e2; }
+  html[data-theme="system"] .dock-status-copy small { color: #a0afa4; }
+}
+
+/* Keep informational callouts equally quiet; no decorative gradient fills. */
+html:not([data-theme="dark"]) .proxyip-intro {
+  background: #edf3ee;
+  background-image: none;
+  border-color: #dce7df;
+}
+html[data-theme="dark"] .proxyip-intro {
+  background: #2a3a33;
+  background-image: none;
+  border-color: #40554a;
+}
+@media (prefers-color-scheme: dark) {
+  html[data-theme="system"] .proxyip-intro {
+    background: #2a3a33;
+    background-image: none;
+    border-color: #40554a;
+  }
+}
+
+/* Final dark-theme consistency: one rail surface, one quiet result surface. */
+@media (min-width: 1001px) {
+  .main-content { padding-left: 16px; padding-right: 16px; }
+  .window-drag-region { left: 66px; }
+}
+
+html[data-theme="dark"] .task-mode-toolbar,
+html[data-theme="dark"] .task-mode-switch,
+html[data-theme="dark"] .task-mode-switch button,
+html[data-theme="dark"] .rail-theme-toggle {
+  background: #29352f;
+  background-image: none;
+}
+html[data-theme="dark"] .task-mode-toolbar {
+  border-color: #3b4a41;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.035), 0 3px 12px rgba(0,0,0,.12);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+html[data-theme="dark"] .task-mode-switch {
+  border: 0;
+  box-shadow: none;
+}
+html[data-theme="dark"] .task-mode-switch button {
+  color: #a4b1a8;
+  box-shadow: none;
+}
+html[data-theme="dark"] .task-mode-switch button:hover:not(:disabled) {
+  background: rgba(185, 207, 190, .055);
+}
+html[data-theme="dark"] .task-mode-switch button.active,
+html[data-theme="dark"] .task-mode-toolbar[data-mode] .task-mode-switch button.active {
+  background: transparent;
+  box-shadow: none;
+}
+html[data-theme="dark"] .task-mode-switch button[data-mode="cdn"].active { color: #a9c8d8; }
+html[data-theme="dark"] .task-mode-switch button[data-mode="proxyip"].active { color: #a8cbb8; }
+html[data-theme="dark"] .task-mode-switch button[data-mode="mihomo"].active { color: #d1b69e; }
+html[data-theme="dark"] .rail-theme-toggle {
+  border: 0;
+  color: #aab8ad;
+}
+html[data-theme="dark"] .rail-theme-toggle:hover {
+  background: rgba(185, 207, 190, .07);
+}
+html[data-theme="dark"] .activity-heading h3,
+html[data-theme="dark"] .result-heading h3,
+html[data-theme="dark"] .result-heading-copy h3,
+html[data-theme="dark"] .panel-heading h2 {
+  color: #dce6de;
+}
+html[data-theme="dark"] .activity-heading button,
+html[data-theme="dark"] .result-heading > span,
+html[data-theme="dark"] .result-heading-copy .result-hint {
+  color: #9aa99e;
+}
+html[data-theme="dark"] .log-box,
+html[data-theme="dark"] .table-wrap {
+  border-color: #3b4a41;
+  background: #222d27;
+  color: #c0cec3;
+}
+html[data-theme="dark"] .log-line::before { color: #91b29b; }
+html[data-theme="dark"] .log-empty,
+html[data-theme="dark"] .table-empty { color: #91a196; }
+html[data-theme="dark"] thead,
+html[data-theme="dark"] th {
+  background: #34443a;
+  color: #c0d0c3;
+}
+html[data-theme="dark"] td {
+  border-top-color: #39483f;
+  color: #b9c8bd;
+}
+html[data-theme="dark"] td:first-child { color: #e0e9e2; }
+html[data-theme="dark"] .activity-heading .log-actions button {
+  border-color: #435349;
+  background: #303e35;
+  color: #b4c4b8;
+}
+html[data-theme="dark"] .activity-heading .log-actions button:hover {
+  background: #394a3f;
+  color: #e0e9e2;
+}
+html[data-theme="dark"] .activity-heading .log-actions button.copied {
+  border-color: #587461;
+  background: #344a3b;
+  color: #c5dfcb;
+}
+html[data-theme="dark"] .theme-toggle,
+html[data-theme="dark"] .mobile-tabs {
+  border-color: #3b4a41;
+  background: #29352f;
+  color: #b4c2b7;
+}
+html[data-theme="dark"] .mobile-tabs button { color: #a6b4a9; }
+html[data-theme="dark"] .mobile-tabs button.active {
+  background: #3a4b40;
+  color: #dce8df;
+  box-shadow: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  html[data-theme="system"] .task-mode-toolbar,
+  html[data-theme="system"] .task-mode-switch,
+  html[data-theme="system"] .task-mode-switch button,
+  html[data-theme="system"] .rail-theme-toggle {
+    background: #29352f;
+    background-image: none;
+  }
+  html[data-theme="system"] .task-mode-toolbar {
+    border-color: #3b4a41;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.035), 0 3px 12px rgba(0,0,0,.12);
+  }
+  html[data-theme="system"] .task-mode-switch { border: 0; box-shadow: none; }
+  html[data-theme="system"] .task-mode-switch button { color: #a4b1a8; box-shadow: none; }
+  html[data-theme="system"] .task-mode-switch button:hover:not(:disabled) { background: rgba(185,207,190,.055); }
+  html[data-theme="system"] .task-mode-switch button.active,
+  html[data-theme="system"] .task-mode-toolbar[data-mode] .task-mode-switch button.active { background: transparent; box-shadow: none; }
+  html[data-theme="system"] .task-mode-switch button[data-mode="cdn"].active { color: #a9c8d8; }
+  html[data-theme="system"] .task-mode-switch button[data-mode="proxyip"].active { color: #a8cbb8; }
+  html[data-theme="system"] .task-mode-switch button[data-mode="mihomo"].active { color: #d1b69e; }
+  html[data-theme="system"] .rail-theme-toggle { border: 0; color: #aab8ad; }
+  html[data-theme="system"] .rail-theme-toggle:hover { background: rgba(185,207,190,.07); }
+  html[data-theme="system"] .activity-heading h3,
+  html[data-theme="system"] .result-heading h3,
+  html[data-theme="system"] .result-heading-copy h3,
+  html[data-theme="system"] .panel-heading h2 { color: #dce6de; }
+  html[data-theme="system"] .activity-heading button,
+  html[data-theme="system"] .result-heading > span,
+  html[data-theme="system"] .result-heading-copy .result-hint { color: #9aa99e; }
+  html[data-theme="system"] .log-box,
+  html[data-theme="system"] .table-wrap { border-color: #3b4a41; background: #222d27; color: #c0cec3; }
+  html[data-theme="system"] .log-line::before { color: #91b29b; }
+  html[data-theme="system"] .log-empty,
+  html[data-theme="system"] .table-empty { color: #91a196; }
+  html[data-theme="system"] thead,
+  html[data-theme="system"] th { background: #34443a; color: #c0d0c3; }
+  html[data-theme="system"] td { border-top-color: #39483f; color: #b9c8bd; }
+  html[data-theme="system"] td:first-child { color: #e0e9e2; }
+  html[data-theme="system"] .activity-heading .log-actions button { border-color: #435349; background: #303e35; color: #b4c4b8; }
+  html[data-theme="system"] .activity-heading .log-actions button:hover { background: #394a3f; color: #e0e9e2; }
+  html[data-theme="system"] .activity-heading .log-actions button.copied { border-color: #587461; background: #344a3b; color: #c5dfcb; }
+  html[data-theme="system"] .theme-toggle,
+  html[data-theme="system"] .mobile-tabs { border-color: #3b4a41; background: #29352f; color: #b4c2b7; }
+  html[data-theme="system"] .mobile-tabs button { color: #a6b4a9; }
+  html[data-theme="system"] .mobile-tabs button.active { background: #3a4b40; color: #dce8df; box-shadow: none; }
+}
+
+
+/* Final spacing + graphite dark palette: keep the accent colors for states only. */
+@media (min-width:1001px) {
+  .main-content { padding-left:9px; }
+  .workspace-shell { column-gap:9px; }
+}
+
+html[data-theme="dark"] {
+  --bg:#191b1a;
+  --panel:#232624;
+  --panel2:#292d2a;
+  --line:#393e3a;
+  --muted:#a1a8a2;
+  --ink:#e2e5e2;
+  --blue:#a5c2d2;
+  --cyan:#a6c5b2;
+  --amber:#c7ad91;
+}
+html[data-theme="dark"] body,
+html[data-theme="dark"] .app-shell {
+  background:#191b1a !important;
+  background-image:none !important;
+  color:#e2e5e2;
+}
+html[data-theme="dark"] .topbar { background:rgba(31,34,32,.96); border-color:#393e3a; }
+html[data-theme="dark"] .panel { background:#232624; background-image:none; border-color:#393e3a; }
+html[data-theme="dark"] .metric-card { background:#252927; background-image:none; border-color:#383e39; }
+html[data-theme="dark"] .stage-card { background:#292e2a; background-image:none; border-color:#3c433d; }
+html[data-theme="dark"] .stage-top { color:#c5ccc6; }
+html[data-theme="dark"] .stage-top strong { color:#a8c7b0; }
+html[data-theme="dark"] .task-mode-toolbar,
+html[data-theme="dark"] .task-mode-switch,
+html[data-theme="dark"] .task-mode-switch button,
+html[data-theme="dark"] .rail-theme-toggle {
+  background:#232624;
+  background-image:none;
+}
+html[data-theme="dark"] .task-mode-toolbar {
+  border-color:#393e3a;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.035),0 3px 12px rgba(0,0,0,.16);
+}
+html[data-theme="dark"] .task-mode-switch button { color:#a7ada8; }
+html[data-theme="dark"] .task-mode-switch button:hover:not(:disabled) { background:rgba(190,202,192,.055); }
+html[data-theme="dark"] .task-mode-switch button.active,
+html[data-theme="dark"] .task-mode-toolbar[data-mode] .task-mode-switch button.active { background:transparent; box-shadow:none; }
+html[data-theme="dark"] .task-mode-switch button[data-mode="cdn"].active { color:#a5c5d8; }
+html[data-theme="dark"] .task-mode-switch button[data-mode="proxyip"].active { color:#a8c9b4; }
+html[data-theme="dark"] .task-mode-switch button[data-mode="mihomo"].active { color:#d0b69d; }
+html[data-theme="dark"] .rail-status-label,
+html[data-theme="dark"] .rail-theme-toggle,
+html[data-theme="dark"] .github-link { color:#a8afa9; }
+html[data-theme="dark"] .rail-theme-toggle:hover,
+html[data-theme="dark"] .github-link:hover { background:rgba(190,202,192,.07); }
+html[data-theme="dark"] .rail-theme-toggle::before { background:#2a2e2b; border-color:#414742; box-shadow:inset 0 1px 0 rgba(255,255,255,.04); }
+html[data-theme="dark"] .progress-track,
+html[data-theme="dark"] .dock-progress { background:#363c37; }
+html[data-theme="dark"] .progress-value,
+html[data-theme="dark"] .dock-progress span { background:#91b49c; background-image:none; box-shadow:none; }
+html[data-theme="dark"] .button-primary { background:#668d75; border-color:#668d75; background-image:none; box-shadow:none; }
+html[data-theme="dark"] .log-box,
+html[data-theme="dark"] .table-wrap { border-color:#383e39; background:#202321; color:#c3c9c4; }
+html[data-theme="dark"] thead,
+html[data-theme="dark"] th { background:#2c312e; color:#c6cec7; }
+html[data-theme="dark"] td { border-top-color:#343a35; color:#bac2bb; }
+html[data-theme="dark"] td:first-child { color:#e0e4e0; }
+html[data-theme="dark"] .activity-heading h3,
+html[data-theme="dark"] .result-heading h3,
+html[data-theme="dark"] .result-heading-copy h3,
+html[data-theme="dark"] .panel-heading h2 { color:#dce1dc; }
+html[data-theme="dark"] .activity-heading button,
+html[data-theme="dark"] .result-heading>span,
+html[data-theme="dark"] .result-heading-copy .result-hint { color:#a0a8a1; }
+html[data-theme="dark"] .activity-heading .log-actions button { border-color:#414742; background:#2b302c; color:#bdc5be; }
+html[data-theme="dark"] .activity-heading .log-actions button:hover { background:#343a35; color:#e0e5e0; }
+html[data-theme="dark"] .activity-heading .log-actions button.copied { border-color:#526b58; background:#303c33; color:#c2d8c7; }
+html[data-theme="dark"] .proxyip-intro { background:#292e2a; border-color:#3c433d; }
+html[data-theme="dark"] .mobile-tabs,
+html[data-theme="dark"] .theme-toggle { background:#232624; border-color:#393e3a; color:#bdc5be; }
+html[data-theme="dark"] .mobile-tabs button { color:#a7afa8; }
+html[data-theme="dark"] .mobile-tabs button.active { background:#343a35; color:#dce3dd; box-shadow:none; }
+html[data-theme="dark"] .action-dock { background:rgba(31,34,32,.97); border-color:#3b403c; }
+html[data-theme="dark"] .dock-status-copy strong { color:#e0e5e0; }
+html[data-theme="dark"] .dock-status-copy small { color:#a0a8a1; }
+
+@media (prefers-color-scheme:dark) {
+  html[data-theme="system"] {
+    --bg:#191b1a; --panel:#232624; --panel2:#292d2a; --line:#393e3a;
+    --muted:#a1a8a2; --ink:#e2e5e2; --blue:#a5c2d2; --cyan:#a6c5b2; --amber:#c7ad91;
+  }
+  html[data-theme="system"] body,
+  html[data-theme="system"] .app-shell { background:#191b1a !important; background-image:none !important; color:#e2e5e2; }
+  html[data-theme="system"] .topbar { background:rgba(31,34,32,.96); border-color:#393e3a; }
+  html[data-theme="system"] .panel { background:#232624; background-image:none; border-color:#393e3a; }
+  html[data-theme="system"] .metric-card { background:#252927; background-image:none; border-color:#383e39; }
+  html[data-theme="system"] .stage-card { background:#292e2a; background-image:none; border-color:#3c433d; }
+  html[data-theme="system"] .stage-top { color:#c5ccc6; }
+  html[data-theme="system"] .stage-top strong { color:#a8c7b0; }
+  html[data-theme="system"] .task-mode-toolbar,
+  html[data-theme="system"] .task-mode-switch,
+  html[data-theme="system"] .task-mode-switch button,
+  html[data-theme="system"] .rail-theme-toggle { background:#232624; background-image:none; }
+  html[data-theme="system"] .task-mode-toolbar { border-color:#393e3a; box-shadow:inset 0 1px 0 rgba(255,255,255,.035),0 3px 12px rgba(0,0,0,.16); }
+  html[data-theme="system"] .task-mode-switch button { color:#a7ada8; }
+  html[data-theme="system"] .task-mode-switch button:hover:not(:disabled) { background:rgba(190,202,192,.055); }
+  html[data-theme="system"] .task-mode-switch button.active,
+  html[data-theme="system"] .task-mode-toolbar[data-mode] .task-mode-switch button.active { background:transparent; box-shadow:none; }
+  html[data-theme="system"] .task-mode-switch button[data-mode="cdn"].active { color:#a5c5d8; }
+  html[data-theme="system"] .task-mode-switch button[data-mode="proxyip"].active { color:#a8c9b4; }
+  html[data-theme="system"] .task-mode-switch button[data-mode="mihomo"].active { color:#d0b69d; }
+  html[data-theme="system"] .rail-status-label,
+  html[data-theme="system"] .rail-theme-toggle,
+  html[data-theme="system"] .github-link { color:#a8afa9; }
+  html[data-theme="system"] .rail-theme-toggle:hover,
+  html[data-theme="system"] .github-link:hover { background:rgba(190,202,192,.07); }
+  html[data-theme="system"] .rail-theme-toggle::before { background:#2a2e2b; border-color:#414742; box-shadow:inset 0 1px 0 rgba(255,255,255,.04); }
+  html[data-theme="system"] .progress-track,
+  html[data-theme="system"] .dock-progress { background:#363c37; }
+  html[data-theme="system"] .progress-value,
+  html[data-theme="system"] .dock-progress span { background:#91b49c; background-image:none; box-shadow:none; }
+  html[data-theme="system"] .button-primary { background:#668d75; border-color:#668d75; background-image:none; box-shadow:none; }
+  html[data-theme="system"] .log-box,
+  html[data-theme="system"] .table-wrap { border-color:#383e39; background:#202321; color:#c3c9c4; }
+  html[data-theme="system"] thead,
+  html[data-theme="system"] th { background:#2c312e; color:#c6cec7; }
+  html[data-theme="system"] td { border-top-color:#343a35; color:#bac2bb; }
+  html[data-theme="system"] td:first-child { color:#e0e4e0; }
+  html[data-theme="system"] .activity-heading h3,
+  html[data-theme="system"] .result-heading h3,
+  html[data-theme="system"] .result-heading-copy h3,
+  html[data-theme="system"] .panel-heading h2 { color:#dce1dc; }
+  html[data-theme="system"] .activity-heading button,
+  html[data-theme="system"] .result-heading>span,
+  html[data-theme="system"] .result-heading-copy .result-hint { color:#a0a8a1; }
+  html[data-theme="system"] .activity-heading .log-actions button { border-color:#414742; background:#2b302c; color:#bdc5be; }
+  html[data-theme="system"] .activity-heading .log-actions button:hover { background:#343a35; color:#e0e5e0; }
+  html[data-theme="system"] .activity-heading .log-actions button.copied { border-color:#526b58; background:#303c33; color:#c2d8c7; }
+  html[data-theme="system"] .proxyip-intro { background:#292e2a; border-color:#3c433d; }
+  html[data-theme="system"] .mobile-tabs,
+  html[data-theme="system"] .theme-toggle { background:#232624; border-color:#393e3a; color:#bdc5be; }
+  html[data-theme="system"] .mobile-tabs button { color:#a7afa8; }
+  html[data-theme="system"] .mobile-tabs button.active { background:#343a35; color:#dce3dd; box-shadow:none; }
+  html[data-theme="system"] .action-dock { background:rgba(31,34,32,.97); border-color:#3b403c; }
+  html[data-theme="system"] .dock-status-copy strong { color:#e0e5e0; }
+  html[data-theme="system"] .dock-status-copy small { color:#a0a8a1; }
+}
+
+/* Final UI consistency: graphite form surfaces, quieter logs and shared theme icons. */
+@media (min-width:1001px) {
+  .main-content { padding-right:9px; }
+  .rail-bottom { gap:9px; }
+}
+
+.theme-icon {
+  display:block;
+  width:18px;
+  height:18px;
+  flex:0 0 18px;
+}
+.theme-icon-sun,
+.theme-icon-moon,
+.theme-icon-system { display:none; }
+html[data-theme="light"] .theme-icon-sun { display:block; }
+html[data-theme="dark"] .theme-icon-moon { display:block; }
+html[data-theme="system"] .theme-icon-system { display:block; }
+.mobile-theme-toggle {
+  display:inline-flex;
+  width:36px;
+  min-width:36px;
+  height:36px;
+  min-height:36px;
+  align-items:center;
+  justify-content:center;
+  padding:0;
+  font-size:0;
+}
+
+html[data-theme="dark"] .field-group input,
+html[data-theme="dark"] .field-group textarea,
+html[data-theme="dark"] .field-group select,
+html[data-theme="dark"] .source-row select,
+html[data-theme="dark"] .custom-select-trigger,
+html[data-theme="dark"] .custom-select-listbox,
+html[data-theme="dark"] .result-tools select {
+  border-color:#3b403d;
+  background:#292c2a;
+  background-image:none;
+  color:#d8dcd8;
+  box-shadow:none;
+}
+html[data-theme="dark"] .field-group input::placeholder,
+html[data-theme="dark"] .field-group textarea::placeholder { color:#777f79; }
+html[data-theme="dark"] .field-group input:focus,
+html[data-theme="dark"] .field-group textarea:focus,
+html[data-theme="dark"] .field-group select:focus,
+html[data-theme="dark"] .source-row select:focus,
+html[data-theme="dark"] .custom-select-trigger.is-open {
+  border-color:#718c78;
+  box-shadow:0 0 0 2px rgba(126,157,133,.12);
+}
+html[data-theme="dark"] .custom-select-option { color:#d0d5d0; }
+html[data-theme="dark"] .custom-select-option[aria-selected="true"] { background:#343b36; color:#b9d0bf; }
+html[data-theme="dark"] .custom-select-option:active { background:#3a423c; }
+html[data-theme="dark"] .log-box,
+html[data-theme="dark"] .table-wrap { border-color:#393e3b; background:#202321; color:#c5cac5; }
+html[data-theme="dark"] .log-drawer { border-color:#3a3f3b; background:#242725; color:#d8dcd8; }
+html[data-theme="dark"] .log-drawer-header { border-bottom-color:#3a3f3b; }
+html[data-theme="dark"] .log-drawer-header strong { color:#e0e4e0; }
+html[data-theme="dark"] .log-drawer-header small,
+html[data-theme="dark"] .log-empty { color:#929a93; }
+html[data-theme="dark"] .log-drawer-close,
+html[data-theme="dark"] .log-drawer .log-actions button {
+  border-color:#414742;
+  background:#2d312e;
+  color:#c3c9c3;
+}
+html[data-theme="dark"] .log-drawer-close:hover,
+html[data-theme="dark"] .log-drawer .log-actions button:hover { background:#363c37; color:#e2e6e2; }
+html[data-theme="dark"] .log-line::before { color:#9eaaa0; }
+
+@media (prefers-color-scheme:dark) {
+  html[data-theme="system"] .field-group input,
+  html[data-theme="system"] .field-group textarea,
+  html[data-theme="system"] .field-group select,
+  html[data-theme="system"] .source-row select,
+  html[data-theme="system"] .custom-select-trigger,
+  html[data-theme="system"] .custom-select-listbox,
+  html[data-theme="system"] .result-tools select {
+    border-color:#3b403d;
+    background:#292c2a;
+    background-image:none;
+    color:#d8dcd8;
+    box-shadow:none;
+  }
+  html[data-theme="system"] .field-group input::placeholder,
+  html[data-theme="system"] .field-group textarea::placeholder { color:#777f79; }
+  html[data-theme="system"] .field-group input:focus,
+  html[data-theme="system"] .field-group textarea:focus,
+  html[data-theme="system"] .field-group select:focus,
+  html[data-theme="system"] .source-row select:focus,
+  html[data-theme="system"] .custom-select-trigger.is-open {
+    border-color:#718c78;
+    box-shadow:0 0 0 2px rgba(126,157,133,.12);
+  }
+  html[data-theme="system"] .custom-select-option { color:#d0d5d0; }
+  html[data-theme="system"] .custom-select-option[aria-selected="true"] { background:#343b36; color:#b9d0bf; }
+  html[data-theme="system"] .custom-select-option:active { background:#3a423c; }
+  html[data-theme="system"] .log-box,
+  html[data-theme="system"] .table-wrap { border-color:#393e3b; background:#202321; color:#c5cac5; }
+  html[data-theme="system"] .log-drawer { border-color:#3a3f3b; background:#242725; color:#d8dcd8; }
+  html[data-theme="system"] .log-drawer-header { border-bottom-color:#3a3f3b; }
+  html[data-theme="system"] .log-drawer-header strong { color:#e0e4e0; }
+  html[data-theme="system"] .log-drawer-header small,
+  html[data-theme="system"] .log-empty { color:#929a93; }
+  html[data-theme="system"] .log-drawer-close,
+  html[data-theme="system"] .log-drawer .log-actions button { border-color:#414742; background:#2d312e; color:#c3c9c3; }
+  html[data-theme="system"] .log-drawer-close:hover,
+  html[data-theme="system"] .log-drawer .log-actions button:hover { background:#363c37; color:#e2e6e2; }
+  html[data-theme="system"] .log-line::before { color:#9eaaa0; }
+}
+
+@media (max-width:760px) { .mobile-theme-toggle { width:36px; min-width:36px; height:36px; min-height:36px; border-radius:9px; } }
+.rail-theme-toggle::before { content:none !important; }
+
+/* ProxyIP / Mihomo configuration surfaces and restrained result-filter states. */
+html[data-theme="dark"] #proxyipConfig .field-group input,
+html[data-theme="dark"] #proxyipConfig .field-group textarea,
+html[data-theme="dark"] #proxyipConfig .field-group select,
+html[data-theme="dark"] #proxyipConfig .source-row select,
+html[data-theme="dark"] #proxyipConfig .custom-select-trigger,
+html[data-theme="dark"] #proxyipConfig .custom-select-listbox,
+html[data-theme="dark"] #mihomoSettings input:not([type="checkbox"]),
+html[data-theme="dark"] #mihomoSettings textarea,
+html[data-theme="dark"] #mihomoSettings select {
+  color: #d9ddda;
+  background: #292c2a;
+  background-image: none;
+  border-color: #3b403d;
+  box-shadow: none;
+}
+html[data-theme="dark"] #proxyipConfig .field-group input::placeholder,
+html[data-theme="dark"] #proxyipConfig .field-group textarea::placeholder,
+html[data-theme="dark"] #mihomoSettings textarea::placeholder { color: #777f79; }
+html[data-theme="dark"] #proxyipConfig .field-group input:focus,
+html[data-theme="dark"] #proxyipConfig .field-group textarea:focus,
+html[data-theme="dark"] #proxyipConfig .field-group select:focus,
+html[data-theme="dark"] #mihomoSettings input:focus,
+html[data-theme="dark"] #mihomoSettings textarea:focus,
+html[data-theme="dark"] #mihomoSettings select:focus {
+  border-color: #718078;
+  box-shadow: 0 0 0 2px rgba(145, 158, 148, .10);
+  outline: none;
+}
+html[data-theme="dark"] #proxyipConfig .field-group label,
+html[data-theme="dark"] #mihomoSettings .field-group label,
+html[data-theme="dark"] #proxyipConfig .field-hint,
+html[data-theme="dark"] #mihomoSettings .field-hint,
+html[data-theme="dark"] #mihomoSettings .mihomo-options label { color: #aeb5af; }
+html[data-theme="dark"] #proxyipConfig .proxyip-intro {
+  background: #292d2a;
+  border-color: #3b403d;
+}
+html[data-theme="dark"] #proxyipConfig .proxyip-intro strong { color: #d4dad5; }
+html[data-theme="dark"] #proxyipConfig .proxyip-intro p { color: #9ba49c; }
+html[data-theme="dark"] #proxyipConfig .worker-advanced,
+html[data-theme="dark"] #proxyipConfig .mihomo-settings {
+  border-color: #393e3a;
+  background-color: transparent;
+}
+html[data-theme="dark"] #proxyipConfig .worker-advanced > summary { color: #b2bab3; }
+html[data-theme="dark"] #proxyipConfig .proxyip-output {
+  color: #c6ccc7;
+  background: #202321;
+  border-color: #393e3a;
+}
+html[data-theme="dark"] #proxyipConfig input[type="checkbox"],
+html[data-theme="dark"] #mihomoSettings input[type="checkbox"] { accent-color: #9bb5a2; }
+
+html[data-theme="dark"] .result-tools .custom-select-trigger,
+html[data-theme="dark"] .result-tools select,
+html[data-theme="dark"] .result-tools button {
+  color: #c7cec8;
+  background: #292d2a;
+  border-color: #3b403d;
+  box-shadow: none;
+}
+html[data-theme="dark"] .custom-select-option {
+  color: #cbd1cc;
+  background: transparent;
+  transition: background-color .12s ease, color .12s ease;
+}
+html[data-theme="dark"] .custom-select-option:hover,
+html[data-theme="dark"] .custom-select-option:focus-visible {
+  color: #e0e5e1;
+  background: #343936;
+  outline: none;
+}
+html[data-theme="dark"] .custom-select-option[aria-selected="true"] {
+  color: #c2d4c7;
+  background: #303833;
+}
+html[data-theme="dark"] .custom-select-option:active { background: #3a413c; }
+html[data-theme="dark"] .result-tools .custom-select-trigger:hover,
+html[data-theme="dark"] .result-tools button:hover:not(:disabled) {
+  color: #e0e5e1;
+  background: #303531;
+  border-color: #4a514b;
+}
+
+@media (prefers-color-scheme: dark) {
+  html[data-theme="system"] #proxyipConfig .field-group input,
+  html[data-theme="system"] #proxyipConfig .field-group textarea,
+  html[data-theme="system"] #proxyipConfig .field-group select,
+  html[data-theme="system"] #proxyipConfig .source-row select,
+  html[data-theme="system"] #proxyipConfig .custom-select-trigger,
+  html[data-theme="system"] #proxyipConfig .custom-select-listbox,
+  html[data-theme="system"] #mihomoSettings input:not([type="checkbox"]),
+  html[data-theme="system"] #mihomoSettings textarea,
+  html[data-theme="system"] #mihomoSettings select {
+    color: #d9ddda;
+    background: #292c2a;
+    background-image: none;
+    border-color: #3b403d;
+    box-shadow: none;
+  }
+  html[data-theme="system"] #proxyipConfig .field-group input::placeholder,
+  html[data-theme="system"] #proxyipConfig .field-group textarea::placeholder,
+  html[data-theme="system"] #mihomoSettings textarea::placeholder { color: #777f79; }
+  html[data-theme="system"] #proxyipConfig .field-group input:focus,
+  html[data-theme="system"] #proxyipConfig .field-group textarea:focus,
+  html[data-theme="system"] #proxyipConfig .field-group select:focus,
+  html[data-theme="system"] #mihomoSettings input:focus,
+  html[data-theme="system"] #mihomoSettings textarea:focus,
+  html[data-theme="system"] #mihomoSettings select:focus {
+    border-color: #718078;
+    box-shadow: 0 0 0 2px rgba(145, 158, 148, .10);
+    outline: none;
+  }
+  html[data-theme="system"] #proxyipConfig .field-group label,
+  html[data-theme="system"] #mihomoSettings .field-group label,
+  html[data-theme="system"] #proxyipConfig .field-hint,
+  html[data-theme="system"] #mihomoSettings .field-hint,
+  html[data-theme="system"] #mihomoSettings .mihomo-options label { color: #aeb5af; }
+  html[data-theme="system"] #proxyipConfig .proxyip-intro { background: #292d2a; border-color: #3b403d; }
+  html[data-theme="system"] #proxyipConfig .proxyip-intro strong { color: #d4dad5; }
+  html[data-theme="system"] #proxyipConfig .proxyip-intro p { color: #9ba49c; }
+  html[data-theme="system"] #proxyipConfig .worker-advanced,
+  html[data-theme="system"] #proxyipConfig .mihomo-settings { border-color: #393e3a; background-color: transparent; }
+  html[data-theme="system"] #proxyipConfig .worker-advanced > summary { color: #b2bab3; }
+  html[data-theme="system"] #proxyipConfig .proxyip-output { color: #c6ccc7; background: #202321; border-color: #393e3a; }
+  html[data-theme="system"] #proxyipConfig input[type="checkbox"],
+  html[data-theme="system"] #mihomoSettings input[type="checkbox"] { accent-color: #9bb5a2; }
+  html[data-theme="system"] .result-tools .custom-select-trigger,
+  html[data-theme="system"] .result-tools select,
+  html[data-theme="system"] .result-tools button { color: #c7cec8; background: #292d2a; border-color: #3b403d; box-shadow: none; }
+  html[data-theme="system"] .custom-select-option { color: #cbd1cc; background: transparent; transition: background-color .12s ease, color .12s ease; }
+  html[data-theme="system"] .custom-select-option:hover,
+  html[data-theme="system"] .custom-select-option:focus-visible { color: #e0e5e1; background: #343936; outline: none; }
+  html[data-theme="system"] .custom-select-option[aria-selected="true"] { color: #c2d4c7; background: #303833; }
+  html[data-theme="system"] .custom-select-option:active { background: #3a413c; }
+  html[data-theme="system"] .result-tools .custom-select-trigger:hover,
+  html[data-theme="system"] .result-tools button:hover:not(:disabled) { color: #e0e5e1; background: #303531; border-color: #4a514b; }
+}
+
+/* Light theme keeps the same restrained hover treatment without changing its palette. */
+html:not([data-theme="dark"]) .custom-select-option:hover,
+html:not([data-theme="dark"]) .custom-select-option:focus-visible {
+  color: #43594a;
+  background: #edf1eb;
+  outline: none;
+}
+html:not([data-theme="dark"]) .custom-select-option[aria-selected="true"] { background: #e6ede6; color: #587563; }
+html:not([data-theme="dark"]) .result-tools .custom-select-trigger:hover,
+html:not([data-theme="dark"]) .result-tools button:hover:not(:disabled) { background: #e9eee8; color: #506a58; }
