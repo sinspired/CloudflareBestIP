@@ -3123,3 +3123,52 @@ html[data-theme="dark"] .result-tools .custom-select-resultFilter .custom-select
     color: #c7cec8;
   }
 }
+
+
+/* Keep the result count quiet and grouped with the task state on the heading right. */
+.activity-panel-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.activity-heading-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+  min-width: 0;
+  flex: 0 0 auto;
+}
+.activity-heading-status .result-count-pill {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 8px;
+  font-weight: 500;
+  line-height: 1.3;
+  opacity: .72;
+}
+.activity-heading-status .run-state {
+  flex: 0 0 auto;
+}
+@media (max-width: 760px) {
+  .activity-panel-heading { gap: 6px; }
+  .activity-heading-status { gap: 6px; }
+  .activity-heading-status .result-count-pill { font-size: 8px; margin-right: 4px;}
+}
+html[data-theme="dark"] .activity-heading-status .result-count-pill {
+  background: transparent;
+  border-color: transparent;
+  color: #aeb8b0;
+}
+@media (prefers-color-scheme: dark) {
+  html[data-theme="system"] .activity-heading-status .result-count-pill {
+    background: transparent;
+    border-color: transparent;
+    color: #aeb8b0;
+  }
+}
