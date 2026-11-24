@@ -834,13 +834,13 @@ html[data-theme="dark"] .dock-progress { background:#344539; }
 .log-drawer .log-actions { display:flex; gap:13px; }
 .log-drawer .log-actions button { padding:4px 5px; font-size:9px; }
 
-/* Three latest notices only; full history remains in the drawer (no toast scrolling). */
+/* One task-level notice only; full history remains in the drawer. */
 .toast-stack { position:fixed; right:20px; bottom:96px; z-index:39; display:flex; flex-direction:column; align-items:stretch; gap:7px; width:370px; max-width:calc(100vw - 32px); width:min(370px,calc(100vw - 32px)); max-height:none; overflow:visible; pointer-events:none; }
 .log-toast { display:flex; align-items:stretch; gap:5px; overflow:hidden; border:1px solid var(--line); border-left:3px solid #7f9b88; border-radius:10px; background:rgba(250,250,246,.97); box-shadow:0 8px 24px rgba(20,30,23,.17); pointer-events:auto; animation:toast-in .18s ease-out; }
 .log-toast-error { border-left-color:#c46e5c; }
 .log-toast-warning { border-left-color:#c29358; }
 .log-toast-success { border-left-color:#6e9a79; }
-.log-toast-message { flex:1; min-width:0; padding:10px 9px; border:0; background:transparent; color:#4d5b50; font-size:10px; line-height:1.45; text-align:left; overflow-wrap:anywhere; cursor:pointer; }
+.log-toast-message { flex:1; min-width:0; padding:10px 9px; border:0; background:transparent; color:#4d5b50; font-size:10px; line-height:1.45; text-align:left; word-break:break-word; overflow-wrap:anywhere; cursor:pointer; }
 .log-toast-dismiss { flex:0 0 28px; border:0; background:transparent; color:#818b80; font-size:18px; cursor:pointer; }
 @keyframes toast-in { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:translateY(0); } }
 
@@ -990,4 +990,123 @@ html[data-theme="dark"] .log-toast-dismiss { color:#a0b0a2; }
   }
 @media (max-width:760px) {
   .no-flex-gap .task-mode-toolbar > * + * { margin-top:4px; }
+}
+
+/* Cross-WebView custom select: never invoke Android's native spinner popup. */
+.custom-select { position:relative; display:block; width:100%; min-width:0; }
+.custom-select-native { display:none !important; }
+.custom-select-trigger {
+  display:flex; align-items:center; justify-content:space-between; gap:9px;
+  width:100%; min-width:0; min-height:34px; padding:6px 10px;
+  appearance:none; -webkit-appearance:none;
+  border:1px solid var(--line); border-radius:7px;
+  background:var(--panel2); color:var(--ink); font:inherit; font-size:10px;
+  line-height:1.35; text-align:left; cursor:pointer;
+  -webkit-tap-highlight-color:transparent;
+}
+.custom-select-trigger:disabled { opacity:.55; cursor:default; }
+.custom-select-trigger.is-open { border-color:var(--blue); }
+.custom-select-value { display:block; flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.custom-select-arrow { display:block; flex:0 0 7px; width:7px; height:7px; margin-right:2px; border-right:1.5px solid currentColor; border-bottom:1.5px solid currentColor; transform:rotate(45deg) translateY(-2px); opacity:.72; }
+.custom-select-trigger.is-open .custom-select-arrow { transform:rotate(225deg) translate(-1px,-1px); }
+.custom-select-listbox {
+  position:fixed; z-index:10050; display:block; max-height:320px; padding:4px;
+  overflow-x:hidden; overflow-y:auto; border:1px solid var(--line); border-radius:10px;
+  background:var(--panel); color:var(--ink); box-shadow:0 14px 36px rgba(0,0,0,.22);
+  -webkit-overflow-scrolling:touch; touch-action:pan-y;
+  overscroll-behavior:contain; overscroll-behavior-y:contain;
+}
+.custom-select-listbox[hidden] { display:none !important; }
+.custom-select-option {
+  display:block; width:100%; min-height:36px; padding:8px 10px; border:0; border-radius:6px;
+  background:transparent; color:var(--ink); font:inherit; font-size:10px; line-height:1.4;
+  text-align:left; word-break:break-word; overflow-wrap:anywhere; cursor:pointer;
+  -webkit-tap-highlight-color:transparent;
+}
+.custom-select-option[aria-selected="true"] { background:rgba(83,111,89,.13); color:var(--blue); font-weight:700; }
+.custom-select-option:active { background:rgba(83,111,89,.18); }
+.custom-select-option.is-disabled { opacity:.4; cursor:default; }
+.source-row .custom-select-librarySelect { width:100%; }
+.result-tools .custom-select-resultFilter { width:112px; flex:0 0 112px; }
+.result-tools .custom-select-trigger { min-height:26px; padding:3px 7px; border-radius:6px; font-size:8px; white-space:nowrap; }
+.result-tools .custom-select-arrow { width:6px; height:6px; flex-basis:6px; }
+
+@media (max-width:760px) {
+  .custom-select-trigger { min-height:42px; padding:9px 11px; font-size:12px; }
+  .custom-select-option { min-height:43px; padding:11px 12px; font-size:12px; }
+  .result-tools .custom-select-resultFilter { width:150px; flex-basis:150px; }
+  .result-tools .custom-select-trigger { min-height:36px; font-size:10px; }
+  .custom-select-listbox { max-height:56vh; }
+}
+
+/* Toasts are a single task-level notice; the full log remains in the drawer. */
+.toast-stack { width:350px; max-width:calc(100vw - 28px); }
+.log-toast-message { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+
+/* Requested global outline reset. Focus styling is handled by component state instead. */
+*, *::before, *::after { outline:none !important; }
+*:focus, *:focus-visible { outline:none !important; }
+
+
+/* Spacing fallback for older Android WebView versions without flex gap. */
+.no-flex-gap .custom-select-trigger > * + * { margin-left:9px; }
+.no-flex-gap .result-tools .custom-select-trigger > * + * { margin-left:6px; }
+
+
+/* IP source: keep the custom path field out of the normal workflow. */
+.source-custom-details {
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.source-custom-details summary {
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1.5;
+  cursor: pointer;
+  list-style: none;
+}
+.source-custom-details summary::-webkit-details-marker { display: none; }
+.source-custom-details summary::after { content: "＋"; float: right; color: var(--muted); }
+.source-custom-details[open] summary::after { content: "－"; }
+.source-custom-field { margin-top: 9px; }
+.source-custom-field > label { display: block; margin-bottom: 6px; }
+.source-custom-field input { display: block; width: 100%; min-height: 38px; }
+.source-custom-field .field-hint { margin-top: 7px; }
+
+/* On mobile, transient notices must remain above the fixed action dock. */
+@media (max-width:760px) {
+  .toast-stack { z-index: 42; bottom: calc(137px + env(safe-area-inset-bottom, 0px)); }
+  .source-custom-details { margin-top: 11px; padding-top: 10px; }
+  .source-custom-field { margin-top: 11px; }
+  .source-custom-field input { min-height: 42px; }
+}
+
+/* User-requested global removal of native focus outlines / WebView focus rings. */
+*, *::before, *::after { outline: 0 !important; }
+*:focus, *:focus-visible, button:focus, button:focus-visible, input:focus, select:focus, textarea:focus {
+  outline: 0 !important;
+  -webkit-tap-highlight-color: transparent !important;
+}
+
+
+/* Mobile result actions use dedicated rows instead of squeezing five controls together. */
+@media (max-width:760px) {
+  .topbar-status { gap:5px; }
+  .topbar-status #connectionText,
+  .topbar-status .version-pill { display:none !important; }
+  .theme-toggle { min-width:44px; padding:0 7px; }
+  .run-state { padding:2px 6px; border-radius:6px; font-size:8px; white-space:nowrap; }
+  .dock-status-copy { min-width:0; max-width:calc(100vw - 150px); }
+  .dock-status-copy strong { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:9px; }
+  .dock-status-copy small { display:none; }
+  .result-tools { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); align-items:stretch; grid-gap:6px; gap:6px; }
+  .result-tools #resultCount { grid-column:1 / -1; margin:0; }
+  .result-tools .custom-select-resultFilter { grid-column:1 / -1; width:100%; min-width:0; flex:initial; }
+  .result-tools .custom-select-trigger { width:100%; min-height:38px; font-size:10px; }
+  .result-tools > button { width:100%; min-width:0; min-height:38px; padding:4px 3px; font-size:9px; }
+  .log-drawer { padding:18px 14px 14px; padding:calc(18px + env(safe-area-inset-top, 0px)) 14px 14px; }
+  .log-drawer-header { padding:4px 2px 13px; }
+  .log-drawer-header strong { font-size:14px; }
+  .log-drawer-header small { margin-top:2px; line-height:1.5; }
 }

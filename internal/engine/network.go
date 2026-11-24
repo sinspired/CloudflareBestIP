@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/mattn/go-ieproxy"
+	"github.com/sinspired/CloudflareBestIP/internal/githubproxy"
 )
 
 func newIEProxyClient(timeout time.Duration) *http.Client {
@@ -87,6 +88,14 @@ func responseStatusError(resp *http.Response, source string) error {
 
 // 元数据下载允许使用系统代理；IP 探测和测速使用独立的 Proxy:nil Transport。
 func downloadWithIEProxy(downloadURL string) ([]byte, error) {
+	body, err := downloadWithIEProxyOnce(downloadURL)
+	if err == nil || !githubproxy.IsGitHubURL(downloadURL) {
+		return body, err
+	}
+	return retryGitHubProxy(downloadURL, err, downloadWithIEProxyOnce)
+}
+
+func downloadWithIEProxyOnce(downloadURL string) ([]byte, error) {
 	const maxBodySize = 4 << 20
 	client := newIEProxyClient(20 * time.Second)
 	defer client.CloseIdleConnections()
@@ -119,6 +128,20 @@ func downloadWithIEProxy(downloadURL string) ([]byte, error) {
 }
 
 func downloadFile(downloadURL, fileName string) error {
+	err := downloadFileOnce(downloadURL, fileName)
+	if err == nil || !githubproxy.IsGitHubURL(downloadURL) {
+		return err
+	}
+	_, retryErr := retryGitHubProxy(downloadURL, err, func(url string) ([]byte, error) {
+		if err := downloadFileOnce(url, fileName); err != nil {
+			return nil, err
+		}
+		return []byte("ok"), nil
+	})
+	return retryErr
+}
+
+func downloadFileOnce(downloadURL, fileName string) error {
 	const maxFileSize = 128 << 20
 
 	client := newIEProxyClient(2 * time.Minute)
@@ -176,6 +199,34 @@ func downloadFile(downloadURL, fileName string) error {
 
 	printf("下载完成: %s (%d bytes)\n", fileName, n)
 	return nil
+}
+
+func retryGitHubProxy(originURL string, directErr error, fetch func(string) ([]byte, error)) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Second)
+	defer cancel()
+	excluded := make([]string, 0, 2)
+	for attempt := 0; attempt < 2; attempt++ {
+		printf("\033[90m正在并发检测内置 GitHub 代理组（第 %d 次）...\033[0m\n", attempt+1)
+		proxy, selectErr := githubproxy.BestExcluding(ctx, excluded...)
+		if selectErr != nil {
+			printf("\033[33mGitHub 代理组检测失败: %v\033[0m\n", selectErr)
+			return nil, fmt.Errorf("GitHub 原地址下载失败: %v；内置代理组检测失败: %w", directErr, selectErr)
+		}
+		proxyURL, ok := githubproxy.ProxyURL(originURL, proxy)
+		if !ok {
+			return nil, directErr
+		}
+		printf("\033[90mGitHub 原地址不可用，代理组已选中 %s，开始重试: %s\033[0m\n", proxy, originURL)
+		body, err := fetch(proxyURL)
+		if err == nil {
+			printf("\033[32mGitHub Proxy 下载成功: %s\033[0m\n", proxy)
+			return body, nil
+		}
+		githubproxy.Invalidate(proxy)
+		excluded = append(excluded, proxy)
+		directErr = fmt.Errorf("原地址失败: %v；代理 %s 失败: %w", directErr, proxy, err)
+	}
+	return nil, directErr
 }
 
 func isZipFile(fileName string) bool {
@@ -404,8 +455,9 @@ func locationsJsonDownload() error {
 
 	sources := []string{
 		locationsJsonUrl,
-		"https://cdn.jsdelivr.net/gh/LufsX/Cloudflare-Data-Center-IATA-Code-list/cloudflare-iata-full.json",
 		"https://iata.isteed.cc/cloudflare-iata-full.json",
+		// Use the official GitHub Raw host as the final mirror so a failed
+		// direct download can be retried through the built-in GitHub proxy group.
 		"https://raw.githubusercontent.com/LufsX/Cloudflare-Data-Center-IATA-Code-list/main/cloudflare-iata-full.json",
 	}
 	for _, source := range sources {

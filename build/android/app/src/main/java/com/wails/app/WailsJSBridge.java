@@ -116,6 +116,19 @@ public class WailsJSBridge {
     }
 
     /**
+     * Copy text through Android ClipboardManager. This is exposed separately
+     * from navigator.clipboard because older WebViews may deny web clipboard
+     * access even when the call originates from a user click.
+     */
+    @JavascriptInterface
+    public boolean copyToClipboard(String text) {
+        String value = text != null ? text : "";
+        boolean copied = bridge.setClipboardText(value);
+        Log.i(TAG, "copyToClipboard: chars=" + value.length() + ", success=" + copied);
+        return copied;
+    }
+
+    /**
      * Send a callback response to JavaScript
      */
     private void sendCallback(String callbackId, String result, String error) {

@@ -87,9 +87,19 @@ ProxyIP 与普通 CDN IP 测速是两种不同任务。ProxyIP 模式支持 CMLi
 
 Worker 预筛选不等于真实 EdgeTunnel 代理验证。端到端验证仍需提供有权使用的 EdgeTunnel 节点订阅/URI，再由 Mihomo 对原始节点或注入 ProxyIP 的节点变体执行连接和媒体检测。
 
+## Stage 9 Android WebView 与交互优化
+
+- IP 地址库、结果筛选、ProxyIP 来源和 Worker 配置下拉框统一使用自绘列表，避免旧版 Android WebView 调用简陋的系统 Spinner；支持触摸滚动、键盘方向键、Home/End 和标签点击打开。
+- Android 复制优先尝试 Clipboard API，失败后调用原生 ClipboardManager，最后回退到隐藏 textarea + `execCommand("copy")`。
+- 日志继续使用固定容量环形缓冲区，最多保留 10,000 行、日志抽屉最多渲染最近 1,200 行；进度期间只对任务级错误、停止和完成显示单条短暂通知，逐 IP / 单地址库错误留在完整日志中。
+- GitHub 下载内置 18 个代理候选地址，由项目内的 `internal/githubproxy` 并发校验内容哈希、测速并缓存可用代理；IP 库文件、位置数据库及 Mihomo GitHub 订阅在官方地址失败后自动回退，非 GitHub 域名保持原请求路径。
+- 主题切换同步调用 `application.Mobile.SetStatusBar()`，调整 Android 状态栏图标明暗和背景色；复制文本优先调用 Go 绑定的原生 `CopyToClipboard(text) bool` 并检查真实返回值，再回退 Clipboard API 和传统 WebView 复制方式；各阶段写入可见调试日志。
+- IP 地址库的手动路径/下载 URL 输入放入“高级”折叠区，日常使用只需选择地址库或浏览文件。
+- 全局移除按钮和控件焦点 outline，旧 WebView 的 Flexbox gap 使用运行时检测与 margin 降级。
+
 ## Stage 8 修复记录
 
-- 运行日志增加“复制日志”按钮；复制范围是本次完整日志（最多保留 10,000 行），不受界面仅显示最近 160 行的限制。
+- 运行日志增加“复制日志”按钮；复制范围是本次完整日志（最多保留 10,000 行），不受界面仅显示最近 1,200 行的限制。
 - IP 库下载请求优先协商 HTTP/2，并使用与当前 Edge/Chromium 主版本一致的导航请求头；成功和失败日志均显示 HTTP 协议版本，便于判断是否仍被 Cloudflare 安全策略拦截。
 - CleanIP `IP:port#运营商/地区备注` 格式增加回归测试；解析时仅使用 `#` 前的 IP 和端口，备注不会影响候选地址。
 - Windows Android 构建在没有 `cygpath` 时也会把 `D:\...` / `C:\...` SDK、NDK 路径转换为 Git Bash 可访问的 `/d/...` 路径；同时支持 `ANDROID_NDK_HOME` 和 `ANDROID_NDK_ROOT`。
@@ -224,3 +234,6 @@ Windows
 - **复制日志**：复制本次运行的完整日志，不受界面只保留最近若干行的显示限制。
 
 底部状态栏统一显示当前检测阶段、进度、完成数量和存活节点数；日志与结果区使用独立滚动区域。
+
+
+Mihomo 实测使用项目内的轻量订阅解析与 HTTP 检测实现，并直接复用项目已经依赖的 Mihomo `adapter.ParseProxy`；不再直接依赖 `github.com/sinspired/subs-check-pro/v3`。

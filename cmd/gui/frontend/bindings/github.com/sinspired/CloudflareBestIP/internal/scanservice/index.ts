@@ -8,19 +8,17 @@ export {
 
 export type {
     IPLibraryInfo,
+    ProxyIPCheckItem,
+    ProxyIPProbeInfo,
+    ProxyIPResultInfo,
+    ProxyIPTaskSummary,
     ScanError,
     ScanLog,
     ScanOptions,
     ScanProgress,
     ScanResult,
     ScanState,
-    ScanSummary
-} from "./models.js";
-
-export type {
-    ProxyIPProbeInfo,
-    ProxyIPResultInfo,
-    ProxyIPCheckItem,
-    SubscriptionNodeInfo,
-    SubscriptionInfo
+    ScanSummary,
+    SubscriptionInfo,
+    SubscriptionNodeInfo
 } from "./models.js";

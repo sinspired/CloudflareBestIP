@@ -12,10 +12,8 @@ import (
 	"time"
 
 	"github.com/sinspired/CloudflareBestIP/internal/edgetunnel"
-	mihomocheck "github.com/sinspired/subs-check-pro/v3/check"
-	"github.com/sinspired/subs-check-pro/v3/check/platform"
-	subsconfig "github.com/sinspired/subs-check-pro/v3/config"
-	"github.com/sinspired/subs-check-pro/v3/proxy/parse"
+	"github.com/sinspired/CloudflareBestIP/internal/githubproxy"
+	"github.com/sinspired/CloudflareBestIP/internal/mihomocheck"
 )
 
 const (
@@ -63,39 +61,97 @@ type mihomoTask struct {
 	proxyIP string
 }
 
-func fetchMihomoSubscription(ctx context.Context, input string) ([]byte, string, error) {
+func isGitHubSubscriptionHost(host string) bool {
+	if strings.Contains(host, "://") {
+		return githubproxy.IsGitHubURL(strings.TrimSpace(host))
+	}
+	host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+	return host == "github.com" || strings.HasSuffix(host, ".github.com") ||
+		host == "raw.githubusercontent.com" || host == "githubusercontent.com" ||
+		strings.HasSuffix(host, ".githubusercontent.com")
+}
+
+func mustSubscriptionHost(rawURL string) string {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil {
+		return ""
+	}
+	return u.Hostname()
+}
+
+// Keep the old helper name for unit tests and callers; URL validation and
+// proxy prefixing are centralized in the local lightweight package.
+var builtInGitHubProxyGroup = append([]string(nil), githubproxy.BuiltInGroup...)
+
+func githubProxyDownloadURL(originURL, proxyPrefix string) (string, bool) {
+	return githubproxy.ProxyURL(originURL, proxyPrefix)
+}
+
+func fetchMihomoSubscription(ctx context.Context, input string) ([]byte, string, bool, error) {
 	input = strings.TrimSpace(input)
 	if input == "" {
-		return nil, "", errors.New("请先填写订阅 URL、节点 URI 或订阅内容")
+		return nil, "", false, errors.New("请先填写订阅 URL、节点 URI 或订阅内容")
 	}
 	u, err := url.Parse(input)
 	if err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
-		if err != nil {
-			return nil, "", err
+		originURL := u.String()
+		body, directErr := fetchSubscriptionURL(ctx, originURL)
+		if directErr == nil {
+			return body, originURL, false, nil
 		}
-		client := &http.Client{Timeout: 25 * time.Second}
-		resp, err := client.Do(req)
-		if err != nil {
-			return nil, u.String(), fmt.Errorf("获取订阅失败: %w", err)
+		if !githubproxy.IsGitHubURL(originURL) {
+			return nil, originURL, false, directErr
 		}
-		defer resp.Body.Close()
-		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return nil, u.String(), fmt.Errorf("订阅服务器返回 HTTP %d", resp.StatusCode)
+		excluded := make([]string, 0, 2)
+		for attempt := 0; attempt < 2; attempt++ {
+			proxy, selectErr := githubproxy.BestExcluding(ctx, excluded...)
+			if selectErr != nil {
+				return nil, originURL, false, fmt.Errorf("GitHub 原地址下载失败: %v；内置代理组检测失败: %w", directErr, selectErr)
+			}
+			proxyURL, _ := githubProxyDownloadURL(originURL, proxy)
+			body, proxyErr := fetchSubscriptionURL(ctx, proxyURL)
+			if proxyErr == nil {
+				return body, originURL, true, nil
+			}
+			githubproxy.Invalidate(proxy)
+			excluded = append(excluded, proxy)
+			directErr = fmt.Errorf("原地址失败: %v；代理 %s 失败: %w", directErr, proxy, proxyErr)
 		}
-		body, err := io.ReadAll(io.LimitReader(resp.Body, mihomoMaxSubscriptionBytes+1))
-		if err != nil {
-			return nil, u.String(), fmt.Errorf("读取订阅失败: %w", err)
-		}
-		if len(body) > mihomoMaxSubscriptionBytes {
-			return nil, u.String(), fmt.Errorf("订阅内容超过 %d MiB 限制", mihomoMaxSubscriptionBytes>>20)
-		}
-		return body, u.String(), nil
+		return nil, originURL, false, directErr
 	}
 	if len(input) > mihomoMaxSubscriptionBytes {
-		return nil, "inline", errors.New("订阅内容超过 8 MiB 限制")
+		return nil, "inline", false, errors.New("订阅内容超过 8 MiB 限制")
 	}
-	return []byte(input), "inline", nil
+	return []byte(input), "inline", false, nil
+}
+
+func fetchSubscriptionURL(ctx context.Context, rawURL string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "CloudflareBestIP/1.0")
+	req.Header.Set("Accept", "text/plain,application/yaml,application/json,*/*")
+	client := &http.Client{Timeout: 25 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("获取订阅失败: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("订阅服务器返回 HTTP %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, mihomoMaxSubscriptionBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("读取订阅失败: %w", err)
+	}
+	if len(body) > mihomoMaxSubscriptionBytes {
+		return nil, fmt.Errorf("订阅内容超过 %d MiB 限制", mihomoMaxSubscriptionBytes>>20)
+	}
+	if len(body) == 0 {
+		return nil, errors.New("订阅响应为空")
+	}
+	return body, nil
 }
 
 func buildMihomoTasks(data []byte, source string, candidates []string) ([]mihomoTask, []string, error) {
@@ -120,7 +176,7 @@ func buildMihomoTasks(data []byte, source string, candidates []string) ([]mihomo
 						}
 						continue
 					}
-					maps, mapErr := parse.ParseSubscriptionData([]byte(updated), "")
+					maps, mapErr := mihomocheck.ParseSubscriptionData([]byte(updated), "")
 					if mapErr != nil || len(maps) == 0 {
 						notes = append(notes, fmt.Sprintf("跳过 %s + %s：Mihomo 解析失败", node.Name, candidate))
 						continue
@@ -139,9 +195,9 @@ func buildMihomoTasks(data []byte, source string, candidates []string) ([]mihomo
 				}
 			}
 		} else {
-			maps, mapErr := parse.ParseSubscriptionData(data, source)
+			maps, mapErr := mihomocheck.ParseSubscriptionData(data, source)
 			if mapErr != nil {
-				maps, mapErr = parse.ParseSubscriptionData([]byte(decoded), source)
+				maps, mapErr = mihomocheck.ParseSubscriptionData([]byte(decoded), source)
 			}
 			if mapErr != nil {
 				return nil, notes, mapErr
@@ -154,7 +210,7 @@ func buildMihomoTasks(data []byte, source string, candidates []string) ([]mihomo
 		if len(candidates) > 0 {
 			notes = append(notes, "当前订阅不是可重写的 VLESS/Trojan/SS URI 列表；将按订阅原始节点进行 Mihomo 实测，不会擅自改写 YAML 节点的传输参数")
 		}
-		maps, parseErr := parse.ParseSubscriptionData(data, source)
+		maps, parseErr := mihomocheck.ParseSubscriptionData(data, source)
 		if parseErr != nil {
 			return nil, notes, fmt.Errorf("Mihomo 订阅解析失败: %w", parseErr)
 		}
@@ -182,7 +238,14 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 	}()
 
 	s.emit("scan:progress", ScanProgress{Phase: "prepare", Message: "正在获取并解析订阅"})
-	data, source, err := fetchMihomoSubscription(ctx, options.SubscriptionInput)
+	data, source, usedGitHubProxy, err := fetchMihomoSubscription(ctx, options.SubscriptionInput)
+	if isGitHubSubscriptionHost(mustSubscriptionHost(options.SubscriptionInput)) {
+		if usedGitHubProxy {
+			s.emit("scan:log", ScanLog{Message: "GitHub 订阅已使用当前可用的 GitHub Proxy 加速下载。"})
+		} else {
+			s.emit("scan:log", ScanLog{Message: "内置 GitHub 代理组暂无可用代理，改用原始订阅地址。"})
+		}
+	}
 	if err != nil {
 		summary.ServiceError = err.Error()
 		s.emit("scan:error", ScanError{Message: err.Error()})
@@ -199,7 +262,7 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 		return
 	}
 	summary.Total = len(tasks)
-	configureMihomoRuntime(options.SpeedTestURL, options.MihomoSpeedTest)
+	speedTestURL := configureMihomoRuntime(options.SpeedTestURL, options.MihomoSpeedTest)
 	summary.Results = make([]MihomoResult, len(tasks))
 	s.emit("scan:log", ScanLog{Message: fmt.Sprintf("Mihomo 已解析 %d 个检测任务，并发数 %d", len(tasks), mihomoConcurrency)})
 	s.emit("scan:progress", ScanProgress{Phase: "mihomo", Done: 0, Total: len(tasks), Message: "已解析代理节点，准备逐个实测"})
@@ -220,7 +283,7 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 				if ctx.Err() != nil {
 					return
 				}
-				result := runMihomoTask(ctx, tasks[index], options.MihomoMediaCheck, options.MihomoSpeedTest)
+				result := runMihomoTask(ctx, tasks[index], options.MihomoMediaCheck, options.MihomoSpeedTest, speedTestURL)
 				summary.Results[index] = result
 				if result.Success {
 					resultMu.Lock()
@@ -273,7 +336,7 @@ feedLoop:
 	}
 }
 
-func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest bool) (result MihomoResult) {
+func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest bool, speedURL string) (result MihomoResult) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			result.Success = false
@@ -296,9 +359,12 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 		result.Port = int(port)
 	}
 
-	client := mihomocheck.CreateClient(task.mapping)
-	if client == nil || client.Client == nil {
+	client, clientErr := mihomocheck.CreateClient(task.mapping)
+	if clientErr != nil || client == nil || client.Client == nil {
 		result.Error = "Mihomo 无法创建该节点的代理客户端"
+		if clientErr != nil {
+			result.Error += ": " + clientErr.Error()
+		}
 		return result
 	}
 	var closeOnce sync.Once
@@ -308,7 +374,7 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 	defer closeClient()
 
 	started := time.Now()
-	result.Cloudflare, result.CFLocation, result.CFExitIP = platform.CheckCloudflare(client.Client)
+	result.Cloudflare, result.CFLocation, result.CFExitIP = mihomocheck.CheckCloudflare(client.Client)
 	result.LatencyMS = time.Since(started).Milliseconds()
 	if ctx.Err() != nil {
 		result.Error = ctx.Err().Error()
@@ -330,7 +396,7 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 		result.Error = appendError(result.Error, ctx.Err().Error())
 		return result
 	}
-	cookiesOK, clientOK, openErr := platform.CheckOpenAI(client.Client)
+	cookiesOK, clientOK, openErr := mihomocheck.CheckOpenAI(client.Client)
 	result.OpenAIClient = cookiesOK && clientOK
 	result.OpenAIWeb = cookiesOK || clientOK
 	if openErr != nil {
@@ -341,7 +407,7 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 		return result
 	}
 	if mediaCheck && ctx.Err() == nil {
-		if region, checkErr := platform.CheckYoutube(client.Client); checkErr == nil {
+		if region, checkErr := mihomocheck.CheckYoutube(client.Client); checkErr == nil {
 			result.YouTube = region
 		} else {
 			result.Error = appendError(result.Error, "YouTube: "+checkErr.Error())
@@ -350,7 +416,7 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 			result.Error = appendError(result.Error, ctx.Err().Error())
 			return result
 		}
-		if netflix, checkErr := platform.CheckNetflix(client.Client); checkErr == nil {
+		if netflix, checkErr := mihomocheck.CheckNetflix(client.Client); checkErr == nil {
 			result.Netflix = netflix
 		} else {
 			result.Error = appendError(result.Error, "Netflix: "+checkErr.Error())
@@ -359,7 +425,7 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 			result.Error = appendError(result.Error, ctx.Err().Error())
 			return result
 		}
-		if disney, checkErr := platform.CheckDisney(client.Client); checkErr == nil {
+		if disney, checkErr := mihomocheck.CheckDisney(client.Client); checkErr == nil {
 			result.Disney = disney
 		} else {
 			result.Error = appendError(result.Error, "Disney: "+checkErr.Error())
@@ -368,11 +434,11 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 			result.Error = appendError(result.Error, ctx.Err().Error())
 			return result
 		}
-		if gemini, checkErr := platform.CheckGemini(client.Client); checkErr == nil {
+		if gemini, checkErr := mihomocheck.CheckGemini(client.Client); checkErr == nil {
 			result.Gemini = gemini.Region
-		} else if errors.Is(checkErr, platform.ErrGeminiBotDetected) {
-			if country, countryErr := platform.GetGoogleCountry(client.Client); countryErr == nil {
-				result.Gemini = platform.CheckGeminiByCountry(country).Region + " (地区推断)"
+		} else if errors.Is(checkErr, mihomocheck.ErrGeminiBotDetected) {
+			if country, countryErr := mihomocheck.GetGoogleCountry(client.Client); countryErr == nil {
+				result.Gemini = mihomocheck.CheckGeminiByCountry(country).Region + " (地区推断)"
 			}
 		} else {
 			result.Error = appendError(result.Error, "Gemini: "+checkErr.Error())
@@ -381,16 +447,16 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 			result.Error = appendError(result.Error, ctx.Err().Error())
 			return result
 		}
-		if region, checkErr := platform.CheckTikTok(client.Client); checkErr == nil {
+		if region, checkErr := mihomocheck.CheckTikTok(client.Client); checkErr == nil {
 			result.TikTok = region
 		} else {
 			result.Error = appendError(result.Error, "TikTok: "+checkErr.Error())
 		}
 	}
 	if speedTest && ctx.Err() == nil {
-		if speed, _, speedErr := platform.CheckSpeed(client.Client, mihomocheck.Bucket, func() uint64 { return client.BytesRead.Load() }); speedErr == nil {
+		if speed, speedErr := mihomocheck.CheckSpeed(client.Client, speedURL, 20<<20); speedErr == nil {
 			// CheckSpeed returns KB/s.
-			result.SpeedMBps = float64(speed) / 1024
+			result.SpeedMBps = speed / 1024
 		} else {
 			result.Error = appendError(result.Error, "测速: "+speedErr.Error())
 		}
@@ -429,25 +495,9 @@ func mihomoMapString(mapping map[string]any, key string) string {
 	return fmt.Sprint(value)
 }
 
-func configureMihomoRuntime(speedURL string, speedEnabled bool) {
-	cfg := subsconfig.GlobalConfig
-	if cfg == nil {
-		return
-	}
-	if cfg.Timeout <= 0 {
-		cfg.Timeout = 8000
-	}
-	if cfg.MediaCheckTimeout <= 0 {
-		cfg.MediaCheckTimeout = 12
-	}
-	if cfg.DownloadTimeout <= 0 {
-		cfg.DownloadTimeout = 15
-	}
-	if cfg.DownloadMB <= 0 {
-		cfg.DownloadMB = 20
-	}
+func configureMihomoRuntime(speedURL string, speedEnabled bool) string {
 	if !speedEnabled {
-		return
+		return ""
 	}
 	speedURL = strings.TrimSpace(speedURL)
 	if speedURL == "" {
@@ -455,7 +505,7 @@ func configureMihomoRuntime(speedURL string, speedEnabled bool) {
 	} else if !strings.HasPrefix(speedURL, "http://") && !strings.HasPrefix(speedURL, "https://") {
 		speedURL = "https://" + speedURL
 	}
-	cfg.SpeedTestURL = speedURL
+	return speedURL
 }
 
 func inspectMihomoSubscription(data []byte, source string) (SubscriptionInfo, error) {
@@ -474,7 +524,7 @@ func inspectMihomoSubscription(data []byte, source string) (SubscriptionInfo, er
 		}
 	}
 
-	mappings, err := parse.ParseSubscriptionData(data, source)
+	mappings, err := mihomocheck.ParseSubscriptionData(data, source)
 	if err != nil {
 		return SubscriptionInfo{}, fmt.Errorf("Mihomo 订阅解析失败: %w", err)
 	}

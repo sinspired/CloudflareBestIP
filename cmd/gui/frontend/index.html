@@ -73,8 +73,15 @@
                 <select id="librarySelect" aria-label="选择内置 IP 地址库"><option value="txt.zip">正在加载内置 IP 库…</option></select>
                 <button class="button button-secondary" id="chooseFile" type="button">浏览文件</button>
               </div>
-              <input id="inputFile" name="inputFile" type="text" spellcheck="false" placeholder="内置库名称、本地文件路径或 HTTP(S) 下载地址" />
-              <p class="field-hint" id="sourceDescription">内置库会自动更新；也可以浏览本地文件或粘贴 HTTP(S) 文件地址。</p>
+              <p class="field-hint source-description" id="sourceDescription">选择内置地址库，或点击“浏览文件”导入本地 IP 文件。</p>
+              <details class="source-custom-details">
+                <summary>高级：手动指定文件路径或网络地址</summary>
+                <div class="source-custom-field">
+                  <label for="inputFile">自定义文件路径 / HTTP(S) 地址</label>
+                  <input id="inputFile" name="inputFile" type="text" spellcheck="false" placeholder="例如 /storage/emulated/0/Download/ip.txt 或 https://example.com/ip.txt" />
+                  <p class="field-hint">普通使用无需填写。浏览本地文件或选择内置库时，此项会自动更新；只有需要手动指定已有路径或下载地址时才使用。</p>
+                </div>
+              </details>
             </div>
 
             <div class="field-group">

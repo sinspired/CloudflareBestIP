@@ -61,6 +61,7 @@ type ScanOptions struct {
 	TaskMode               string  `json:"taskMode"`
 	MihomoMediaCheck       bool    `json:"mihomoMediaCheck"`
 	MihomoSpeedTest        bool    `json:"mihomoSpeedTest"`
+	StatusBarTheme         string  `json:"statusBarTheme"`
 }
 
 type ScanProgress struct {
@@ -128,9 +129,58 @@ func New(appProvider func() *application.App) *ScanService {
 }
 
 func (s *ScanService) emit(event string, data any) {
-	if app := s.appProvider(); app != nil {
+	if s == nil || s.appProvider == nil {
+		return
+	}
+	if app := s.appProvider(); app != nil && app.Event != nil {
 		app.Event.Emit(event, data)
 	}
+}
+
+// CopyToClipboard writes text through Wails' native clipboard manager.
+// It returns the actual platform result instead of treating a successful
+// bridge invocation as proof that the clipboard was updated.
+func (s *ScanService) CopyToClipboard(text string) bool {
+	if text == "" {
+		s.emit("scan:log", ScanLog{Message: "[复制调试] 拒绝复制空内容。"})
+		return false
+	}
+
+	var current *application.App
+	if s != nil && s.appProvider != nil {
+		current = s.appProvider()
+	}
+	if current == nil {
+		s.emit("scan:log", ScanLog{Message: "[复制调试] appProvider 未返回 Wails App。"})
+	} else if current.Clipboard == nil {
+		s.emit("scan:log", ScanLog{Message: "[复制调试] 当前 Wails App 的 Clipboard 管理器为空。"})
+	} else {
+		ok := current.Clipboard.SetText(text)
+		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[复制调试] 当前 Wails Clipboard.SetText：%d 字符，返回 %t。", len([]rune(text)), ok)})
+		if ok {
+			return true
+		}
+	}
+
+	// The global application lookup is a defensive fallback for calls made
+	// before the service provider has been attached to the active App.
+	fallback := application.Get()
+	if fallback != nil && fallback != current {
+		if fallback.Clipboard == nil {
+			s.emit("scan:log", ScanLog{Message: "[复制调试] 全局 Wails App 的 Clipboard 管理器为空。"})
+		} else {
+			ok := fallback.Clipboard.SetText(text)
+			s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[复制调试] 全局 Wails Clipboard.SetText：%d 字符，返回 %t。", len([]rune(text)), ok)})
+			if ok {
+				return true
+			}
+		}
+	} else if fallback == nil {
+		s.emit("scan:log", ScanLog{Message: "[复制调试] application.Get() 未返回全局 Wails App。"})
+	}
+
+	s.emit("scan:log", ScanLog{Message: "[复制调试] Wails 原生剪贴板不可用或写入失败。"})
+	return false
 }
 
 func (s *ScanService) GetIPLibraries() []IPLibraryInfo {
@@ -277,6 +327,9 @@ func (s *ScanService) loadSettings() (ScanOptions, error) {
 	if defaults.ProxyIPLibrary == "" {
 		defaults.ProxyIPLibrary = "default"
 	}
+	if defaults.StatusBarTheme != "dark" && defaults.StatusBarTheme != "light" {
+		defaults.StatusBarTheme = "light"
+	}
 	return defaults, nil
 }
 
@@ -299,6 +352,9 @@ func (s *ScanService) saveSettings(settings ScanOptions) error {
 	}
 	if settings.ProxyIPLibrary == "" {
 		settings.ProxyIPLibrary = "default"
+	}
+	if settings.StatusBarTheme != "dark" && settings.StatusBarTheme != "light" {
+		settings.StatusBarTheme = "light"
 	}
 	if settings.TaskMode != "proxyip" && settings.TaskMode != "mihomo" {
 		settings.TaskMode = "cdn"
@@ -344,12 +400,39 @@ func (s *ScanService) saveSettings(settings ScanOptions) error {
 			return fmt.Errorf("保存配置失败: %w", err)
 		}
 		_ = os.Remove(backupPath)
+		applyMobileStatusBar(settings.StatusBarTheme)
 		return nil
 	}
 	if err := os.Rename(tmpName, path); err != nil {
 		return fmt.Errorf("保存配置失败: %w", err)
 	}
+	applyMobileStatusBar(settings.StatusBarTheme)
 	return nil
+}
+
+// applyMobileStatusBar keeps native system-bar colors and icon contrast in sync
+// with the effective frontend theme. Mobile.SetStatusBar is a no-op on desktop.
+// Android uses style to control status-bar icon contrast and color for its background.
+func mobileStatusBarPayload(theme string) string {
+	style := "dark"
+	color := "#f4f3ed"
+	if theme == "dark" {
+		style = "light"
+		color = "#111713"
+	}
+	payload, _ := json.Marshal(struct {
+		Style  string `json:"style"`
+		Hidden bool   `json:"hidden"`
+		Color  string `json:"color"`
+	}{Style: style, Hidden: false, Color: color})
+	return string(payload)
+}
+
+func applyMobileStatusBar(theme string) {
+	if theme != "dark" {
+		theme = "light"
+	}
+	application.Mobile.SetStatusBar(mobileStatusBarPayload(theme))
 }
 
 func mergeScanOptions(dst *ScanOptions, src ScanOptions) {
@@ -375,7 +458,7 @@ func (s *ScanService) defaultScanOptions() ScanOptions {
 		HTTPLimit: o.HTTPLimit, LossLimit: o.LossLimit, SpeedTestURL: o.SpeedTestURL,
 		SNIDomain: o.SNIDomain, TCPAttempts: o.TCPAttempts, SpeedTestRounds: o.SpeedTestRounds,
 		MultipleNum: o.MultipleNum, CIDRSamples: o.CIDRSamples, MaxCandidates: o.MaxCandidates,
-		WorkerEndpoint: defaultProxyIPWorkerEndpoint, WorkerProvider: "auto", ProxyIPLibrary: "default", TaskMode: "cdn", MihomoMediaCheck: true,
+		WorkerEndpoint: defaultProxyIPWorkerEndpoint, WorkerProvider: "auto", ProxyIPLibrary: "default", TaskMode: "cdn", MihomoMediaCheck: true, StatusBarTheme: "light",
 	}
 }
 
@@ -585,7 +668,7 @@ type SubscriptionInfo struct {
 
 // InspectSubscription parses URI and Mihomo YAML subscriptions for the GUI.
 func (s *ScanService) InspectSubscription(input string) (SubscriptionInfo, error) {
-	data, source, err := fetchMihomoSubscription(context.Background(), input)
+	data, source, _, err := fetchMihomoSubscription(context.Background(), input)
 	if err != nil {
 		return SubscriptionInfo{}, err
 	}

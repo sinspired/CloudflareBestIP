@@ -1,0 +1,475 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Package mihomocheck contains the small local subscription parser and
+// HTTP-over-Mihomo adapter used by the Mihomo inspection screen.
+package mihomocheck
+
+import (
+	"bufio"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"go.yaml.in/yaml/v3"
+)
+
+const maxSubscriptionBytes = 8 << 20
+
+func ParseSubscriptionData(data []byte, _ string) ([]map[string]any, error) {
+	if len(data) == 0 || len(data) > maxSubscriptionBytes {
+		return nil, errors.New("订阅内容为空或超过 8 MiB 限制")
+	}
+	text := strings.TrimSpace(strings.TrimPrefix(string(data), "\uFEFF"))
+	if text == "" {
+		return nil, errors.New("订阅内容为空")
+	}
+
+	if mappings, err := parseURIList(text); err == nil {
+		return mappings, nil
+	}
+	if decoded := decodeBase64Subscription(text); decoded != "" && decoded != text {
+		if mappings, err := parseURIList(decoded); err == nil {
+			return mappings, nil
+		}
+		text = decoded
+	}
+
+	var root map[string]any
+	if err := yaml.Unmarshal([]byte(text), &root); err != nil {
+		return nil, fmt.Errorf("订阅既不是支持的节点 URI，也不是有效 YAML/JSON: %w", err)
+	}
+	if raw, ok := root["proxies"]; ok {
+		proxies := mapSlice(raw)
+		if len(proxies) == 0 {
+			return nil, errors.New("YAML 中没有可用的 proxies 节点")
+		}
+		return proxies, nil
+	}
+	if raw, ok := root["outbounds"]; ok {
+		outbounds := mapSlice(raw)
+		mappings := make([]map[string]any, 0, len(outbounds))
+		for _, outbound := range outbounds {
+			if mapping := singBoxOutboundToMihomo(outbound); mapping != nil {
+				mappings = append(mappings, mapping)
+			}
+		}
+		if len(mappings) > 0 {
+			return mappings, nil
+		}
+	}
+	if _, ok := root["type"]; ok {
+		return []map[string]any{root}, nil
+	}
+	return nil, errors.New("未找到 Clash/Mihomo proxies 或 sing-box outbounds")
+}
+
+func mapSlice(value any) []map[string]any {
+	items, ok := value.([]any)
+	if !ok {
+		if typed, yes := value.([]map[string]any); yes {
+			return typed
+		}
+		return nil
+	}
+	out := make([]map[string]any, 0, len(items))
+	for _, item := range items {
+		switch v := item.(type) {
+		case map[string]any:
+			out = append(out, v)
+		case map[any]any:
+			converted := make(map[string]any, len(v))
+			for key, value := range v {
+				if text, ok := key.(string); ok {
+					converted[text] = value
+				}
+			}
+			if len(converted) > 0 {
+				out = append(out, converted)
+			}
+		}
+	}
+	return out
+}
+
+func decodeBase64Subscription(text string) string {
+	compact := strings.Join(strings.Fields(text), "")
+	for _, encoding := range []*base64.Encoding{
+		base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding,
+	} {
+		decoded, err := encoding.DecodeString(compact)
+		if err == nil {
+			candidate := strings.TrimSpace(strings.TrimPrefix(string(decoded), "\uFEFF"))
+			if strings.Contains(candidate, "://") || strings.HasPrefix(candidate, "proxies:") {
+				return candidate
+			}
+		}
+	}
+	return ""
+}
+
+func parseURIList(text string) ([]map[string]any, error) {
+	scanner := bufio.NewScanner(strings.NewReader(text))
+	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
+	mappings := make([]map[string]any, 0)
+	seen := make(map[string]struct{})
+	for scanner.Scan() {
+		line := strings.TrimSpace(strings.TrimPrefix(scanner.Text(), "\uFEFF"))
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		mapping, err := parseProxyURI(line)
+		if err != nil {
+			continue
+		}
+		if _, exists := seen[line]; exists {
+			continue
+		}
+		seen[line] = struct{}{}
+		mappings = append(mappings, mapping)
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, err
+	}
+	if len(mappings) == 0 {
+		return nil, errors.New("没有找到支持的代理 URI")
+	}
+	return mappings, nil
+}
+
+func parseProxyURI(line string) (map[string]any, error) {
+	if strings.HasPrefix(strings.ToLower(line), "vmess://") {
+		return parseVMessURI(line)
+	}
+	u, err := url.Parse(line)
+	if err != nil || u.Hostname() == "" {
+		return nil, errors.New("代理 URI 格式无效")
+	}
+	scheme := strings.ToLower(u.Scheme)
+	port, err := strconv.Atoi(u.Port())
+	if err != nil || port <= 0 || port > 65535 {
+		return nil, errors.New("代理 URI 端口无效")
+	}
+	query := u.Query()
+	name := strings.TrimSpace(u.Fragment)
+	if name == "" {
+		name = u.Hostname()
+	}
+	mapping := map[string]any{"type": scheme, "name": name, "server": u.Hostname(), "port": port}
+
+	switch scheme {
+	case "vless":
+		if u.User == nil || u.User.Username() == "" {
+			return nil, errors.New("VLESS 缺少 UUID")
+		}
+		mapping["uuid"] = u.User.Username()
+		mapping["udp"] = true
+		mapping["encryption"] = first(query.Get("encryption"), "none")
+		if flow := query.Get("flow"); flow != "" {
+			mapping["flow"] = flow
+		}
+		applyTransport(mapping, query)
+		applyTLS(mapping, query, false)
+	case "trojan":
+		if u.User == nil || u.User.Username() == "" {
+			return nil, errors.New("Trojan 缺少密码")
+		}
+		mapping["password"] = u.User.Username()
+		mapping["udp"] = true
+		applyTransport(mapping, query)
+		applyTLS(mapping, query, true)
+	case "ss":
+		cipher, password := parseShadowsocksCredentials(u.User)
+		if cipher == "" || password == "" {
+			return nil, errors.New("Shadowsocks 用户信息无效")
+		}
+		mapping["cipher"] = cipher
+		mapping["password"] = password
+		mapping["udp"] = true
+		applyShadowsocksPlugin(mapping, query.Get("plugin"))
+	case "hysteria2", "hy2":
+		if u.User == nil || u.User.Username() == "" {
+			return nil, errors.New("Hysteria2 缺少密码")
+		}
+		mapping["type"] = "hysteria2"
+		mapping["password"] = u.User.Username()
+		mapping["tls"] = true
+		mapping["servername"] = first(query.Get("sni"), query.Get("peer"), u.Hostname())
+		if obfs := query.Get("obfs"); obfs != "" {
+			mapping["obfs"] = obfs
+		}
+		if password := query.Get("obfs-password"); password != "" {
+			mapping["obfs-password"] = password
+		}
+	case "tuic":
+		if u.User == nil || u.User.Username() == "" {
+			return nil, errors.New("TUIC 缺少 UUID")
+		}
+		mapping["uuid"] = u.User.Username()
+		if password, ok := u.User.Password(); ok {
+			mapping["password"] = password
+		}
+		mapping["udp"] = true
+		mapping["congestion-controller"] = first(query.Get("congestion_control"), "bbr")
+		mapping["udp-relay-mode"] = first(query.Get("udp_relay_mode"), "native")
+		mapping["tls"] = true
+		mapping["servername"] = first(query.Get("sni"), u.Hostname())
+	case "socks5", "socks":
+		mapping["type"] = "socks5"
+		mapping["udp"] = true
+		if u.User != nil {
+			mapping["username"] = u.User.Username()
+			if password, ok := u.User.Password(); ok {
+				mapping["password"] = password
+			}
+		}
+	case "http", "https":
+		mapping["type"] = "http"
+		if scheme == "https" || query.Get("tls") == "1" {
+			mapping["tls"] = true
+		}
+		if u.User != nil {
+			mapping["username"] = u.User.Username()
+			if password, ok := u.User.Password(); ok {
+				mapping["password"] = password
+			}
+		}
+	default:
+		return nil, fmt.Errorf("不支持的代理 URI 协议: %s", scheme)
+	}
+	return mapping, nil
+}
+
+func parseShadowsocksCredentials(user *url.Userinfo) (string, string) {
+	if user == nil {
+		return "", ""
+	}
+	raw := user.String()
+	if decoded, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(raw, "=")); err == nil {
+		raw = string(decoded)
+	} else if decoded, err := base64.StdEncoding.DecodeString(raw); err == nil {
+		raw = string(decoded)
+	}
+	cipher, password, ok := strings.Cut(raw, ":")
+	if !ok {
+		return "", ""
+	}
+	return strings.TrimSpace(cipher), password
+}
+
+func applyTransport(mapping map[string]any, query url.Values) {
+	network := strings.ToLower(first(query.Get("type"), "tcp"))
+	mapping["network"] = network
+	switch network {
+	case "ws", "websocket":
+		host := query.Get("host")
+		path := first(query.Get("path"), "/")
+		headers := map[string]any{}
+		if host != "" {
+			headers["Host"] = host
+		}
+		mapping["network"] = "ws"
+		mapping["ws-opts"] = map[string]any{"path": path, "headers": headers}
+	case "grpc":
+		mapping["grpc-opts"] = map[string]any{"grpc-service-name": first(query.Get("serviceName"), query.Get("path"))}
+	case "httpupgrade":
+		host := query.Get("host")
+		path := first(query.Get("path"), "/")
+		headers := map[string]any{}
+		if host != "" {
+			headers["Host"] = host
+		}
+		mapping["network"] = "ws"
+		mapping["ws-opts"] = map[string]any{"path": path, "headers": headers}
+	}
+}
+
+func applyTLS(mapping map[string]any, query url.Values, defaultTLS bool) {
+	security := strings.ToLower(query.Get("security"))
+	tlsEnabled := defaultTLS || security == "tls" || security == "reality" || query.Get("tls") == "1"
+	if !tlsEnabled {
+		return
+	}
+	mapping["tls"] = true
+	servername := first(query.Get("sni"), query.Get("servername"), query.Get("peer"))
+	if servername != "" {
+		mapping["servername"] = servername
+	}
+	if fp := first(query.Get("fp"), query.Get("fingerprint")); fp != "" {
+		mapping["client-fingerprint"] = fp
+	}
+	if alpn := query.Get("alpn"); alpn != "" {
+		mapping["alpn"] = strings.Split(alpn, ",")
+	}
+	if security == "reality" {
+		mapping["reality-opts"] = map[string]any{
+			"public-key": first(query.Get("pbk"), query.Get("publicKey")),
+			"short-id":   first(query.Get("sid"), query.Get("shortId")),
+		}
+	}
+}
+
+func applyShadowsocksPlugin(mapping map[string]any, raw string) {
+	if raw == "" {
+		return
+	}
+	parts := strings.Split(raw, ";")
+	plugin := strings.TrimSpace(parts[0])
+	options := map[string]any{}
+	for _, part := range parts[1:] {
+		key, value, ok := strings.Cut(part, "=")
+		if ok {
+			options[strings.TrimSpace(key)] = strings.TrimSpace(value)
+		} else if strings.EqualFold(part, "tls") {
+			options["tls"] = true
+		}
+	}
+	switch plugin {
+	case "v2ray-plugin":
+		mapping["plugin"] = "v2ray-plugin"
+		mapping["plugin-opts"] = options
+	case "obfs-local", "simple-obfs":
+		mapping["plugin"] = "obfs"
+		mapping["plugin-opts"] = map[string]any{"mode": options["obfs"], "host": options["obfs-host"]}
+	default:
+		mapping["plugin"] = plugin
+		mapping["plugin-opts"] = options
+	}
+}
+
+func parseVMessURI(raw string) (map[string]any, error) {
+	encoded := strings.TrimPrefix(raw, "vmess://")
+	var decoded []byte
+	var err error
+	for _, encoding := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding} {
+		decoded, err = encoding.DecodeString(strings.TrimSpace(encoded))
+		if err == nil {
+			break
+		}
+	}
+	if err != nil {
+		return nil, errors.New("VMess Base64 解码失败")
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(decoded, &payload); err != nil {
+		return nil, fmt.Errorf("VMess JSON 解析失败: %w", err)
+	}
+	server := stringValue(payload["add"])
+	port := intValue(payload["port"])
+	uuid := stringValue(payload["id"])
+	if server == "" || port <= 0 || uuid == "" {
+		return nil, errors.New("VMess 缺少服务器、端口或 UUID")
+	}
+	mapping := map[string]any{
+		"type": "vmess", "name": first(stringValue(payload["ps"]), server),
+		"server": server, "port": port, "uuid": uuid,
+		"alterId": intValue(payload["aid"]), "cipher": first(stringValue(payload["scy"]), "auto"), "udp": true,
+	}
+	network := strings.ToLower(first(stringValue(payload["net"]), "tcp"))
+	mapping["network"] = network
+	if network == "ws" || network == "httpupgrade" {
+		host := stringValue(payload["host"])
+		path := first(stringValue(payload["path"]), "/")
+		headers := map[string]any{}
+		if host != "" {
+			headers["Host"] = host
+		}
+		mapping["network"] = "ws"
+		mapping["ws-opts"] = map[string]any{"path": path, "headers": headers}
+	}
+	if security := strings.ToLower(stringValue(payload["tls"])); security == "tls" || security == "true" {
+		mapping["tls"] = true
+		if sni := first(stringValue(payload["sni"]), stringValue(payload["host"])); sni != "" {
+			mapping["servername"] = sni
+		}
+	}
+	return mapping, nil
+}
+
+func singBoxOutboundToMihomo(input map[string]any) map[string]any {
+	typ := strings.ToLower(stringValue(input["type"]))
+	if typ == "" || typ == "direct" || typ == "block" || typ == "dns" {
+		return nil
+	}
+	mapping := map[string]any{
+		"type":   typ,
+		"name":   first(stringValue(input["tag"]), typ),
+		"server": stringValue(input["server"]),
+		"port":   intValue(input["server_port"]),
+	}
+	for _, key := range []string{"uuid", "password", "method", "username", "plugin", "network", "flow", "alter_id", "cipher"} {
+		if value, ok := input[key]; ok {
+			mapping[key] = value
+		}
+	}
+	if typ == "shadowsocks" {
+		if method := stringValue(input["method"]); method != "" {
+			mapping["cipher"] = method
+		}
+	}
+	if tls, ok := input["tls"].(map[string]any); ok {
+		mapping["tls"] = true
+		if serverName := stringValue(tls["server_name"]); serverName != "" {
+			mapping["servername"] = serverName
+		}
+		if reality, ok := tls["reality"].(map[string]any); ok {
+			mapping["reality-opts"] = map[string]any{"public-key": reality["public_key"], "short-id": reality["short_id"]}
+		}
+	}
+	if transport, ok := input["transport"].(map[string]any); ok {
+		network := strings.ToLower(stringValue(transport["type"]))
+		mapping["network"] = network
+		if network == "ws" {
+			headers := map[string]any{}
+			if rawHeaders, ok := transport["headers"].(map[string]any); ok {
+				if host := stringValue(rawHeaders["Host"]); host != "" {
+					headers["Host"] = host
+				}
+			}
+			mapping["ws-opts"] = map[string]any{"path": first(stringValue(transport["path"]), "/"), "headers": headers}
+		} else if network == "grpc" {
+			mapping["grpc-opts"] = map[string]any{"grpc-service-name": transport["service_name"]}
+		}
+	}
+	if mapping["server"] == "" || intValue(mapping["port"]) <= 0 {
+		return nil
+	}
+	return mapping
+}
+
+func stringValue(value any) string {
+	if value == nil {
+		return ""
+	}
+	return fmt.Sprint(value)
+}
+
+func intValue(value any) int {
+	switch v := value.(type) {
+	case int:
+		return v
+	case int64:
+		return int(v)
+	case float64:
+		return int(v)
+	case json.Number:
+		n, _ := v.Int64()
+		return int(n)
+	case string:
+		n, _ := strconv.Atoi(v)
+		return n
+	default:
+		return 0
+	}
+}
+
+func first(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
+}

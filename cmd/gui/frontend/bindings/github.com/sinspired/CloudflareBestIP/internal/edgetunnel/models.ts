@@ -6,10 +6,9 @@
 import * as json$0 from "../../../../../encoding/json/models.js";
 
 /**
- * ProxyCheckResult mirrors the stable public fields returned by
- * CF-Workers-CheckProxyIP's GET /check endpoint. responseTime is kept as
- * json.RawMessage because deployed Worker versions have returned both number
- * and human-readable string representations.
+ * ProxyCheckResult is the normalized result shared by CMLiu /check and
+ * ToiCF /probe. responseTime is kept as json.RawMessage because deployed
+ * Worker versions have returned both number and human-readable strings.
  */
 export interface ProxyCheckResult {
     "candidate": string;
@@ -30,4 +29,5 @@ export interface ProxyCheckResult {
      */
     "timestamp": string;
     "probe_results": json$0.RawMessage;
+    "runtime_error"?: string;
 }

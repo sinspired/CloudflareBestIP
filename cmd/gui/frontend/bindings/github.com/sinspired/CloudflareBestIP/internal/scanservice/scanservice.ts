@@ -9,8 +9,26 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
+/**
+ * CheckProxyIPInput is kept as the stable Wails binding entry point. It now
+ * only imports candidates from existing libraries or starts the Worker task;
+ * it never performs a local ProxyIP TCP/TLS probe.
+ */
+export function CheckProxyIPInput(input: string): $CancellablePromise<$models.ProxyIPCheckItem[] | null> {
+    return $Call.ByID(1415747034, input);
+}
+
 export function ChooseInputFile(): $CancellablePromise<string> {
     return $Call.ByID(3499881888);
+}
+
+/**
+ * CopyToClipboard writes text through Wails' native clipboard manager.
+ * It returns the actual platform result instead of treating a successful
+ * bridge invocation as proof that the clipboard was updated.
+ */
+export function CopyToClipboard(text: string): $CancellablePromise<boolean> {
+    return $Call.ByID(2945299907, text);
 }
 
 export function GetDefaults(): $CancellablePromise<$models.ScanOptions> {
@@ -19,6 +37,13 @@ export function GetDefaults(): $CancellablePromise<$models.ScanOptions> {
 
 export function GetIPLibraries(): $CancellablePromise<$models.IPLibraryInfo[] | null> {
     return $Call.ByID(1169302099);
+}
+
+/**
+ * InspectSubscription parses URI and Mihomo YAML subscriptions for the GUI.
+ */
+export function InspectSubscription(input: string): $CancellablePromise<$models.SubscriptionInfo> {
+    return $Call.ByID(1017581360, input);
 }
 
 /**
@@ -34,12 +59,4 @@ export function Start(options: $models.ScanOptions): $CancellablePromise<void> {
 
 export function Stop(): $CancellablePromise<void> {
     return $Call.ByID(1168845519);
-}
-
-export function CheckProxyIPInput(input: string): $CancellablePromise<$models.ProxyIPCheckItem[]> {
-    return $Call.ByID(1415747034, input);
-}
-
-export function InspectSubscription(input: string): $CancellablePromise<$models.SubscriptionInfo> {
-    return $Call.ByID(1017581360, input);
 }

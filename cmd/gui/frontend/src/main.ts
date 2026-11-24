@@ -36,7 +36,7 @@ type ScanOptions = {
   lossLimit: number; speedTestURL: string; sniDomain: string; tcpAttempts: number; speedTestRounds: number;
   multipleNum: number; countries: string; excludedCountries: string; cidrSamples: number; maxCandidates: number;
   downloadTestAll: boolean; ipInfoAPIKey: string; ipInfoAPIKeyProxyCheck: string; ipInfoAPIKeyIPLocate: string; ipInfoAPIKeyIPData: string;
-  workerEndpoint?: string; workerToken?: string; workerProvider?: "auto" | "cmliu" | "toicf"; proxyIPCandidates?: string; subscriptionInput?: string; proxyIPLibrary?: string; taskMode?: "cdn" | "proxyip" | "mihomo"; mihomoMediaCheck?: boolean; mihomoSpeedTest?: boolean;
+  workerEndpoint?: string; workerToken?: string; workerProvider?: "auto" | "cmliu" | "toicf"; proxyIPCandidates?: string; subscriptionInput?: string; proxyIPLibrary?: string; taskMode?: "cdn" | "proxyip" | "mihomo"; mihomoMediaCheck?: boolean; mihomoSpeedTest?: boolean; statusBarTheme?: "light" | "dark";
 };
 type IPLibraryInfo = { id: string; label: string; description: string; format: string };
 type ProxyIPCheckItem = { source: string; candidate: string; success: boolean };
@@ -78,6 +78,7 @@ let lastMihomoSummary: MihomoSummary | null = null;
 let savedProxyIPLibrary = "default";
 let settingsSaveTimer: number | undefined;
 let settingsReady = false;
+let effectiveTheme: "light" | "dark" = "light";
 let lastSummary: ScanSummary | null = null;
 const logHistory: string[] = [];
 const maxLogHistory = 10000;
@@ -179,6 +180,297 @@ function clearChildren(element: Element) {
   while (element.firstChild) element.removeChild(element.firstChild);
 }
 
+type CustomSelectState = {
+  select: HTMLSelectElement;
+  wrapper: HTMLDivElement;
+  trigger: HTMLButtonElement;
+  valueLabel: HTMLSpanElement;
+  panel: HTMLDivElement;
+  open: boolean;
+  observer?: MutationObserver;
+};
+
+const customSelectStates: CustomSelectState[] = [];
+const nativeSelectValueDescriptor = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
+
+function closeCustomSelect(state: CustomSelectState, returnFocus = false) {
+  if (!state.open) return;
+  state.open = false;
+  state.panel.hidden = true;
+  state.trigger.setAttribute("aria-expanded", "false");
+  state.trigger.classList.remove("is-open");
+  if (returnFocus) state.trigger.focus();
+}
+
+function closeAllCustomSelects(except?: CustomSelectState) {
+  for (const state of customSelectStates) {
+    if (state !== except) closeCustomSelect(state);
+  }
+}
+
+function positionCustomSelect(state: CustomSelectState) {
+  const rect = state.trigger.getBoundingClientRect();
+  const viewportWidth = window.innerWidth || document.documentElement.clientWidth;
+  const viewportHeight = window.innerHeight || document.documentElement.clientHeight;
+  const availableBelow = Math.max(0, viewportHeight - rect.bottom - 10);
+  const availableAbove = Math.max(0, rect.top - 10);
+  const estimatedHeight = Math.min(320, Math.max(96, state.select.options.length * 38 + 8));
+  const openAbove = availableBelow < Math.min(estimatedHeight, 210) && availableAbove > availableBelow;
+  const available = openAbove ? availableAbove : availableBelow;
+  const panelHeight = Math.max(80, Math.min(320, Math.max(available - 6, 80)));
+  const minimumWidth = state.select.id === "resultFilter" ? 150 : 220;
+  const panelWidth = Math.min(Math.max(rect.width, minimumWidth), Math.max(160, viewportWidth - 16));
+  const left = Math.max(8, Math.min(rect.left, viewportWidth - panelWidth - 8));
+  const top = openAbove
+    ? Math.max(8, rect.top - panelHeight - 6)
+    : Math.min(viewportHeight - panelHeight - 8, rect.bottom + 6);
+
+  state.panel.style.left = `${left}px`;
+  state.panel.style.top = `${Math.max(8, top)}px`;
+  state.panel.style.width = `${panelWidth}px`;
+  state.panel.style.maxHeight = `${panelHeight}px`;
+}
+
+function selectCustomOption(state: CustomSelectState, index: number) {
+  const option = state.select.options[index];
+  if (!option || option.disabled || state.select.disabled) return;
+  state.select.selectedIndex = index;
+  state.select.dispatchEvent(new Event("change", { bubbles: true }));
+  syncCustomSelect(state);
+  closeCustomSelect(state, true);
+}
+
+function focusCustomOption(state: CustomSelectState, index: number, direction: 1 | -1 = 1) {
+  const options = state.panel.querySelectorAll<HTMLElement>('[role="option"]');
+  if (!options.length) return;
+  const boundedIndex = Math.max(0, Math.min(options.length - 1, index));
+  let focusIndex = boundedIndex;
+  while (focusIndex >= 0 && focusIndex < options.length && options[focusIndex].getAttribute("aria-disabled") === "true") {
+    focusIndex += direction;
+  }
+  if (focusIndex < 0 || focusIndex >= options.length) {
+    focusIndex = boundedIndex;
+    while (focusIndex >= 0 && focusIndex < options.length && options[focusIndex].getAttribute("aria-disabled") === "true") {
+      focusIndex -= direction;
+    }
+  }
+  if (focusIndex < 0 || focusIndex >= options.length || options[focusIndex].getAttribute("aria-disabled") === "true") return;
+  options[focusIndex].focus();
+  const optionRect = options[focusIndex].getBoundingClientRect();
+  const panelRect = state.panel.getBoundingClientRect();
+  if (optionRect.bottom > panelRect.bottom) state.panel.scrollTop += optionRect.bottom - panelRect.bottom;
+  else if (optionRect.top < panelRect.top) state.panel.scrollTop -= panelRect.top - optionRect.top;
+}
+
+function syncCustomSelect(state: CustomSelectState) {
+  const selected = state.select.options[state.select.selectedIndex];
+  const label = selected ? (selected.textContent || selected.value).trim() : "请选择";
+  state.valueLabel.textContent = label;
+  state.trigger.title = label;
+  state.trigger.disabled = state.select.disabled;
+  state.trigger.setAttribute("aria-label", state.select.getAttribute("aria-label") || state.wrapper.getAttribute("aria-label") || label);
+  state.panel.setAttribute("aria-label", state.select.getAttribute("aria-label") || label);
+
+  clearChildren(state.panel);
+  for (let index = 0; index < state.select.options.length; index++) {
+    const option = state.select.options[index];
+    const item = document.createElement("div");
+    item.className = "custom-select-option";
+    item.setAttribute("role", "option");
+    item.setAttribute("aria-selected", String(index === state.select.selectedIndex));
+    item.tabIndex = -1;
+    item.textContent = (option.textContent || option.value).trim();
+    if (option.disabled) {
+      item.setAttribute("aria-disabled", "true");
+      item.classList.add("is-disabled");
+    }
+    item.addEventListener("click", () => selectCustomOption(state, index));
+    item.addEventListener("keydown", event => {
+      const currentIndex = index;
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        focusCustomOption(state, currentIndex + 1, 1);
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        focusCustomOption(state, currentIndex - 1, -1);
+      } else if (event.key === "Home") {
+        event.preventDefault();
+        focusCustomOption(state, 0);
+      } else if (event.key === "End") {
+        event.preventDefault();
+        focusCustomOption(state, state.select.options.length - 1);
+      } else if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        selectCustomOption(state, currentIndex);
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        closeCustomSelect(state, true);
+      }
+    });
+    state.panel.appendChild(item);
+  }
+  if (state.open) positionCustomSelect(state);
+}
+
+function openCustomSelect(state: CustomSelectState) {
+  if (state.select.disabled || state.select.options.length === 0) return;
+  closeAllCustomSelects(state);
+  state.open = true;
+  state.panel.hidden = false;
+  state.trigger.classList.add("is-open");
+  state.trigger.setAttribute("aria-expanded", "true");
+  positionCustomSelect(state);
+  // Do not move DOM focus into a fixed-position option when opened by touch.
+  // Some older Android WebViews scroll the document to the focused option,
+  // which can move the trigger and cause the scroll listener to close the list.
+  const selectedIndex = state.select.selectedIndex >= 0 ? state.select.selectedIndex : 0;
+  const selectedOption = state.panel.querySelectorAll<HTMLElement>('[role="option"]')[selectedIndex];
+  if (selectedOption) {
+    const panelHeight = state.panel.clientHeight;
+    const optionTop = selectedOption.offsetTop;
+    const optionBottom = optionTop + selectedOption.offsetHeight;
+    if (optionTop < state.panel.scrollTop) state.panel.scrollTop = optionTop;
+    else if (optionBottom > state.panel.scrollTop + panelHeight) {
+      state.panel.scrollTop = optionBottom - panelHeight;
+    }
+  }
+}
+
+function enhanceCustomSelect(select: HTMLSelectElement) {
+  if (select.dataset.customized === "true") return;
+  const wrapper = document.createElement("div");
+  wrapper.className = `custom-select custom-select-${select.id || "control"}`;
+  const associatedLabel = select.id
+    ? document.querySelector<HTMLLabelElement>(`label[for="${select.id}"]`)
+    : null;
+  const accessibleName = select.getAttribute("aria-label") || associatedLabel?.textContent?.trim() || select.id || "选择选项";
+  wrapper.setAttribute("aria-label", accessibleName);
+
+  const trigger = document.createElement("button");
+  trigger.type = "button";
+  trigger.className = "custom-select-trigger";
+  trigger.setAttribute("aria-haspopup", "listbox");
+  trigger.setAttribute("aria-expanded", "false");
+  const valueLabel = document.createElement("span");
+  valueLabel.className = "custom-select-value";
+  const arrow = document.createElement("span");
+  arrow.className = "custom-select-arrow";
+  arrow.setAttribute("aria-hidden", "true");
+  trigger.appendChild(valueLabel);
+  trigger.appendChild(arrow);
+
+  const panel = document.createElement("div");
+  panel.className = "custom-select-listbox";
+  panel.id = `custom-select-${select.id || customSelectStates.length}-listbox`;
+  panel.setAttribute("role", "listbox");
+  panel.setAttribute("aria-label", accessibleName);
+  trigger.setAttribute("aria-controls", panel.id);
+  panel.hidden = true;
+
+  // Old Android WebViews do not consistently support overscroll-behavior.
+  // Prevent touch/wheel scroll chaining at the listbox boundaries so reaching
+  // the first/last option never scrolls the page underneath and closes the list.
+  let lastTouchY = 0;
+  panel.addEventListener("touchstart", event => {
+    if (event.touches.length === 1) lastTouchY = event.touches[0].clientY;
+  }, false);
+  panel.addEventListener("touchmove", event => {
+    if (event.touches.length !== 1) return;
+    const currentY = event.touches[0].clientY;
+    const deltaY = currentY - lastTouchY;
+    lastTouchY = currentY;
+
+    const maxScrollTop = Math.max(0, panel.scrollHeight - panel.clientHeight);
+    const atTop = panel.scrollTop <= 0;
+    const atBottom = panel.scrollTop >= maxScrollTop - 1;
+    const cannotScroll = maxScrollTop <= 1;
+    const wouldOverscroll = cannotScroll || (atTop && deltaY > 0) || (atBottom && deltaY < 0);
+    if (wouldOverscroll) event.preventDefault();
+  }, false);
+  panel.addEventListener("wheel", event => {
+    const maxScrollTop = Math.max(0, panel.scrollHeight - panel.clientHeight);
+    const atTop = panel.scrollTop <= 0;
+    const atBottom = panel.scrollTop >= maxScrollTop - 1;
+    if (maxScrollTop <= 1 || (atTop && event.deltaY < 0) || (atBottom && event.deltaY > 0)) {
+      event.preventDefault();
+    }
+  }, false);
+
+  const parent = select.parentNode;
+  if (!parent) return;
+  parent.insertBefore(wrapper, select);
+  wrapper.appendChild(select);
+  wrapper.appendChild(trigger);
+  document.body.appendChild(panel);
+  select.dataset.customized = "true";
+  select.classList.add("custom-select-native");
+  select.setAttribute("aria-hidden", "true");
+  select.tabIndex = -1;
+
+  const state: CustomSelectState = { select, wrapper, trigger, valueLabel, panel, open: false };
+  customSelectStates.push(state);
+  if (associatedLabel) {
+    associatedLabel.addEventListener("click", event => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (state.open) closeCustomSelect(state);
+      else openCustomSelect(state);
+    });
+  }
+  trigger.addEventListener("click", event => {
+    event.stopPropagation();
+    if (state.open) closeCustomSelect(state);
+    else openCustomSelect(state);
+  });
+  trigger.addEventListener("keydown", event => {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      openCustomSelect(state);
+      focusCustomOption(state, event.key === "ArrowUp" ? state.select.options.length - 1 : Math.max(0, state.select.selectedIndex));
+    } else if (event.key === "Escape") {
+      closeCustomSelect(state);
+    }
+  });
+  select.addEventListener("change", () => syncCustomSelect(state));
+
+  // Keep the custom face in sync with existing code that assigns select.value.
+  if (nativeSelectValueDescriptor && nativeSelectValueDescriptor.get && nativeSelectValueDescriptor.set) {
+    try {
+      Object.defineProperty(select, "value", {
+        configurable: true,
+        enumerable: true,
+        get: function () { return nativeSelectValueDescriptor.get!.call(select); },
+        set: function (nextValue: string) {
+          nativeSelectValueDescriptor.set!.call(select, nextValue);
+          syncCustomSelect(state);
+        },
+      });
+    } catch { /* MutationObserver and change events remain as fallback. */ }
+  }
+  if (typeof MutationObserver !== "undefined") {
+    state.observer = new MutationObserver(() => syncCustomSelect(state));
+    state.observer.observe(select, { childList: true, subtree: true, characterData: true, attributes: true });
+  }
+  syncCustomSelect(state);
+}
+
+for (const select of Array.from(document.querySelectorAll<HTMLSelectElement>("select"))) enhanceCustomSelect(select);
+
+document.addEventListener("click", event => {
+  const target = event.target as Node | null;
+  if (!target) return;
+  for (const state of customSelectStates) {
+    if (state.open && !state.wrapper.contains(target) && !state.panel.contains(target)) closeCustomSelect(state);
+  }
+});
+document.addEventListener("scroll", event => {
+  const target = event.target as Node | null;
+  for (const state of customSelectStates) {
+    if (state.open && target !== state.panel && (!target || !state.panel.contains(target))) closeCustomSelect(state);
+  }
+}, true);
+window.addEventListener("resize", () => closeAllCustomSelects());
+
 // Fixed-capacity ring buffer: avoid shifting 10,000 entries on every new log line.
 function storeLogMessage(message: string) {
   if (logHistory.length < maxLogHistory) {
@@ -245,7 +537,7 @@ function flushPendingLogLines() {
   const oldScrollTop = logBox.scrollTop;
   const fragment = document.createDocumentFragment();
   const empty = logBox.querySelector(".log-empty");
-  if (empty) empty.remove();
+  if (empty && empty.parentNode) empty.parentNode.removeChild(empty);
   for (const message of pendingLogLines) fragment.appendChild(createLogLine(message));
   pendingLogLines = [];
   logBox.appendChild(fragment);
@@ -327,14 +619,13 @@ function resetRunLogs() {
   updateUnreadLogUI();
 }
 
-function toastKind(message: string): "error" | "success" | "warning" | "info" | null {
-  // Per-candidate runtime errors stay in the full log; the batch summary is
-  // the single notification so a broken Worker cannot flood the toast stack.
-  if (message.startsWith("[Worker 运行环境错误]")) return null;
-  if (/警告|无法判定|运行环境错误|已停止/.test(message)) return "warning";
-  if (/错误|失败|异常|超时|中断/.test(message)) return "error";
-  if (/完成：|检测完成|实测完成|已全部完成|任务已完成/.test(message)) return "success";
-  if (/正在提交|任务已接收|API 协议|开始.*检测|Worker 检测任务已启动/.test(message)) return "info";
+function toastKind(message: string): "error" | "success" | "warning" | null {
+  // Individual library downloads, IP failures and progress messages remain in
+  // the full log. Toasts are reserved for actionable task-level outcomes.
+  if (/^(启动失败：|Worker 任务启动失败：|Mihomo 任务启动失败：|Worker 服务错误：|错误：|前端异常：|异步异常：|事件监听初始化失败：)/.test(message)) return "error";
+  if (/^(请填写|请先填写|端口、并发|检测服务地址无效)/.test(message)) return "warning";
+  if (/^(已停止：|Worker 检测已停止：|Mihomo 实测已停止：)/.test(message)) return "warning";
+  if (/^(完成：|Worker 检测完成：|Mihomo 实测完成：)/.test(message)) return "success";
   return null;
 }
 
@@ -348,7 +639,7 @@ function removeToast(toast: HTMLElement) {
   if (toast.parentNode) toast.parentNode.removeChild(toast);
 }
 
-function addToast(message: string, kind: "error" | "success" | "warning" | "info") {
+function addToast(message: string, kind: "error" | "success" | "warning") {
   const now = Date.now();
   const normalizedMessage = message
     .replace(/\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b/g, "{IP}")
@@ -366,6 +657,8 @@ function addToast(message: string, kind: "error" | "success" | "warning" | "info
     if (toastCooldown.size > 128) toastCooldown.clear();
   }
 
+  // Keep only one transient notice. The full stream remains in the log drawer.
+  while (toastStack.firstElementChild) removeToast(toastStack.firstElementChild as HTMLElement);
   const toast = document.createElement("div");
   toast.className = `log-toast log-toast-${kind}`;
   toast.setAttribute("role", kind === "error" ? "alert" : "status");
@@ -374,7 +667,7 @@ function addToast(message: string, kind: "error" | "success" | "warning" | "info
   open.type = "button";
   open.textContent = message;
   open.title = "打开完整日志";
-  open.addEventListener("click", openLogDrawer);
+  open.addEventListener("click", () => { removeToast(toast); openLogDrawer(); });
   const dismiss = document.createElement("button");
   dismiss.className = "log-toast-dismiss";
   dismiss.type = "button";
@@ -384,12 +677,7 @@ function addToast(message: string, kind: "error" | "success" | "warning" | "info
   toast.appendChild(open);
   toast.appendChild(dismiss);
   toastStack.appendChild(toast);
-  while (toastStack.childElementCount > 3) {
-    const first = toastStack.firstElementChild;
-    if (!first) break;
-    removeToast(first as HTMLElement);
-  }
-  const delay = kind === "error" ? 9000 : kind === "warning" ? 8000 : 5200;
+  const delay = kind === "error" ? 8000 : kind === "warning" ? 5500 : 4200;
   const timer = window.setTimeout(() => removeToast(toast), delay);
   toastTimers.set(toast, timer);
 }
@@ -748,24 +1036,83 @@ function mihomoCSV(items: MihomoResult[]): string {
 }
 
 async function copyText(text: string): Promise<boolean> {
+  if (!text) {
+    addLog("[复制调试] 内容为空，未调用剪贴板。");
+    return false;
+  }
+
+  // Android WebView has a dedicated synchronous JavaScript interface backed
+  // by ClipboardManager. Prefer it on Android instead of trusting older
+  // WebViews whose Clipboard API may exist but fail to update system clipboard.
   try {
-    if (navigator.clipboard?.writeText) {
+    const androidBridge = (window as unknown as {
+      wails?: { copyToClipboard?: (value: string) => boolean };
+    }).wails;
+    if (androidBridge && typeof androidBridge.copyToClipboard === "function") {
+      const nativeCopied = androidBridge.copyToClipboard(text);
+      addLog(`[复制调试] Android ClipboardManager：${text.length} 字符，结果=${nativeCopied ? "成功" : "失败"}。`);
+      if (nativeCopied) return true;
+    } else {
+      addLog("[复制调试] 未检测到 Android 原生 ClipboardManager 接口，尝试浏览器剪贴板。");
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    addLog(`[复制调试] Android 原生剪贴板异常：${message}`);
+  }
+
+  // Modern browser API fallback for desktop and Android builds without the
+  // custom JavaScript interface. Its resolved Promise means the browser API
+  // accepted the clipboard write.
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
       await navigator.clipboard.writeText(text);
+      addLog(`[复制调试] Clipboard API：${text.length} 字符，结果=成功。`);
       return true;
     }
-  } catch { /* Fall back to the WebView-compatible copy path below. */ }
-  const textarea = document.createElement("textarea");
-  textarea.value = text;
-  textarea.setAttribute("readonly", "");
-  textarea.style.position = "fixed";
-  textarea.style.opacity = "0";
-  document.body.appendChild(textarea);
-  textarea.select();
-  const copied = document.execCommand("copy");
-  textarea.remove();
-  return copied;
-}
+    addLog("[复制调试] 当前 WebView 未提供 Clipboard API。");
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    addLog(`[复制调试] Clipboard API 写入失败：${message}`);
+  }
 
+  // Wails Go service fallback for platforms where the direct JavaScript
+  // interface and browser Clipboard API are unavailable.
+  try {
+    const nativeCopied = await ScanService.CopyToClipboard(text);
+    addLog(`[复制调试] Go Clipboard.SetText：${text.length} 字符，结果=${nativeCopied ? "成功" : "失败"}。`);
+    if (nativeCopied) return true;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    addLog(`[复制调试] Go 原生剪贴板调用异常：${message}`);
+  }
+
+  // Last resort for old WebViews and browser-only preview builds.
+  let textarea: HTMLTextAreaElement | null = null;
+  try {
+    textarea = document.createElement("textarea");
+    textarea.value = text;
+    textarea.setAttribute("readonly", "");
+    textarea.setAttribute("aria-hidden", "true");
+    textarea.tabIndex = -1;
+    textarea.style.position = "fixed";
+    textarea.style.top = "-10000px";
+    textarea.style.left = "-10000px";
+    textarea.style.opacity = "0";
+    textarea.style.pointerEvents = "none";
+    document.body.appendChild(textarea);
+    textarea.focus();
+    textarea.select();
+    const copied = document.execCommand("copy");
+    addLog(`[复制调试] execCommand：${text.length} 字符，结果=${copied ? "成功" : "失败"}。`);
+    return copied;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    addLog(`[复制调试] execCommand 异常：${message}`);
+    return false;
+  } finally {
+    if (textarea && textarea.parentNode) textarea.parentNode.removeChild(textarea);
+  }
+}
 
 async function copyResults() {
   const content = taskMode === "cdn"
@@ -779,7 +1126,8 @@ async function copyResults() {
   const original = button.textContent || "复制 TXT";
   button.textContent = copied ? "已复制" : "复制失败";
   window.setTimeout(() => { button.textContent = original; }, 1400);
-  if (!copied) addLog("复制检测结果失败：当前 WebView 未授权剪贴板访问。");
+  if (copied) addToast("已复制检测结果", "success");
+  else addLog("复制检测结果失败：原生剪贴板、Clipboard API 和兼容复制方式均不可用。");
 }
 
 async function downloadResults(kind: "txt" | "csv") {
@@ -840,9 +1188,17 @@ function selectSource(file: string) {
     sourceDescription.textContent = `${library.description} · ${library.format}`;
   } else {
     librarySelect.value = "__local";
-    sourceDescription.textContent = /^https?:\/\//i.test(file)
-      ? "自定义 HTTP(S) 地址；开始时下载到临时目录，并验证内容确实包含 IP。"
-      : file ? "本地文件或自定义路径；程序不会覆盖该文件。" : "请选择内置地址库、浏览本地文件或粘贴 HTTP(S) 地址。";
+    if (/^https?:\/\//i.test(file)) {
+      sourceDescription.textContent = "已设置自定义下载地址；开始时会下载并验证内容是否包含 IP。";
+      sourceDescription.title = file;
+    } else if (file) {
+      const displayName = file.split(/[\\/]/).filter(Boolean).pop() || file;
+      sourceDescription.textContent = `已选择本地文件或路径：${displayName}。程序不会覆盖原文件。`;
+      sourceDescription.title = file;
+    } else {
+      sourceDescription.textContent = "请选择内置地址库，或点击“浏览文件”导入本地 IP 文件。";
+      sourceDescription.removeAttribute("title");
+    }
   }
 }
 
@@ -942,6 +1298,7 @@ function collectAppSettings(): ScanOptions {
     proxyIPCandidates: byId<HTMLTextAreaElement>("proxyipInput").value,
     subscriptionInput: byId<HTMLTextAreaElement>("subscriptionInput").value,
     proxyIPLibrary: proxyipLibrarySelect.value || savedProxyIPLibrary || "default",
+    statusBarTheme: effectiveTheme,
     taskMode,
   };
 }
@@ -1112,12 +1469,19 @@ const themeModes: ThemeMode[] = ["system", "light", "dark"];
 const themeLabels: Record<ThemeMode, string> = { system: "主题：系统", light: "主题：浅色", dark: "主题：深色" };
 function applyTheme(mode: ThemeMode) {
   document.documentElement.dataset.theme = mode;
-  byId<HTMLButtonElement>("themeToggle").textContent = themeLabels[mode];
-  byId<HTMLButtonElement>("themeToggle").setAttribute("aria-label", `当前${themeLabels[mode]}，点击切换主题`);
+  const themeButton = byId<HTMLButtonElement>("themeToggle");
+  const compactThemeLabels: Record<ThemeMode, string> = { system: "系统", light: "浅色", dark: "深色" };
+  const compact = window.matchMedia && window.matchMedia("(max-width: 760px)").matches;
+  themeButton.textContent = compact ? compactThemeLabels[mode] : themeLabels[mode];
+  themeButton.setAttribute("aria-label", `当前${themeLabels[mode]}，点击切换主题`);
   const prefersDark = window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
-  const themeColor = mode === "dark" || (mode === "system" && prefersDark) ? "#111713" : "#f4f3ed";
-  document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.setAttribute("content", themeColor);
+  const isDark = mode === "dark" || (mode === "system" && prefersDark);
+  effectiveTheme = isDark ? "dark" : "light";
+  const themeColor = isDark ? "#111713" : "#f4f3ed";
+  const themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (themeMeta) themeMeta.setAttribute("content", themeColor);
   try { localStorage.setItem("cfbestip.theme", mode); } catch { /* WebView storage may be disabled. */ }
+  if (settingsReady) scheduleSettingsSave();
 }
 let themeMode: ThemeMode = "system";
 try {
@@ -1194,7 +1558,10 @@ for (const control of Array.from(document.querySelectorAll<HTMLInputElement | HT
   control.addEventListener("change", scheduleSettingsSave);
 }
 form.addEventListener("submit", event => { event.preventDefault(); if (taskMode === "cdn") void startScan(); });
-for (const control of Array.from(document.querySelectorAll<HTMLInputElement>("#mihomoSettings input"))) { control.addEventListener("change", scheduleSettingsSave); }
+for (const control of Array.from(document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("#mihomoSettings input, #mihomoSettings textarea"))) {
+  control.addEventListener("input", scheduleSettingsSave);
+  control.addEventListener("change", scheduleSettingsSave);
+}
 
 stopButton.addEventListener("click", async () => {
   if (!running || stopping) return;
@@ -1219,7 +1586,8 @@ async function copyLogHistory() {
   const previous = button.textContent || "复制日志";
   button.textContent = copied ? "已复制" : "复制失败";
   button.classList.toggle("copied", copied);
-  if (!copied) addLog("复制日志失败：当前 WebView 未授权剪贴板访问。");
+  if (copied) addToast("已复制完整日志", "success");
+  else addLog("复制日志失败：原生剪贴板、Clipboard API 和兼容复制方式均不可用。");
   window.setTimeout(() => {
     button.textContent = previous;
     button.classList.remove("copied");
@@ -1385,16 +1753,9 @@ copyWorkerSourceButton.addEventListener("click", async () => {
     const response = await fetch("/worker-api.js", { cache: "no-store" });
     if (!response.ok) throw new Error(`读取源码失败（HTTP ${response.status}）`);
     const source = await response.text();
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(source);
-    } else {
-      const textarea = document.createElement("textarea");
-      textarea.value = source; textarea.style.position = "fixed"; textarea.style.opacity = "0";
-      document.body.appendChild(textarea); textarea.select();
-      const copied = document.execCommand("copy"); textarea.remove();
-      if (!copied) throw new Error("当前 WebView 不支持剪贴板写入，请打开源码链接手动复制");
-    }
+    if (!(await copyText(source))) throw new Error("当前 WebView 不支持剪贴板写入，请打开源码链接手动复制");
     addLog("已复制本项目 API-only Worker 网关源码。探测核心依赖由部署脚本从 CMLiu 指定 revision 下载。");
+    addToast("已复制 Worker 网关源码", "success");
     copyWorkerSourceButton.textContent = "已复制";
   } catch (error) {
     addLog(`复制 Worker 源码失败：${String(error)}`);
@@ -1471,6 +1832,7 @@ inspectSubscriptionButton.addEventListener("click", async () => {
   inspectSubscriptionButton.disabled = true;
   subscriptionOutput.textContent = "正在解析订阅…";
   try {
+    await saveAppSettings();
     const info = await ScanService.InspectSubscription(input) as SubscriptionInfo;
     const lines = [`解析成功：${info.nodeCount} 个节点`];
     for (let index = 0; index < info.nodes.length; index++) {
@@ -1508,4 +1870,5 @@ byId<HTMLSelectElement>("workerProvider").value = "auto";
 void (async () => {
   await loadAppSettings();
   await loadLibraries();
+  await saveAppSettings();
 })();

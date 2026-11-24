@@ -400,12 +400,15 @@ public class WailsBridge {
 
     // Clipboard (note: reads on Android 10+ require input focus)
 
-    public void setClipboardText(String text) {
+    public boolean setClipboardText(String text) {
         try {
             ClipboardManager cm = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
-            cm.setPrimaryClip(ClipData.newPlainText("wails", text));
+            if (cm == null) return false;
+            cm.setPrimaryClip(ClipData.newPlainText("Cloudflare Best IP", text != null ? text : ""));
+            return true;
         } catch (Exception e) {
             Log.e(TAG, "setClipboardText failed", e);
+            return false;
         }
     }
 

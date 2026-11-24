@@ -12,12 +12,12 @@ import type * as scanservice$0 from "../../../../sinspired/CloudflareBestIP/inte
 declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
+            "proxyip:complete": scanservice$0.ProxyIPTaskSummary;
             "scan:complete": scanservice$0.ScanSummary;
             "scan:error": scanservice$0.ScanError;
             "scan:log": scanservice$0.ScanLog;
             "scan:progress": scanservice$0.ScanProgress;
             "scan:state": scanservice$0.ScanState;
-            "mihomo:complete": scanservice$0.MihomoSummary;
         }
     }
 }
