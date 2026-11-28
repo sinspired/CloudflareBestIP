@@ -64,16 +64,16 @@ jobs:
         shell: pwsh
         run: |
           wails3 task windows:package "GUI_VERSION=$env:GITHUB_REF_NAME" "ARCH=${{ matrix.arch }}"
-          New-Item -ItemType Directory -Force release-assets | Out-Null
+          New-Item -ItemType Directory -Force bin/release-assets | Out-Null
           $installer = Get-ChildItem bin -File -Filter "*-${{ matrix.arch }}-installer.exe" | Select-Object -First 1
           if (-not $installer) { throw 'Windows installer was not generated in bin/.' }
-          Copy-Item $installer.FullName "release-assets/CloudflareBestIP-windows-${{ matrix.arch }}-setup.exe"
+          Copy-Item $installer.FullName "bin/release-assets/CloudflareBestIP-windows-${{ matrix.arch }}-setup.exe"
 
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v4
         with:
           name: release-windows-${{ matrix.arch }}
-          path: release-assets/*
+          path: bin/release-assets/*
           if-no-files-found: error
           retention-days: 7
 
@@ -119,16 +119,16 @@ jobs:
       - name: Build macOS application bundle
         run: |
           wails3 task darwin:package "GUI_VERSION=${GITHUB_REF_NAME}" "ARCH=${{ matrix.arch }}"
-          mkdir -p release-assets
+          mkdir -p bin/release-assets
           test -d bin/cloudflarebestip.app
           test -x bin/cloudflarebestip.app/Contents/MacOS/CloudflareBestIP
-          ditto -c -k --sequesterRsrc --keepParent bin/cloudflarebestip.app "release-assets/CloudflareBestIP-macos-${{ matrix.arch }}.app.zip"
+          ditto -c -k --sequesterRsrc --keepParent bin/cloudflarebestip.app "bin/release-assets/CloudflareBestIP-macos-${{ matrix.arch }}.app.zip"
 
       - name: Upload macOS artifact
         uses: actions/upload-artifact@v4
         with:
           name: release-macos-${{ matrix.arch }}
-          path: release-assets/*
+          path: bin/release-assets/*
           if-no-files-found: error
           retention-days: 7
 
@@ -179,21 +179,21 @@ jobs:
       - name: Build Linux application and DEB
         run: |
           wails3 task linux:create:deb "GUI_VERSION=${GITHUB_REF_NAME}" "ARCH=${{ matrix.arch }}"
-          mkdir -p release-assets
+          mkdir -p bin/release-assets
           test -s bin/cloudflarebestip
-          tar -czf "release-assets/CloudflareBestIP-linux-${{ matrix.arch }}.tar.gz" -C bin cloudflarebestip
+          tar -czf "bin/release-assets/CloudflareBestIP-linux-${{ matrix.arch }}.tar.gz" -C bin cloudflarebestip
           debs=(bin/*.deb)
           if [ "${#debs[@]}" -ne 1 ] || [ ! -s "${debs[0]}" ]; then
             echo "Expected exactly one DEB package in bin/." >&2
             exit 1
           fi
-          cp "${debs[0]}" "release-assets/CloudflareBestIP-linux-${{ matrix.arch }}.deb"
+          cp "${debs[0]}" "bin/release-assets/CloudflareBestIP-linux-${{ matrix.arch }}.deb"
 
       - name: Upload Linux artifact
         uses: actions/upload-artifact@v4
         with:
           name: release-linux-${{ matrix.arch }}
-          path: release-assets/*
+          path: bin/release-assets/*
           if-no-files-found: error
           retention-days: 7
 
@@ -292,15 +292,15 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs bin/cloudflarebestip.apk
           jarsigner -verify bin/cloudflarebestip.aab >/dev/null
 
-          mkdir -p release-assets
-          cp bin/cloudflarebestip.apk release-assets/CloudflareBestIP-android-universal.apk
-          cp bin/cloudflarebestip.aab release-assets/CloudflareBestIP-android-universal.aab
+          mkdir -p bin/release-assets
+          cp bin/cloudflarebestip.apk bin/release-assets/CloudflareBestIP-android-universal.apk
+          cp bin/cloudflarebestip.aab bin/release-assets/CloudflareBestIP-android-universal.aab
 
       - name: Upload Android artifact
         uses: actions/upload-artifact@v4
         with:
           name: release-android
-          path: release-assets/*
+          path: bin/release-assets/*
           if-no-files-found: error
           retention-days: 7
 
@@ -386,8 +386,8 @@ jobs:
             "CODESIGN_IDENTITY=${IOS_CODESIGN_IDENTITY}" \
             "PROVISIONING_PROFILE=$RUNNER_TEMP/profile.mobileprovision" \
             "ENTITLEMENTS_FILE=$RUNNER_TEMP/distribution.entitlements.plist"
-          mkdir -p release-assets
-          cp bin/cloudflarebestip.ipa release-assets/CloudflareBestIP-ios-device.ipa
+          mkdir -p bin/release-assets
+          cp bin/cloudflarebestip.ipa bin/release-assets/CloudflareBestIP-ios-device.ipa
 
       - name: Build device-target ad-hoc IPA (Apple signing secrets unavailable)
         if: steps.ios-signing.outputs.available != 'true'
@@ -401,11 +401,11 @@ jobs:
           wails3 task ios:package IOS_PLATFORM=device CODESIGN_IDENTITY=- \
             "GUI_VERSION=${GITHUB_REF_NAME}" \
             "ENTITLEMENTS_FILE=$RUNNER_TEMP/empty-entitlements.plist"
-          mkdir -p release-assets/Payload
-          cp -R bin/cloudflarebestip.app release-assets/Payload/
-          (cd release-assets && zip -qry CloudflareBestIP-ios-device-unsigned.ipa Payload)
-          rm -rf release-assets/Payload
-          cat > release-assets/IOS-SIGNING-REQUIRED.txt <<'TXT'
+          mkdir -p bin/release-assets/Payload
+          cp -R bin/cloudflarebestip.app bin/release-assets/Payload/
+          (cd bin/release-assets && zip -qry CloudflareBestIP-ios-device-unsigned.ipa Payload)
+          rm -rf bin/release-assets/Payload
+          cat > bin/release-assets/IOS-SIGNING-REQUIRED.txt <<'TXT'
           This is an ad-hoc-signed device IPA archive.
           It is not installable on a physical iPhone/iPad until it is re-signed
           with an Apple Distribution/Development certificate and matching
@@ -417,7 +417,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: release-ios
-          path: release-assets/*
+          path: bin/release-assets/*
           if-no-files-found: error
           retention-days: 7
 
@@ -441,13 +441,14 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           pattern: release-*
-          path: release-assets
+          path: bin/release-assets
           merge-multiple: true
 
       - name: Validate packages and generate checksums
         shell: bash
         run: |
-          cat > release-assets/README-linux.txt <<'TXT'
+          mkdir -p bin/release-assets
+          cat > bin/release-assets/README-linux.txt <<'TXT'
           CloudflareBestIP Linux GUI runtime requirements:
           GTK 4 and WebKitGTK 6.0 runtime libraries must be installed.
           The DEB package declares these runtime dependencies for Debian/Ubuntu.
@@ -467,20 +468,20 @@ jobs:
           )
 
           for file in "${required_files[@]}"; do
-            if [ ! -s "release-assets/$file" ]; then
+            if [ ! -s "bin/release-assets/$file" ]; then
               echo "Missing release package: $file" >&2
               exit 1
             fi
           done
 
-          ios_packages=(release-assets/*.ipa)
+          ios_packages=(bin/release-assets/*.ipa)
           if [ ! -s "${ios_packages[0]}" ]; then
             echo 'Missing iOS IPA package.' >&2
             exit 1
           fi
 
           (
-            cd release-assets
+            cd bin/release-assets
             find . -maxdepth 1 -type f ! -name 'checksums-platform.txt' -print0 \
               | sort -z \
               | xargs -0 sha256sum > checksums-platform.txt

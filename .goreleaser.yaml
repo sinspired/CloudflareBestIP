@@ -109,4 +109,4 @@ release:
     首次发布。
     {{ end }}
   extra_files:
-    - glob: release-assets/*
+    - glob: bin/release-assets/*
