@@ -14,7 +14,12 @@ CloudflareBestIP 采用go编写的小工具。能够自动下载知名的几个i
 
 如设置了domain和token，优选ip结果可直接上传到云端，实现自动化更新。
 
+
 支持跨平台编译。
+
+## 📸 预览
+
+![preview](./docs/img/gui.png)
 
 # 安装与构建
 
