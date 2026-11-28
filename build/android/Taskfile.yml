@@ -217,9 +217,15 @@ tasks:
       - platforms: [windows]
         cmd: |
           cd build/android
-          cmd /c gradlew.bat assembleRelease -PversionCode={{.ANDROID_VERSION_CODE}} -PversionName={{.GUI_VERSION_NAME}} -PappId={{.APP_ID}} -PminSdk={{.MIN_SDK}} -PtargetSdk={{.TARGET_SDK}}
-          powershell -NoProfile -Command "New-Item -ItemType Directory -Force '..\..\{{.BIN_DIR}}' | Out-Null; Copy-Item 'app\build\outputs\apk\release\app-release.apk' '..\..\{{.BIN_DIR}}\{{.APP_NAME}}.apk' -Force"
-          powershell -NoProfile -Command "Write-Output 'Release APK created: {{.BIN_DIR}}\{{.APP_NAME}}.apk'"
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1 \
+            -GradleTask assembleRelease \
+            -ArtifactPath app/build/outputs/apk/release/app-release.apk \
+            -OutputPath ../../{{.BIN_DIR}}/{{.APP_NAME}}.apk \
+            -VersionCode "{{.ANDROID_VERSION_CODE}}" \
+            -VersionName "{{.GUI_VERSION_NAME}}" \
+            -AppId "{{.APP_ID}}" \
+            -MinSdk "{{.MIN_SDK}}" \
+            -TargetSdk "{{.TARGET_SDK}}"
       - platforms: [linux, darwin]
         cmd: |
           cd build/android
@@ -258,11 +264,16 @@ tasks:
     cmds:
       - platforms: [windows]
         cmd: |
-          powershell -NoProfile -Command "if (-not $env:ANDROID_KEYSTORE_FILE) { Write-Warning 'ANDROID_KEYSTORE_FILE is not set. This AAB will be signed with the debug keystore.' }"
           cd build/android
-          cmd /c gradlew.bat bundleRelease -PversionCode={{.ANDROID_VERSION_CODE}} -PversionName={{.GUI_VERSION_NAME}} -PappId={{.APP_ID}} -PminSdk={{.MIN_SDK}} -PtargetSdk={{.TARGET_SDK}}
-          powershell -NoProfile -Command "New-Item -ItemType Directory -Force '..\..\{{.BIN_DIR}}' | Out-Null; Copy-Item 'app\build\outputs\bundle\release\app-release.aab' '..\..\{{.BIN_DIR}}\{{.APP_NAME}}.aab' -Force"
-          powershell -NoProfile -Command "Write-Output 'Release AAB created: {{.BIN_DIR}}\{{.APP_NAME}}.aab'"
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1 \
+            -GradleTask bundleRelease \
+            -ArtifactPath app/build/outputs/bundle/release/app-release.aab \
+            -OutputPath ../../{{.BIN_DIR}}/{{.APP_NAME}}.aab \
+            -VersionCode "{{.ANDROID_VERSION_CODE}}" \
+            -VersionName "{{.GUI_VERSION_NAME}}" \
+            -AppId "{{.APP_ID}}" \
+            -MinSdk "{{.MIN_SDK}}" \
+            -TargetSdk "{{.TARGET_SDK}}"
       - platforms: [linux, darwin]
         cmd: |
           if [ -z "$ANDROID_KEYSTORE_FILE" ]; then

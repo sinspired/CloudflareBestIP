@@ -27,8 +27,8 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-if ($GradleTask -eq "bundleRelease" -and [string]::IsNullOrWhiteSpace($env:ANDROID_KEYSTORE_FILE)) {
-    Write-Warning "ANDROID_KEYSTORE_FILE is not set. This AAB will use the configured fallback signing key and may not be accepted by Google Play."
+if ($GradleTask -in @("assembleRelease", "bundleRelease") -and [string]::IsNullOrWhiteSpace($env:ANDROID_KEYSTORE_FILE)) {
+    Write-Warning "ANDROID_KEYSTORE_FILE is not set. This release artifact will use the debug keystore and is not suitable for production distribution."
 }
 
 $gradle = Join-Path (Get-Location) "gradlew.bat"
