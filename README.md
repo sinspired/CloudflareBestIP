@@ -26,6 +26,12 @@ CloudflareBestIP 采用go编写的小工具。能够自动下载知名的几个i
 wails3 task build:cli
 ```
 
+或者
+
+```powershell
+go build -trimpath -buildvcs=false -ldflags="-w -s" -o ./bin/cloudflarebestip.exe ./cmd/cli
+```
+
 构建并运行桌面版：
 
 ```powershell
@@ -73,7 +79,6 @@ cd frontend
 pnpm install
 pnpm run build
 ```
-
 
 ## ProxyIP Worker 筛选
 
@@ -135,29 +140,29 @@ GUI 的“IP 地址库”下拉框会列出程序内置来源，也可以通过�
 
 **CloudflareBestIP** 可以接受以下参数：
 
-* -ip 直接检测ip地址
-* -file IP地址文件名称(*.txt或*.zip) (default "txt.zip")
-* -outfile 输出文件名称(自动设置) (default "result.csv")
-* -port 默认端口 (default 443)
-* -num 测速结果数量 (default 6)
-* -dlall 对所有延迟合格的 IP 执行下载测速
-* -speedlimit 最低下载速度(MB/s) (default 5)
-* -max 延迟检测最大并发数 (default 200)
-* -speedtest 下载测速协程数量,设为0禁用测速 (default 1)
-* -tcplimit TCP 平均延迟上限(ms) (default 2000)
-* -httplimit HTTP 延迟上限(ms) (default 9999)
-* -iplib 为true时检查ip库中的文件并依次下载 (default false)
-* -mulnum 多协程测速造成测速不准，可进行倍数补偿 (default 1)
-* -tls  是否启用TLS (default true)
-* -url 测速文件地址 (default "speed.cloudflare.com/__down?bytes=200000000")
-* -country 国家代码(US,SG,JP,DE...)，以逗号分隔，留空时检测所有
-* -not 排除的国家代码(US,SG,JP,DE...)
-* -domain 上传地址，默认为空,用Text2KV项目建立的简易文件存储storage.example.com (default "")
-* -token 上传地址的Text2KV项目token(default "")
-* -api ipapi.is API Key，支持逗号分隔多个 Key (default "")
-* -cidr-samples 每个 CIDR 随机抽样的 IP 数量 (default 64)
-* -losslimit TCP 丢包率上限 (default 0.5)
-* -gpt 检测 IP 是否可用于 ChatGPT (default false)
+- -ip 直接检测ip地址
+- -file IP地址文件名称(_.txt或_.zip) (default "txt.zip")
+- -outfile 输出文件名称(自动设置) (default "result.csv")
+- -port 默认端口 (default 443)
+- -num 测速结果数量 (default 6)
+- -dlall 对所有延迟合格的 IP 执行下载测速
+- -speedlimit 最低下载速度(MB/s) (default 5)
+- -max 延迟检测最大并发数 (default 200)
+- -speedtest 下载测速协程数量,设为0禁用测速 (default 1)
+- -tcplimit TCP 平均延迟上限(ms) (default 2000)
+- -httplimit HTTP 延迟上限(ms) (default 9999)
+- -iplib 为true时检查ip库中的文件并依次下载 (default false)
+- -mulnum 多协程测速造成测速不准，可进行倍数补偿 (default 1)
+- -tls 是否启用TLS (default true)
+- -url 测速文件地址 (default "speed.cloudflare.com/\_\_down?bytes=200000000")
+- -country 国家代码(US,SG,JP,DE...)，以逗号分隔，留空时检测所有
+- -not 排除的国家代码(US,SG,JP,DE...)
+- -domain 上传地址，默认为空,用Text2KV项目建立的简易文件存储storage.example.com (default "")
+- -token 上传地址的Text2KV项目token(default "")
+- -api ipapi.is API Key，支持逗号分隔多个 Key (default "")
+- -cidr-samples 每个 CIDR 随机抽样的 IP 数量 (default 64)
+- -losslimit TCP 丢包率上限 (default 0.5)
+- -gpt 检测 IP 是否可用于 ChatGPT (default false)
 
 命令行键入 `-h` 获取帮助，例如 `bin/CloudflareBestIP-cli.exe -h`。
 
@@ -189,7 +194,6 @@ Windows
 
 请替换参数值以符合您的实际需求。
 
-
 **注意：**
 
 `-domain="x.xxx.com"` 和 `-token="password"`,当优选结果 >0 时会提示是否上传优选ip结果到云端，需要输入域名和token。可以参考<https://github.com/sinspired/CF-Workers-TEXT2KV> 自行搭建文件存储服务
@@ -200,28 +204,27 @@ Windows
 
 支持txt格式和zip格式，部分zip文件程序可以自动解压、合并、去重。支持的ip格式如下：
 
-* 单行ip的txt文件，程序按照指定的端口进行检测
-* `ip:port` 格式的txt文件，程序会识别ip和端口号；也支持 `ip:port#备注`，会忽略 `#` 后面的注释
-* CIDR 格式的ip文件
-* 如果是从FOFA等网站下载的文件，可以把文件名设置为`ASN-Tls-PORT.txt`，把多个文件打包成一个`zip`文件,程序可以直接识别解压，然后根据文件名的tls状态和端口号检测。Tls 的值为0或1，对应false/true。
-* 使用参数 `-ip=""` 检测 `ip` 或 `ip:port` 格式的ip，多个IP使用 `,` 分割
+- 单行ip的txt文件，程序按照指定的端口进行检测
+- `ip:port` 格式的txt文件，程序会识别ip和端口号；也支持 `ip:port#备注`，会忽略 `#` 后面的注释
+- CIDR 格式的ip文件
+- 如果是从FOFA等网站下载的文件，可以把文件名设置为`ASN-Tls-PORT.txt`，把多个文件打包成一个`zip`文件,程序可以直接识别解压，然后根据文件名的tls状态和端口号检测。Tls 的值为0或1，对应false/true。
+- 使用参数 `-ip=""` 检测 `ip` 或 `ip:port` 格式的ip，多个IP使用 `,` 分割
 
 **命名规范：**
 
 `-file` 参数应遵循以下命名规范
 
-* txt文件，可命名为 ip_filename.txt，程序会识别"_"切出filename，以便设置输出文件名 result_filename.csv
-* zip文件，直接filename.zip
-* -outfile，建议使用 `result_"源文件名".csv` 格式
+- txt文件，可命名为 ip*filename.txt，程序会识别"*"切出filename，以便设置输出文件名 result_filename.csv
+- zip文件，直接filename.zip
+- -outfile，建议使用 `result_"源文件名".csv` 格式
 
 **输出结果：**
 
-优化了命令行界面输出，可以直观查看程序执行情况，优选ip结果存入  `result_"源文件名".csv` 中。
+优化了命令行界面输出，可以直观查看程序执行情况，优选ip结果存入 `result_"源文件名".csv` 中。
 
 关于 ASN 信息 ，可自行至 https://ipapi.is/ 申请api，程序默认会判断优选 iP 的iso及company信息，会对IP类型进行简单判断。比如“商宽”、“机房”等。
 
 如顺利获取 asn 信息，理想的 IP 国家格式将被设置为：`US-Uni商务-CF-209242丨FileName`，未获取到 asn 信息会回退为 `US`
-
 
 # 最新发行版下载
 
@@ -237,5 +240,16 @@ Windows
 
 底部状态栏统一显示当前检测阶段、进度、完成数量和存活节点数；日志与结果区使用独立滚动区域。
 
-
 Mihomo 实测使用项目内的轻量订阅解析与 HTTP 检测实现，并直接复用项目已经依赖的 Mihomo `adapter.ParseProxy`；不再直接依赖 `github.com/sinspired/subs-check-pro/v3`。
+
+# 鸣谢及相关仓库
+
+[cmliu](https://github.com/cmliu)、[ToiCF](https://github.com/ToiCF)
+
+部分逻辑参考相关仓库
+
+[cmliu/CF-Workers-CheckProxyIP](https://github.com/cmliu/CF-Workers-CheckProxyIP)、[ToiCF/CF-Workers-CheckProxyIP](ToiCF/CF-Workers-CheckProxyIP)
+
+# 免责声明
+
+本工具仅供学习和研究使用，不鼓励或支持任何非法活动。使用者应自行承担风险并遵守相关法律法规。
