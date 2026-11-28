@@ -209,6 +209,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # The Wails CLI itself links against GTK4 and WebKitGTK on Linux,
+      # even when the target application is Android. Install host dependencies
+      # before `go install wails3`; this is separate from the Android NDK.
+      - name: Install Wails Linux CLI dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
+          pkg-config --modversion gtk4 webkitgtk-6.0
+
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
