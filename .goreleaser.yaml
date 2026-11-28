@@ -2,7 +2,6 @@
 version: 2
 project_name: CloudflareBestIP
 dist: bin/release
-
 builds:
   - id: cloudflarebestip-cli
     main: ./cmd/cli
@@ -21,7 +20,6 @@ builds:
       - linux_arm64
       - darwin_amd64
       - darwin_arm64
-
 archives:
   - id: cli-binaries
     ids:
@@ -29,11 +27,9 @@ archives:
     formats:
       - binary
     name_template: >-
-      {{ .Binary }}_{{ .Os }}_{{ if eq .Arch "amd64" }}x86_64{{ else }}{{ .Arch }}{{ end }}{{ .Ext }}
-
+      {{ .Binary }}_{{ .Os }}_{{ if eq .Arch "amd64" }}x86_64{{ else }}{{ .Arch }}{{ end }}{{ .ArtifactExt }}
 checksum:
   name_template: checksums-cli.txt
-
 changelog:
   use: github
   sort: asc
@@ -74,7 +70,6 @@ changelog:
       order: 800
     - title: 其他更新
       order: 9999
-
 release:
   name_template: 'CloudflareBestIP {{ .Tag }} | 跨平台 GUI + CLI'
   prerelease: auto
@@ -95,7 +90,6 @@ release:
     | Android | `CloudflareBestIP-android-universal.aab` | Google Play 上架包 |
     | iOS | `CloudflareBestIP-ios-device*.ipa` | 配置 Apple 证书和描述文件后可安装；否则为需重新签名的 ad-hoc 包 |
     | CLI | `CloudflareBestIP-cli_*` | 按操作系统和处理器架构区分 |
-
   footer: |
     ## 文件校验
 
