@@ -1,5 +1,4 @@
-# GoReleaser is intentionally responsible for the CLI only.
-# Wails desktop/mobile packages are built by the platform-specific GitHub Actions jobs.
+# CLI binaries are built here; Wails packages are attached after all platform jobs succeed.
 version: 2
 project_name: CloudflareBestIP
 dist: bin/release
@@ -17,6 +16,7 @@ builds:
       - -s -w
     targets:
       - windows_amd64
+      - windows_arm64
       - linux_amd64
       - linux_arm64
       - darwin_amd64
@@ -29,73 +29,84 @@ archives:
     formats:
       - binary
     name_template: >-
-      {{- if eq .Os "windows" -}}
-      {{ .Binary }}
-      {{- else -}}
-      {{ .Binary }}_{{ title .Os }}_{{ if eq .Arch "amd64" }}x86_64{{ else }}{{ .Arch }}{{ end }}
-      {{- end }}
+      {{ .Binary }}_{{ .Os }}_{{ if eq .Arch "amd64" }}x86_64{{ else }}{{ .Arch }}{{ end }}{{ .Ext }}
 
 checksum:
-  name_template: checksums.txt
+  name_template: checksums-cli.txt
 
 changelog:
-  sort: asc
   use: github
+  sort: asc
+  abbrev: -1
+  format: '{{ .Message }}'
   filters:
     exclude:
-      - '^test(:|\()'
+      - '^(?i)test(:|\()'
       - 'merge conflict'
-      - '^Merge (pull request|remote-tracking branch|branch)'
-      - 'go mod tidy'
+      - '^(?i)merge (pull request|remote-tracking branch|branch)'
+      - '^(?i)go mod tidy$'
       - '^更新文件'
       - '^测试(:|\()'
   groups:
-    - title: New Features
-      regexp: '^(?i).*?(feat|功能|新增|feature|新特性)(\(.+\))??!?[-:\s].+$'
+    - title: 新功能
+      regexp: '(?i)^(feat|feature|功能|新增|新特性)(\([^)]*\))?!?:[[:space:]]*.+$'
       order: 100
-    - title: Bug fixes
-      regexp: '^(?i).*?(fix|修复|bug|错误|bugfix)(\(.+\))??!?[-:\s].+$'
+    - title: 问题修复
+      regexp: '(?i)^(fix|bugfix|bug|修复|错误)(\([^)]*\))?!?:[[:space:]]*.+$'
       order: 200
-    - title: Config updates
-      regexp: '^(?i).*?(config|配置|configuration)(\(.+\))??!?[-:\s].+$'
+    - title: 性能优化
+      regexp: '(?i)^(perf|performance|优化|性能)(\([^)]*\))?!?:[[:space:]]*.+$'
       order: 300
-    - title: Security updates
-      regexp: '^(?i).*?(sec|安全|security)(\(.+\))??!?[-:\s].+$'
+    - title: 重构与维护
+      regexp: '(?i)^(refactor|重构|chore|维护)(\([^)]*\))?!?:[[:space:]]*.+$'
       order: 400
-    - title: Code Refactor
-      regexp: '^(?i).*?(refactor|重构|major|大版本)(\(.+\))??!?[-:\s].+$'
+    - title: 配置与依赖
+      regexp: '(?i)^(config|配置|deps|依赖|dependency)(\([^)]*\))?!?:[[:space:]]*.+$'
       order: 500
-    - title: Code Optimization
-      regexp: '^(?i).*?(perf?|performance|优化|性能|opt?|optimization)(\(.+\))??!?[-:\s].+$'
+    - title: 文档更新
+      regexp: '(?i)^(docs?|documentation|文档|说明|注释)(\([^)]*\))?!?:[[:space:]]*.+$'
       order: 600
-    - title: Dependency updates
-      regexp: '^(?i).*?(deps|依赖|dependency)(\(.+\))??!?[-:\s].+$'
+    - title: 构建与 CI
+      regexp: '(?i)^(build|ci|构建|持续集成)(\([^)]*\))?!?:[[:space:]]*.+$'
       order: 700
-    - title: Documentation updates
-      regexp: '^(?i).*?(docs?|文档|说明|documentation|注释)(\(.+\))??!?[-:\s].+$'
+    - title: 测试
+      regexp: '(?i)^(test|测试|单元测试|集成测试)(\([^)]*\))?!?:[[:space:]]*.+$'
       order: 800
-    - title: Translation updates
-      regexp: '^(?i).*?(local?|i18n|翻译|localization|国际化|本地化)(\(.+\))??!?[-:\s].+$'
-      order: 900
-    - title: Build process updates
-      regexp: '^(?i).*?(build|ci|构建|持续集成)(\(.+\))??!?[-:\s].+$'
-      order: 1000
-    - title: Test-related
-      regexp: '^(?i).*?(test|测试|单元测试|集成测试)(\(.+\))??!?[-:\s].+$'
-      order: 1100
-    - title: Style changes
-      regexp: '^(?i).*?(style|样式|format|格式)(\(.+\))??!?[-:\s].+$'
-      order: 1200
-    - title: Revert commit
-      regexp: '^(?i).*?(revert|回滚)(\(.+\))??!?[-:\s].+$'
-      order: 1300
-    - title: Other work
+    - title: 其他更新
       order: 9999
 
 release:
-  name_template: 'CloudflareBestIP {{ .Tag }}'
-  replace_existing_artifacts: true
+  name_template: 'CloudflareBestIP {{ .Tag }} | 跨平台 GUI + CLI'
+  prerelease: auto
+  mode: replace
+  preflight:
+    fail_on_error: true
   header: |
-    CloudflareBestIP release {{ .Tag }}.
+    CloudflareBestIP 是 Cloudflare IP 优选与网络测速工具。本次发布包含桌面 GUI、Android、iOS 和 CLI 构建包。
+
+    ## 下载
+
+    | 平台 | 文件 | 说明 |
+    | --- | --- | --- |
+    | Windows | `CloudflareBestIP-windows-*-setup.exe` | x64 / ARM64 安装程序，未进行 Authenticode 签名 |
+    | macOS | `CloudflareBestIP-macos-*.app.zip` | Intel / Apple Silicon；未进行 Developer ID 签名和公证 |
+    | Linux | `CloudflareBestIP-linux-*.tar.gz`、`*.deb` | x64 / ARM64；桌面运行需要 GTK 4 和 WebKitGTK 6.0 |
+    | Android | `CloudflareBestIP-android-universal.apk` | 通用 APK，支持 arm64 和 x86_64 |
+    | Android | `CloudflareBestIP-android-universal.aab` | Google Play 上架包 |
+    | iOS | `CloudflareBestIP-ios-device*.ipa` | 配置 Apple 证书和描述文件后可安装；否则为需重新签名的 ad-hoc 包 |
+    | CLI | `CloudflareBestIP-cli_*` | 按操作系统和处理器架构区分 |
+
   footer: |
-    **Full Changelog**: https://github.com/sinspired/CloudflareBestIP/compare/{{ .PreviousTag }}...{{ .Tag }}
+    ## 文件校验
+
+    `checksums-cli.txt` 用于校验 CLI 文件，`checksums-platform.txt` 用于校验 GUI 和移动端安装包。
+
+    ## 完整更新记录
+
+    {{ if .PreviousTag }}
+    [查看 {{ .PreviousTag }} 到 {{ .Tag }} 的完整变更](https://github.com/sinspired/CloudflareBestIP/compare/{{ .PreviousTag }}...{{ .Tag }})
+    {{ else }}
+    首次发布。
+    {{ end }}
+  extra_files:
+    - glob: release-assets/*

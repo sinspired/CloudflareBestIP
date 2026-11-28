@@ -63,7 +63,9 @@ tasks:
       - mkdir -p {{.BIN_DIR}}
       - '{{if eq .OBFUSCATED "true"}}garble {{.GARBLE_ARGS}} build{{else}}go build{{end}} {{.BUILD_FLAGS}} -o {{.OUTPUT}} ./cmd/gui'
     vars:
-      BUILD_FLAGS: '{{if eq .DEV "true"}}{{if or .EXTRA_TAGS (eq .OBFUSCATED "true")}}-tags {{if eq .OBFUSCATED "true"}}wails_obfuscated{{if .EXTRA_TAGS}},{{end}}{{end}}{{.EXTRA_TAGS}} {{end}}-buildvcs=false -gcflags=all="-l"{{else}}-tags production{{if eq .OBFUSCATED "true"}},wails_obfuscated{{end}}{{if .EXTRA_TAGS}},{{.EXTRA_TAGS}}{{end}} -trimpath -buildvcs=false -ldflags="-w -s"{{end}}'
+      GIT_COMMIT:
+        sh: git rev-parse --short HEAD
+      BUILD_FLAGS: '{{if eq .DEV "true"}}{{if or .EXTRA_TAGS (eq .OBFUSCATED "true")}}-tags {{if eq .OBFUSCATED "true"}}wails_obfuscated{{if .EXTRA_TAGS}},{{end}}{{end}}{{.EXTRA_TAGS}} {{end}}-buildvcs=false -gcflags=all="-l" -ldflags="-X main.GuiVersion={{.GUI_VERSION}} -X main.CurrentCommit={{.GIT_COMMIT}}"{{else}}-tags production{{if eq .OBFUSCATED "true"}},wails_obfuscated{{end}}{{if .EXTRA_TAGS}},{{.EXTRA_TAGS}}{{end}} -trimpath -buildvcs=false -ldflags="-w -s -X main.GuiVersion={{.GUI_VERSION}} -X main.CurrentCommit={{.GIT_COMMIT}}"{{end}}'
       DEFAULT_OUTPUT: '{{.BIN_DIR}}/{{.APP_NAME}}'
       OUTPUT: '{{ .OUTPUT | default .DEFAULT_OUTPUT }}'
     env:
@@ -156,27 +158,58 @@ tasks:
 
   generate:deb:
     summary: Creates a deb package
+    vars:
+      GIT_COMMITTER_NAME:
+        sh: git log -1 --format=%cn
+      GIT_COMMITTER_EMAIL:
+        sh: git log -1 --format=%ce
     cmds:
       - wails3 tool package -name "{{.APP_NAME}}" -format deb -config ./build/linux/nfpm/nfpm.yaml -out {{.ROOT_DIR}}/bin
+    env:
+      GOARCH: '{{.ARCH | default "amd64"}}'
+      VERSION: '{{trimPrefix "v" .GUI_VERSION}}'
+      GIT_COMMITTER_NAME: '{{.GIT_COMMITTER_NAME}}'
+      GIT_COMMITTER_EMAIL: '{{.GIT_COMMITTER_EMAIL}}'
 
   generate:rpm:
     summary: Creates a rpm package
+    vars:
+      GIT_COMMITTER_NAME:
+        sh: git log -1 --format=%cn
+      GIT_COMMITTER_EMAIL:
+        sh: git log -1 --format=%ce
     cmds:
       - wails3 tool package -name "{{.APP_NAME}}" -format rpm -config ./build/linux/nfpm/nfpm.yaml -out {{.ROOT_DIR}}/bin
+    env:
+      GOARCH: '{{.ARCH | default "amd64"}}'
+      VERSION: '{{trimPrefix "v" .GUI_VERSION}}'
+      GIT_COMMITTER_NAME: '{{.GIT_COMMITTER_NAME}}'
+      GIT_COMMITTER_EMAIL: '{{.GIT_COMMITTER_EMAIL}}'
 
   generate:aur:
     summary: Creates a arch linux packager package
+    vars:
+      GIT_COMMITTER_NAME:
+        sh: git log -1 --format=%cn
+      GIT_COMMITTER_EMAIL:
+        sh: git log -1 --format=%ce
     cmds:
       - wails3 tool package -name "{{.APP_NAME}}" -format archlinux -config ./build/linux/nfpm/nfpm.yaml -out {{.ROOT_DIR}}/bin
+    env:
+      GOARCH: '{{.ARCH | default "amd64"}}'
+      VERSION: '{{trimPrefix "v" .GUI_VERSION}}'
+      GIT_COMMITTER_NAME: '{{.GIT_COMMITTER_NAME}}'
+      GIT_COMMITTER_EMAIL: '{{.GIT_COMMITTER_EMAIL}}'
 
   generate:dotdesktop:
     summary: Generates a `.desktop` file
     dir: build
     cmds:
       - mkdir -p {{.ROOT_DIR}}/build/linux/appimage
-      - wails3 generate .desktop -name "{{.APP_NAME}}" -exec "{{.EXEC}}" -icon "{{.ICON}}" -outputfile "{{.ROOT_DIR}}/build/linux/{{.APP_NAME}}.desktop" -categories "{{.CATEGORIES}}"
+      - wails3 generate .desktop -name "{{.APP_DISPLAY_NAME}}" -exec "{{.EXEC}}" -icon "{{.ICON}}" -outputfile "{{.ROOT_DIR}}/build/linux/{{.APP_NAME}}.desktop" -categories "{{.CATEGORIES}}"
     vars:
       APP_NAME: '{{.APP_NAME}}'
+      APP_DISPLAY_NAME: 'Cloudflare Best IP'
       EXEC: '{{.APP_NAME}}'
       ICON: '{{.APP_NAME}}'
       CATEGORIES: 'Development;'

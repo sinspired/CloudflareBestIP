@@ -58,6 +58,8 @@ wails3 task package:android ARCH=arm64 GUI_VERSION=v1.2.3
 wails3 task bundle:android ARCH=arm64 GUI_VERSION=v1.2.3
 ```
 
+GitHub Actions 发布 Android 正式包前，需要配置四项 Android 签名 Secrets，生成方法见 [Android 发布签名](docs/android-signing.md)。
+
 Windows 构建需要安装 Android SDK、JDK 和 NDK，并配置 `ANDROID_HOME` / `ANDROID_SDK_ROOT`、`ANDROID_NDK_HOME`。NDK 使用 `windows-x86_64` 工具链；`ARCH=arm64` 面向实体设备，`ARCH=amd64` 面向 x86_64 模拟器。Android 使用 NDK 启用 CGO，通过系统 Bionic/netd 解析 DNS，以保留系统 Private DNS、VPN DNS 和网络配置；Manifest 声明 `INTERNET` 与 `ACCESS_NETWORK_STATE`，时区从 `persist.sys.timezone` 读取，并通过 `time/tzdata` 提供时区数据库。Go 链接参数启用 16 KB page-size 兼容。
 
 所有本地程序与安装包统一输出到 `bin/`；`build/` 仅保存平台构建资源和脚本。

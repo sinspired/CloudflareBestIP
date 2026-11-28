@@ -13,37 +13,6 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  cli:
-    name: CLI (GoReleaser)
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Validate GoReleaser config
-        uses: goreleaser/goreleaser-action@v6
-        with:
-          distribution: goreleaser
-          version: '~> v2'
-          args: check
-
-      - name: Build and publish CLI
-        uses: goreleaser/goreleaser-action@v6
-        with:
-          distribution: goreleaser
-          version: '~> v2'
-          args: release --clean
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
   windows:
     name: Windows desktop (${{ matrix.arch }})
     runs-on: windows-latest
@@ -96,9 +65,9 @@ jobs:
         run: |
           wails3 task windows:package "GUI_VERSION=$env:GITHUB_REF_NAME" "ARCH=${{ matrix.arch }}"
           New-Item -ItemType Directory -Force release-assets | Out-Null
-          $installers = Get-ChildItem bin -Filter '*-installer.exe'
-          if (-not $installers) { throw 'Windows installer was not generated in bin/.' }
-          $installers | Copy-Item -Destination release-assets
+          $installer = Get-ChildItem bin -File -Filter "*-${{ matrix.arch }}-installer.exe" | Select-Object -First 1
+          if (-not $installer) { throw 'Windows installer was not generated in bin/.' }
+          Copy-Item $installer.FullName "release-assets/CloudflareBestIP-windows-${{ matrix.arch }}-setup.exe"
 
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v4
@@ -152,6 +121,7 @@ jobs:
           wails3 task darwin:package "GUI_VERSION=${GITHUB_REF_NAME}" "ARCH=${{ matrix.arch }}"
           mkdir -p release-assets
           test -d bin/cloudflarebestip.app
+          test -x bin/cloudflarebestip.app/Contents/MacOS/CloudflareBestIP
           ditto -c -k --sequesterRsrc --keepParent bin/cloudflarebestip.app "release-assets/CloudflareBestIP-macos-${{ matrix.arch }}.app.zip"
 
       - name: Upload macOS artifact
@@ -208,16 +178,16 @@ jobs:
 
       - name: Build Linux application and DEB
         run: |
-          wails3 task linux:build "GUI_VERSION=${GITHUB_REF_NAME}" "ARCH=${{ matrix.arch }}"
           wails3 task linux:create:deb "GUI_VERSION=${GITHUB_REF_NAME}" "ARCH=${{ matrix.arch }}"
           mkdir -p release-assets
+          test -s bin/cloudflarebestip
           tar -czf "release-assets/CloudflareBestIP-linux-${{ matrix.arch }}.tar.gz" -C bin cloudflarebestip
-          cp bin/*.deb release-assets/
-          cat > release-assets/README-linux.txt <<'TXT'
-          CloudflareBestIP Linux GUI runtime requirements:
-          GTK 4 and WebKitGTK 6.0 runtime libraries must be installed.
-          The DEB package declares these runtime dependencies for Debian/Ubuntu.
-          TXT
+          debs=(bin/*.deb)
+          if [ "${#debs[@]}" -ne 1 ] || [ ! -s "${debs[0]}" ]; then
+            echo "Expected exactly one DEB package in bin/." >&2
+            exit 1
+          fi
+          cp "${debs[0]}" "release-assets/CloudflareBestIP-linux-${{ matrix.arch }}.deb"
 
       - name: Upload Linux artifact
         uses: actions/upload-artifact@v4
@@ -278,36 +248,37 @@ jobs:
         working-directory: cmd/gui/frontend
         run: pnpm install --frozen-lockfile
 
-      - name: Configure optional Android release signing
+      - name: Configure Android release signing
         shell: bash
         run: |
-          configured=0
-          for value in "$ANDROID_KEYSTORE_BASE64" "$ANDROID_KEYSTORE_PASSWORD" "$ANDROID_KEY_ALIAS" "$ANDROID_KEY_PASSWORD"; do
-            if [ -n "$value" ]; then configured=$((configured + 1)); fi
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::$name is required. Configure all four Android signing secrets before creating a release."
+              exit 1
+            fi
           done
-          if [ "$configured" -ne 0 ] && [ "$configured" -ne 4 ]; then
-            echo 'Android signing is partially configured. Set all four ANDROID_KEYSTORE_* secrets or leave all four empty.' >&2
-            exit 1
-          fi
-          if [ "$configured" -eq 4 ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
-            echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
-          else
-            echo 'No Android signing secrets configured; APK/AAB will use the debug keystore and cannot be published to Google Play.'
-          fi
 
-      - name: Build universal APK and AAB
+          keystore="$RUNNER_TEMP/cloudflarebestip-release.p12"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          test -s "$keystore" || { echo 'Decoded Android keystore is empty.' >&2; exit 1; }
+          chmod 600 "$keystore"
+          keytool -list -storetype PKCS12 -keystore "$keystore" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
+          echo "ANDROID_KEYSTORE_FILE=$keystore" >> "$GITHUB_ENV"
+
+      - name: Build and verify signed universal APK and AAB
+        shell: bash
         run: |
           wails3 task android:package:fat "GUI_VERSION=${GITHUB_REF_NAME}"
           wails3 task android:bundle:fat "GUI_VERSION=${GITHUB_REF_NAME}"
+
+          test -s bin/cloudflarebestip.apk
+          test -s bin/cloudflarebestip.aab
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs bin/cloudflarebestip.apk
+          jarsigner -verify bin/cloudflarebestip.aab >/dev/null
+
           mkdir -p release-assets
-          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
-            cp bin/cloudflarebestip.apk release-assets/CloudflareBestIP-android-universal.apk
-            cp bin/cloudflarebestip.aab release-assets/CloudflareBestIP-android-universal.aab
-          else
-            cp bin/cloudflarebestip.apk release-assets/CloudflareBestIP-android-universal-debug-signed.apk
-            cp bin/cloudflarebestip.aab release-assets/CloudflareBestIP-android-universal-debug-signed.aab
-          fi
+          cp bin/cloudflarebestip.apk release-assets/CloudflareBestIP-android-universal.apk
+          cp bin/cloudflarebestip.aab release-assets/CloudflareBestIP-android-universal.aab
 
       - name: Upload Android artifact
         uses: actions/upload-artifact@v4
@@ -402,7 +373,7 @@ jobs:
           mkdir -p release-assets
           cp bin/cloudflarebestip.ipa release-assets/CloudflareBestIP-ios-device.ipa
 
-      - name: Build device-target unsigned IPA (signing secrets unavailable)
+      - name: Build device-target ad-hoc IPA (Apple signing secrets unavailable)
         if: steps.ios-signing.outputs.available != 'true'
         shell: bash
         run: |
@@ -419,7 +390,7 @@ jobs:
           (cd release-assets && zip -qry CloudflareBestIP-ios-device-unsigned.ipa Payload)
           rm -rf release-assets/Payload
           cat > release-assets/IOS-SIGNING-REQUIRED.txt <<'TXT'
-          This is a device-target IPA archive with ad-hoc signing only.
+          This is an ad-hoc-signed device IPA archive.
           It is not installable on a physical iPhone/iPad until it is re-signed
           with an Apple Distribution/Development certificate and matching
           provisioning profile. Configure the IOS_* GitHub Actions secrets
@@ -434,26 +405,83 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  publish-platform-assets:
-    name: Attach desktop and mobile packages to the release
+  release:
+    name: Publish complete GUI and CLI release
     runs-on: ubuntu-latest
-    needs: [cli, windows, macos, linux, android, ios]
+    needs: [windows, macos, linux, android, ios]
     steps:
-      - name: Download platform artifacts
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Download platform packages
         uses: actions/download-artifact@v4
         with:
           pattern: release-*
           path: release-assets
           merge-multiple: true
 
-      - name: Upload packages to GitHub Release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Validate packages and generate checksums
+        shell: bash
         run: |
-          shopt -s nullglob
-          files=(release-assets/*)
-          if [ ${#files[@]} -eq 0 ]; then
-            echo 'No platform artifacts were downloaded.' >&2
+          cat > release-assets/README-linux.txt <<'TXT'
+          CloudflareBestIP Linux GUI runtime requirements:
+          GTK 4 and WebKitGTK 6.0 runtime libraries must be installed.
+          The DEB package declares these runtime dependencies for Debian/Ubuntu.
+          TXT
+
+          required_files=(
+            CloudflareBestIP-windows-amd64-setup.exe
+            CloudflareBestIP-windows-arm64-setup.exe
+            CloudflareBestIP-macos-amd64.app.zip
+            CloudflareBestIP-macos-arm64.app.zip
+            CloudflareBestIP-linux-amd64.tar.gz
+            CloudflareBestIP-linux-amd64.deb
+            CloudflareBestIP-linux-arm64.tar.gz
+            CloudflareBestIP-linux-arm64.deb
+            CloudflareBestIP-android-universal.apk
+            CloudflareBestIP-android-universal.aab
+          )
+
+          for file in "${required_files[@]}"; do
+            if [ ! -s "release-assets/$file" ]; then
+              echo "Missing release package: $file" >&2
+              exit 1
+            fi
+          done
+
+          ios_packages=(release-assets/*.ipa)
+          if [ ! -s "${ios_packages[0]}" ]; then
+            echo 'Missing iOS IPA package.' >&2
             exit 1
           fi
-          gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
+
+          (
+            cd release-assets
+            find . -maxdepth 1 -type f ! -name 'checksums-platform.txt' -print0 \
+              | sort -z \
+              | xargs -0 sha256sum > checksums-platform.txt
+          )
+
+      - name: Validate GoReleaser config
+        uses: goreleaser/goreleaser-action@v6
+        with:
+          distribution: goreleaser
+          version: v2.20.3
+          args: check
+
+      - name: Build CLI and publish all release packages
+        uses: goreleaser/goreleaser-action@v6
+        with:
+          distribution: goreleaser
+          version: v2.20.3
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

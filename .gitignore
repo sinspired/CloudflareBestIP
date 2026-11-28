@@ -74,3 +74,10 @@ build/android/build/reports/problems/problems-report.html
 # Downloaded upstream Worker deployment artifact
 deploy/proxyip-worker/_worker.js
 deploy/proxyip-worker/_worker.upstream.js
+
+# Android release signing material
+*.jks
+*.keystore
+*.p12
+*.pfx
+.android-signing/

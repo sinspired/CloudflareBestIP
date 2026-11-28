@@ -31,6 +31,8 @@ vars:
     sh: 'command -v avdmanager || ls "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$([ -d "$HOME/Library/Android/sdk" ] && echo "$HOME/Library/Android/sdk" || echo "$HOME/Android/Sdk")}}"/cmdline-tools/*/bin/avdmanager 2>/dev/null | sort -V | tail -1 || true'
   GUI_VERSION: '{{.GUI_VERSION | default "v0.1.0"}}'
   GUI_VERSION_NAME: '{{trimPrefix "v" .GUI_VERSION}}'
+  GIT_COMMIT:
+    sh: git rev-parse --short HEAD
   ANDROID_VERSION_CODE:
     sh: 'go run ./build/tools/verinfo android-code "{{.GUI_VERSION}}"'
 
@@ -60,7 +62,7 @@ tasks:
         vars:
           ARCH: '{{.ARCH | default .HOST_ARCH}}'
     vars:
-      BUILD_FLAGS: '{{if eq .PRODUCTION "true"}}-tags production,android -trimpath -buildvcs=false -ldflags="-w -s"{{else}}-tags android,debug -buildvcs=false -gcflags=all="-l"{{end}}'
+      BUILD_FLAGS: '{{if eq .PRODUCTION "true"}}-tags production,android -trimpath -buildvcs=false -ldflags="-w -s -X main.GuiVersion={{.GUI_VERSION}} -X main.CurrentCommit={{.GIT_COMMIT}}"{{else}}-tags android,debug -buildvcs=false -gcflags=all="-l" -ldflags="-X main.GuiVersion={{.GUI_VERSION}} -X main.CurrentCommit={{.GIT_COMMIT}}"{{end}}'
     env:
       PRODUCTION: '{{.PRODUCTION | default "false"}}'
 
