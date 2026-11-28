@@ -250,6 +250,11 @@ Mihomo 实测使用项目内的轻量订阅解析与 HTTP 检测实现，并直�
 
 [cmliu/CF-Workers-CheckProxyIP](https://github.com/cmliu/CF-Workers-CheckProxyIP)、[ToiCF/CF-Workers-CheckProxyIP](ToiCF/CF-Workers-CheckProxyIP)
 
+### 📣 使用交流，功能讨论，issue 反馈，新版本通知
+
+- > Telegram 群组：[subs-check性能版](https://t.me/subs_check_pro)⁠
+- > Telegram 频道：[关注频道](https://t.me/sinspired_ai)⁠
+
 # 免责声明
 
 本工具仅供学习和研究使用，不鼓励或支持任何非法活动。使用者应自行承担风险并遵守相关法律法规。
