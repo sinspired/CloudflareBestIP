@@ -36,7 +36,7 @@ type ScanOptions = {
   lossLimit: number; speedTestURL: string; sniDomain: string; tcpAttempts: number; speedTestRounds: number;
   multipleNum: number; countries: string; excludedCountries: string; cidrSamples: number; maxCandidates: number;
   downloadTestAll: boolean; ipInfoAPIKey: string; ipInfoAPIKeyProxyCheck: string; ipInfoAPIKeyIPLocate: string; ipInfoAPIKeyIPData: string;
-  workerEndpoint?: string; workerToken?: string; workerProvider?: "auto" | "cmliu" | "toicf"; proxyIPCandidates?: string; subscriptionInput?: string; proxyIPLibrary?: string; taskMode?: "cdn" | "proxyip" | "mihomo"; mihomoMediaCheck?: boolean; mihomoSpeedTest?: boolean; statusBarTheme?: "light" | "dark";
+  workerEndpoint?: string; workerToken?: string; workerProvider?: "auto" | "cmliu" | "toicf"; proxyIPCandidates?: string; subscriptionInput?: string; proxyIPLibrary?: string; taskMode?: "cdn" | "proxyip" | "mihomo"; mihomoMediaCheck?: boolean; mihomoSpeedTest?: boolean; mihomoMode: "original" | "proxyip"; mihomoConcurrency: number; statusBarTheme?: "light" | "dark";
 };
 type IPLibraryInfo = { id: string; label: string; description: string; format: string };
 type ProxyIPCheckItem = { source: string; candidate: string; success: boolean };
@@ -74,6 +74,7 @@ let libraries: IPLibraryInfo[] = [];
 let running = false;
 let stopping = false;
 let taskMode: "cdn" | "proxyip" | "mihomo" = "cdn";
+let mihomoMode: "original" | "proxyip" = "original";
 let lastProxyIPSummary: ProxyIPTaskSummary | null = null;
 let lastMihomoSummary: MihomoSummary | null = null;
 let savedProxyIPLibrary = "default";
@@ -127,6 +128,7 @@ const fallbackOptions: ScanOptions = {
   speedTestURL: "speed.cloudflare.com/__down?bytes=200000000", sniDomain: "", tcpAttempts: 4, speedTestRounds: 1,
   multipleNum: 1, countries: "", excludedCountries: "", cidrSamples: 64, maxCandidates: 5000,
   downloadTestAll: false, ipInfoAPIKey: "", ipInfoAPIKeyProxyCheck: "", ipInfoAPIKeyIPLocate: "", ipInfoAPIKeyIPData: "",
+  mihomoMode: "original", mihomoConcurrency: 8,
 };
 
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -138,7 +140,9 @@ function updateModeToolbar() {
   const descriptions: Record<typeof taskMode, string> = {
     cdn: "本机检测 Cloudflare CDN 边缘 IP 的连接质量和下载速度。",
     proxyip: "通过 Cloudflare Worker 对 ProxyIP 候选执行真实 TCP / TLS / HTTP 探测。",
-    mihomo: "解析订阅并通过 Mihomo 节点建立真实代理连接，验证出口与目标服务。",
+    mihomo: mihomoMode === "proxyip"
+      ? "向 EdgeTunnel 节点注入 ProxyIP，再通过 Mihomo 建立真实代理连接。"
+      : "保持 EdgeTunnel 订阅节点原样，通过 Mihomo 检查节点出口和目标服务。",
   };
   const description = byId<HTMLElement>("modeDescription");
   description.textContent = running
@@ -162,6 +166,9 @@ function setRunning(next: boolean) {
   startButton.disabled = next;
   stopButton.disabled = !next || stopping;
   stopButton.textContent = stopping ? "正在停止…" : "停止";
+  document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTMLButtonElement>(
+    "#configurationPanel input, #configurationPanel textarea, #configurationPanel select, #configurationPanel button",
+  ).forEach(control => { control.disabled = next; });
   const completed = !next && (taskMode === "cdn" ? lastSummary !== null : taskMode === "proxyip" ? lastProxyIPSummary !== null : lastMihomoSummary !== null);
   const stoppedResult = taskMode === "cdn" ? Boolean(lastSummary?.stopped) : taskMode === "proxyip" ? Boolean(lastProxyIPSummary?.stopped) : Boolean(lastMihomoSummary?.stopped);
   const finalStopped = completed && stoppedResult;
@@ -1452,6 +1459,7 @@ function readOptions(): ScanOptions {
     ipInfoAPIKeyIPLocate: value("ipInfoAPIKeyIPLocate").trim(),
     ipInfoAPIKeyIPData: value("ipInfoAPIKeyIPData").trim(),
     mihomoMediaCheck: checked("mihomoMediaCheck"), mihomoSpeedTest: checked("mihomoSpeedTest"),
+    mihomoMode, mihomoConcurrency: Math.min(16, Math.max(1, Math.trunc(Number(value("mihomoConcurrency")) || 8))),
   };
 }
 
@@ -1553,6 +1561,8 @@ async function loadAppSettings() {
     byId<HTMLTextAreaElement>("subscriptionInput").value = settings.subscriptionInput || "";
     byId<HTMLInputElement>("mihomoMediaCheck").checked = settings.mihomoMediaCheck ?? true;
     byId<HTMLInputElement>("mihomoSpeedTest").checked = settings.mihomoSpeedTest ?? false;
+    byId<HTMLInputElement>("mihomoConcurrency").value = String(Math.min(16, Math.max(1, settings.mihomoConcurrency || 8)));
+    setMihomoMode(settings.mihomoMode === "proxyip" ? "proxyip" : "original", false);
     savedProxyIPLibrary = settings.proxyIPLibrary || "default";
     if (settings.taskMode === "proxyip") setTaskMode("proxyip");
     else if (settings.taskMode === "mihomo") setTaskMode("mihomo");
@@ -1628,7 +1638,7 @@ async function startScan() {
   addLog("正在向 Go 引擎提交测速任务...");
   try {
     await saveAppSettings();
-    await ScanService.Start(options);
+    await ScanService.Start(options as Parameters<typeof ScanService.Start>[0]);
     addLog("Go 引擎已接收任务，正在准备 IP 列表。");
     activateResultsView();
   } catch (error) {
@@ -1684,6 +1694,10 @@ async function startMihomoScan() {
   if (running) return;
   const subscription = subscriptionInput.value.trim();
   if (!subscription) { addLog("请先填写订阅 URL、节点 URI、Base64 或 Mihomo YAML。"); return; }
+  if (mihomoMode === "proxyip" && !byId<HTMLTextAreaElement>("proxyipInput").value.trim()) {
+    addLog("ProxyIP 注入模式需要先导入或填写候选地址。");
+    return;
+  }
   lastMihomoSummary = null;
   setResultMode("mihomo");
   resultFilter.value = "all";
@@ -1696,17 +1710,40 @@ async function startMihomoScan() {
   byId<HTMLElement>("metricOutput").textContent = "Mihomo 代理任务准备中";
   byId<HTMLElement>("dockProgress").style.width = "0%"; byId<HTMLElement>("dockPercent").textContent = "0%";
   setRunning(true);
-  addLog("正在通过 Mihomo 解析订阅并启动真实代理检测…");
+  addLog(mihomoMode === "proxyip"
+    ? "正在解析 EdgeTunnel 订阅并生成 ProxyIP 注入组合…"
+    : "正在解析订阅原始节点并启动真实代理检测…");
   try {
     const options = collectAppSettings();
     options.taskMode = "mihomo";
     await saveAppSettings();
-    await ScanService.Start(options);
+    await ScanService.Start(options as Parameters<typeof ScanService.Start>[0]);
     activateResultsView();
   } catch (error) {
     setRunning(false);
     addLog(`Mihomo 任务启动失败：${String(error)}`);
   }
+}
+
+function setMihomoMode(mode: "original" | "proxyip", save = true) {
+  mihomoMode = mode;
+  byId<HTMLInputElement>("mihomoModeOriginal").checked = mode === "original";
+  byId<HTMLInputElement>("mihomoModeProxyIP").checked = mode === "proxyip";
+  const hideProxyIPInputs = taskMode === "mihomo" && mode !== "proxyip";
+  document.querySelectorAll<HTMLElement>(".mihomo-proxyip-only").forEach(element => {
+    element.hidden = hideProxyIPInputs;
+  });
+  byId<HTMLElement>("mihomoModeHint").textContent = mode === "original"
+    ? "直接检测订阅下发的节点，不修改原始传输参数；候选列表不会参与本次检测。"
+    : "仅支持 EdgeTunnel 的 VLESS、Trojan 和 Shadowsocks URI；候选地址将写入传输 Path，Mihomo YAML 等格式不支持注入。";
+  if (taskMode === "mihomo") {
+    const requiredLabel = byId<HTMLTextAreaElement>("proxyipInput").closest(".field-group")?.querySelector("label em");
+    if (requiredLabel) requiredLabel.textContent = mode === "proxyip" ? "必填" : "注入模式必填";
+    byId<HTMLElement>("proxyipStatus").textContent = "必填：导入候选库或粘贴 ProxyIP 地址，每行一个；原订阅模式不会读取这些候选。";
+    byId<HTMLElement>("dockDetail").textContent = mode === "proxyip" ? "EdgeTunnel ProxyIP 注入 · 并发实测" : "订阅原始节点 · 并发实测";
+    updateModeToolbar();
+  }
+  if (save) scheduleSettingsSave();
 }
 
 function setTaskMode(mode: "cdn" | "proxyip" | "mihomo") {
@@ -1720,14 +1757,17 @@ function setTaskMode(mode: "cdn" | "proxyip" | "mihomo") {
   document.querySelectorAll<HTMLElement>(".worker-only").forEach(element => { element.hidden = mode !== "proxyip"; });
   byId<HTMLElement>("mihomoSettings").hidden = mode !== "mihomo";
   byId<HTMLElement>("proxyipStatus").textContent = mode === "mihomo"
-    ? "可选：导入候选后，对支持的 EdgeTunnel URI 逐个替换 ProxyIP Path；留空只测试订阅原节点。"
+    ? "ProxyIP 注入模式需要导入候选；原订阅模式不会读取这些候选。"
     : "留空时自动读取 ProxyIPDB / BestProxy 候选，并额外加入 EdgeTunnel 文档中的社区示例域名，由 Worker 网络检测。";
+  const candidateLabel = byId<HTMLTextAreaElement>("proxyipInput").closest(".field-group")?.querySelector("label em");
+  if (candidateLabel && mode !== "mihomo") candidateLabel.textContent = "可选 · 留空使用默认候选";
   byId<HTMLElement>("proxyipLibraryStatus").textContent = mode === "mihomo"
-    ? "先粘贴并解析订阅，再按需导入候选；建议先用少量候选确认端到端效果。"
+    ? "先粘贴并解析订阅，再导入需要测试的 ProxyIP 候选。"
     : "默认候选会自动下载和去重，无需手动导入。";
   byId<HTMLTextAreaElement>("proxyipInput").placeholder = mode === "mihomo"
-    ? "每行一个 ProxyIP（IP、[IPv6]、域名或 host:port）；留空测试订阅原节点"
+    ? "每行一个 ProxyIP（IP、[IPv6]、域名或 host:port）"
     : "每行一个 IP:端口、[IPv6]:端口或域名；留空使用内置候选组合";
+  setMihomoMode(mihomoMode, false);
   setResultMode(mode);
   if (mode === "cdn" && lastSummary) renderSummary(lastSummary);
   else if (mode === "proxyip" && lastProxyIPSummary) renderProxyIPSummary(lastProxyIPSummary);
@@ -1738,7 +1778,7 @@ function setTaskMode(mode: "cdn" | "proxyip" | "mihomo") {
     cell.textContent = mode === "proxyip" ? "配置 Worker 并开始筛选后显示结果" : mode === "mihomo" ? "粘贴订阅并开始 Mihomo 实测" : "完成检测后显示结果";
   }
   startButton.innerHTML = `<span class="button-play">▶</span> ${mode === "proxyip" ? "开始筛选" : mode === "mihomo" ? "开始代理实测" : "开始测速"}`;
-  byId<HTMLElement>("dockDetail").textContent = mode === "proxyip" ? "公共探针或自建 Worker · 默认候选可直接开始" : mode === "mihomo" ? "填入订阅即可实测；ProxyIP 候选可选" : "配置参数后开始测速";
+  byId<HTMLElement>("dockDetail").textContent = mode === "proxyip" ? "公共探针或自建 Worker · 默认候选可直接开始" : mode === "mihomo" ? (mihomoMode === "proxyip" ? "EdgeTunnel ProxyIP 注入 · 并发实测" : "订阅原始节点 · 并发实测") : "配置参数后开始测速";
   updateModeToolbar();
 }
 
@@ -1849,6 +1889,8 @@ for (const control of Array.from(document.querySelectorAll<HTMLInputElement | HT
   control.addEventListener("input", scheduleSettingsSave);
   control.addEventListener("change", scheduleSettingsSave);
 }
+byId<HTMLInputElement>("mihomoModeOriginal").addEventListener("change", () => setMihomoMode("original"));
+byId<HTMLInputElement>("mihomoModeProxyIP").addEventListener("change", () => setMihomoMode("proxyip"));
 
 stopButton.addEventListener("click", async () => {
   if (!running || stopping) return;

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -19,7 +20,9 @@ import (
 const (
 	mihomoMaxSubscriptionBytes = 8 << 20
 	mihomoMaxTasks             = 1000
-	mihomoConcurrency          = 4
+	defaultMihomoConcurrency   = 8
+	maxMihomoConcurrency       = 16
+	mihomoTargetConcurrency    = 32
 )
 
 type MihomoResult struct {
@@ -154,70 +157,90 @@ func fetchSubscriptionURL(ctx context.Context, rawURL string) ([]byte, error) {
 	return body, nil
 }
 
-func buildMihomoTasks(data []byte, source string, candidates []string) ([]mihomoTask, []string, error) {
+func buildMihomoTasks(data []byte, source string, candidates []string, mode string) ([]mihomoTask, []string, error) {
 	var tasks []mihomoTask
 	var notes []string
 
-	// EdgeTunnel/V2Ray URI lists can be rewritten without changing UUID, SNI,
-	// Host, port or transport. This is the supported ProxyIP injection path.
-	if decoded, err := edgetunnel.DecodeSubscription(data); err == nil {
+	if mode != "proxyip" {
+		mode = "original"
+		candidates = nil
+	}
+	if mode == "proxyip" && len(candidates) == 0 {
+		return nil, notes, errors.New("ProxyIP 注入模式需要先导入至少一个候选地址")
+	}
+
+	decoded, decodeErr := edgetunnel.DecodeSubscription(data)
+	if decodeErr == nil {
 		nodes, parseErr := edgetunnel.ParseSubscription(decoded)
-		if parseErr != nil {
-			return nil, notes, parseErr
-		}
-		if len(candidates) > 0 {
-			for _, node := range nodes {
-				for _, candidate := range candidates {
-					updated, updateErr := edgetunnel.OverrideProxyIP(node.URI, candidate)
-					if updateErr != nil {
-						notes = append(notes, fmt.Sprintf("跳过 %s + %s：无法注入 ProxyIP：%v", node.Name, candidate, updateErr))
-						if strings.Contains(updateErr.Error(), "neither path nor serviceName") {
-							break
+		if parseErr == nil {
+			if mode == "proxyip" {
+				for nodeIndex, node := range nodes {
+					for candidateIndex, candidate := range candidates {
+						updated, updateErr := edgetunnel.OverrideProxyIP(node.URI, candidate)
+						if updateErr != nil {
+							notes = append(notes, fmt.Sprintf("跳过 %s + %s：无法注入 ProxyIP：%v", node.Name, candidate, updateErr))
+							if strings.Contains(updateErr.Error(), "neither path nor serviceName") {
+								break
+							}
+							continue
 						}
-						continue
-					}
-					maps, mapErr := mihomocheck.ParseSubscriptionData([]byte(updated), "")
-					if mapErr != nil || len(maps) == 0 {
-						notes = append(notes, fmt.Sprintf("跳过 %s + %s：Mihomo 解析失败", node.Name, candidate))
-						continue
-					}
-					mapping := maps[0]
-					name := node.Name
-					if name == "" {
-						name = node.Server
-					}
-					mapping["name"] = fmt.Sprintf("%s | ProxyIP %s", name, candidate)
-					tasks = append(tasks, mihomoTask{mapping: mapping, name: mihomoMapString(mapping, "name"), proxyIP: candidate})
-					if len(tasks) >= mihomoMaxTasks {
-						notes = append(notes, fmt.Sprintf("组合数量达到 %d 上限，已截断剩余组合", mihomoMaxTasks))
-						return tasks, notes, nil
+						mappings, mapErr := mihomocheck.ParseSubscriptionData([]byte(updated), "")
+						if mapErr != nil || len(mappings) == 0 {
+							notes = append(notes, fmt.Sprintf("跳过 %s + %s：Mihomo 转换失败：%v", node.Name, candidate, mapErr))
+							continue
+						}
+						mapping := mappings[0]
+						name := node.Name
+						if name == "" {
+							name = node.Server
+						}
+						mapping["name"] = fmt.Sprintf("%s | ProxyIP %s", name, candidate)
+						tasks = append(tasks, mihomoTask{mapping: mapping, name: mihomoMapString(mapping, "name"), proxyIP: candidate})
+						if len(tasks) >= mihomoMaxTasks {
+							if candidateIndex < len(candidates)-1 || nodeIndex < len(nodes)-1 {
+								notes = append(notes, fmt.Sprintf("组合数量达到 %d 上限，已截断剩余组合", mihomoMaxTasks))
+							}
+							return tasks, notes, nil
+						}
 					}
 				}
+				if len(tasks) == 0 {
+					return nil, notes, errors.New("EdgeTunnel 订阅中没有可注入 ProxyIP 的节点；请确认节点传输配置包含 Path 或 serviceName")
+				}
+			} else {
+				mappings, mapErr := mihomocheck.ParseSubscriptionData([]byte(decoded), source)
+				if mapErr != nil {
+					mappings, mapErr = mihomocheck.ParseSubscriptionData(data, source)
+				}
+				if mapErr != nil {
+					return nil, notes, mapErr
+				}
+				for _, mapping := range mappings {
+					tasks = append(tasks, mihomoTask{mapping: mapping, name: mihomoMapString(mapping, "name")})
+				}
 			}
-		} else {
-			maps, mapErr := mihomocheck.ParseSubscriptionData(data, source)
-			if mapErr != nil {
-				maps, mapErr = mihomocheck.ParseSubscriptionData([]byte(decoded), source)
-			}
-			if mapErr != nil {
-				return nil, notes, mapErr
-			}
-			for _, mapping := range maps {
-				tasks = append(tasks, mihomoTask{mapping: mapping, name: mihomoMapString(mapping, "name")})
-			}
+		} else if mode == "proxyip" {
+			return nil, notes, fmt.Errorf("ProxyIP 注入目前仅支持 EdgeTunnel 的 VLESS、Trojan、Shadowsocks URI 订阅：%w", parseErr)
 		}
-	} else {
-		if len(candidates) > 0 {
-			notes = append(notes, "当前订阅不是可重写的 VLESS/Trojan/SS URI 列表；将按订阅原始节点进行 Mihomo 实测，不会擅自改写 YAML 节点的传输参数")
-		}
-		maps, parseErr := mihomocheck.ParseSubscriptionData(data, source)
+	} else if mode == "proxyip" {
+		return nil, notes, errors.New("ProxyIP 注入目前仅支持 EdgeTunnel 的 VLESS、Trojan、Shadowsocks URI 订阅；当前内容无法识别为 URI 列表")
+	}
+
+	// Non-EdgeTunnel input (Mihomo YAML, sing-box JSON, or other supported URI
+	// lists) is tested as-is. It is never silently rewritten with ProxyIP.
+	if len(tasks) == 0 {
+		mappings, parseErr := mihomocheck.ParseSubscriptionData(data, source)
 		if parseErr != nil {
 			return nil, notes, fmt.Errorf("Mihomo 订阅解析失败: %w", parseErr)
 		}
-		for _, mapping := range maps {
+		for _, mapping := range mappings {
 			tasks = append(tasks, mihomoTask{mapping: mapping, name: mihomoMapString(mapping, "name")})
 		}
+		if mode == "proxyip" {
+			return nil, notes, errors.New("当前订阅格式不支持 ProxyIP 注入；请使用 EdgeTunnel 的 VLESS、Trojan 或 Shadowsocks URI 订阅")
+		}
 	}
+
 	if len(tasks) == 0 {
 		return nil, notes, errors.New("订阅中没有可供 Mihomo 解析的节点")
 	}
@@ -226,6 +249,13 @@ func buildMihomoTasks(data []byte, source string, candidates []string) ([]mihomo
 		notes = append(notes, fmt.Sprintf("节点数量超过 %d，已截断", mihomoMaxTasks))
 	}
 	return tasks, notes, nil
+}
+
+func normalizeMihomoConcurrency(value int) int {
+	if value <= 0 {
+		return defaultMihomoConcurrency
+	}
+	return min(value, maxMihomoConcurrency)
 }
 
 func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
@@ -251,8 +281,16 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 		s.emit("scan:error", ScanError{Message: err.Error()})
 		return
 	}
-	candidates := splitProxyIPInputs(options.ProxyIPCandidates)
-	tasks, notes, err := buildMihomoTasks(data, source, candidates)
+	mihomoMode := options.MihomoMode
+	if mihomoMode != "proxyip" {
+		mihomoMode = "original"
+	}
+	var candidates []string
+	if mihomoMode == "proxyip" {
+		candidates = splitProxyIPInputs(options.ProxyIPCandidates)
+	}
+	concurrency := normalizeMihomoConcurrency(options.MihomoConcurrency)
+	tasks, notes, err := buildMihomoTasks(data, source, candidates, mihomoMode)
 	for _, note := range notes {
 		s.emit("scan:log", ScanLog{Message: note})
 	}
@@ -264,17 +302,22 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 	summary.Total = len(tasks)
 	speedTestURL := configureMihomoRuntime(options.SpeedTestURL, options.MihomoSpeedTest)
 	summary.Results = make([]MihomoResult, len(tasks))
-	s.emit("scan:log", ScanLog{Message: fmt.Sprintf("Mihomo 已解析 %d 个检测任务，并发数 %d", len(tasks), mihomoConcurrency)})
-	s.emit("scan:progress", ScanProgress{Phase: "mihomo", Done: 0, Total: len(tasks), Message: "已解析代理节点，准备逐个实测"})
-	if len(candidates) > 0 {
-		s.emit("scan:log", ScanLog{Message: "正在对支持的 EdgeTunnel URI 注入 ProxyIP Path；节点 Server、UUID、SNI、Host、端口和传输类型保持不变"})
+	modeLabel := "原订阅节点"
+	if mihomoMode == "proxyip" {
+		modeLabel = "ProxyIP 注入组合"
+	}
+	s.emit("scan:log", ScanLog{Message: fmt.Sprintf("Mihomo 已解析 %d 个%s检测任务，节点并发数 %d，目标请求并发上限 %d", len(tasks), modeLabel, concurrency, mihomoTargetConcurrency)})
+	s.emit("scan:progress", ScanProgress{Phase: "mihomo", Done: 0, Total: len(tasks), Message: "已解析代理节点，准备并发实测"})
+	if mihomoMode == "proxyip" {
+		s.emit("scan:log", ScanLog{Message: "正在对 EdgeTunnel URI 注入 ProxyIP Path；原节点 Server、UUID、SNI、Host、端口和传输参数保持不变"})
 	}
 
+	targetLimit := make(chan struct{}, mihomoTargetConcurrency)
 	jobs := make(chan int)
 	var wg sync.WaitGroup
 	var resultMu sync.Mutex
 	done := 0
-	workerCount := min(mihomoConcurrency, len(tasks))
+	workerCount := min(concurrency, len(tasks))
 	for range workerCount {
 		wg.Add(1)
 		go func() {
@@ -283,7 +326,7 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 				if ctx.Err() != nil {
 					return
 				}
-				result := runMihomoTask(ctx, tasks[index], options.MihomoMediaCheck, options.MihomoSpeedTest, speedTestURL)
+				result := runMihomoTask(ctx, tasks[index], options.MihomoMediaCheck, options.MihomoSpeedTest, speedTestURL, targetLimit)
 				summary.Results[index] = result
 				if result.Success {
 					resultMu.Lock()
@@ -336,7 +379,7 @@ feedLoop:
 	}
 }
 
-func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest bool, speedURL string) (result MihomoResult) {
+func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest bool, speedURL string, targetLimit chan struct{}) (result MihomoResult) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			result.Success = false
@@ -347,17 +390,7 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 	result.ProxyIP = task.proxyIP
 	result.Protocol = strings.ToUpper(mihomoMapString(task.mapping, "type"))
 	result.Server = mihomoMapString(task.mapping, "server")
-	if port, ok := task.mapping["port"].(int); ok {
-		result.Port = port
-	} else if port, ok := task.mapping["port"].(int64); ok {
-		result.Port = int(port)
-	} else if port, ok := task.mapping["port"].(float64); ok {
-		result.Port = int(port)
-	} else if port, ok := task.mapping["port"].(uint16); ok {
-		result.Port = int(port)
-	} else if port, ok := task.mapping["port"].(uint32); ok {
-		result.Port = int(port)
-	}
+	result.Port = mihomoMapPort(task.mapping["port"])
 
 	client, clientErr := mihomocheck.CreateClientWithContext(ctx, task.mapping)
 	if clientErr != nil || client == nil || client.Client == nil {
@@ -373,15 +406,95 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 	defer stopCancel()
 	defer closeClient()
 
-	started := time.Now()
-	result.Cloudflare, result.CFLocation, result.CFExitIP = mihomocheck.CheckCloudflare(client.Client)
-	result.LatencyMS = time.Since(started).Milliseconds()
-	if ctx.Err() != nil {
-		result.Error = ctx.Err().Error()
-		return result
+	if targetLimit == nil {
+		targetLimit = make(chan struct{}, 8)
 	}
-	chatGPT, chatGPTExitIP, chatGPTLoc, chatGPTColo, chatGPTErr := checkChatGPTHome(client.Client)
-	result.ChatGPT = chatGPT
+	// Independent services are tested in parallel. The shared semaphore keeps
+	// total in-flight target checks bounded across every node worker.
+	targetErrors := make([]string, 8)
+	var chatGPTExitIP, chatGPTLoc, chatGPTColo string
+	var wg sync.WaitGroup
+	launch := func(index int, check func() string) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			targetErrors[index] = runMihomoTarget(ctx, targetLimit, check)
+		}()
+	}
+
+	launch(0, func() string {
+		started := time.Now()
+		result.Cloudflare, result.CFLocation, result.CFExitIP = mihomocheck.CheckCloudflare(client.Client)
+		result.LatencyMS = time.Since(started).Milliseconds()
+		return ""
+	})
+	launch(1, func() string {
+		var err error
+		result.ChatGPT, chatGPTExitIP, chatGPTLoc, chatGPTColo, err = checkChatGPTHome(client.Client)
+		if err != nil {
+			return "ChatGPT 网页: " + err.Error()
+		}
+		return ""
+	})
+	launch(2, func() string {
+		cookiesOK, clientOK, err := mihomocheck.CheckOpenAI(client.Client)
+		result.OpenAIClient = cookiesOK && clientOK
+		result.OpenAIWeb = cookiesOK || clientOK
+		if err != nil {
+			return "OpenAI API/客户端: " + err.Error()
+		}
+		return ""
+	})
+	if mediaCheck {
+		launch(3, func() string {
+			region, err := mihomocheck.CheckYoutube(client.Client)
+			if err != nil {
+				return "YouTube: " + err.Error()
+			}
+			result.YouTube = region
+			return ""
+		})
+		launch(4, func() string {
+			netflix, err := mihomocheck.CheckNetflix(client.Client)
+			if err != nil {
+				return "Netflix: " + err.Error()
+			}
+			result.Netflix = netflix
+			return ""
+		})
+		launch(5, func() string {
+			disney, err := mihomocheck.CheckDisney(client.Client)
+			if err != nil {
+				return "Disney: " + err.Error()
+			}
+			result.Disney = disney
+			return ""
+		})
+		launch(6, func() string {
+			gemini, err := mihomocheck.CheckGemini(client.Client)
+			if err == nil {
+				result.Gemini = gemini.Region
+				return ""
+			}
+			if errors.Is(err, mihomocheck.ErrGeminiBotDetected) && ctx.Err() == nil {
+				if country, countryErr := mihomocheck.GetGoogleCountry(client.Client); countryErr == nil {
+					result.Gemini = mihomocheck.CheckGeminiByCountry(country).Region + " (地区推断)"
+					return ""
+				}
+			}
+			return "Gemini: " + err.Error()
+		})
+		launch(7, func() string {
+			region, err := mihomocheck.CheckTikTok(client.Client)
+			if err != nil {
+				return "TikTok: " + err.Error()
+			}
+			result.TikTok = region
+			return ""
+		})
+	}
+	wg.Wait()
+
 	if chatGPTExitIP != "" {
 		result.CFExitIP = chatGPTExitIP
 	}
@@ -389,74 +502,19 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 		result.CFLocation = chatGPTLoc
 	}
 	result.CFColo = chatGPTColo
-	if chatGPTErr != nil {
-		result.Error = appendError(result.Error, "ChatGPT 网页: "+chatGPTErr.Error())
+	for _, targetErr := range targetErrors {
+		result.Error = appendError(result.Error, targetErr)
 	}
 	if ctx.Err() != nil {
 		result.Error = appendError(result.Error, ctx.Err().Error())
 		return result
 	}
-	cookiesOK, clientOK, openErr := mihomocheck.CheckOpenAI(client.Client)
-	result.OpenAIClient = cookiesOK && clientOK
-	result.OpenAIWeb = cookiesOK || clientOK
-	if openErr != nil {
-		result.Error = appendError(result.Error, "OpenAI API/客户端: "+openErr.Error())
-	}
-	if ctx.Err() != nil {
-		result.Error = appendError(result.Error, ctx.Err().Error())
-		return result
-	}
-	if mediaCheck && ctx.Err() == nil {
-		if region, checkErr := mihomocheck.CheckYoutube(client.Client); checkErr == nil {
-			result.YouTube = region
-		} else {
-			result.Error = appendError(result.Error, "YouTube: "+checkErr.Error())
-		}
-		if ctx.Err() != nil {
-			result.Error = appendError(result.Error, ctx.Err().Error())
-			return result
-		}
-		if netflix, checkErr := mihomocheck.CheckNetflix(client.Client); checkErr == nil {
-			result.Netflix = netflix
-		} else {
-			result.Error = appendError(result.Error, "Netflix: "+checkErr.Error())
-		}
-		if ctx.Err() != nil {
-			result.Error = appendError(result.Error, ctx.Err().Error())
-			return result
-		}
-		if disney, checkErr := mihomocheck.CheckDisney(client.Client); checkErr == nil {
-			result.Disney = disney
-		} else {
-			result.Error = appendError(result.Error, "Disney: "+checkErr.Error())
-		}
-		if ctx.Err() != nil {
-			result.Error = appendError(result.Error, ctx.Err().Error())
-			return result
-		}
-		if gemini, checkErr := mihomocheck.CheckGemini(client.Client); checkErr == nil {
-			result.Gemini = gemini.Region
-		} else if errors.Is(checkErr, mihomocheck.ErrGeminiBotDetected) {
-			if country, countryErr := mihomocheck.GetGoogleCountry(client.Client); countryErr == nil {
-				result.Gemini = mihomocheck.CheckGeminiByCountry(country).Region + " (地区推断)"
-			}
-		} else {
-			result.Error = appendError(result.Error, "Gemini: "+checkErr.Error())
-		}
-		if ctx.Err() != nil {
-			result.Error = appendError(result.Error, ctx.Err().Error())
-			return result
-		}
-		if region, checkErr := mihomocheck.CheckTikTok(client.Client); checkErr == nil {
-			result.TikTok = region
-		} else {
-			result.Error = appendError(result.Error, "TikTok: "+checkErr.Error())
-		}
-	}
+
+	// Run the bandwidth test after service checks so a large download does not
+	// distort availability results or occupy the target-check semaphore.
 	if speedTest && ctx.Err() == nil {
 		if speed, speedErr := mihomocheck.CheckSpeed(client.Client, speedURL, 20<<20); speedErr == nil {
-			// CheckSpeed returns KB/s.
-			result.SpeedMBps = speed / 1024
+			result.SpeedMBps = speed / 1024 // CheckSpeed returns KB/s.
 		} else {
 			result.Error = appendError(result.Error, "测速: "+speedErr.Error())
 		}
@@ -466,6 +524,19 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 		result.Error = "Cloudflare、ChatGPT、OpenAI 和媒体目标均未通过"
 	}
 	return result
+}
+
+func runMihomoTarget(ctx context.Context, limit chan struct{}, check func() string) string {
+	select {
+	case limit <- struct{}{}:
+		defer func() { <-limit }()
+		if ctx.Err() != nil {
+			return ""
+		}
+		return check()
+	case <-ctx.Done():
+		return ""
+	}
 }
 
 func appendError(current, next string) string {
@@ -533,6 +604,7 @@ func inspectMihomoSubscription(data []byte, source string) (SubscriptionInfo, er
 		tls := mihomoNestedMap(mapping, "tls")
 		ws := mihomoNestedMap(mapping, "ws-opts")
 		grpc := mihomoNestedMap(mapping, "grpc-opts")
+		xhttp := mihomoNestedMap(mapping, "xhttp-opts")
 		headers := mihomoNestedMap(ws, "headers")
 		host := mihomoMapString(headers, "Host")
 		if host == "" {
@@ -542,11 +614,17 @@ func inspectMihomoSubscription(data []byte, source string) (SubscriptionInfo, er
 		if path == "" {
 			path = mihomoMapString(grpc, "grpc-service-name")
 		}
+		if path == "" {
+			path = mihomoMapString(xhttp, "path")
+		}
+		if host == "" {
+			host = mihomoMapString(xhttp, "host")
+		}
 		uuid := mihomoMapString(mapping, "uuid")
 		info.Nodes = append(info.Nodes, SubscriptionNodeInfo{
 			Name: mihomoMapString(mapping, "name"), Scheme: mihomoMapString(mapping, "type"),
 			Server: mihomoMapString(mapping, "server"), Port: mihomoMapPort(mapping["port"]),
-			HasUUID: uuid != "", SNI: mihomoFirstNonEmpty(mihomoMapString(tls, "servername"), mihomoMapString(tls, "sni")),
+			HasUUID: uuid != "", SNI: mihomoFirstNonEmpty(mihomoMapString(mapping, "servername"), mihomoMapString(mapping, "sni"), mihomoMapString(tls, "servername"), mihomoMapString(tls, "sni")),
 			Host: host, Network: mihomoMapString(mapping, "network"), HasPath: path != "",
 		})
 	}
@@ -572,6 +650,9 @@ func mihomoMapPort(value any) int {
 		return int(port)
 	case float64:
 		return int(port)
+	case string:
+		parsed, _ := strconv.Atoi(strings.TrimSpace(port))
+		return parsed
 	default:
 		return 0
 	}

@@ -3198,3 +3198,39 @@ html[data-theme="dark"] .activity-heading-status .result-count-pill {
     white-space: nowrap;
   }
 }
+/* Explicit original-subscription vs. ProxyIP-injection modes. */
+.mihomo-mode-options { display:grid; grid-template-columns:minmax(0,1fr); gap:7px; }
+.mihomo-mode-options label {
+  display:flex;
+  align-items:center;
+  gap:9px;
+  width:100%;
+  min-width:0;
+  padding:9px 10px;
+  border:1px solid var(--line);
+  border-radius:9px;
+  background:rgba(128,145,125,.045);
+  cursor:pointer;
+}
+/* Override .field-group input: radios must not inherit the full-width text-input box. */
+.mihomo-mode-options input[type="radio"] {
+  appearance:auto;
+  flex:0 0 14px;
+  width:14px;
+  min-width:14px;
+  height:14px;
+  min-height:14px;
+  margin:0;
+  padding:0;
+  border:0;
+  border-radius:50%;
+  background:transparent;
+  box-shadow:none;
+  accent-color:#438b67;
+}
+.mihomo-mode-options span { display:grid; flex:1 1 auto; gap:3px; min-width:0; }
+.mihomo-mode-options strong { color:var(--text); font-size:11px; font-weight:680; line-height:1.35; white-space:nowrap; }
+.mihomo-mode-options small { color:var(--muted); font-size:9px; line-height:1.4; overflow-wrap:break-word; }
+.mihomo-concurrency-field input { width:100%; max-width:160px; }
+html[data-theme="dark"] .mihomo-mode-options label { background:rgba(255,255,255,.025); }
+html[data-theme="dark"] .mihomo-mode-options strong { color:#e1e5df; }

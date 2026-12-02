@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	mihomoconvert "github.com/metacubex/mihomo/common/convert"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -111,6 +112,28 @@ func decodeBase64Subscription(text string) string {
 }
 
 func parseURIList(text string) ([]map[string]any, error) {
+	// Prefer Mihomo's own converter for V2Ray/Xray share links. It contains
+	// protocol-specific handling (including VLESS XHTTP and its extra JSON)
+	// that a local URI parser would otherwise have to duplicate.
+	if mappings, err := mihomoconvert.ConvertsV2Ray([]byte(text)); err == nil && len(mappings) > 0 {
+		normalizeConvertedMappings(mappings)
+		return mappings, nil
+	}
+	return parseURIListFallback(text)
+}
+
+func normalizeConvertedMappings(mappings []map[string]any) {
+	for _, mapping := range mappings {
+		if port := intValue(mapping["port"]); port > 0 {
+			mapping["port"] = port
+		}
+		if stringValue(mapping["name"]) == "" {
+			mapping["name"] = fmt.Sprintf("%s:%v", stringValue(mapping["server"]), mapping["port"])
+		}
+	}
+}
+
+func parseURIListFallback(text string) ([]map[string]any, error) {
 	scanner := bufio.NewScanner(strings.NewReader(text))
 	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
 	mappings := make([]map[string]any, 0)
@@ -274,6 +297,16 @@ func applyTransport(mapping map[string]any, query url.Values) {
 		mapping["ws-opts"] = map[string]any{"path": path, "headers": headers}
 	case "grpc":
 		mapping["grpc-opts"] = map[string]any{"grpc-service-name": first(query.Get("serviceName"), query.Get("path"))}
+	case "xhttp", "splithttp":
+		mapping["network"] = "xhttp"
+		xhttpOpts := map[string]any{"path": first(query.Get("path"), "/")}
+		if host := query.Get("host"); host != "" {
+			xhttpOpts["host"] = host
+		}
+		if mode := query.Get("mode"); mode != "" {
+			xhttpOpts["mode"] = mode
+		}
+		mapping["xhttp-opts"] = xhttpOpts
 	case "httpupgrade":
 		host := query.Get("host")
 		path := first(query.Get("path"), "/")

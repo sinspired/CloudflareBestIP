@@ -62,6 +62,8 @@ type ScanOptions struct {
 	TaskMode               string  `json:"taskMode"`
 	MihomoMediaCheck       bool    `json:"mihomoMediaCheck"`
 	MihomoSpeedTest        bool    `json:"mihomoSpeedTest"`
+	MihomoMode             string  `json:"mihomoMode"`
+	MihomoConcurrency      int     `json:"mihomoConcurrency"`
 	StatusBarTheme         string  `json:"statusBarTheme"`
 }
 
@@ -342,6 +344,15 @@ func (s *ScanService) loadSettings() (ScanOptions, error) {
 	if defaults.StatusBarTheme != "dark" && defaults.StatusBarTheme != "light" {
 		defaults.StatusBarTheme = "light"
 	}
+	if defaults.MihomoMode != "proxyip" {
+		defaults.MihomoMode = "original"
+	}
+	if defaults.MihomoConcurrency <= 0 {
+		defaults.MihomoConcurrency = defaultMihomoConcurrency
+	}
+	if defaults.MihomoConcurrency > maxMihomoConcurrency {
+		defaults.MihomoConcurrency = maxMihomoConcurrency
+	}
 	return defaults, nil
 }
 
@@ -370,6 +381,15 @@ func (s *ScanService) saveSettings(settings ScanOptions) error {
 	}
 	if settings.TaskMode != "proxyip" && settings.TaskMode != "mihomo" {
 		settings.TaskMode = "cdn"
+	}
+	if settings.MihomoMode != "proxyip" {
+		settings.MihomoMode = "original"
+	}
+	if settings.MihomoConcurrency <= 0 {
+		settings.MihomoConcurrency = defaultMihomoConcurrency
+	}
+	if settings.MihomoConcurrency > maxMihomoConcurrency {
+		settings.MihomoConcurrency = maxMihomoConcurrency
 	}
 	data, err := json.MarshalIndent(settings, "", "  ")
 	if err != nil {
@@ -470,7 +490,8 @@ func (s *ScanService) defaultScanOptions() ScanOptions {
 		HTTPLimit: o.HTTPLimit, LossLimit: o.LossLimit, SpeedTestURL: o.SpeedTestURL,
 		SNIDomain: o.SNIDomain, TCPAttempts: o.TCPAttempts, SpeedTestRounds: o.SpeedTestRounds,
 		MultipleNum: o.MultipleNum, CIDRSamples: o.CIDRSamples, MaxCandidates: o.MaxCandidates,
-		WorkerEndpoint: defaultProxyIPWorkerEndpoint, WorkerProvider: "auto", ProxyIPLibrary: "default", TaskMode: "cdn", MihomoMediaCheck: true, StatusBarTheme: "light",
+		WorkerEndpoint: defaultProxyIPWorkerEndpoint, WorkerProvider: "auto", ProxyIPLibrary: "default", TaskMode: "cdn",
+		MihomoMediaCheck: true, MihomoMode: "original", MihomoConcurrency: defaultMihomoConcurrency, StatusBarTheme: "light",
 	}
 }
 

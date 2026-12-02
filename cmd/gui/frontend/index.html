@@ -162,22 +162,22 @@
                   <div class="field-group"><label for="workerToken">访问令牌 <em>可选 · 仅自定义服务需要</em></label><input
                       id="workerToken" type="password" autocomplete="off" placeholder="自建服务启用鉴权时填写" /></div>
                 </details>
-                <div class="field-group proxyip-library-field"><label for="proxyipLibrarySelect">ProxyIP
+                <div class="field-group proxyip-library-field mihomo-proxyip-only"><label for="proxyipLibrarySelect">ProxyIP
                     候选来源</label><select id="proxyipLibrarySelect">
                     <option value="default">默认组合：ProxyIPDB + BestProxy + EdgeTunnel 示例</option>
                   </select>
                   <p class="field-hint">候选地址不是可用性结论；Worker 模式由 Cloudflare 网络筛选，Mihomo 模式会将候选注入支持的 EdgeTunnel URI 后真实连接。
                   </p>
                 </div>
-                <div class="proxyip-actions proxyip-import-actions"><button class="button button-secondary"
+                <div class="proxyip-actions proxyip-import-actions mihomo-proxyip-only"><button class="button button-secondary"
                     id="loadProxyIPLibrary" type="button">导入候选</button><button class="button button-secondary"
                     id="importScanResults" type="button">导入测速结果</button></div>
-                <div class="field-group proxyip-candidate-field"><label for="proxyipInput">ProxyIP 候选
-                    <em>可选</em></label><textarea id="proxyipInput" rows="5" spellcheck="false"
-                    placeholder="每行一个 IP:端口、[IPv6]:端口或域名；留空使用默认候选（Worker）/原始节点（Mihomo）"></textarea>
+                <div class="field-group proxyip-candidate-field mihomo-proxyip-only"><label for="proxyipInput">ProxyIP 候选
+                    <em>注入模式必填</em></label><textarea id="proxyipInput" rows="5" spellcheck="false"
+                    placeholder="每行一个 IP:端口、[IPv6]:端口或域名"></textarea>
                   <p class="field-hint" id="proxyipStatus">留空时自动使用默认候选库，由 Worker 网络检测。</p>
                 </div>
-                <p class="field-hint" id="proxyipLibraryStatus">默认候选无需手动导入。</p>
+                <p class="field-hint mihomo-proxyip-only" id="proxyipLibraryStatus">默认候选无需手动导入。</p>
                 <section class="mihomo-settings" id="mihomoSettings" hidden>
                   <div class="field-group"><label for="subscriptionInput">Mihomo 订阅 / 节点配置</label><textarea
                       id="subscriptionInput" rows="4" spellcheck="false"
@@ -185,6 +185,21 @@
                     <p class="field-hint">必填：你有权使用的 Mihomo 兼容订阅或节点（可使用自己部署的 EdgeTunnel）。官方仓库没有发布通用匿名订阅；每个部署的域名、KEY /
                       UUID 都是独立的。<a href="https://github.com/cmliu/edgetunnel" target="_blank"
                         rel="noreferrer">查看部署说明</a></p>
+                  </div>
+                  <div class="field-group">
+                    <label>检测方式</label>
+                    <div class="mihomo-mode-options">
+                      <label><input id="mihomoModeOriginal" name="mihomoMode" type="radio" value="original" checked />
+                        <span><strong>检测原订阅节点</strong><small>不修改节点配置，直接测试现有节点</small></span></label>
+                      <label><input id="mihomoModeProxyIP" name="mihomoMode" type="radio" value="proxyip" />
+                        <span><strong>注入 ProxyIP 后检测</strong><small>将候选地址注入 EdgeTunnel 传输 Path</small></span></label>
+                    </div>
+                    <p class="field-hint" id="mihomoModeHint">直接检测订阅下发的节点，不修改原始传输参数；候选列表不会参与本次检测。</p>
+                  </div>
+                  <div class="field-group mihomo-concurrency-field">
+                    <label for="mihomoConcurrency">节点并发数 <em>1–16</em></label>
+                    <input id="mihomoConcurrency" type="number" min="1" max="16" step="1" value="8" />
+                    <p class="field-hint">同时检测的节点数量。各节点内的网站检测会并行执行，并限制全局请求数。</p>
                   </div>
                   <div class="mihomo-options">
                     <label><input id="mihomoMediaCheck" type="checkbox" checked />
@@ -195,8 +210,7 @@
                       type="button">解析订阅</button></div>
                   <pre class="proxyip-output"
                     id="subscriptionOutput">Mihomo 将通过每个节点真实建立代理连接，再检测 Cloudflare、OpenAI 和媒体服务。</pre>
-                  <p class="field-hint">Mihomo 最少只需订阅/节点；不需要 Worker 地址或 Token。ProxyIP 候选为可选项：填写后会对支持的 VLESS / Trojan /
-                    SS URI 注入 Path 并做端到端实测；留空测试原始节点。普通 Mihomo YAML 不会被自动改写。</p>
+                  <p class="field-hint">原订阅模式直接检测解析出的节点。ProxyIP 注入模式仅支持 EdgeTunnel 的 VLESS、Trojan 和 Shadowsocks URI；不支持对 Mihomo YAML 或其他订阅格式注入。</p>
                 </section>
               </section>
               <form id="scanForm">
