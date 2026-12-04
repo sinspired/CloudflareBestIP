@@ -7,10 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/sinspired/CloudflareBestIP/internal/cloudflareip"
 )
 
 // FallbackProxyCheckEndpoint is the zero-configuration public compatibility endpoint.
@@ -24,21 +28,68 @@ const DefaultProxyCheckEndpoint = FallbackProxyCheckEndpoint
 // ToiCF /probe. responseTime is kept as json.RawMessage because deployed
 // Worker versions have returned both number and human-readable strings.
 type ProxyCheckResult struct {
-	Candidate     string          `json:"candidate"`
-	Success       bool            `json:"success"`
-	ProxyIP       string          `json:"proxyIP"`
-	PortRemote    int             `json:"portRemote"`
-	InferredStack string          `json:"inferred_stack"`
-	SupportsIPv4  bool            `json:"supports_ipv4"`
-	SupportsIPv6  bool            `json:"supports_ipv6"`
-	DualStack     bool            `json:"dual_stack"`
-	ResponseTime  json.RawMessage `json:"responseTime"`
-	Colo          string          `json:"colo"`
-	Message       string          `json:"message"`
-	TimeStamp     string          `json:"timeStamp"`
-	Timestamp     string          `json:"timestamp"` // compatibility with older deployments
-	ProbeResults  json.RawMessage `json:"probe_results"`
-	RuntimeError  string          `json:"runtime_error,omitempty"`
+	Candidate          string          `json:"candidate"`
+	Success            bool            `json:"success"`
+	ProxyIP            string          `json:"proxyIP"`
+	PortRemote         int             `json:"portRemote"`
+	InferredStack      string          `json:"inferred_stack"`
+	SupportsIPv4       bool            `json:"supports_ipv4"`
+	SupportsIPv6       bool            `json:"supports_ipv6"`
+	DualStack          bool            `json:"dual_stack"`
+	ResponseTime       json.RawMessage `json:"responseTime"`
+	Colo               string          `json:"colo"`
+	Message            string          `json:"message"`
+	TimeStamp          string          `json:"timeStamp"`
+	Timestamp          string          `json:"timestamp"` // compatibility with older deployments
+	ProbeResults       json.RawMessage `json:"probe_results"`
+	RuntimeError       string          `json:"runtime_error,omitempty"`
+	CandidateIPFamily  string          `json:"candidate_ip_family,omitempty"`
+	CloudflareIPKnown  bool            `json:"cloudflare_ip_known"`
+	CloudflareOfficial bool            `json:"cloudflare_official"`
+}
+
+// ClassifyProxyIPResult identifies whether the tested candidate itself belongs
+// to Cloudflare's official CDN ranges. The checkip module is the single source
+// of truth for these ranges. An unparseable hostname or classifier-init error
+// remains unknown; it is never incorrectly labeled as a non-Cloudflare IP.
+func ClassifyProxyIPResult(result *ProxyCheckResult) {
+	if result == nil {
+		return
+	}
+	addr := parseCandidateIP(result.ProxyIP)
+	if !addr.IsValid() {
+		addr = parseCandidateIP(result.Candidate)
+	}
+	if !addr.IsValid() {
+		result.CandidateIPFamily = ""
+		result.CloudflareIPKnown = false
+		result.CloudflareOfficial = false
+		return
+	}
+
+	if addr.Is4() {
+		result.CandidateIPFamily = "IPv4"
+	} else {
+		result.CandidateIPFamily = "IPv6"
+	}
+
+	result.CloudflareIPKnown, result.CloudflareOfficial = cloudflareip.CheckAddr(addr)
+}
+
+func parseCandidateIP(value string) netip.Addr {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return netip.Addr{}
+	}
+	if host, _, err := net.SplitHostPort(value); err == nil {
+		value = host
+	} else if strings.HasPrefix(value, "[") && strings.HasSuffix(value, "]") {
+		value = value[1 : len(value)-1]
+	}
+	if addr, err := netip.ParseAddr(strings.Trim(value, "[]")); err == nil {
+		return addr.Unmap()
+	}
+	return netip.Addr{}
 }
 
 type ProxyIPChecker struct {

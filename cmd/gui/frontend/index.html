@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#f4f3ed" />
+  <meta name="theme-color" content="#f6f6f4" />
   <title>Cloudflare Best IP</title>
   <link rel="icon" type="image/png" href="/appicon.png" />
   <link rel="stylesheet" href="/style.css" />
@@ -12,6 +12,24 @@
 
 <body>
   <div class="app-shell">
+    <div class="desktop-titlebar" role="toolbar" aria-label="窗口标题栏">
+      <div class="desktop-titlebar-brand">
+        <img src="/appicon.png" alt="" />
+        <span>Cloudflare Best IP</span>
+      </div>
+      <div class="desktop-titlebar-drag-space" aria-hidden="true"></div>
+      <div class="window-controls" role="group" aria-label="窗口控制">
+          <button class="window-control window-minimise" type="button" data-window-action="minimise" aria-label="最小化" title="最小化">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10" /></svg>
+          </button>
+          <button class="window-control window-maximise" type="button" data-window-action="maximise" aria-label="最大化" title="最大化">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx=".8" /></svg>
+          </button>
+          <button class="window-control window-close" type="button" data-window-action="close" aria-label="关闭" title="关闭">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8" /></svg>
+          </button>
+        </div>
+    </div>
     <header class="topbar">
       <a class="brand brand-link" href="https://github.com/sinspired/CloudflareBestIP" target="_blank"
         rel="noopener noreferrer" aria-label="访问 Cloudflare Best IP GitHub 仓库">
@@ -44,9 +62,37 @@
             </g>
           </svg>
         </button>
+        <div class="accent-picker mobile-accent-picker">
+          <button class="accent-picker-trigger" type="button" aria-haspopup="true" aria-expanded="false" aria-label="选择配色风格" title="配色风格">
+            <span class="accent-picker-current" aria-hidden="true"></span>
+          </button>
+          <div class="accent-picker-panel" role="group" aria-label="主题色" hidden>
+            <div class="accent-swatch-grid">
+              <button type="button" class="accent-swatch" data-seed="#FFD8BB" aria-label="杏桃色 FFD8BB" title="杏桃 · #FFD8BB"><span></span><small>杏桃</small></button>
+              <button type="button" class="accent-swatch" data-seed="#91B3C8" aria-label="雾蓝色 91B3C8" title="雾蓝 · #91B3C8"><span></span><small>雾蓝</small></button>
+              <button type="button" class="accent-swatch" data-seed="#9CBBA9" aria-label="松石色 9CBBA9" title="松石 · #9CBBA9"><span></span><small>松石</small></button>
+              <button type="button" class="accent-swatch" data-seed="#C49A86" aria-label="陶土色 C49A86" title="陶土 · #C49A86"><span></span><small>陶土</small></button>
+            </div>
+            <label class="accent-custom-control">
+              <span>自定义主题色</span>
+              <input class="accent-custom-input" type="color" value="#FFD8BB" aria-label="选择自定义主题色" />
+              <output class="accent-custom-value">#FFD8BB</output>
+            </label>
+          </div>
+        </div>
+        <div class="window-controls" role="group" aria-label="窗口控制">
+          <button class="window-control window-minimise" type="button" data-window-action="minimise" aria-label="最小化" title="最小化">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10" /></svg>
+          </button>
+          <button class="window-control window-maximise" type="button" data-window-action="maximise" aria-label="最大化" title="最大化">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx=".8" /></svg>
+          </button>
+          <button class="window-control window-close" type="button" data-window-action="close" aria-label="关闭" title="关闭">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8" /></svg>
+          </button>
+        </div>
       </div>
     </header>
-    <div class="window-drag-region" aria-hidden="true"></div>
 
     <main class="main-content">
       <div class="workspace-shell">
@@ -95,6 +141,24 @@
                   d="M12 .9a11.1 11.1 0 0 0-3.51 21.63c.55.1.76-.24.76-.54v-2.08c-3.1.67-3.75-1.32-3.75-1.32-.5-1.28-1.23-1.62-1.23-1.62-1.01-.69.08-.68.08-.68 1.12.08 1.71 1.15 1.71 1.15.99 1.7 2.6 1.21 3.23.92.1-.72.39-1.21.7-1.49-2.47-.28-5.07-1.24-5.07-5.5 0-1.22.44-2.22 1.15-3-.12-.28-.5-1.42.11-2.96 0 0 .94-.3 3.05 1.15a10.6 10.6 0 0 1 5.55 0c2.11-1.45 3.05-1.15 3.05-1.15.61 1.54.23 2.68.11 2.96.72.78 1.15 1.78 1.15 3 0 4.27-2.6 5.21-5.08 5.49.4.35.75 1.02.75 2.06v3.07c0 .3.2.65.77.54A11.1 11.1 0 0 0 12 .9Z" />
               </svg>
             </a>
+            <div class="accent-picker rail-accent-picker">
+              <button class="accent-picker-trigger" type="button" aria-haspopup="true" aria-expanded="false" aria-label="选择配色风格" title="配色风格">
+                <span class="accent-picker-current" aria-hidden="true"></span>
+              </button>
+              <div class="accent-picker-panel" role="group" aria-label="主题色" hidden>
+                <div class="accent-swatch-grid">
+                  <button type="button" class="accent-swatch" data-seed="#FFD8BB" aria-label="杏桃色 FFD8BB" title="杏桃 · #FFD8BB"><span></span><small>杏桃</small></button>
+                  <button type="button" class="accent-swatch" data-seed="#91B3C8" aria-label="雾蓝色 91B3C8" title="雾蓝 · #91B3C8"><span></span><small>雾蓝</small></button>
+                  <button type="button" class="accent-swatch" data-seed="#9CBBA9" aria-label="松石色 9CBBA9" title="松石 · #9CBBA9"><span></span><small>松石</small></button>
+                  <button type="button" class="accent-swatch" data-seed="#C49A86" aria-label="陶土色 C49A86" title="陶土 · #C49A86"><span></span><small>陶土</small></button>
+                </div>
+                <label class="accent-custom-control">
+                  <span>自定义主题色</span>
+                  <input class="accent-custom-input" type="color" value="#FFD8BB" aria-label="选择自定义主题色" />
+                  <output class="accent-custom-value">#FFD8BB</output>
+                </label>
+              </div>
+            </div>
             <button class="theme-toggle rail-theme-toggle" id="themeToggle" type="button" aria-label="切换主题"
               title="切换主题">
               <svg class="theme-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
@@ -114,7 +178,6 @@
               </svg>
             </button>
           </div>
-          <p id="modeDescription" class="mode-description">本机检测 Cloudflare CDN 边缘 IP 的连接质量和下载速度。</p>
         </section>
         <div class="workspace-content">
           <nav class="mobile-tabs" id="mobileTabs" aria-label="工作区视图">
@@ -181,9 +244,8 @@
                 <section class="mihomo-settings" id="mihomoSettings" hidden>
                   <div class="field-group"><label for="subscriptionInput">Mihomo 订阅 / 节点配置</label><textarea
                       id="subscriptionInput" rows="4" spellcheck="false"
-                      placeholder="粘贴自己的订阅 URL、VLESS / Trojan / SS URI、Base64 或 Mihomo YAML"></textarea>
-                    <p class="field-hint">必填：你有权使用的 Mihomo 兼容订阅或节点（可使用自己部署的 EdgeTunnel）。官方仓库没有发布通用匿名订阅；每个部署的域名、KEY /
-                      UUID 都是独立的。<a href="https://github.com/cmliu/edgetunnel" target="_blank"
+                      placeholder="粘贴订阅 URL、单条 vless:// / vmess:// URI、Base64 或 Mihomo YAML"></textarea>
+                    <p class="field-hint">支持订阅链接、单条或多条 V2Ray URI（如 vless://）、Base64 订阅及 Mihomo / Clash YAML；单条 URI 直接粘贴即可，无需先转换成订阅。仅填写你有权使用的节点。<a href="https://github.com/cmliu/edgetunnel" target="_blank"
                         rel="noreferrer">查看部署说明</a></p>
                   </div>
                   <div class="field-group">
@@ -318,73 +380,99 @@
               <section class="metrics" aria-label="测速统计">
                 <article class="metric-card"><span id="metricTotalLabel">检测地址</span><strong
                     id="metricTotal">—</strong><small id="metricTotalHint">候选 IP</small></article>
-                <article class="metric-card"><span id="metricAliveLabel">有效节点</span><strong
+                <article class="metric-card"><span id="metricAliveLabel">可用</span><strong
                     id="metricAlive">—</strong><small id="metricAliveHint">通过连接检测</small></article>
-                <article class="metric-card"><span id="metricQualifiedLabel">优选结果</span><strong
+                <article class="metric-card"><span id="metricQualifiedLabel">达标</span><strong
                     id="metricQualified">—</strong><small id="metricQualifiedHint">达到速度阈值</small></article>
                 <article class="metric-card"><span>本次耗时</span><strong id="metricTime">—</strong><small
                     id="metricOutput">等待运行</small></article>
               </section>
               <section class="panel activity-panel" id="activityPanel">
                 <div class="panel-heading activity-panel-heading">
-                  <h2>检测结果</h2>
+                  <div class="activity-panel-title">
+                    <h2>检测结果</h2>
+                    <small class="result-hint" id="resultHint">TXT 使用 IP:端口#名称格式；名称简洁标记地区、机房、TLS、IP 属性、速度和延迟。</small>
+                  </div>
                   <div class="activity-heading-status"><span class="run-state" id="runState">待命</span></div>
                 </div>
                 <div class="activity-columns">
                   <section class="result-section" id="resultSection">
                     <div class="result-heading">
                       <div class="result-heading-copy">
-                        <small class="result-hint" id="resultHint">TXT 使用 IP:端口#备注格式；备注包含
-                          TLS 类型、位置、速度和延迟。</small>
-                        <span class="result-count-pill" id="resultCount" aria-live="polite">0
-                          条结果</span>
+                        <span class="result-count-pill" id="resultCount" aria-live="polite">0 条结果</span>
                       </div>
                       <div class="result-tools" id="resultTools">
-                        <div class="mobile-sort-tools" id="mobileSortTools" aria-label="检测结果排序">
-                          <select id="resultSortSelect" aria-label="排序字段">
-                            <option value="none">默认顺序</option>
-                            <option value="ip">IP 地址</option>
-                            <option value="location">地理位置</option>
-                            <option value="tcpLatencyMs">TCP 延迟</option>
-                            <option value="latencyMs">HTTP 延迟</option>
-                            <option value="downloadSpeed">下载速度</option>
+                        <div class="result-toolbar-main" id="resultToolbarMain">
+                          <div class="result-view-switch" role="group" aria-label="结果视图">
+                            <button id="resultViewCards" type="button" aria-pressed="false">卡片</button>
+                            <button id="resultViewList" type="button" aria-pressed="true">列表</button>
+                          </div>
+                          <details class="result-column-settings" id="resultColumnSettings" hidden>
+                            <summary>显示列</summary>
+                            <div class="result-column-menu" id="resultColumnMenu" aria-label="选择显示的结果列"></div>
+                          </details>
+                          <div class="mobile-sort-tools" id="mobileSortTools" aria-label="检测结果排序">
+                            <select id="resultSortSelect" aria-label="排序字段">
+                              <option value="none">默认顺序</option>
+                              <option value="ip">IP 地址</option>
+                              <option value="location">地理位置</option>
+                              <option value="ispType">IP 类型</option>
+                              <option value="ispOrg">Company</option>
+                              <option value="ispAsn">ASN</option>
+                              <option value="tcpLatencyMs">TCP 延迟</option>
+                              <option value="latencyMs">HTTP 延迟</option>
+                              <option value="downloadSpeed">下载速度</option>
+                            </select>
+                          </div>
+                          <select id="resultFilter" aria-label="筛选检测结果" title="选择导出范围">
+                            <option value="all">可用</option>
+                            <option value="qualified">达标</option>
                           </select>
+                          <button id="copyResults" type="button" disabled>复制 TXT</button>
+                          <button id="downloadTxt" type="button" disabled>下载 TXT</button>
+                          <button id="downloadCsv" type="button" disabled>下载 CSV</button>
                         </div>
-                        <select id="resultFilter" aria-label="筛选检测结果" title="选择导出范围">
-                          <option value="all">全部有效节点</option>
-                          <option value="qualified">达标优选</option>
-                        </select>
-                        <span class="selection-tools" id="selectionTools" hidden><span id="selectionCount">已选 0
-                            项</span><button id="selectAllResults" type="button">全选</button><button
-                            id="copySelectedResults" type="button">复制选中</button><button id="clearResultSelection"
-                            type="button">取消选择</button></span>
-                        <button id="copyResults" type="button" disabled>复制 TXT</button>
-                        <button id="downloadTxt" type="button" disabled>下载 TXT</button>
-                        <button id="downloadCsv" type="button" disabled>下载 CSV</button>
+                        <div class="result-selection-row" id="resultSelectionRow" hidden>
+                          <span class="selection-tools" id="selectionTools" hidden>
+                            <span id="selectionCount">已选 0 项</span>
+                            <button id="selectAllResults" type="button">全选</button>
+                            <button id="copySelectedResults" type="button">复制选中</button>
+                            <button id="clearResultSelection" type="button">取消选择</button>
+                          </span>
+                        </div>
                       </div>
                     </div>
+                    <div class="result-skeleton is-idle" id="resultSkeleton" role="status" aria-live="polite" aria-label="等待开始检测" hidden>
+                      <div class="result-skeleton-copy">
+                        <span class="result-skeleton-indicator" aria-hidden="true"></span>
+                        <div class="result-skeleton-message">
+                          <strong id="resultSkeletonTitle">等待开始检测</strong>
+                          <small id="resultSkeletonHint">配置完成后，点击底部的开始按钮，检测结果会显示在这里。</small>
+                          <div class="result-skeleton-preview" aria-hidden="true">
+                            <span class="skeleton-line skeleton-line-primary"></span>
+                            <span class="skeleton-line skeleton-line-secondary"></span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="result-cards" id="resultCards" aria-live="polite"></div>
                     <div class="table-wrap">
                       <table>
                         <thead id="resultHead">
                           <tr>
-                            <th aria-sort="none"><button type="button" class="sort-button" data-sort="ip">IP 地址 <span
-                                  class="sort-indicator" aria-hidden="true">↕</span></button></th>
-                            <th aria-sort="none"><button type="button" class="sort-button" data-sort="location">位置 <span
-                                  class="sort-indicator" aria-hidden="true">↕</span></button></th>
-                            <th aria-sort="none"><button type="button" class="sort-button" data-sort="ispType">IP 类型
-                                <span class="sort-indicator" aria-hidden="true">↕</span></button></th>
-                            <th aria-sort="none"><button type="button" class="sort-button" data-sort="tcpLatencyMs">TCP
-                                <span class="sort-indicator" aria-hidden="true">↕</span></button></th>
-                            <th aria-sort="none"><button type="button" class="sort-button" data-sort="latencyMs">HTTP
-                                <span class="sort-indicator" aria-hidden="true">↕</span></button></th>
-                            <th aria-sort="none"><button type="button" class="sort-button"
-                                data-sort="downloadSpeed">下载速度 <span class="sort-indicator"
-                                  aria-hidden="true">↕</span></button></th>
+                            <th>IP:端口</th>
+                            <th>地区 / 机房</th>
+                            <th>网络类型</th>
+                            <th>归属</th>
+                            <th>TCP</th>
+                            <th>HTTP</th>
+                            <th>速度</th>
+                            <th>状态</th>
                           </tr>
                         </thead>
                         <tbody id="resultBody">
                           <tr>
-                            <td colspan="6" class="table-empty">完成检测后显示结果</td>
+                            <td colspan="8" class="table-empty">完成检测后显示结果</td>
                           </tr>
                         </tbody>
                       </table>

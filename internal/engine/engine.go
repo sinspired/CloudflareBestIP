@@ -19,6 +19,7 @@ import (
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
 
+	"github.com/sinspired/CloudflareBestIP/internal/cloudflareip"
 	"github.com/sinspired/CloudflareBestIP/task"
 )
 
@@ -95,25 +96,28 @@ type Progress struct {
 }
 
 type Result struct {
-	IP            string  `json:"ip"`
-	Port          int     `json:"port"`
-	TLS           bool    `json:"tls"`
-	DataCenter    string  `json:"dataCenter"`
-	Region        string  `json:"region"`
-	Country       string  `json:"country"`
-	City          string  `json:"city"`
-	LatencyMS     int64   `json:"latencyMs"`
-	TCPLatencyMS  int64   `json:"tcpLatencyMs"`
-	DownloadSpeed float64 `json:"downloadSpeed"`
-	ISPType       string  `json:"ispType,omitempty"`
-	ISPSource     string  `json:"ispSource,omitempty"`
-	IPCountryCode string  `json:"ipCountryCode,omitempty"`
-	IPNative      bool    `json:"ipNative"`
-	IPNativeKnown bool    `json:"ipNativeKnown"`
-	SpeedTested   bool    `json:"speedTested"`
-	SpeedPartial  bool    `json:"speedPartial"`
-	SpeedError    string  `json:"speedError,omitempty"`
-	Qualified     bool    `json:"qualified"`
+	IP                 string  `json:"ip"`
+	Port               int     `json:"port"`
+	TLS                bool    `json:"tls"`
+	DataCenter         string  `json:"dataCenter"`
+	Region             string  `json:"region"`
+	Country            string  `json:"country"`
+	City               string  `json:"city"`
+	LatencyMS          int64   `json:"latencyMs"`
+	TCPLatencyMS       int64   `json:"tcpLatencyMs"`
+	DownloadSpeed      float64 `json:"downloadSpeed"`
+	ISPType            string  `json:"ispType,omitempty"`
+	ISPOrg             string  `json:"ispOrg,omitempty"`
+	ISPASN             string  `json:"ispAsn,omitempty"`
+	ISPSource          string  `json:"ispSource,omitempty"`
+	IPNative           bool    `json:"ipNative"`
+	IPNativeKnown      bool    `json:"ipNativeKnown"`
+	CloudflareIPKnown  bool    `json:"cloudflareIPKnown"`
+	CloudflareOfficial bool    `json:"cloudflareOfficial"`
+	SpeedTested        bool    `json:"speedTested"`
+	SpeedPartial       bool    `json:"speedPartial"`
+	SpeedError         string  `json:"speedError,omitempty"`
+	Qualified          bool    `json:"qualified"`
 }
 
 type Summary struct {
@@ -225,11 +229,13 @@ func Run(ctx context.Context, opts Options, writer io.Writer, onProgress func(Pr
 			LatencyMS: r.latency.Milliseconds(), TCPLatencyMS: r.tcpDuration.Milliseconds(),
 			SpeedTested: tested,
 		}
+		result.CloudflareIPKnown, result.CloudflareOfficial = cloudflareip.Check(r.ip)
 		if cached, ok := ispInfoCache.Load(r.ip); ok {
 			if info, ok := cached.(*task.ISPInfo); ok && info != nil {
 				result.ISPType = info.Details
+				result.ISPOrg = info.Org
+				result.ISPASN = info.ASN
 				result.ISPSource = info.Source
-				result.IPCountryCode = info.CountryCode
 				result.IPNative = info.IsNative
 				result.IPNativeKnown = info.NativeKnown
 			}

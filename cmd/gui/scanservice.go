@@ -60,8 +60,9 @@ type ScanResult struct {
 	TCPLatencyMS  int64   `json:"tcpLatencyMs"`
 	DownloadSpeed float64 `json:"downloadSpeed"`
 	ISPType       string  `json:"ispType,omitempty"`
+	ISPOrg        string  `json:"ispOrg,omitempty"`
+	ISPASN        string  `json:"ispAsn,omitempty"`
 	ISPSource     string  `json:"ispSource,omitempty"`
-	IPCountryCode string  `json:"ipCountryCode,omitempty"`
 	IPNative      bool    `json:"ipNative"`
 	IPNativeKnown bool    `json:"ipNativeKnown"`
 	SpeedTested   bool    `json:"speedTested"`
@@ -273,7 +274,7 @@ func (w *scanOutputWriter) Flush() {
 func toScanSummary(summary engine.Summary) ScanSummary {
 	result := ScanSummary{Total: summary.Total, Alive: summary.Alive, Qualified: summary.Qualified, OutputFile: summary.OutputFile, ElapsedSeconds: summary.ElapsedSeconds, Results: make([]ScanResult, 0, len(summary.Results))}
 	for _, item := range summary.Results {
-		result.Results = append(result.Results, ScanResult{IP: item.IP, Port: item.Port, TLS: item.TLS, DataCenter: item.DataCenter, Region: item.Region, Country: item.Country, City: item.City, LatencyMS: item.LatencyMS, TCPLatencyMS: item.TCPLatencyMS, DownloadSpeed: item.DownloadSpeed, ISPType: item.ISPType, ISPSource: item.ISPSource, IPCountryCode: item.IPCountryCode, IPNative: item.IPNative, IPNativeKnown: item.IPNativeKnown, SpeedTested: item.SpeedTested, SpeedPartial: item.SpeedPartial, SpeedError: item.SpeedError, Qualified: item.Qualified})
+		result.Results = append(result.Results, ScanResult{IP: item.IP, Port: item.Port, TLS: item.TLS, DataCenter: item.DataCenter, Region: item.Region, Country: item.Country, City: item.City, LatencyMS: item.LatencyMS, TCPLatencyMS: item.TCPLatencyMS, DownloadSpeed: item.DownloadSpeed, ISPType: item.ISPType, ISPOrg: item.ISPOrg, ISPASN: item.ISPASN, ISPSource: item.ISPSource, IPNative: item.IPNative, IPNativeKnown: item.IPNativeKnown, SpeedTested: item.SpeedTested, SpeedPartial: item.SpeedPartial, SpeedError: item.SpeedError, Qualified: item.Qualified})
 	}
 	return result
 }

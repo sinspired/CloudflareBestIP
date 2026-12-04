@@ -1,4 +1,4 @@
-import { Events } from "@wailsio/runtime";
+import { Events, Window } from "@wailsio/runtime";
 import { ScanService } from "../bindings/github.com/sinspired/CloudflareBestIP/internal/scanservice";
 
 // Flexbox gap support appeared later than CSS Grid gap in Chromium.
@@ -24,8 +24,80 @@ function supportsFlexGap(): boolean {
 
 if (!supportsFlexGap()) document.documentElement.classList.add("no-flex-gap");
 
+const isTouchMac = navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
+const isMobileRuntime = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || isTouchMac;
+const isWindowsDesktop = /Windows NT/i.test(navigator.userAgent) && !isMobileRuntime;
+document.documentElement.classList.toggle("is-mobile", isMobileRuntime);
+document.documentElement.classList.toggle("is-desktop", !isMobileRuntime);
+
+function setupWindowControls() {
+  if (isMobileRuntime) return;
+  const minimiseButtons = document.querySelectorAll<HTMLButtonElement>("[data-window-action='minimise']");
+  const maximiseButtons = document.querySelectorAll<HTMLButtonElement>("[data-window-action='maximise']");
+  const closeButtons = document.querySelectorAll<HTMLButtonElement>("[data-window-action='close']");
+  if (!minimiseButtons.length && !maximiseButtons.length && !closeButtons.length) return;
+
+  const runWindowAction = async (action: () => unknown) => {
+    try {
+      await action();
+    } catch (error) {
+      console.warn("窗口操作失败", error);
+    }
+  };
+
+  const updateMaximiseState = async () => {
+    try {
+      const maximised = await Window.IsMaximised();
+      maximiseButtons.forEach(button => {
+        button.setAttribute("aria-label", maximised ? "还原" : "最大化");
+        button.title = maximised ? "还原" : "最大化";
+        button.innerHTML = maximised
+          ? '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="2.5" width="8" height="8" rx=".8"/><path d="M10.5 5.5v7a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h7"/></svg>'
+          : '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx=".8"/></svg>';
+      });
+    } catch {
+      // The frontend can also be opened in a regular browser during development.
+    }
+  };
+
+  minimiseButtons.forEach(button => button.addEventListener("click", () => {
+    void runWindowAction(() => Window.Minimise());
+  }));
+  maximiseButtons.forEach(button => button.addEventListener("click", () => {
+    void runWindowAction(async () => {
+      if (await Window.IsMaximised()) await Window.Restore();
+      else await Window.Maximise();
+      await updateMaximiseState();
+    });
+  }));
+  closeButtons.forEach(button => button.addEventListener("click", () => {
+    void runWindowAction(() => Window.Close());
+  }));
+
+  // Windows handles caption double-click natively for WebView2 app regions.
+  // Other desktop platforms need the equivalent behaviour in the web layer.
+  if (!isWindowsDesktop && !isMobileRuntime) {
+    document.querySelectorAll<HTMLElement>(".desktop-titlebar, .topbar").forEach(titlebar => {
+      titlebar.addEventListener("dblclick", event => {
+        const target = event.target as Element | null;
+        if (target?.closest("a, button, input, select, textarea, .accent-picker")) return;
+        void runWindowAction(async () => {
+          if (await Window.IsMaximised()) await Window.Restore();
+          else await Window.Maximise();
+          await updateMaximiseState();
+        });
+      });
+    });
+  }
+
+  window.addEventListener("resize", () => { void updateMaximiseState(); });
+  void updateMaximiseState();
+}
+
+setupWindowControls();
+
 type ScanProgress = { phase: string; done: number; total: number; alive: number; qualified: number; message?: string };
-type ScanResult = { ip: string; port: number; tls: boolean; dataCenter: string; region: string; country: string; city: string; latencyMs: number; tcpLatencyMs: number; downloadSpeed: number; ispType?: string; ispSource?: string; ipCountryCode?: string; ipNative: boolean; ipNativeKnown: boolean; speedTested: boolean; speedPartial: boolean; speedError?: string; qualified: boolean };
+type ScanResult = { ip: string; port: number; tls: boolean; dataCenter: string; region: string; country: string; city: string; latencyMs: number; tcpLatencyMs: number; downloadSpeed: number; ispType?: string; ispOrg?: string; ispAsn?: string; ispSource?: string; ipNative: boolean; ipNativeKnown: boolean; cloudflareIPKnown: boolean; cloudflareOfficial: boolean; speedTested: boolean; speedPartial: boolean; speedError?: string; qualified: boolean };
 type ScanSummary = {
   stopped: boolean; total: number; alive: number; qualified: number; outputFile: string; elapsedSeconds: number;
   results: ScanResult[];
@@ -40,9 +112,10 @@ type ScanOptions = {
 };
 type IPLibraryInfo = { id: string; label: string; description: string; format: string };
 type ProxyIPCheckItem = { source: string; candidate: string; success: boolean };
-type WorkerExitInfo = { ip?: string; ipType?: string; colo?: string; asn?: number | string; asOrganization?: string; country?: string; city?: string; loc?: string };
+type WorkerExitInfo = { ip?: string; ipType?: string; colo?: string; asn?: number | string; asOrganization?: string; country?: string; region?: string; city?: string; loc?: string };
 type WorkerProbeResult = { exit?: WorkerExitInfo; error?: string; status_code?: number; connect_ms?: number | null; tls_ms?: number | null; http_ms?: number | null; target?: string };
-type ProxyIPWorkerResult = { candidate: string; success: boolean; proxyIP?: string; portRemote?: number; inferred_stack?: string; supports_ipv4?: boolean; supports_ipv6?: boolean; dual_stack?: boolean; responseTime?: number | string; colo?: string; message?: string; probe_results?: Record<string, WorkerProbeResult>; runtime_error?: string };
+type ProxyIPWorkerResult = { candidate: string; success: boolean; proxyIP?: string; portRemote?: number; inferred_stack?: string; supports_ipv4?: boolean; supports_ipv6?: boolean; dual_stack?: boolean; responseTime?: number | string; colo?: string; message?: string; probe_results?: Record<string, WorkerProbeResult>; runtime_error?: string; candidate_ip_family?: string; cloudflare_ip_known?: boolean; cloudflare_official?: boolean };
+
 type ProxyIPTaskSummary = { provider?: string; stopped: boolean; total: number; success: number; runtimeErrors?: number; resolveErrors?: number; elapsedSeconds: number; results: ProxyIPWorkerResult[] | null; serviceError?: string };
 type SubscriptionInfo = { nodeCount: number; nodes: { name: string; scheme: string; server: string; port: number; proxyIP?: string; hasUUID: boolean; sni?: string; host?: string; network?: string; hasPath: boolean }[] };
 type MihomoResult = { name: string; protocol: string; server: string; port: number; proxyIP?: string; cloudflare: boolean; cfLocation?: string; cfColo?: string; cfExitIP?: string; chatGPT: boolean; openAIWeb: boolean; openAIClient: boolean; youtube?: string; netflix: boolean; disney: boolean; gemini?: string; tiktok?: string; speedMBps?: number; latencyMs: number; success: boolean; error?: string };
@@ -55,6 +128,9 @@ const stopButton = document.querySelector<HTMLButtonElement>("#stopButton")!;
 const runState = document.querySelector<HTMLElement>("#runState")!;
 const logBox = document.querySelector<HTMLElement>("#logBox")!;
 const resultBody = document.querySelector<HTMLTableSectionElement>("#resultBody")!;
+const resultCards = document.querySelector<HTMLDivElement>("#resultCards")!;
+const resultSkeleton = document.querySelector<HTMLElement>("#resultSkeleton")!;
+const resultTableWrap = document.querySelector<HTMLElement>("#resultSection .table-wrap")!;
 const resultHead = document.querySelector<HTMLTableSectionElement>("#resultHead")!;
 const workspaceGrid = document.querySelector<HTMLElement>("#workspaceGrid")!;
 const resultSection = document.querySelector<HTMLElement>("#resultSection")!;
@@ -88,22 +164,139 @@ const maxRenderedLogLines = 1200;
 let logHistoryStart = 0;
 let pendingLogLines: string[] = [];
 let logRenderFrame = 0;
-type ResultSortKey = "ip" | "location" | "ispType" | "tcpLatencyMs" | "latencyMs" | "downloadSpeed";
+type ResultSortKey = "ip" | "location" | "ispType" | "ispOrg" | "ispAsn" | "tcpLatencyMs" | "latencyMs" | "downloadSpeed";
 type ResultSortState = { key: ResultSortKey; direction: 1 | -1 } | null;
 let resultSort: ResultSortState = null;
+let resultView: "cards" | "list" = window.matchMedia("(min-width: 1101px)").matches ? "list" : "cards";
 const selectedResultKeys = new Set<string>();
 let selectionAnchorKey = "";
 let longPressTimer = 0;
 let suppressNextResultClick = false;
 let mobileSelectionMode = false;
 const resultSortDefaults: Record<ResultSortKey, 1 | -1> = {
-  ip: 1, location: 1, ispType: 1, tcpLatencyMs: 1, latencyMs: 1, downloadSpeed: -1,
+  ip: 1, location: 1, ispType: 1, ispOrg: 1, ispAsn: 1, tcpLatencyMs: 1, latencyMs: 1, downloadSpeed: -1,
 };
 const naturalCollator = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" });
 
+type CDNColumnKey = "endpoint" | "location" | "type" | "native" | "tcp" | "http" | "speed" | "status" | "tls" | "company" | "asn";
+type CDNColumnSpec = { key: CDNColumnKey; label: string; visibleByDefault: boolean; sortKey?: ResultSortKey; locked?: boolean };
+const cdnColumnSpecs: CDNColumnSpec[] = [
+  { key: "endpoint", label: "IP:端口", visibleByDefault: true, sortKey: "ip", locked: true },
+  { key: "location", label: "地区 / 机房", visibleByDefault: true, sortKey: "location" },
+  { key: "type", label: "网络类型", visibleByDefault: true, sortKey: "ispType" },
+  { key: "native", label: "IP 属性", visibleByDefault: true },
+  { key: "tcp", label: "TCP", visibleByDefault: true, sortKey: "tcpLatencyMs" },
+  { key: "http", label: "HTTP", visibleByDefault: true, sortKey: "latencyMs" },
+  { key: "speed", label: "速度", visibleByDefault: true, sortKey: "downloadSpeed" },
+  { key: "status", label: "状态", visibleByDefault: true },
+  { key: "tls", label: "TLS", visibleByDefault: false },
+  { key: "company", label: "Company", visibleByDefault: false, sortKey: "ispOrg" },
+  { key: "asn", label: "ASN", visibleByDefault: false, sortKey: "ispAsn" },
+];
+const cdnColumnStorageKey = "cloudflare-best-ip.result-columns.v1";
+function loadCDNColumns(): CDNColumnKey[] {
+  const defaults = cdnColumnSpecs.filter(item => item.visibleByDefault).map(item => item.key);
+  try {
+    const stored = window.localStorage.getItem(cdnColumnStorageKey);
+    if (!stored) return defaults;
+    const parsed: unknown = JSON.parse(stored);
+    if (!Array.isArray(parsed)) return defaults;
+    const valid = parsed.filter((value): value is CDNColumnKey => cdnColumnSpecs.some(item => item.key === value));
+    return Array.from(new Set(["endpoint" as CDNColumnKey, ...valid]));
+  } catch {
+    return defaults;
+  }
+}
+let visibleCDNColumnKeys = loadCDNColumns();
+
+type SharedColumnSpec = { key: string; label: string; visibleByDefault: boolean; locked?: boolean; sortKey?: ResultSortKey };
+const proxyIPColumnSpecs: SharedColumnSpec[] = [
+  { key: "candidate", label: "候选地址", visibleByDefault: true, locked: true },
+  { key: "status", label: "状态", visibleByDefault: true },
+  { key: "family", label: "类型", visibleByDefault: false },
+  { key: "official", label: "CF 官方", visibleByDefault: true },
+  { key: "stack", label: "协议栈", visibleByDefault: false },
+  { key: "ipv4", label: "IPv4 出口", visibleByDefault: false },
+  { key: "ipv6", label: "IPv6 出口", visibleByDefault: false },
+  { key: "location", label: "出口位置 / 机房", visibleByDefault: true },
+  { key: "company", label: "Company", visibleByDefault: false },
+  { key: "asn", label: "ASN", visibleByDefault: false },
+  { key: "tcp", label: "TCP", visibleByDefault: false },
+];
+const mihomoColumnSpecs: SharedColumnSpec[] = [
+  { key: "name", label: "节点", visibleByDefault: true, locked: true },
+  { key: "proxy", label: "ProxyIP", visibleByDefault: true },
+  { key: "cloudflare", label: "Cloudflare", visibleByDefault: true },
+  { key: "exit", label: "出口 / 机房", visibleByDefault: false },
+  { key: "chatgpt", label: "ChatGPT", visibleByDefault: true },
+  { key: "platforms", label: "平台", visibleByDefault: false },
+  { key: "speed", label: "速度", visibleByDefault: true },
+];
+const proxyIPColumnStorageKey = "cloudflare-best-ip.proxyip-result-columns.v2";
+const mihomoColumnStorageKey = "cloudflare-best-ip.mihomo-result-columns.v2";
+const legacyProxyIPColumnStorageKey = "cloudflare-best-ip.proxyip-result-columns.v1";
+const legacyMihomoColumnStorageKey = "cloudflare-best-ip.mihomo-result-columns.v1";
+function loadSharedColumns(
+  specs: SharedColumnSpec[],
+  storageKey: string,
+  legacyStorageKey: string,
+  legacyDefaults: string[],
+): string[] {
+  const defaults = specs.filter(item => item.visibleByDefault).map(item => item.key);
+  const locked = specs.filter(item => item.locked).map(item => item.key);
+  const parseStored = (key: string): string[] | null => {
+    const stored = window.localStorage.getItem(key);
+    if (!stored) return null;
+    const parsed: unknown = JSON.parse(stored);
+    if (!Array.isArray(parsed)) return null;
+    return Array.from(new Set(parsed.filter((value): value is string =>
+      typeof value === "string" && specs.some(item => item.key === value),
+    )));
+  };
+  try {
+    const current = parseStored(storageKey);
+    if (current) return Array.from(new Set([...locked, ...current]));
+
+    const legacy = parseStored(legacyStorageKey);
+    if (!legacy) return defaults;
+    const wasPreviousDefault = legacy.length === legacyDefaults.length
+      && legacyDefaults.every(key => legacy.includes(key));
+    const migrated = wasPreviousDefault ? defaults : Array.from(new Set([...locked, ...legacy]));
+    window.localStorage.setItem(storageKey, JSON.stringify(migrated));
+    return migrated;
+  } catch {
+    return defaults;
+  }
+}
+let visibleProxyIPColumnKeys = loadSharedColumns(
+  proxyIPColumnSpecs,
+  proxyIPColumnStorageKey,
+  legacyProxyIPColumnStorageKey,
+  ["candidate", "status", "family", "official", "stack", "ipv4", "ipv6", "location", "tcp"],
+);
+let visibleMihomoColumnKeys = loadSharedColumns(
+  mihomoColumnSpecs,
+  mihomoColumnStorageKey,
+  legacyMihomoColumnStorageKey,
+  ["name", "proxy", "cloudflare", "exit", "chatgpt", "speed"],
+);
+function resultColumnSpecs(mode = taskMode): SharedColumnSpec[] {
+  return mode === "proxyip" ? proxyIPColumnSpecs : mode === "mihomo" ? mihomoColumnSpecs : cdnColumnSpecs;
+}
+function visibleResultColumnKeys(mode = taskMode): string[] {
+  return mode === "proxyip" ? visibleProxyIPColumnKeys : mode === "mihomo" ? visibleMihomoColumnKeys : visibleCDNColumnKeys;
+}
+function persistResultColumns(mode: "cdn" | "proxyip" | "mihomo") {
+  const key = mode === "proxyip" ? proxyIPColumnStorageKey : mode === "mihomo" ? mihomoColumnStorageKey : cdnColumnStorageKey;
+  try { window.localStorage.setItem(key, JSON.stringify(visibleResultColumnKeys(mode))); } catch { /* Storage may be disabled in WebView. */ }
+}
+function visibleResultColumnCount(mode = taskMode): number {
+  return resultColumnSpecs(mode).filter(column => visibleResultColumnKeys(mode).includes(column.key)).length;
+}
+
 // Android WebView does not reliably open target=_blank links. Route the
 // repository entry points through the Wails native browser bridge on mobile.
-if (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) {
+if (isMobileRuntime) {
   document.addEventListener("click", event => {
     const target = event.target as HTMLElement | null;
     const link = target?.closest<HTMLAnchorElement>("a.brand-link, a.rail-brand, a.github-link");
@@ -137,18 +330,6 @@ const setValue = (id: string, v: string | number) => { byId<HTMLInputElement>(id
 const checked = (id: string) => byId<HTMLInputElement>(id).checked;
 
 function updateModeToolbar() {
-  const descriptions: Record<typeof taskMode, string> = {
-    cdn: "本机检测 Cloudflare CDN 边缘 IP 的连接质量和下载速度。",
-    proxyip: "通过 Cloudflare Worker 对 ProxyIP 候选执行真实 TCP / TLS / HTTP 探测。",
-    mihomo: mihomoMode === "proxyip"
-      ? "向 EdgeTunnel 节点注入 ProxyIP，再通过 Mihomo 建立真实代理连接。"
-      : "保持 EdgeTunnel 订阅节点原样，通过 Mihomo 检查节点出口和目标服务。",
-  };
-  const description = byId<HTMLElement>("modeDescription");
-  description.textContent = running
-    ? `${descriptions[taskMode]} 检测期间已锁定模式；停止或完成后可切换。`
-    : descriptions[taskMode];
-  description.dataset.mode = taskMode;
   document.querySelectorAll<HTMLButtonElement>(".task-mode-switch button").forEach(button => {
     const selected = button.dataset.mode === taskMode;
     button.disabled = running;
@@ -954,6 +1135,8 @@ function sortResultValue(item: ScanResult, key: ResultSortKey): string | number 
       return location || null;
     }
     case "ispType": return displayISPType(item.ispType) || null;
+    case "ispOrg": return item.ispOrg || null;
+    case "ispAsn": return item.ispAsn || null;
     case "tcpLatencyMs": return item.tcpLatencyMs > 0 ? item.tcpLatencyMs : null;
     case "latencyMs": return item.latencyMs > 0 ? item.latencyMs : null;
     case "downloadSpeed": return !item.speedTested || Boolean(item.speedError) || item.downloadSpeed <= 0 ? null : item.downloadSpeed;
@@ -993,6 +1176,112 @@ function updateSortHeaders() {
   });
 }
 
+function visibleCDNColumns(): CDNColumnSpec[] {
+  return cdnColumnSpecs.filter(column => visibleCDNColumnKeys.includes(column.key));
+}
+
+function renderCDNTableHead() {
+  clearChildren(resultHead);
+  const row = document.createElement("tr");
+  for (const column of visibleCDNColumns()) {
+    const cell = document.createElement("th");
+    cell.dataset.columnKey = column.key;
+    if (column.sortKey) {
+      cell.setAttribute("aria-sort", "none");
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "sort-button";
+      button.dataset.sort = column.sortKey;
+      button.textContent = column.label;
+      const indicator = document.createElement("span");
+      indicator.className = "sort-indicator";
+      indicator.setAttribute("aria-hidden", "true");
+      indicator.textContent = "↕";
+      button.appendChild(indicator);
+      cell.appendChild(button);
+    } else {
+      cell.textContent = column.label;
+    }
+    row.appendChild(cell);
+  }
+  resultHead.appendChild(row);
+  updateSortHeaders();
+}
+
+function renderResultTableHead() {
+  if (taskMode === "cdn") {
+    renderCDNTableHead();
+    return;
+  }
+  clearChildren(resultHead);
+  const row = document.createElement("tr");
+  for (const column of resultColumnSpecs()) {
+    if (!visibleResultColumnKeys().includes(column.key)) continue;
+    const cell = document.createElement("th");
+    cell.dataset.columnKey = column.key;
+    cell.textContent = column.label;
+    row.appendChild(cell);
+  }
+  resultHead.appendChild(row);
+}
+
+function renderResultColumnSettings() {
+  const menu = byId<HTMLElement>("resultColumnMenu");
+  clearChildren(menu);
+  const specs = resultColumnSpecs();
+  const visible = visibleResultColumnKeys();
+  for (const column of specs) {
+    const label = document.createElement("label");
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.checked = visible.includes(column.key);
+    input.disabled = Boolean(column.locked);
+    input.addEventListener("change", () => {
+      const next = visibleResultColumnKeys().filter(key => key !== column.key);
+      if (input.checked) next.push(column.key);
+      const locked = specs.filter(item => item.locked).map(item => item.key);
+      const ordered = specs.map(item => item.key).filter(key => locked.includes(key) || next.includes(key));
+      if (taskMode === "proxyip") visibleProxyIPColumnKeys = ordered;
+      else if (taskMode === "mihomo") visibleMihomoColumnKeys = ordered;
+      else visibleCDNColumnKeys = ordered as CDNColumnKey[];
+      persistResultColumns(taskMode);
+      renderResultTableHead();
+      if (taskMode === "cdn" && lastSummary) renderSummary(lastSummary);
+      else if (taskMode === "proxyip" && lastProxyIPSummary) renderProxyIPSummary(lastProxyIPSummary);
+      else if (taskMode === "mihomo" && lastMihomoSummary) renderMihomoSummary(lastMihomoSummary);
+    });
+    const text = document.createElement("span");
+    text.textContent = column.label;
+    label.append(input, text);
+    menu.appendChild(label);
+  }
+}
+
+function appendModeCell(row: HTMLTableRowElement, key: string, value: string | HTMLElement, title = "") {
+  const column = resultColumnSpecs().find(item => item.key === key);
+  if (!visibleResultColumnKeys().includes(key)) return null;
+  const cell = row.insertCell();
+  cell.dataset.columnKey = key;
+  cell.dataset.label = column?.label || key;
+  if (typeof value === "string") cell.textContent = value;
+  else cell.appendChild(value);
+  if (title) cell.title = title;
+  return cell;
+}
+
+function appendCDNCell(row: HTMLTableRowElement, key: CDNColumnKey, value: string | HTMLElement, title = "") {
+  const column = cdnColumnSpecs.find(item => item.key === key);
+  const cell = row.insertCell();
+  cell.dataset.columnKey = key;
+  cell.dataset.label = column?.label || key;
+  if (typeof value === "string") cell.textContent = value;
+  else cell.appendChild(value);
+  if (title) cell.title = title;
+  return cell;
+}
+
+renderResultColumnSettings();
+
 const ispTypeLabels: Record<string, string> = {
   anycast: "任播网络",
   datacenter: "机房",
@@ -1026,16 +1315,35 @@ function formatEndpoint(item: ScanResult): string {
   return `${ip}:${item.port}`;
 }
 
+function compactISPType(value?: string): string {
+  const raw = (value || "").trim();
+  const normalized = raw.toLowerCase();
+  const labels: Record<string, string> = {
+    mobile: "移动", "移动网络": "移动", "移动": "移动",
+    datacenter: "机房", hosting: "机房", "机房": "机房",
+    business: "商宽", "商宽": "商宽",
+    residential: "住宅", "住宅": "住宅", "住宅拨号": "住宅",
+    proxy: "代理", "公开代理": "代理", vpn: "VPN", "vpn 出口": "VPN",
+    tor: "Tor", "tor 出口": "Tor", satellite: "卫星", "卫星网络": "卫星",
+    anycast: "任播", "任播网络": "任播", government: "政务", "政府": "政务",
+    banking: "金融", "银行": "金融", military: "军用", "军事": "军用", education: "教育",
+  };
+  return labels[normalized] || labels[raw] || "";
+}
+
+// EdgeTunnel import format: IP:PORT#NAME. Use the actual Cloudflare POP,
+// not the IP registry country: Cloudflare Anycast registry data is not a useful
+// description of the user's current ingress location.
 function edgeTunnelRemark(item: ScanResult): string {
+  const location = [item.country, item.dataCenter].map(value => (value || "").trim().toUpperCase()).filter(Boolean).join("-");
   const protocol = item.tls ? "TLS" : "NoTLS";
-  const location = [item.country, item.dataCenter].filter(Boolean).join("-") || item.dataCenter || item.country;
-  const city = item.city || item.region;
-  const speed = item.speedTested
-    ? (item.speedError ? "测速失败" : `${formatSpeed(item.downloadSpeed)}MB/s`)
-    : "未测速";
-  const ispType = displayISPType(item.ispType);
-  const isp = ispType ? `${item.ipCountryCode || "IP"}-${ispType}` : "";
-  return [protocol, location, city, isp, speed, `${item.latencyMs}ms`].filter(Boolean).join("|");
+  const cloudflare = item.cloudflareIPKnown ? (item.cloudflareOfficial ? "CF官方" : "非CF") : "";
+  const native = item.ipNativeKnown ? (item.ipNative ? "原生" : "广播") : "";
+  const network = compactISPType(item.ispType);
+  const speed = item.speedTested && !item.speedError && item.downloadSpeed > 0
+    ? `${formatSpeed(item.downloadSpeed)}MB/s` : "";
+  const latency = item.latencyMs > 0 ? `${item.latencyMs}ms` : "";
+  return [location, cloudflare, protocol, native, network, speed, latency].filter(Boolean).join("-") || protocol;
 }
 
 function edgeTunnelText(items: ScanResult[]): string {
@@ -1049,15 +1357,15 @@ function csvCell(value: string | number | boolean): string {
 
 function resultsCSV(items: ScanResult[]): string {
   const rows: (string | number | boolean)[][] = [
-    ["IP地址", "端口", "TLS", "数据中心", "地区", "国家", "城市", "IP类型", "IP国别", "IP原生属性", "检测数据源", "TCP延迟(ms)", "HTTP延迟(ms)", "下载速度(MB/s)", "测速状态", "优选达标"],
+    ["IP地址", "端口", "Cloudflare 官方 IP", "TLS", "数据中心", "地区", "城市", "网络类型", "ISP / Company", "ASN", "IP 属性", "检测数据源", "TCP延迟(ms)", "HTTP延迟(ms)", "下载速度(MB/s)", "测速状态", "优选达标", "EdgeTunnel 导入行"],
   ];
   for (const item of items) {
     rows.push([
-      item.ip, item.port, item.tls, item.dataCenter, item.region, item.country, item.city,
-      displayISPType(item.ispType), item.ipCountryCode || "", item.ipNativeKnown ? (item.ipNative ? "原生" : "广播") : "未知", item.ispSource || "",
+      item.ip, item.port, item.cloudflareIPKnown ? (item.cloudflareOfficial ? "是" : "否") : "未知", item.tls, item.dataCenter, item.region, item.city,
+      displayISPType(item.ispType), item.ispOrg || "", item.ispAsn || "", item.ipNativeKnown ? (item.ipNative ? "原生" : "广播") : "未知", item.ispSource || "",
       item.tcpLatencyMs, item.latencyMs, item.speedTested ? item.downloadSpeed : "",
       !item.speedTested ? "未测速" : item.speedError ? "失败" : item.speedPartial ? "采样" : "完成",
-      item.qualified,
+      item.qualified, `${formatEndpoint(item)}#${edgeTunnelRemark(item)}`,
     ]);
   }
   return "\uFEFF" + rows.map(row => row.map(csvCell).join(",")).join("\r\n");
@@ -1086,13 +1394,20 @@ function updateSelectionUI() {
   for (const key of Array.from(selectedResultKeys)) if (!visible.includes(key)) selectedResultKeys.delete(key);
   const count = selectedResultKeys.size;
   if (count === 0) mobileSelectionMode = false;
+  byId<HTMLElement>("resultTools").dataset.selectionActive = String(count > 0);
   tools.hidden = count === 0;
+  byId<HTMLElement>("resultSelectionRow").hidden = count === 0;
   byId<HTMLElement>("selectionCount").textContent = `已选 ${count} 项`;
   byId<HTMLButtonElement>("copySelectedResults").disabled = count === 0;
   resultBody.querySelectorAll<HTMLTableRowElement>("tr[data-result-key]").forEach(row => {
     const selected = selectedResultKeys.has(row.dataset.resultKey || "");
     row.classList.toggle("result-selected", selected);
     row.setAttribute("aria-selected", String(selected));
+  });
+  resultCards.querySelectorAll<HTMLElement>("[data-result-key]").forEach(card => {
+    const selected = selectedResultKeys.has(card.dataset.resultKey || "");
+    card.classList.toggle("result-selected", selected);
+    card.setAttribute("aria-selected", String(selected));
   });
 }
 
@@ -1105,7 +1420,7 @@ function attachResultRow(row: HTMLTableRowElement, item: ScanResult | ProxyIPWor
   row.classList.toggle("result-selected", selectedResultKeys.has(key));
 }
 
-function selectResultRow(row: HTMLTableRowElement, event: MouseEvent | null, additive = false) {
+function selectResultRow(row: HTMLElement, event: MouseEvent | null, additive = false) {
   const key = row.dataset.resultKey;
   if (!key) return;
   const keys = visibleResultKeys();
@@ -1145,7 +1460,40 @@ function updateResultActions() {
   updateSelectionUI();
 }
 
-const cdnResultHeadHTML = resultHead.innerHTML;
+function setResultView(view: "cards" | "list") {
+  resultView = view;
+  resultSection.dataset.view = view;
+  byId<HTMLButtonElement>("resultViewCards").setAttribute("aria-pressed", String(view === "cards"));
+  byId<HTMLButtonElement>("resultViewList").setAttribute("aria-pressed", String(view === "list"));
+  byId<HTMLElement>("resultColumnSettings").hidden = view !== "list";
+  if (taskMode === "cdn" && lastSummary) renderSummary(lastSummary);
+  else if (taskMode === "proxyip" && lastProxyIPSummary) renderProxyIPSummary(lastProxyIPSummary);
+  else if (taskMode === "mihomo" && lastMihomoSummary) renderMihomoSummary(lastMihomoSummary);
+}
+
+byId<HTMLButtonElement>("resultViewCards").addEventListener("click", () => setResultView("cards"));
+byId<HTMLButtonElement>("resultViewList").addEventListener("click", () => setResultView("list"));
+setResultView(resultView);
+
+function setResultSkeleton(visible: boolean, phase: "idle" | "loading" = running ? "loading" : "idle") {
+  resultSkeleton.hidden = !visible;
+  resultCards.hidden = visible;
+  resultTableWrap.hidden = visible;
+  if (visible) {
+    const loading = phase === "loading";
+    const title = byId<HTMLElement>("resultSkeletonTitle");
+    const hint = byId<HTMLElement>("resultSkeletonHint");
+    title.textContent = loading ? "正在检测" : "等待开始检测";
+    hint.textContent = loading
+      ? "检测任务正在执行，结果准备好后会显示在这里。"
+      : "配置完成后，点击底部的开始按钮，检测结果会显示在这里。";
+    resultSkeleton.classList.toggle("is-loading", loading);
+    resultSkeleton.classList.toggle("is-idle", !loading);
+    resultSkeleton.setAttribute("aria-label", `${title.textContent}。${hint.textContent}`);
+    clearChildren(resultCards);
+    clearChildren(resultBody);
+  }
+}
 
 function filteredProxyIPResults(): ProxyIPWorkerResult[] {
   if (!lastProxyIPSummary) return [];
@@ -1164,7 +1512,21 @@ function workerRTT(value: number | string | undefined): string {
 
 function workerExitSummary(item: ProxyIPWorkerResult): string {
   const exits = Object.values(item.probe_results || {}).map(probe => probe.exit?.ip).filter(Boolean);
-  return Array.from(new Set(exits)).join(" / ") || "—";
+  return Array.from(new Set(exits)).join(" / ") || "未获取";
+}
+
+function workerExitCompanySummary(item: ProxyIPWorkerResult): string {
+  const companies = workerExitRecords(item).map(exit => exit.asOrganization?.trim()).filter((value): value is string => Boolean(value));
+  return Array.from(new Set(companies)).join(" / ") || "未获取";
+}
+
+function workerExitASNDetails(item: ProxyIPWorkerResult): string {
+  const values = workerExitRecords(item).map(exit => {
+    const asn = String(exit.asn ?? "").trim();
+    if (!asn) return "";
+    return /^as/i.test(asn) ? asn.toUpperCase() : `AS${asn}`;
+  });
+  return Array.from(new Set(values.filter(Boolean))).join(" / ") || "未获取";
 }
 
 function workerStageSummary(item: ProxyIPWorkerResult): string {
@@ -1176,36 +1538,206 @@ function workerStageSummary(item: ProxyIPWorkerResult): string {
   return details.join("; ") || "上游未单独返回 TLS / HTTP 耗时";
 }
 
+function appendCardField(container: HTMLElement, label: string, value: string, className = "") {
+  const field = document.createElement("div");
+  field.className = `result-card-field${className ? ` ${className}` : ""}`;
+  const caption = document.createElement("small");
+  caption.textContent = label;
+  const content = document.createElement("strong");
+  content.textContent = value || "—";
+  content.title = value || "";
+  field.append(caption, content);
+  container.appendChild(field);
+}
+
+function createResultCard(key: string, title: string, subtitle: string, status: string, tone: string) {
+  const card = document.createElement("article");
+  card.className = `result-card${tone ? ` ${tone}` : ""}`;
+  card.dataset.resultKey = key;
+  card.tabIndex = 0;
+  card.setAttribute("role", "group");
+  card.setAttribute("aria-selected", String(selectedResultKeys.has(key)));
+  const header = document.createElement("div");
+  header.className = "result-card-header";
+  const identity = document.createElement("div");
+  identity.className = "result-card-identity";
+  const heading = document.createElement("strong");
+  heading.className = "result-card-title";
+  heading.textContent = title;
+  heading.title = title;
+  const description = document.createElement("small");
+  description.className = "result-card-subtitle";
+  description.textContent = subtitle;
+  description.title = subtitle;
+  identity.append(heading, description);
+  const badge = document.createElement("span");
+  badge.className = `result-card-badge ${tone || ""}`;
+  badge.textContent = status;
+  const copyButton = document.createElement("button");
+  copyButton.type = "button";
+  copyButton.className = "result-card-copy";
+  copyButton.dataset.copyResult = key;
+  copyButton.setAttribute("aria-label", "复制此节点");
+  copyButton.title = "复制此节点";
+  copyButton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"></rect><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"></path></svg><span>复制</span>';
+  header.append(identity, badge, copyButton);
+  const fields = document.createElement("div");
+  fields.className = "result-card-fields";
+  card.append(header, fields);
+  return { card, fields };
+}
+
+function attachResultCard(card: HTMLElement) {
+  const key = card.dataset.resultKey;
+  if (!key) return;
+  card.classList.toggle("result-selected", selectedResultKeys.has(key));
+}
+
+function ipFamilyLabel(value?: string): string {
+  const raw = (value || "").trim();
+  const family = raw.toLowerCase();
+  if (family === "ipv4" || family === "v4" || family === "4") return "IPv4";
+  if (family === "ipv6" || family === "v6" || family === "6") return "IPv6";
+  let host = raw;
+  if (host.startsWith("[")) host = host.slice(1, host.indexOf("]") > 0 ? host.indexOf("]") : undefined);
+  else if ((host.match(/:/g) || []).length === 1) host = host.replace(/:\d+$/, "");
+  if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(host)) return "IPv4";
+  if (host.includes(":") && /^[0-9a-f:.]+$/i.test(host)) return "IPv6";
+  return "未知";
+}
+
+function workerExitRecords(item: ProxyIPWorkerResult): WorkerExitInfo[] {
+  const values = Object.values(item.probe_results || {}).map(probe => probe.exit).filter((exit): exit is WorkerExitInfo => Boolean(exit?.ip));
+  const unique = new Map<string, WorkerExitInfo>();
+  for (const exit of values) unique.set(exit.ip || "", exit);
+  return Array.from(unique.values());
+}
+
+function workerExitByFamily(item: ProxyIPWorkerResult, family: "IPv4" | "IPv6"): string {
+  return workerExitRecords(item)
+    .filter(exit => ipFamilyLabel(exit.ip) === family || (ipFamilyLabel(exit.ip) === "未知" && ipFamilyLabel(exit.ipType) === family))
+    .map(exit => exit.ip || "")
+    .filter(Boolean)
+    .join(" / ") || "未获取";
+}
+
+function cloudflareIPBadge(item: ScanResult): HTMLElement {
+  const badge = document.createElement("span");
+  const known = item.cloudflareIPKnown === true;
+  const official = item.cloudflareOfficial === true;
+  badge.className = `cf-ip-badge ${!known ? "unknown" : official ? "official" : "nonofficial"}`;
+  badge.textContent = !known ? "CF 未知" : official ? "CF 官方" : "非 CF";
+  badge.title = !known ? "无法确认 Cloudflare 官方 CDN 网段归属" : official ? "属于 Cloudflare 官方 CDN IP 网段" : "不属于 Cloudflare 官方 CDN IP 网段";
+  return badge;
+}
+
+function renderCDNCard(item: ScanResult) {
+  const key = resultKey(item);
+  const title = formatEndpoint(item);
+  const location = [item.country, item.dataCenter, item.city].filter(Boolean).join(" / ") || "位置未知";
+  const card = createResultCard(key, title, location, item.qualified ? "达标" : "可用", item.qualified ? "qualified" : "success");
+  const identity = card.card.querySelector(".result-card-identity");
+  if (identity) identity.appendChild(cloudflareIPBadge(item));
+  appendCardField(card.fields, "Cloudflare 官方 IP", item.cloudflareIPKnown ? (item.cloudflareOfficial ? "是" : "否") : "无法确认");
+  appendCardField(card.fields, "网络类型", compactISPType(item.ispType) || displayISPType(item.ispType) || "未知");
+  appendCardField(card.fields, "IP 属性", item.ipNativeKnown ? (item.ipNative ? "原生" : "广播") : "未知");
+  appendCardField(card.fields, "ISP / Company", item.ispOrg || "未查询");
+  appendCardField(card.fields, "ASN", item.ispAsn || "未查询");
+  appendCardField(card.fields, "数据中心", item.dataCenter || "未知");
+  appendCardField(card.fields, "TCP 延迟", `${item.tcpLatencyMs} ms`);
+  appendCardField(card.fields, "HTTP 延迟", `${item.latencyMs} ms`);
+  appendCardField(card.fields, "下载速度", item.speedTested && !item.speedError ? `${formatSpeed(item.downloadSpeed)} MB/s` : item.speedError ? "测速失败" : "未测速");
+  appendCardField(card.fields, "TLS", item.tls ? "已启用" : "未启用");
+  if (item.ispSource) appendCardField(card.fields, "信息来源", item.ispSource, "wide");
+  attachResultCard(card.card);
+  resultCards.appendChild(card.card);
+}
+
+function renderProxyIPCard(item: ProxyIPWorkerResult) {
+  const key = resultKey(item);
+  const family = item.candidate_ip_family || ipFamilyLabel(item.proxyIP || item.candidate);
+  const officialKnown = item.cloudflare_ip_known === true;
+  const official = item.cloudflare_official === true;
+  const verdict = !item.success ? (item.runtime_error ? "异常" : "失败")
+    : !officialKnown ? "未知" : official ? "优选" : "反代";
+  const tone = !item.success ? "failed" : !officialKnown ? "unknown" : official ? "qualified" : "success";
+  const subtitle = [item.proxyIP || item.candidate, item.portRemote ? `端口 ${item.portRemote}` : "", item.colo || ""].filter(Boolean).join(" · ");
+  const card = createResultCard(key, item.candidate || "未知候选", subtitle, verdict, tone);
+  const stack = ({ dual_stack: "双栈", ipv4_only: "仅 IPv4", ipv6_only: "仅 IPv6" } as Record<string, string>)[item.inferred_stack || ""] || "未知";
+  appendCardField(card.fields, "候选 IP 类型", family);
+  appendCardField(card.fields, "Cloudflare 官方 IP", officialKnown ? (official ? "是 · 优选 IP" : "否 · 反代 IP") : "无法确认");
+  appendCardField(card.fields, "协议栈", stack);
+  appendCardField(card.fields, "支持 IPv4 / IPv6", `${item.supports_ipv4 ? "IPv4 ✓" : "IPv4 —"} · ${item.supports_ipv6 ? "IPv6 ✓" : "IPv6 —"}`);
+  appendCardField(card.fields, "出口 IP", workerExitSummary(item), "wide");
+  appendCardField(card.fields, "IPv4 出口 IP", workerExitByFamily(item, "IPv4"));
+  appendCardField(card.fields, "IPv6 出口 IP", workerExitByFamily(item, "IPv6"));
+  const exits = workerExitRecords(item);
+  const location = exits.map(exit => [exit.country, exit.region, exit.city].filter(Boolean).join(" / ")).filter(Boolean)[0] || "未知";
+  appendCardField(card.fields, "出口 ISP / Company", workerExitCompanySummary(item));
+  appendCardField(card.fields, "出口 ASN", workerExitASNDetails(item));
+  appendCardField(card.fields, "出口位置 / 机房", [location, item.colo || exits.map(exit => exit.colo).find(Boolean)].filter(Boolean).join(" · ") || "未知");
+  appendCardField(card.fields, "TCP 建连", workerRTT(item.responseTime));
+  const stage = document.createElement("div");
+  stage.className = "result-card-stage";
+  stage.textContent = item.runtime_error || item.message || workerStageSummary(item);
+  stage.title = stage.textContent;
+  card.fields.appendChild(stage);
+  attachResultCard(card.card);
+  resultCards.appendChild(card.card);
+}
+
+function renderMihomoCard(item: MihomoResult) {
+  const key = resultKey(item);
+  const title = item.name || `${item.server}:${item.port}`;
+  const subtitle = `${item.protocol} · ${item.server}:${item.port}`;
+  const status = item.success ? "可用" : "失败";
+  const tone = item.success ? "success" : "failed";
+  const card = createResultCard(key, title, subtitle, status, tone);
+  appendCardField(card.fields, "检测方式", item.proxyIP ? `ProxyIP ${item.proxyIP}` : "原订阅节点");
+  appendCardField(card.fields, "Cloudflare", item.cloudflare ? "可访问" : "不可访问");
+  appendCardField(card.fields, "出口 IP", item.cfExitIP || "未获取");
+  appendCardField(card.fields, "出口位置 / 机房", [item.cfLocation, item.cfColo].filter(Boolean).join(" · ") || "未知");
+  appendCardField(card.fields, "ChatGPT / OpenAI", item.chatGPT ? (item.openAIClient ? "网页与客户端可访问" : "网页可访问") : item.openAIWeb ? "仅 API 可访问" : "不可访问");
+  appendCardField(card.fields, "媒体平台", [item.youtube ? `YouTube ${item.youtube}` : "", item.netflix ? "Netflix" : "", item.disney ? "Disney+" : "", item.gemini ? `Gemini ${item.gemini}` : "", item.tiktok ? `TikTok ${item.tiktok}` : ""].filter(Boolean).join(" · ") || "未通过");
+  appendCardField(card.fields, "延迟 / 速度", `${item.latencyMs} ms · ${item.speedMBps ? `${item.speedMBps.toFixed(2)} MB/s` : "未测速"}`);
+  if (item.error) appendCardField(card.fields, "错误", item.error, "wide");
+  attachResultCard(card.card);
+  resultCards.appendChild(card.card);
+}
+
 function setResultMode(mode: "cdn" | "proxyip" | "mihomo", resetFilter = true) {
   const selectedFilter = resetFilter ? "all" : resultFilter.value;
   byId<HTMLElement>("mobileSortTools").hidden = mode !== "cdn";
+  byId<HTMLElement>("resultColumnSettings").hidden = resultView !== "list";
   byId<HTMLElement>("resultTools").dataset.sortHidden = mode !== "cdn" ? "true" : "false";
   const isProxy = mode === "proxyip";
   const isMihomo = mode === "mihomo";
   byId<HTMLElement>("metricTotalLabel").textContent = isProxy ? "候选地址" : isMihomo ? "代理节点" : "检测地址";
   byId<HTMLElement>("metricTotalHint").textContent = isProxy ? "Worker DNS 解析后" : isMihomo ? "Mihomo 解析节点" : "候选 IP";
-  byId<HTMLElement>("metricAliveLabel").textContent = isProxy ? "可用 ProxyIP" : isMihomo ? "可用代理" : "有效节点";
+  byId<HTMLElement>("metricAliveLabel").textContent = "可用";
   byId<HTMLElement>("metricAliveHint").textContent = isProxy ? "Worker 出口探针通过" : isMihomo ? "至少一项目标访问成功" : "通过连接检测";
-  byId<HTMLElement>("metricQualifiedLabel").textContent = isProxy ? "可用双栈" : isMihomo ? "ChatGPT 可访问" : "优选结果";
+  byId<HTMLElement>("metricQualifiedLabel").textContent = isProxy ? "双栈" : isMihomo ? "ChatGPT" : "达标";
   byId<HTMLElement>("metricQualifiedHint").textContent = isProxy ? "检测成功且支持 IPv4 + IPv6" : isMihomo ? "网页可访问，不代表账号已登录" : "达到速度阈值";
-  byId<HTMLElement>("resultHint").textContent = isProxy
-    ? "结果来自 Worker 所在网络；本机网络连通性不参与有效性判断。"
-    : isMihomo ? "通过 Mihomo 实际代理连接检测 Cloudflare、OpenAI 和媒体站点可访问性；不等同于账号登录或流媒体解锁，出口 IP / colo 来自 CF Trace。"
-    : "TXT 使用 IP:端口#备注格式；备注包含 TLS 类型、位置、速度和延迟。";
+  const resultHint = byId<HTMLElement>("resultHint");
+  const fullHint = isProxy
+    ? "候选 IP 对照 Cloudflare 官方网段；探针成功且不属于官方网段时标记为反代，无法归类时显示未知。"
+    : isMihomo
+      ? "通过 Mihomo 实际代理连接检测 Cloudflare、OpenAI 和媒体站点可访问性；不等同于账号登录或流媒体解锁，出口 IP / colo 来自 CF Trace。"
+      : "TXT 使用 IP:端口#名称；地区/机房来自 Cloudflare POP；原生/广播表示 IP 位置国家与 ASN 注册国家是否一致；网络类型来自 ISP 情报。";
+  resultHint.textContent = isProxy
+    ? "官方网段判断 · 出口 IP / ASN / 机房"
+    : isMihomo
+      ? "真实代理检测 · 网站可访问性 · 出口 IP / CF Trace"
+      : "TXT：IP:端口#名称 · 地区/机房：Cloudflare POP · 原生/广播：位置国家与 ASN 国家 · 网络类型：ISP 情报";
+  resultHint.title = fullHint;
   clearChildren(resultFilter);
-  const all = document.createElement("option"); all.value = "all"; all.textContent = isProxy ? "全部候选" : isMihomo ? "全部代理节点" : "全部有效节点";
-  const qualified = document.createElement("option"); qualified.value = "qualified"; qualified.textContent = isProxy ? "仅可用节点" : isMihomo ? "ChatGPT 网站可访问" : "达标优选";
+  const all = document.createElement("option"); all.value = "all"; all.textContent = isProxy ? "全部候选" : isMihomo ? "全部节点" : "可用";
+  const qualified = document.createElement("option"); qualified.value = "qualified"; qualified.textContent = isProxy ? "仅可用" : isMihomo ? "ChatGPT 可用" : "达标";
   resultFilter.appendChild(all);
   resultFilter.appendChild(qualified);
   resultFilter.value = selectedFilter || "all";
-  if (isProxy) {
-    resultHead.innerHTML = `<tr><th>候选地址</th><th>检测状态</th><th>协议类型</th><th>机房</th><th>TCP 建连</th><th>分阶段耗时</th><th>出口 IP</th></tr>`;
-  } else if (isMihomo) {
-    resultHead.innerHTML = `<tr><th>节点</th><th>ProxyIP</th><th>Cloudflare</th><th>出口 / 机房</th><th>ChatGPT 网站</th><th>平台访问</th><th>速度</th></tr>`;
-  } else {
-    resultHead.innerHTML = cdnResultHeadHTML;
-    updateSortHeaders();
-  }
+  renderResultTableHead();
+  renderResultColumnSettings();
   byId<HTMLButtonElement>("copyResults").textContent = isProxy ? "复制可用 IP" : isMihomo ? "复制可用地址" : "复制 TXT";
   byId<HTMLButtonElement>("downloadTxt").textContent = isProxy ? "下载可用 IP" : isMihomo ? "下载地址" : "下载 TXT";
   byId<HTMLElement>("workspaceGrid").dataset.taskMode = mode;
@@ -1213,6 +1745,7 @@ function setResultMode(mode: "cdn" | "proxyip" | "mihomo", resetFilter = true) {
 }
 
 function renderProxyIPSummary(summary: ProxyIPTaskSummary) {
+  setResultSkeleton(false);
   lastProxyIPSummary = summary;
   setResultMode("proxyip", false);
   byId<HTMLElement>("metricTotal").textContent = summary.total.toLocaleString();
@@ -1221,97 +1754,208 @@ function renderProxyIPSummary(summary: ProxyIPTaskSummary) {
   byId<HTMLElement>("metricTime").textContent = `${summary.elapsedSeconds.toFixed(1)}s`;
   byId<HTMLElement>("metricOutput").textContent = summary.serviceError || ((summary.runtimeErrors || summary.resolveErrors) ? `探测异常 ${summary.runtimeErrors || 0} · 解析失败 ${summary.resolveErrors || 0}` : summary.stopped ? "任务已停止" : "Worker 检测完成");
   clearChildren(resultBody);
+  clearChildren(resultCards);
   const items = filteredProxyIPResults();
   byId<HTMLElement>("resultCount").textContent = resultFilter.value === "qualified"
     ? `${items.length} 个可用 / ${(summary.results || []).length} 个已检测`
     : `${items.length} 个已检测候选`;
   if (!items.length) {
-    const row = resultBody.insertRow(); const cell = row.insertCell(); cell.colSpan = 7; cell.className = "table-empty";
+    const empty = document.createElement("p"); empty.className = "result-cards-empty";
+    empty.textContent = summary.serviceError || (summary.total === 0 ? "Worker 未解析出候选；检查输入和 Worker DNS 接口。" : "当前筛选条件下没有可显示的结果。");
+    resultCards.appendChild(empty);
+    const row = resultBody.insertRow(); const cell = row.insertCell(); cell.colSpan = visibleResultColumnCount("proxyip"); cell.className = "table-empty";
     cell.textContent = summary.serviceError || (summary.total === 0 ? "Worker 未解析出候选；检查输入和 Worker DNS 接口。" : "当前筛选条件下没有可显示的结果。");
   } else {
     for (const item of items) {
+      if (resultView === "cards") { renderProxyIPCard(item); continue; }
       const row = resultBody.insertRow();
       attachResultRow(row, item);
-      const candidate = row.insertCell(); candidate.textContent = item.candidate || "—"; candidate.title = item.candidate || "";
-      const status = row.insertCell(); status.textContent = item.runtime_error ? "环境错误" : item.success ? "可用" : "失败"; status.className = item.success ? "status-success" : item.runtime_error ? "status-pending" : "status-failed"; status.title = item.runtime_error || item.message || "";
-      if (item.runtime_error || (!item.success && item.message)) {
-        const detail = document.createElement("small");
-        detail.className = "result-inline-error";
-        detail.textContent = item.runtime_error || item.message || "";
-        status.appendChild(detail);
+      const officialKnown = item.cloudflare_ip_known === true;
+      const verdict = !item.success ? (item.runtime_error ? "异常" : "失败") : !officialKnown ? "未知" : item.cloudflare_official ? "优选" : "反代";
+      appendModeCell(row, "candidate", item.candidate || "—", item.candidate || "");
+      const status = appendModeCell(row, "status", verdict, item.runtime_error || item.message || "");
+      if (status) {
+        status.className = item.success ? (item.cloudflare_official ? "status-success" : officialKnown ? "status-success" : "status-pending") : item.runtime_error ? "status-pending" : "status-failed";
+        if (item.runtime_error || (!item.success && item.message)) {
+          const detail = document.createElement("small");
+          detail.className = "result-inline-error";
+          detail.textContent = item.runtime_error || item.message || "";
+          status.appendChild(detail);
+        }
       }
-      const stack = row.insertCell(); stack.textContent = ({ dual_stack: "双栈", ipv4_only: "仅 IPv4", ipv6_only: "仅 IPv6" } as Record<string, string>)[item.inferred_stack || ""] || "未知";
-      const colo = row.insertCell(); colo.textContent = item.colo || "—";
-      const rtt = row.insertCell(); rtt.textContent = workerRTT(item.responseTime);
-      const stages = row.insertCell(); stages.textContent = workerStageSummary(item); stages.title = stages.textContent;
-      const exit = row.insertCell(); exit.textContent = workerExitSummary(item); exit.title = exit.textContent;
+      appendModeCell(row, "family", item.candidate_ip_family || ipFamilyLabel(item.proxyIP || item.candidate));
+      appendModeCell(row, "official", officialKnown ? (item.cloudflare_official ? "是" : "否") : "未知");
+      appendModeCell(row, "stack", ({ dual_stack: "双栈", ipv4_only: "仅 IPv4", ipv6_only: "仅 IPv6" } as Record<string, string>)[item.inferred_stack || ""] || "未知");
+      appendModeCell(row, "ipv4", workerExitByFamily(item, "IPv4"));
+      appendModeCell(row, "ipv6", workerExitByFamily(item, "IPv6"));
+      const exits = workerExitRecords(item);
+      const exitLocations = exits.map(exit => [exit.country, exit.region, exit.city, exit.colo].filter(Boolean).join(" / ")).filter(Boolean);
+      const locationValue = Array.from(new Set(exitLocations)).join("; ") || item.colo || "—";
+      appendModeCell(row, "location", locationValue, locationValue);
+      const companyValue = workerExitCompanySummary(item);
+      appendModeCell(row, "company", companyValue, companyValue);
+      const asnValue = workerExitASNDetails(item);
+      appendModeCell(row, "asn", asnValue, asnValue);
+      appendModeCell(row, "tcp", workerRTT(item.responseTime));
+      appendRowCopyButton(row, resultKey(item));
     }
   }
   if (summary.serviceError) addLog(`Worker 服务错误：${summary.serviceError}`);
   if (summary.provider) {
     const providerLabel = summary.provider === "toicf" ? "ToiCF /probe" : "CMLiu /check";
-    byId<HTMLElement>("resultHint").textContent = `${providerLabel}：真实 TCP / TLS / HTTP 探测由 Cloudflare Worker 执行；Trace 不作为 ProxyIP 成功依据。`;
+    byId<HTMLElement>("resultHint").textContent = `${providerLabel}：TCP / TLS / HTTP 由 Worker 探测；候选 IP 与 Cloudflare 官方网段比对，出口 IPv4 / IPv6、ASN 和机房来自探针结果。`;
     byId<HTMLElement>("metricOutput").textContent = `${summary.provider.toUpperCase()} · ${summary.serviceError || ((summary.runtimeErrors || summary.resolveErrors) ? `探测异常 ${summary.runtimeErrors || 0} · 解析失败 ${summary.resolveErrors || 0}` : summary.stopped ? "任务已停止" : "探测完成")}`;
   }
   updateResultActions();
 }
 
 function proxyIPCSV(items: ProxyIPWorkerResult[]): string {
-  const rows: (string | number | boolean)[][] = [["ProxyIP", "可用", "协议栈", "IPv4", "IPv6", "双栈", "Colo", "TCP 建连耗时", "分阶段耗时", "出口IP", "说明"]];
-  for (const item of items) rows.push([item.candidate, item.success, item.inferred_stack || "", Boolean(item.supports_ipv4), Boolean(item.supports_ipv6), Boolean(item.dual_stack), item.colo || "", workerRTT(item.responseTime), workerStageSummary(item), workerExitSummary(item), item.runtime_error || item.message || ""]);
+  const rows: (string | number | boolean)[][] = [["候选地址", "检测成功", "候选 IP 类型", "Cloudflare 官方 IP", "检测结论", "协议栈", "支持 IPv4", "支持 IPv6", "出口 IP", "IPv4 出口", "IPv6 出口", "出口 ISP / Company", "出口 ASN", "出口位置", "机房", "TCP 建连耗时", "分阶段耗时", "说明"]];
+  for (const item of items) {
+    const known = item.cloudflare_ip_known === true;
+    const verdict = !item.success ? "失败" : !known ? "未知" : item.cloudflare_official ? "优选" : "反代";
+    const exits = workerExitRecords(item);
+    rows.push([item.candidate, item.success, item.candidate_ip_family || ipFamilyLabel(item.proxyIP || item.candidate), known ? Boolean(item.cloudflare_official) : "未知", verdict, item.inferred_stack || "", Boolean(item.supports_ipv4), Boolean(item.supports_ipv6), workerExitSummary(item), workerExitByFamily(item, "IPv4"), workerExitByFamily(item, "IPv6"), workerExitCompanySummary(item), workerExitASNDetails(item), exits.map(exit => [exit.country, exit.region, exit.city].filter(Boolean).join(" / ")).filter(Boolean).join("; "), item.colo || "", workerRTT(item.responseTime), workerStageSummary(item), item.runtime_error || item.message || ""]);
+  }
   return "\uFEFF" + rows.map(row => row.map(csvCell).join(",")).join("\r\n");
 }
 
 function renderSummary(summary: ScanSummary) {
+  setResultSkeleton(false);
   byId<HTMLElement>("metricTotal").textContent = summary.total.toLocaleString();
   byId<HTMLElement>("metricAlive").textContent = summary.alive.toLocaleString();
   byId<HTMLElement>("metricQualified").textContent = summary.qualified.toLocaleString();
   byId<HTMLElement>("metricTime").textContent = `${summary.elapsedSeconds.toFixed(1)}s`;
   byId<HTMLElement>("metricOutput").textContent = summary.outputFile || "请使用下方下载按钮导出结果";
   clearChildren(resultBody);
+  clearChildren(resultCards);
+  const columns = visibleCDNColumns();
   const items = sortedResults(filteredResults());
   byId<HTMLElement>("resultCount").textContent = resultFilter.value === "qualified"
-    ? `${items.length} 条达标 / ${summary.results.length} 条有效`
-    : `${items.length} 条有效节点`;
+    ? `${items.length} 条达标 / ${summary.results.length} 条可用`
+    : `${items.length} 条可用`;
   if (!items.length) {
     const row = resultBody.insertRow();
     const cell = row.insertCell();
-    cell.colSpan = 6;
+    cell.colSpan = columns.length;
     cell.className = "table-empty";
-    cell.textContent = summary.alive === 0 ? "没有发现可用节点" : resultFilter.value === "qualified" ? "当前没有达到速度阈值的节点；可切换为全部有效节点导出。" : "没有可展示的检测结果";
+    cell.textContent = summary.alive === 0 ? "没有发现可用节点" : resultFilter.value === "qualified" ? "没有达到速度阈值的节点；切换到「可用」可查看完整结果。" : "没有可展示的检测结果";
+    const empty = document.createElement("p"); empty.className = "result-cards-empty"; empty.textContent = cell.textContent;
+    resultCards.appendChild(empty);
     updateResultActions();
     return;
   }
   for (const item of items) {
+    if (resultView === "cards") { renderCDNCard(item); continue; }
     const row = resultBody.insertRow();
     attachResultRow(row, item);
-    const ip = row.insertCell(); ip.textContent = formatEndpoint(item);
-    const locationText = [item.country, item.dataCenter, item.city].filter(Boolean).join(" / ") || "未知";
-    const location = row.insertCell(); location.textContent = locationText; location.title = locationText;
-    const isp = row.insertCell();
-    isp.textContent = displayISPType(item.ispType) || "—";
-    const nativeLabel = item.ipNativeKnown ? (item.ipNative ? "原生" : "广播") : "原生属性未知";
-    isp.title = item.ispSource
-      ? [item.ispSource, item.ipCountryCode, nativeLabel].filter(Boolean).join(" · ")
-      : "未配置 API 或未获取到 IP 分类";
-    ip.title = formatEndpoint(item);
-    const tcp = row.insertCell(); tcp.textContent = `${item.tcpLatencyMs} ms`;
-    const http = row.insertCell(); http.textContent = `${item.latencyMs} ms`;
-    const speed = row.insertCell();
+    const endpoint = formatEndpoint(item);
+    const locationText = [item.country, item.dataCenter].filter(Boolean).join(" / ") || "未知";
+    const nativeLabel = item.ipNativeKnown ? (item.ipNative ? "原生" : "广播") : "未知";
+    const speed = document.createElement("span");
     if (!item.speedTested) {
-      speed.textContent = "未测速";
+      speed.textContent = "未测";
     } else if (item.speedError) {
-      speed.textContent = "测速失败";
+      speed.textContent = "失败";
       speed.title = item.speedError;
     } else {
-      const value = document.createElement("span");
-      value.className = `speed-value${item.speedPartial ? " speed-partial" : ""}${item.qualified ? " speed-qualified" : ""}`;
-      value.textContent = `${formatSpeed(item.downloadSpeed)} MB/s`;
-      value.title = [item.speedPartial ? "部分采样" : "完整采样", item.qualified ? "达到速度阈值" : "未达到速度阈值"].join(" · ");
-      speed.appendChild(value);
+      speed.className = `speed-value${item.speedPartial ? " speed-partial" : ""}${item.qualified ? " speed-qualified" : ""}`;
+      speed.textContent = `${formatSpeed(item.downloadSpeed)} MB/s`;
+      speed.title = [item.speedPartial ? "部分采样" : "完整采样", item.qualified ? "达到速度阈值" : "未达到速度阈值"].join(" · ");
     }
+
+    for (const column of columns) {
+      switch (column.key) {
+        case "endpoint": {
+          const value = document.createElement("span");
+          value.className = "result-endpoint-value";
+          const address = document.createElement("span");
+          address.textContent = endpoint;
+          value.append(address, cloudflareIPBadge(item));
+          appendCDNCell(row, "endpoint", value, `${endpoint} · ${item.cloudflareIPKnown ? (item.cloudflareOfficial ? "属于 Cloudflare 官方 IP" : "非 Cloudflare 官方 IP") : "Cloudflare IP 归属未知"}`);
+          break;
+        }
+        case "location": appendCDNCell(row, "location", locationText, [locationText, item.region, item.city].filter(Boolean).join(" · ")); break;
+        case "type": appendCDNCell(row, "type", compactISPType(item.ispType) || displayISPType(item.ispType) || "未知", item.ispSource ? `来源：${item.ispSource}` : "网络类型未查询"); break;
+        case "native": appendCDNCell(row, "native", nativeLabel, item.ipNativeKnown
+          ? `${item.ispSource ? `来源：${item.ispSource}；` : ""}IP 位置国家与 ASN 注册国家${item.ipNative ? "一致" : "不一致"}`
+          : "缺少 IP 位置国家或 ASN 注册国家信息"); break;
+        case "tcp": appendCDNCell(row, "tcp", `${item.tcpLatencyMs} ms`); break;
+        case "http": appendCDNCell(row, "http", `${item.latencyMs} ms`); break;
+        case "speed": appendCDNCell(row, "speed", speed); break;
+        case "status": {
+          const cell = appendCDNCell(row, "status", item.qualified ? "达标" : "可用");
+          cell.className = item.qualified ? "status-success" : "status-neutral";
+          break;
+        }
+        case "tls": appendCDNCell(row, "tls", item.tls ? "TLS" : "NoTLS"); break;
+        case "company": appendCDNCell(row, "company", item.ispOrg || "—", item.ispOrg || "Company 未查询"); break;
+        case "asn": appendCDNCell(row, "asn", item.ispAsn || "—", item.ispAsn || "ASN 未查询"); break;
+      }
+    }
+    appendRowCopyButton(row, resultKey(item));
   }
   updateResultActions();
+}
+
+function appendRowCopyButton(row: HTMLTableRowElement, key: string) {
+  const cell = row.cells.item(row.cells.length - 1);
+  if (!cell) return;
+  cell.classList.add("result-action-anchor");
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "result-row-copy";
+  button.dataset.copyResult = key;
+  button.setAttribute("aria-label", "复制此节点");
+  button.title = "复制节点";
+  button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"></rect><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"></path></svg>';
+  cell.appendChild(button);
+}
+
+function itemCopyText(key: string): string {
+  const separator = key.indexOf(":");
+  if (separator < 0) return "";
+  const kind = key.slice(0, separator);
+  const index = Number(key.slice(separator + 1));
+  if (!Number.isInteger(index) || index < 0) return "";
+  if (kind === "cdn" && lastSummary && lastSummary.results[index]) return edgeTunnelText([lastSummary.results[index]]);
+  if (kind === "proxyip" && lastProxyIPSummary && lastProxyIPSummary.results && lastProxyIPSummary.results[index]) {
+    const item = lastProxyIPSummary.results[index];
+    return item.candidate || item.proxyIP || "";
+  }
+  if (kind === "mihomo" && lastMihomoSummary && lastMihomoSummary.results[index]) {
+    const item = lastMihomoSummary.results[index];
+    const server = item.server.indexOf(":") >= 0 && item.server.charAt(0) !== "[" ? `[${item.server}]` : item.server;
+    return item.proxyIP || `${server}:${item.port}`;
+  }
+  return "";
+}
+
+async function copySingleResult(key: string, button?: HTMLButtonElement) {
+  const content = itemCopyText(key);
+  if (!content) return;
+  const copied = await copyText(content);
+  if (!copied) { addToast("复制失败", "warning"); return; }
+  addToast("已复制节点", "success");
+  if (button) {
+    button.classList.add("copied");
+    const label = button.querySelector("span");
+    if (label) label.textContent = "已复制";
+    window.setTimeout(() => {
+      button.classList.remove("copied");
+      if (label && label.isConnected) label.textContent = "复制";
+    }, 1100);
+  }
+}
+
+function handleResultCopyClick(event: MouseEvent): boolean {
+  const target = event.target as HTMLElement | null;
+  const button = target && target.closest ? target.closest<HTMLButtonElement>("button[data-copy-result]") : null;
+  if (!button) return false;
+  event.preventDefault();
+  event.stopPropagation();
+  void copySingleResult(button.dataset.copyResult || "", button);
+  return true;
 }
 
 function mihomoCSV(items: MihomoResult[]): string {
@@ -1627,6 +2271,7 @@ async function startScan() {
   byId<HTMLElement>("resultCount").textContent = "等待检测结果";
   resetRunLogs();
   clearChildren(resultBody);
+  setResultSkeleton(true, "loading");
   byId<HTMLElement>("metricTotal").textContent = "—";
   byId<HTMLElement>("metricAlive").textContent = "0";
   byId<HTMLElement>("metricQualified").textContent = "0";
@@ -1669,7 +2314,7 @@ async function startProxyIPScan() {
   lastProxyIPSummary = null;
   setResultMode("proxyip");
   byId<HTMLElement>("resultCount").textContent = "等待 Worker 检测结果";
-  resetRunLogs(); clearChildren(resultBody);
+  resetRunLogs(); setResultSkeleton(true, "loading");
   byId<HTMLElement>("metricTotal").textContent = "—";
   byId<HTMLElement>("metricAlive").textContent = "0";
   byId<HTMLElement>("metricQualified").textContent = "0";
@@ -1701,7 +2346,7 @@ async function startMihomoScan() {
   lastMihomoSummary = null;
   setResultMode("mihomo");
   resultFilter.value = "all";
-  resetRunLogs(); clearChildren(resultBody);
+  resetRunLogs(); setResultSkeleton(true, "loading");
   byId<HTMLElement>("resultCount").textContent = "等待 Mihomo 实测";
   byId<HTMLElement>("metricTotal").textContent = "—";
   byId<HTMLElement>("metricAlive").textContent = "0";
@@ -1773,9 +2418,8 @@ function setTaskMode(mode: "cdn" | "proxyip" | "mihomo") {
   else if (mode === "proxyip" && lastProxyIPSummary) renderProxyIPSummary(lastProxyIPSummary);
   else if (mode === "mihomo" && lastMihomoSummary) renderMihomoSummary(lastMihomoSummary);
   else {
-    clearChildren(resultBody);
-    const row = resultBody.insertRow(); const cell = row.insertCell(); cell.colSpan = mode === "mihomo" ? 7 : 6; cell.className = "table-empty";
-    cell.textContent = mode === "proxyip" ? "配置 Worker 并开始筛选后显示结果" : mode === "mihomo" ? "粘贴订阅并开始 Mihomo 实测" : "完成检测后显示结果";
+    setResultSkeleton(true, running ? "loading" : "idle");
+    byId<HTMLElement>("resultCount").textContent = "等待检测结果";
   }
   startButton.innerHTML = `<span class="button-play">▶</span> ${mode === "proxyip" ? "开始筛选" : mode === "mihomo" ? "开始代理实测" : "开始测速"}`;
   byId<HTMLElement>("dockDetail").textContent = mode === "proxyip" ? "公共探针或自建 Worker · 默认候选可直接开始" : mode === "mihomo" ? (mihomoMode === "proxyip" ? "EdgeTunnel ProxyIP 注入 · 并发实测" : "订阅原始节点 · 并发实测") : "配置参数后开始测速";
@@ -1795,15 +2439,22 @@ function updateThemeControls(mode: ThemeMode) {
   dockThemeButton.title = `${themeLabels[mode]}，点击切换`;
 }
 
+function updateThemeMetaColor() {
+  const themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  const themeColor = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
+  if (themeMeta && themeColor) themeMeta.setAttribute("content", themeColor);
+}
+
+let refreshSeededTheme: (() => void) | null = null;
 function applyTheme(mode: ThemeMode) {
   document.documentElement.dataset.theme = mode;
   updateThemeControls(mode);
   const prefersDark = window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
   const isDark = mode === "dark" || (mode === "system" && prefersDark);
   effectiveTheme = isDark ? "dark" : "light";
-  const themeColor = isDark ? "#111713" : "#f4f3ed";
-  const themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-  if (themeMeta) themeMeta.setAttribute("content", themeColor);
+  document.documentElement.dataset.effectiveTheme = effectiveTheme;
+  if (refreshSeededTheme) refreshSeededTheme();
+  updateThemeMetaColor();
   try { localStorage.setItem("cfbestip.theme", mode); } catch { /* WebView storage may be disabled. */ }
   if (settingsReady) scheduleSettingsSave();
 }
@@ -1832,6 +2483,458 @@ function cycleTheme() {
 byId<HTMLButtonElement>("themeToggle").addEventListener("click", cycleTheme);
 byId<HTMLButtonElement>("mobileThemeToggle").addEventListener("click", cycleTheme);
 window.addEventListener("resize", () => updateThemeControls(themeMode));
+let resultResizeTimer = 0;
+let resultResizeFrame = 0;
+window.addEventListener("resize", () => {
+  if (resultResizeFrame) cancelAnimationFrame(resultResizeFrame);
+  resultResizeFrame = requestAnimationFrame(() => {
+    resultResizeFrame = 0;
+    resultSection.style.setProperty("--result-content-width", `${resultSection.clientWidth}px`);
+  });
+  window.clearTimeout(resultResizeTimer);
+  resultResizeTimer = window.setTimeout(() => {
+    if (running || resultSkeleton.hidden === false) return;
+    const scrollTop = resultTableWrap.scrollTop;
+    const scrollLeft = resultTableWrap.scrollLeft;
+    const cardsScrollTop = resultCards.scrollTop;
+    if (taskMode === "cdn" && lastSummary) renderSummary(lastSummary);
+    else if (taskMode === "proxyip" && lastProxyIPSummary) renderProxyIPSummary(lastProxyIPSummary);
+    else if (taskMode === "mihomo" && lastMihomoSummary) renderMihomoSummary(lastMihomoSummary);
+    requestAnimationFrame(() => {
+      resultTableWrap.scrollTop = scrollTop;
+      resultTableWrap.scrollLeft = scrollLeft;
+      resultCards.scrollTop = cardsScrollTop;
+    });
+  }, 180);
+});
+
+function normalizeThemeHex(value: string, fallback = "#FFD8BB"): string {
+  const normalized = value.trim().replace(/^#/, "");
+  return /^[0-9a-fA-F]{6}$/.test(normalized) ? `#${normalized.toUpperCase()}` : fallback;
+}
+
+function hexToHsl(hex: string): { h: number; s: number; l: number } {
+  const value = normalizeThemeHex(hex).slice(1);
+  const r = parseInt(value.slice(0, 2), 16) / 255;
+  const g = parseInt(value.slice(2, 4), 16) / 255;
+  const b = parseInt(value.slice(4, 6), 16) / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const delta = max - min;
+  let h = 0;
+  let s = 0;
+  const l = (max + min) / 2;
+  if (delta !== 0) {
+    s = delta / (1 - Math.abs(2 * l - 1));
+    if (max === r) h = ((g - b) / delta) % 6;
+    else if (max === g) h = (b - r) / delta + 2;
+    else h = (r - g) / delta + 4;
+    h *= 60;
+    if (h < 0) h += 360;
+  }
+  return { h, s, l };
+}
+
+function hslToRgb(h: number, s: number, l: number): [number, number, number] {
+  const hue = ((h % 360) + 360) % 360;
+  const saturation = Math.max(0, Math.min(1, s));
+  const lightness = Math.max(0, Math.min(1, l));
+  const c = (1 - Math.abs(2 * lightness - 1)) * saturation;
+  const x = c * (1 - Math.abs((hue / 60) % 2 - 1));
+  const m = lightness - c / 2;
+  let rgb: [number, number, number];
+  if (hue < 60) rgb = [c, x, 0];
+  else if (hue < 120) rgb = [x, c, 0];
+  else if (hue < 180) rgb = [0, c, x];
+  else if (hue < 240) rgb = [0, x, c];
+  else if (hue < 300) rgb = [x, 0, c];
+  else rgb = [c, 0, x];
+  return [
+    Math.round((rgb[0] + m) * 255),
+    Math.round((rgb[1] + m) * 255),
+    Math.round((rgb[2] + m) * 255),
+  ];
+}
+
+function relativeLuminance(rgb: [number, number, number]): number {
+  const channels = rgb.map(value => {
+    const channel = value / 255;
+    return channel <= 0.04045 ? channel / 12.92 : Math.pow((channel + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+}
+
+function contrastRatio(a: number, b: number): number {
+  const lighter = Math.max(a, b);
+  const darker = Math.min(a, b);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+function createThemeRoles(seedHex: string, isDark: boolean): Record<string, string> {
+  const seed = hexToHsl(seedHex);
+  const hue = seed.s < 0.06 ? 212 : seed.h;
+  const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+  const hsl = (s: number, l: number) => `hsl(${hue.toFixed(1)}, ${(s * 100).toFixed(1)}%, ${(l * 100).toFixed(1)}%)`;
+  const hsla = (s: number, l: number, a: number) => `hsla(${hue.toFixed(1)}, ${(s * 100).toFixed(1)}%, ${(l * 100).toFixed(1)}%, ${a})`;
+
+  // Surfaces use the seed hue, but their chroma is deliberately much lower than
+  // the action color. Dark mode carries a little more hue to create atmosphere;
+  // light mode stays close to neutral paper, following FlClash's surface roles.
+  const surfaceChroma = isDark
+    ? clamp(seed.s * 0.15, 0.04, 0.13)
+    : clamp(seed.s * 0.045, 0.008, 0.042);
+
+  const surface = isDark ? {
+    bg: hsl(surfaceChroma * 0.46, 0.072),
+    panel: hsl(surfaceChroma * 0.78, 0.137),
+    panel2: hsl(surfaceChroma * 1.08, 0.188),
+    inset: hsl(surfaceChroma * 0.72, 0.157),
+    toolbar: hsl(surfaceChroma * 1.06, 0.166),
+    stage: hsl(surfaceChroma * 0.82, 0.174),
+    hover: hsl(surfaceChroma * 1.42, 0.225),
+    chrome: hsla(surfaceChroma * 0.12, 0.094, 0.96),
+    // The desktop navigation rail and bottom action dock are one visual system.
+    // Sharing a surface tone prevents the mode buttons from looking detached.
+    sidebar: hsla(surfaceChroma * 0.24, 0.091, 0.97),
+    dock: hsla(surfaceChroma * 0.24, 0.091, 0.97),
+    floating: hsl(surfaceChroma * 1.08, 0.198),
+    selected: hsl(surfaceChroma * 1.48, 0.218),
+    line: hsl(surfaceChroma * 0.82, 0.305),
+    ink: hsl(0.075, 0.955),
+    muted: hsl(0.065, 0.735),
+  } : {
+    bg: hsl(surfaceChroma * 0.42, 0.966),
+    panel: hsl(surfaceChroma * 0.68, 0.995),
+    panel2: hsl(surfaceChroma * 0.86, 0.978),
+    inset: hsl(surfaceChroma * 0.70, 0.951),
+    toolbar: hsl(surfaceChroma * 0.98, 0.953),
+    stage: hsl(surfaceChroma * 0.60, 0.966),
+    hover: hsl(surfaceChroma * 1.40, 0.932),
+    chrome: hsla(surfaceChroma * 0.10, 0.965, 0.94),
+    sidebar: hsla(surfaceChroma * 0.22, 0.948, 0.97),
+    dock: hsla(surfaceChroma * 0.22, 0.948, 0.97),
+    floating: hsl(surfaceChroma * 0.70, 0.991),
+    selected: hsl(surfaceChroma * 1.55, 0.941),
+    line: hsl(surfaceChroma * 0.82, 0.872),
+    ink: hsl(0.055, 0.175),
+    muted: hsl(0.045, 0.425),
+  };
+
+  // The raw seed is a color identity, not always a usable button color.
+  // Tone it differently in each brightness mode, then choose readable text.
+  const accentS = isDark
+    ? clamp(seed.s * 0.42, 0.12, 0.34)
+    : clamp(seed.s * 0.34, 0.08, 0.27);
+  let accentL = isDark
+    ? clamp(seed.l + 0.06, 0.66, 0.79)
+    : clamp(seed.l * 0.46, 0.34, 0.48);
+  let accentRgb = hslToRgb(hue, accentS, accentL);
+  const darkTextRgb: [number, number, number] = [35, 29, 25];
+  let accentLuminance = relativeLuminance(accentRgb);
+  let whiteContrast = contrastRatio(1, accentLuminance);
+  let darkTextContrast = contrastRatio(accentLuminance, relativeLuminance(darkTextRgb));
+
+  if (Math.max(whiteContrast, darkTextContrast) < 4.5) {
+    const direction = whiteContrast > darkTextContrast ? -1 : 1;
+    const lowerBound = isDark ? 0.58 : 0.28;
+    const upperBound = isDark ? 0.88 : 0.66;
+    for (let step = 1; step <= 36; step++) {
+      const candidateL = clamp(accentL + direction * step * 0.01, lowerBound, upperBound);
+      const candidateRgb = hslToRgb(hue, accentS, candidateL);
+      const candidateLum = relativeLuminance(candidateRgb);
+      const candidateWhite = contrastRatio(1, candidateLum);
+      const candidateDark = contrastRatio(candidateLum, relativeLuminance(darkTextRgb));
+      accentL = candidateL;
+      accentRgb = candidateRgb;
+      accentLuminance = candidateLum;
+      whiteContrast = candidateWhite;
+      darkTextContrast = candidateDark;
+      if (Math.max(whiteContrast, darkTextContrast) >= 4.5) break;
+    }
+  }
+
+  const accentContrast = darkTextContrast >= whiteContrast ? "#231D19" : "#FFFFFF";
+  const accentHoverL = clamp(accentL + (isDark ? 0.035 : -0.035), 0.28, 0.88);
+  const softS = clamp(seed.s * 0.14, 0.025, isDark ? 0.11 : 0.09);
+  const accentSoft = isDark ? hsl(softS, 0.265) : hsl(softS, 0.946);
+  const accentBorder = isDark ? hsl(clamp(softS * 1.28, 0.07, 0.24), 0.43) : hsl(clamp(softS * 1.35, 0.06, 0.22), 0.765);
+  const accentRgbText = accentRgb.join(", ");
+  const ambientAlpha = isDark ? 0.10 : 0.045;
+  const accentGlow = `rgba(${accentRgbText}, ${isDark ? 0.11 : 0.075})`;
+  const ambientGlow = `rgba(${accentRgbText}, ${ambientAlpha})`;
+
+  return {
+    "--bg": surface.bg,
+    "--panel": surface.panel,
+    "--panel2": surface.panel2,
+    "--surface-page": surface.bg,
+    "--surface-card": surface.panel,
+    "--surface-inset": surface.inset,
+    "--surface-toolbar": surface.toolbar,
+    "--surface-stage": surface.stage,
+    "--surface-hover": surface.hover,
+    "--surface-selected": surface.selected,
+    "--surface-header": surface.chrome,
+    "--surface-chrome": surface.chrome,
+    "--surface-titlebar": surface.chrome,
+    "--surface-sidebar": surface.sidebar,
+    "--surface-rail": surface.sidebar,
+    "--surface-dock": surface.dock,
+    "--surface-floating": surface.floating,
+    "--surface-modal": surface.floating,
+    "--line": surface.line,
+    "--ink": surface.ink,
+    "--text": surface.ink,
+    "--muted": surface.muted,
+    "--text-secondary": surface.muted,
+    "--accent-seed": seedHex,
+    "--accent": hsl(accentS, accentL),
+    "--accent-hover": hsl(accentS, accentHoverL),
+    "--accent-soft": accentSoft,
+    "--accent-border": accentBorder,
+    "--accent-contrast": accentContrast,
+    "--accent-rgb": accentRgbText,
+    "--accent-glow": accentGlow,
+    "--ambient-glow": ambientGlow,
+    "--status-running": isDark ? "#84B5D6" : "#527F9F",
+    "--status-running-soft": isDark ? "rgba(93,157,200,.16)" : "rgba(82,127,159,.10)",
+    "--status-running-border": isDark ? "rgba(132,181,214,.30)" : "rgba(82,127,159,.22)",
+    "--blue": hsl(accentS, accentL),
+    "--cyan": hsl(Math.min(1, accentS * 0.72), clamp(accentL + (isDark ? 0.04 : -0.015), 0.38, 0.82)),
+    "--success": isDark ? "#91CBA7" : "#39765A",
+    "--warning": isDark ? "#E5BE7A" : "#94651F",
+    "--danger": isDark ? "#F09A9E" : "#AD4D52",
+    "--success-soft": isDark ? "rgba(85,156,111,.18)" : "rgba(57,118,90,.10)",
+    "--warning-soft": isDark ? "rgba(190,145,69,.18)" : "rgba(148,101,31,.10)",
+    "--danger-soft": isDark ? "rgba(191,82,88,.18)" : "rgba(173,77,82,.10)",
+    "--success-border": isDark ? "rgba(145,203,167,.30)" : "rgba(57,118,90,.24)",
+    "--warning-border": isDark ? "rgba(229,190,122,.30)" : "rgba(148,101,31,.24)",
+    "--danger-border": isDark ? "rgba(240,154,158,.30)" : "rgba(173,77,82,.24)",
+    "--control-bg": surface.inset,
+    "--control-bg-hover": surface.hover,
+    "--control-bg-selected": accentSoft,
+    "--control-border": surface.line,
+    "--control-text": surface.ink,
+    "--control-muted": surface.muted,
+    "--shadow-soft": isDark ? "rgba(0,0,0,.34)" : "rgba(47,37,31,.065)",
+  };
+}
+
+let themeSeed = "#FFD8BB";
+function updateSeedControls() {
+  document.querySelectorAll<HTMLButtonElement>(".accent-swatch[data-seed]").forEach(button => {
+    const value = normalizeThemeHex(button.dataset.seed || "");
+    button.setAttribute("aria-pressed", String(value === themeSeed));
+    const swatch = button.querySelector<HTMLElement>("span");
+    if (swatch) swatch.style.backgroundColor = value;
+  });
+  document.querySelectorAll<HTMLElement>(".accent-picker-current").forEach(current => {
+    current.style.backgroundColor = themeSeed;
+    current.title = `当前主题色：${themeSeed}`;
+  });
+  document.querySelectorAll<HTMLInputElement>(".accent-custom-input").forEach(input => {
+    if (input.value.toUpperCase() !== themeSeed) input.value = themeSeed;
+  });
+  document.querySelectorAll<HTMLOutputElement>(".accent-custom-value").forEach(output => {
+    output.value = themeSeed;
+  });
+}
+
+function applyThemeSeed(value: string, persist = true) {
+  themeSeed = normalizeThemeHex(value, themeSeed);
+  const root = document.documentElement;
+  root.dataset.accent = "seed";
+  root.dataset.accentSeed = themeSeed.slice(1).toLowerCase();
+  const roles = createThemeRoles(themeSeed, effectiveTheme === "dark");
+  Object.keys(roles).forEach(name => root.style.setProperty(name, roles[name]));
+  updateSeedControls();
+  updateThemeMetaColor();
+  if (persist) {
+    try {
+      localStorage.setItem("cfbestip.accent.hex", themeSeed);
+      localStorage.setItem("cfbestip.accent", themeSeed);
+    } catch { /* WebView storage may be disabled. */ }
+  }
+  if (persist && settingsReady) scheduleSettingsSave();
+}
+
+const legacyAccentSeeds: Record<string, string> = {
+  mist: "#526F86", sage: "#536F67", clay: "#846654",
+  blue: "#4969C8", violet: "#7252B8", teal: "#167B78",
+  rose: "#A84F6D", amber: "#95631F", graphite: "#58677A",
+};
+try {
+  const savedHex = localStorage.getItem("cfbestip.accent.hex");
+  const savedAccent = localStorage.getItem("cfbestip.accent");
+  if (savedHex && /^#?[0-9a-fA-F]{6}$/.test(savedHex.trim())) themeSeed = normalizeThemeHex(savedHex);
+  else if (savedAccent && /^#?[0-9a-fA-F]{6}$/.test(savedAccent.trim())) themeSeed = normalizeThemeHex(savedAccent);
+  else if (savedAccent && legacyAccentSeeds[savedAccent]) themeSeed = legacyAccentSeeds[savedAccent];
+} catch { /* Fall back to the default theme seed. */ }
+refreshSeededTheme = () => applyThemeSeed(themeSeed, false);
+applyThemeSeed(themeSeed, false);
+try {
+  // Persist only the migrated color value; do not trigger a settings rewrite during startup.
+  localStorage.setItem("cfbestip.accent.hex", themeSeed);
+  localStorage.setItem("cfbestip.accent", themeSeed);
+} catch { /* WebView storage may be disabled. */ }
+
+type AccentPickerBinding = {
+  picker: HTMLElement;
+  trigger: HTMLButtonElement;
+  panel: HTMLElement;
+  placeholder: Comment;
+};
+
+let activeAccentPicker: AccentPickerBinding | null = null;
+
+function restoreAccentPanel(binding: AccentPickerBinding) {
+  const { panel, placeholder } = binding;
+  panel.hidden = true;
+  panel.classList.remove("is-portaled", "is-compact");
+  panel.style.position = "";
+  panel.style.left = "";
+  panel.style.right = "";
+  panel.style.top = "";
+  panel.style.bottom = "";
+  panel.style.width = "";
+  panel.style.maxWidth = "";
+  panel.style.maxHeight = "";
+  panel.style.visibility = "";
+  panel.style.transform = "";
+  if (placeholder.parentNode) placeholder.parentNode.insertBefore(panel, placeholder.nextSibling);
+  binding.trigger.setAttribute("aria-expanded", "false");
+}
+
+function closeAccentPicker(restoreFocus = false) {
+  if (!activeAccentPicker) return;
+  const binding = activeAccentPicker;
+  activeAccentPicker = null;
+  restoreAccentPanel(binding);
+  if (restoreFocus) binding.trigger.focus();
+}
+
+function positionAccentPanel(binding: AccentPickerBinding) {
+  const { panel, trigger, picker } = binding;
+  if (activeAccentPicker !== binding || panel.hidden) return;
+
+  const viewport = window.visualViewport;
+  const viewportWidth = Math.max(1, Math.floor(viewport?.width || window.innerWidth));
+  const viewportHeight = Math.max(1, Math.floor(viewport?.height || window.innerHeight));
+  const offsetLeft = Math.floor(viewport?.offsetLeft || 0);
+  const offsetTop = Math.floor(viewport?.offsetTop || 0);
+  const edge = 12;
+
+  panel.style.visibility = "hidden";
+  panel.style.left = "0px";
+  panel.style.right = "auto";
+  panel.style.top = "0px";
+  panel.style.bottom = "auto";
+  const availableWidth = Math.max(1, viewportWidth - edge * 2);
+  const availableHeight = Math.max(80, viewportHeight - edge * 2);
+  panel.classList.toggle("is-compact", availableWidth < 216);
+  panel.style.setProperty("width", `${Math.min(244, availableWidth)}px`, "important");
+  panel.style.setProperty("max-width", `${availableWidth}px`, "important");
+  panel.style.maxHeight = `${availableHeight}px`;
+
+  const panelRect = panel.getBoundingClientRect();
+  const triggerRect = trigger.getBoundingClientRect();
+  const panelWidth = Math.max(1, Math.min(panelRect.width || 244, viewportWidth - edge * 2));
+  const panelHeight = Math.max(1, Math.min(panelRect.height || 240, viewportHeight - edge * 2));
+  let left: number;
+  let top: number;
+
+  if (picker.classList.contains("rail-accent-picker")) {
+    left = triggerRect.right + 10;
+    if (left + panelWidth > offsetLeft + viewportWidth - edge) left = triggerRect.left - panelWidth - 10;
+    top = triggerRect.bottom - panelHeight;
+  } else {
+    left = triggerRect.right - panelWidth;
+    top = triggerRect.bottom + 8;
+    if (top + panelHeight > offsetTop + viewportHeight - edge) top = triggerRect.top - panelHeight - 8;
+  }
+
+  left = Math.max(offsetLeft + edge, Math.min(left, offsetLeft + viewportWidth - panelWidth - edge));
+  top = Math.max(offsetTop + edge, Math.min(top, offsetTop + viewportHeight - panelHeight - edge));
+  panel.style.left = `${Math.round(left)}px`;
+  panel.style.top = `${Math.round(top)}px`;
+  panel.style.visibility = "visible";
+}
+
+function openAccentPicker(binding: AccentPickerBinding) {
+  if (activeAccentPicker === binding) {
+    closeAccentPicker();
+    return;
+  }
+  closeAccentPicker();
+  activeAccentPicker = binding;
+  binding.panel.classList.add("is-portaled");
+  binding.panel.hidden = false;
+  binding.trigger.setAttribute("aria-expanded", "true");
+  // Moving the popup to body escapes clipping and stacking contexts created by
+  // the titlebar, side rail, scrolling panels and mobile topbar.
+  document.body.appendChild(binding.panel);
+  positionAccentPanel(binding);
+  if (typeof window.requestAnimationFrame === "function") {
+    window.requestAnimationFrame(() => positionAccentPanel(binding));
+  }
+}
+
+document.querySelectorAll<HTMLElement>(".accent-picker").forEach(picker => {
+  const trigger = picker.querySelector<HTMLButtonElement>(".accent-picker-trigger");
+  const panel = picker.querySelector<HTMLElement>(".accent-picker-panel");
+  if (!trigger || !panel) return;
+  const placeholder = document.createComment("accent-picker-panel");
+  picker.insertBefore(placeholder, panel);
+  const binding = { picker, trigger, panel, placeholder };
+  if (!panel.id) panel.id = picker.classList.contains("rail-accent-picker") ? "accent-picker-panel-rail" : "accent-picker-panel-mobile";
+  trigger.setAttribute("aria-haspopup", "dialog");
+  trigger.setAttribute("aria-controls", panel.id);
+  panel.setAttribute("role", "dialog");
+
+  trigger.addEventListener("click", () => openAccentPicker(binding));
+  panel.querySelectorAll<HTMLButtonElement>(".accent-swatch[data-seed]").forEach(button => {
+    button.addEventListener("click", () => {
+      applyThemeSeed(button.dataset.seed || "#FFD8BB");
+      closeAccentPicker();
+    });
+  });
+  const customInput = panel.querySelector<HTMLInputElement>(".accent-custom-input");
+  if (customInput) {
+    customInput.addEventListener("input", () => applyThemeSeed(customInput.value));
+    customInput.addEventListener("change", () => applyThemeSeed(customInput.value));
+  }
+});
+
+document.addEventListener("pointerdown", event => {
+  if (!activeAccentPicker) return;
+  const target = event.target as Node | null;
+  if (target && (activeAccentPicker.panel.contains(target) || activeAccentPicker.picker.contains(target))) return;
+  closeAccentPicker();
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape") closeAccentPicker(true);
+});
+window.addEventListener("resize", () => {
+  if (activeAccentPicker) positionAccentPanel(activeAccentPicker);
+});
+window.addEventListener("scroll", event => {
+  if (!activeAccentPicker) return;
+  const target = event.target as Node | null;
+  if (target && (target === activeAccentPicker.panel || activeAccentPicker.panel.contains(target))) return;
+  const rect = activeAccentPicker.trigger.getBoundingClientRect();
+  const viewportTop = window.visualViewport?.offsetTop || 0;
+  const viewportBottom = viewportTop + (window.visualViewport?.height || window.innerHeight);
+  if (rect.bottom < viewportTop || rect.top > viewportBottom) closeAccentPicker();
+  else positionAccentPanel(activeAccentPicker);
+}, true);
+if (window.visualViewport) {
+  window.visualViewport.addEventListener("resize", () => {
+    if (activeAccentPicker) positionAccentPanel(activeAccentPicker);
+  });
+  window.visualViewport.addEventListener("scroll", () => {
+    if (activeAccentPicker) positionAccentPanel(activeAccentPicker);
+  });
+}
 
 document.querySelectorAll<HTMLButtonElement>(".task-mode-switch button").forEach(button => {
   button.addEventListener("click", () => { const mode = button.dataset.mode === "proxyip" ? "proxyip" : button.dataset.mode === "mihomo" ? "mihomo" : "cdn"; setTaskMode(mode); scheduleSettingsSave(); });
@@ -1956,27 +3059,76 @@ resultHead.addEventListener("click", event => {
 });
 // Prevent the browser's native text selection while Shift-clicking result rows.
 resultBody.addEventListener("mousedown", event => {
-  if (!event.shiftKey || event.button !== 0) return;
+  if (!event.shiftKey || event.button !== 0 || (event.target as HTMLElement).closest("button, a, input, select")) return;
   const row = (event.target as HTMLElement).closest<HTMLTableRowElement>("tr[data-result-key]");
   if (row) event.preventDefault();
 });
 resultBody.addEventListener("click", event => {
+  if (handleResultCopyClick(event as MouseEvent)) return;
   if (suppressNextResultClick) { suppressNextResultClick = false; event.preventDefault(); return; }
   const row = (event.target as HTMLElement).closest<HTMLTableRowElement>("tr[data-result-key]");
   if (row) { row.focus({ preventScroll: true }); selectResultRow(row, event as MouseEvent, mobileSelectionMode); }
 });
-resultBody.addEventListener("pointerdown", event => {
-  if (event.pointerType !== "touch") return;
+function openResultCardForRow(key: string) {
+  setResultView("cards");
+  const card = Array.from(resultCards.querySelectorAll<HTMLElement>("[data-result-key]"))
+    .find(item => item.dataset.resultKey === key);
+  if (!card) return;
+  card.classList.add("result-card-opened");
+  try {
+    card.scrollIntoView({ behavior: "smooth", block: "center" });
+  } catch {
+    card.scrollIntoView();
+  }
+  card.focus({ preventScroll: true });
+  window.setTimeout(() => card.classList.remove("result-card-opened"), 1300);
+}
+resultBody.addEventListener("dblclick", event => {
+  if ((event.target as HTMLElement).closest("button, a, input, select")) return;
   const row = (event.target as HTMLElement).closest<HTMLTableRowElement>("tr[data-result-key]");
-  if (!row) return;
+  const key = row?.dataset.resultKey;
+  if (key) openResultCardForRow(key);
+});
+// Prevent native text selection on modifier-click just as in the list view.
+resultCards.addEventListener("mousedown", event => {
+  if (!event.shiftKey || event.button !== 0 || (event.target as HTMLElement).closest("button, a, input, select")) return;
+  const card = (event.target as HTMLElement).closest<HTMLElement>("[data-result-key]");
+  if (card) event.preventDefault();
+});
+resultCards.addEventListener("click", event => {
+  if (handleResultCopyClick(event as MouseEvent)) return;
+  if (suppressNextResultClick) { suppressNextResultClick = false; event.preventDefault(); return; }
+  const card = (event.target as HTMLElement).closest<HTMLElement>("[data-result-key]");
+  if (card) { card.focus({ preventScroll: true }); selectResultRow(card, event as MouseEvent, mobileSelectionMode); }
+});
+resultCards.addEventListener("keydown", event => {
+  if (event.key !== "Enter" && event.key !== " ") return;
+  if ((event.target as HTMLElement).closest("button, a, input, select, textarea")) return;
+  const card = (event.target as HTMLElement).closest<HTMLElement>("[data-result-key]");
+  if (!card) return;
+  event.preventDefault();
+  selectResultRow(card, null, false);
+});
+function beginMobileLongPressSelection(event: PointerEvent, selector: string) {
+  if (event.pointerType !== "touch") return;
+  const origin = event.target as HTMLElement;
+  if (origin.closest("button, a, input, select, textarea")) return;
+  const target = origin.closest<HTMLElement>(selector);
+  if (!target) return;
   window.clearTimeout(longPressTimer);
   longPressTimer = window.setTimeout(() => {
     mobileSelectionMode = true;
-    selectResultRow(row, null, true);
+    selectResultRow(target, null, true);
     suppressNextResultClick = true;
   }, 480);
-});
-for (const eventName of ["pointerup", "pointercancel", "pointermove", "pointerleave"]) resultBody.addEventListener(eventName, () => window.clearTimeout(longPressTimer));
+}
+
+resultBody.addEventListener("pointerdown", event => beginMobileLongPressSelection(event, "tr[data-result-key]"));
+resultCards.addEventListener("pointerdown", event => beginMobileLongPressSelection(event, "[data-result-key]"));
+for (const eventName of ["pointerup", "pointercancel", "pointermove", "pointerleave"]) {
+  resultBody.addEventListener(eventName, () => window.clearTimeout(longPressTimer));
+  resultCards.addEventListener(eventName, () => window.clearTimeout(longPressTimer));
+}
 resultBody.addEventListener("keydown", event => {
   if (event.key !== "Enter" && event.key !== " ") return;
   const row = (event.target as HTMLElement).closest<HTMLTableRowElement>("tr[data-result-key]");
@@ -2029,6 +3181,7 @@ document.querySelectorAll<HTMLButtonElement>("#mobileTabs button").forEach(butto
 });
 
 function renderMihomoSummary(summary: MihomoSummary) {
+  setResultSkeleton(false);
   lastMihomoSummary = summary;
   setResultMode("mihomo", false);
   byId<HTMLElement>("metricTotal").textContent = summary.total.toLocaleString();
@@ -2037,32 +3190,35 @@ function renderMihomoSummary(summary: MihomoSummary) {
   byId<HTMLElement>("metricTime").textContent = `${summary.elapsedSeconds.toFixed(1)}s`;
   byId<HTMLElement>("metricOutput").textContent = summary.serviceError || (summary.stopped ? "任务已停止" : "Mihomo 实测完成");
   clearChildren(resultBody);
+  clearChildren(resultCards);
   const items = filteredMihomoResults();
   byId<HTMLElement>("resultCount").textContent = `${items.length} / ${summary.results.length} 个代理节点`;
   if (!items.length) {
-    const row = resultBody.insertRow(); const cell = row.insertCell(); cell.colSpan = 7; cell.className = "table-empty";
+    const row = resultBody.insertRow(); const cell = row.insertCell(); cell.colSpan = visibleResultColumnCount("mihomo"); cell.className = "table-empty";
     cell.textContent = summary.serviceError || "没有可展示的 Mihomo 检测结果。";
+    const empty = document.createElement("p"); empty.className = "result-cards-empty"; empty.textContent = cell.textContent;
+    resultCards.appendChild(empty);
   }
   for (const item of items) {
+    if (resultView === "cards") { renderMihomoCard(item); continue; }
     const row = resultBody.insertRow();
     attachResultRow(row, item);
-    const name = row.insertCell();
-    name.title = `${item.protocol} ${item.server}:${item.port}${item.error ? `\n${item.error}` : ""}`;
     const nameLabel = document.createElement("span");
     nameLabel.textContent = item.name || `${item.server}:${item.port}`;
-    name.appendChild(nameLabel);
-    if (item.error) {
+    const name = appendModeCell(row, "name", nameLabel, `${item.protocol} ${item.server}:${item.port}${item.error ? `\n${item.error}` : ""}`);
+    if (name && item.error) {
       const detail = document.createElement("small");
       detail.className = "result-inline-error";
       detail.textContent = item.error;
       name.appendChild(detail);
     }
-    const proxy = row.insertCell(); proxy.textContent = item.proxyIP || "原节点";
-    const cf = row.insertCell(); cf.textContent = item.cloudflare ? "可访问" : "失败";
-    const exit = row.insertCell(); exit.textContent = [item.cfExitIP, item.cfLocation, item.cfColo].filter(Boolean).join(" / ") || "—";
-    const openai = row.insertCell(); openai.textContent = item.chatGPT ? (item.openAIClient ? "ChatGPT 网页 + 客户端" : "ChatGPT 网页") : item.openAIWeb ? "仅 OpenAI API" : "不可用";
-    const media = row.insertCell(); media.textContent = [item.youtube ? `YT:${item.youtube}` : "", item.netflix ? "NF" : "", item.disney ? "Disney" : "", item.gemini ? `Gemini:${item.gemini}` : "", item.tiktok ? `TikTok:${item.tiktok}` : ""].filter(Boolean).join(" · ") || "—";
-    const speed = row.insertCell(); speed.textContent = item.speedMBps ? `${item.speedMBps.toFixed(2)} MB/s` : "未测速";
+    appendModeCell(row, "proxy", item.proxyIP || "原节点");
+    appendModeCell(row, "cloudflare", item.cloudflare ? "可访问" : "失败");
+    appendModeCell(row, "exit", [item.cfExitIP, item.cfLocation, item.cfColo].filter(Boolean).join(" / ") || "—", [item.cfExitIP, item.cfLocation, item.cfColo].filter(Boolean).join(" / "));
+    appendModeCell(row, "chatgpt", item.chatGPT ? (item.openAIClient ? "ChatGPT 网页 + 客户端" : "ChatGPT 网页") : item.openAIWeb ? "仅 OpenAI API" : "不可用");
+    appendModeCell(row, "platforms", [item.youtube ? `YT:${item.youtube}` : "", item.netflix ? "NF" : "", item.disney ? "Disney" : "", item.gemini ? `Gemini:${item.gemini}` : "", item.tiktok ? `TikTok:${item.tiktok}` : ""].filter(Boolean).join(" · ") || "—");
+    appendModeCell(row, "speed", item.speedMBps ? `${item.speedMBps.toFixed(2)} MB/s` : "未测速");
+    appendRowCopyButton(row, resultKey(item));
     if (item.error) row.title = item.error;
   }
   updateResultActions();
@@ -2090,10 +3246,10 @@ try {
     setRunning(false);
     renderSummary(summary);
     addLog(summary.stopped
-      ? `已停止：共检测 ${summary.total} 个 IP，发现 ${summary.alive} 个有效节点，保留 ${summary.results.length} 条已收集结果。`
-      : `完成：${summary.alive}/${summary.total} 个 IP 存活，优选 ${summary.qualified} 个。`);
+      ? `已停止：共检测 ${summary.total} 个 IP，发现 ${summary.alive} 个可用节点，保留 ${summary.results.length} 条结果。`
+      : `完成：${summary.alive}/${summary.total} 个可用，${summary.qualified} 个达标。`);
     byId<HTMLElement>("dockState").textContent = summary.stopped ? "已停止 · 结果已保留" : "测速完成";
-    byId<HTMLElement>("dockDetail").textContent = `${summary.results.length} 条检测结果 · ${summary.elapsedSeconds.toFixed(1)} 秒`;
+    byId<HTMLElement>("dockDetail").textContent = `${summary.results.length} 条结果 · ${summary.elapsedSeconds.toFixed(1)} 秒`;
       byId<HTMLElement>("metricOutput").textContent = summary.outputFile || "尚未生成结果文件";
     if (!summary.stopped) updateProgress({ phase: "complete", done: 1, total: 1, alive: summary.alive, qualified: summary.qualified });
     activateResultsView(true);
@@ -2266,6 +3422,8 @@ updateModeToolbar();
 updateResultActions();
 updateSortHeaders();
 applyDefaults(fallbackOptions);
+// Show the result skeleton on first launch, before the first scan starts.
+setResultSkeleton(true, "idle");
 setValue("workerEndpoint", defaultProxyIPWorkerEndpoint);
 byId<HTMLSelectElement>("workerProvider").value = "auto";
 void (async () => {

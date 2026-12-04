@@ -77,25 +77,28 @@ type ScanProgress struct {
 }
 
 type ScanResult struct {
-	IP            string  `json:"ip"`
-	Port          int     `json:"port"`
-	TLS           bool    `json:"tls"`
-	DataCenter    string  `json:"dataCenter"`
-	Region        string  `json:"region"`
-	Country       string  `json:"country"`
-	City          string  `json:"city"`
-	LatencyMS     int64   `json:"latencyMs"`
-	TCPLatencyMS  int64   `json:"tcpLatencyMs"`
-	DownloadSpeed float64 `json:"downloadSpeed"`
-	ISPType       string  `json:"ispType,omitempty"`
-	ISPSource     string  `json:"ispSource,omitempty"`
-	IPCountryCode string  `json:"ipCountryCode,omitempty"`
-	IPNative      bool    `json:"ipNative"`
-	IPNativeKnown bool    `json:"ipNativeKnown"`
-	SpeedTested   bool    `json:"speedTested"`
-	SpeedPartial  bool    `json:"speedPartial"`
-	SpeedError    string  `json:"speedError,omitempty"`
-	Qualified     bool    `json:"qualified"`
+	IP                 string  `json:"ip"`
+	Port               int     `json:"port"`
+	TLS                bool    `json:"tls"`
+	DataCenter         string  `json:"dataCenter"`
+	Region             string  `json:"region"`
+	Country            string  `json:"country"`
+	City               string  `json:"city"`
+	LatencyMS          int64   `json:"latencyMs"`
+	TCPLatencyMS       int64   `json:"tcpLatencyMs"`
+	DownloadSpeed      float64 `json:"downloadSpeed"`
+	ISPType            string  `json:"ispType,omitempty"`
+	ISPOrg             string  `json:"ispOrg,omitempty"`
+	ISPASN             string  `json:"ispAsn,omitempty"`
+	ISPSource          string  `json:"ispSource,omitempty"`
+	IPNative           bool    `json:"ipNative"`
+	IPNativeKnown      bool    `json:"ipNativeKnown"`
+	CloudflareIPKnown  bool    `json:"cloudflareIPKnown"`
+	CloudflareOfficial bool    `json:"cloudflareOfficial"`
+	SpeedTested        bool    `json:"speedTested"`
+	SpeedPartial       bool    `json:"speedPartial"`
+	SpeedError         string  `json:"speedError,omitempty"`
+	Qualified          bool    `json:"qualified"`
 }
 
 type ScanSummary struct {
@@ -675,7 +678,7 @@ func (w *scanOutputWriter) Flush() {
 func toScanSummary(summary engine.Summary) ScanSummary {
 	result := ScanSummary{Stopped: summary.Stopped, Total: summary.Total, Alive: summary.Alive, Qualified: summary.Qualified, OutputFile: summary.OutputFile, ElapsedSeconds: summary.ElapsedSeconds, Results: make([]ScanResult, 0, len(summary.Results))}
 	for _, item := range summary.Results {
-		result.Results = append(result.Results, ScanResult{IP: item.IP, Port: item.Port, TLS: item.TLS, DataCenter: item.DataCenter, Region: item.Region, Country: item.Country, City: item.City, LatencyMS: item.LatencyMS, TCPLatencyMS: item.TCPLatencyMS, DownloadSpeed: item.DownloadSpeed, ISPType: item.ISPType, ISPSource: item.ISPSource, IPCountryCode: item.IPCountryCode, IPNative: item.IPNative, IPNativeKnown: item.IPNativeKnown, SpeedTested: item.SpeedTested, SpeedPartial: item.SpeedPartial, SpeedError: item.SpeedError, Qualified: item.Qualified})
+		result.Results = append(result.Results, ScanResult{IP: item.IP, Port: item.Port, TLS: item.TLS, DataCenter: item.DataCenter, Region: item.Region, Country: item.Country, City: item.City, LatencyMS: item.LatencyMS, TCPLatencyMS: item.TCPLatencyMS, DownloadSpeed: item.DownloadSpeed, ISPType: item.ISPType, ISPOrg: item.ISPOrg, ISPASN: item.ISPASN, ISPSource: item.ISPSource, IPNative: item.IPNative, IPNativeKnown: item.IPNativeKnown, CloudflareIPKnown: item.CloudflareIPKnown, CloudflareOfficial: item.CloudflareOfficial, SpeedTested: item.SpeedTested, SpeedPartial: item.SpeedPartial, SpeedError: item.SpeedError, Qualified: item.Qualified})
 	}
 	return result
 }
@@ -1033,6 +1036,9 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 		end := min(start+batchSize, len(candidates))
 		batch := candidates[start:end]
 		results, checkErr := checker.CheckBatch(ctx, batch)
+		for index := range results {
+			edgetunnel.ClassifyProxyIPResult(&results[index])
+		}
 		// ToiCF may successfully answer the HTTP API while its deployed Worker
 		// runtime cannot execute cloudflare:sockets. Such a result is not a
 		// candidate failure and must not terminate the remaining batches.

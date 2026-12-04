@@ -116,10 +116,13 @@ export interface ScanResult {
     "tcpLatencyMs": number;
     "downloadSpeed": number;
     "ispType"?: string;
+    "ispOrg"?: string;
+    "ispAsn"?: string;
     "ispSource"?: string;
-    "ipCountryCode"?: string;
     "ipNative": boolean;
     "ipNativeKnown": boolean;
+    "cloudflareIPKnown": boolean;
+    "cloudflareOfficial": boolean;
     "speedTested": boolean;
     "speedPartial": boolean;
     "speedError"?: string;

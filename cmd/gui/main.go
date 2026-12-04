@@ -55,11 +55,17 @@ func main() {
 		// and safe-area insets. Desktop-only sizing and icons stay off mobile.
 	} else {
 		app.SetIcon(appIcon)
+		// The app draws its own title bar so the window chrome follows the
+		// selected surface theme. Keep native resizing and Windows hit-testing.
+		windowOptions.Frameless = true
+		windowOptions.Windows = application.WindowsWindow{
+			NonClientRegionSupport: true,
+		}
 		windowOptions.Width = 1160
 		windowOptions.Height = 780
 		windowOptions.MinWidth = 760
 		windowOptions.MinHeight = 560
-		windowOptions.BackgroundColour = application.NewRGB(244, 243, 237)
+		windowOptions.BackgroundColour = application.NewRGB(246, 246, 244)
 	}
 	app.Window.NewWithOptions(windowOptions)
 

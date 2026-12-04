@@ -115,6 +115,15 @@ func ispAPIUserAgent() string {
 func classifyISP(source string, in ispSignals) *ISPInfo {
 	info := &ISPInfo{IP: in.IP, Source: source}
 	info.CountryCode = strings.ToUpper(strings.TrimSpace(in.LocationCC))
+	info.Org = strings.TrimSpace(in.Org)
+	info.ASN = normalizeASN(in.ASN)
+	// Native/broadcast is a separate country-consistency signal. It remains
+	// useful even when a provider omits company.type and asn.type, so calculate
+	// it before the network-type fallback below.
+	if strings.TrimSpace(in.LocationCC) != "" && strings.TrimSpace(in.ASNCC) != "" {
+		info.NativeKnown = true
+		info.IsNative = strings.EqualFold(strings.TrimSpace(in.LocationCC), strings.TrimSpace(in.ASNCC))
+	}
 	companyType := strings.ToLower(strings.TrimSpace(in.CompanyType))
 	asnType := strings.ToLower(strings.TrimSpace(in.ASNType))
 	if companyType == "" && asnType == "" && !in.IsMobile && !in.IsDatacenter && !in.IsProxy && !in.IsVPN && !in.IsTor && !in.IsSatellite && !in.IsAnycast {
@@ -123,18 +132,10 @@ func classifyISP(source string, in ispSignals) *ISPInfo {
 		// never infer residential/hosting from missing fields.
 		if strings.TrimSpace(in.IP) != "" {
 			info.Type, info.Details = "unknown", "未知"
-			info.Org = strings.TrimSpace(in.Org)
-			info.ASN = normalizeASN(in.ASN)
 		}
 		return info
 	}
-	if in.LocationCC != "" && in.ASNCC != "" {
-		info.NativeKnown = true
-		info.IsNative = strings.EqualFold(strings.TrimSpace(in.LocationCC), strings.TrimSpace(in.ASNCC))
-	}
 	info.IsDualISP = companyType == "isp" && asnType == "isp"
-	info.Org = strings.TrimSpace(in.Org)
-	info.ASN = normalizeASN(in.ASN)
 	switch {
 	case in.IsTor:
 		info.Type, info.Details = "tor", "Tor 出口"
