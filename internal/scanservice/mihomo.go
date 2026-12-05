@@ -5,13 +5,20 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"math/rand/v2"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"go.yaml.in/yaml/v3"
+
+	"github.com/sinspired/CloudflareBestIP/internal/cloudflareip"
 	"github.com/sinspired/CloudflareBestIP/internal/edgetunnel"
 	"github.com/sinspired/CloudflareBestIP/internal/githubproxy"
 	"github.com/sinspired/CloudflareBestIP/internal/mihomocheck"
@@ -25,43 +32,86 @@ const (
 	mihomoTargetConcurrency    = 32
 )
 
+type MihomoTargetCheck struct {
+	Status string `json:"status"`
+	Value  string `json:"value,omitempty"`
+	Detail string `json:"detail,omitempty"`
+}
+
 type MihomoResult struct {
-	Name         string  `json:"name"`
-	Protocol     string  `json:"protocol"`
-	Server       string  `json:"server"`
-	Port         int     `json:"port"`
-	ProxyIP      string  `json:"proxyIP,omitempty"`
-	Cloudflare   bool    `json:"cloudflare"`
-	CFLocation   string  `json:"cfLocation,omitempty"`
-	CFColo       string  `json:"cfColo,omitempty"`
-	CFExitIP     string  `json:"cfExitIP,omitempty"`
-	ChatGPT      bool    `json:"chatGPT"`
-	OpenAIWeb    bool    `json:"openAIWeb"`
-	OpenAIClient bool    `json:"openAIClient"`
-	YouTube      string  `json:"youtube,omitempty"`
-	Netflix      bool    `json:"netflix"`
-	Disney       bool    `json:"disney"`
-	Gemini       string  `json:"gemini,omitempty"`
-	TikTok       string  `json:"tiktok,omitempty"`
-	SpeedMBps    float64 `json:"speedMBps,omitempty"`
-	LatencyMS    int64   `json:"latencyMs"`
-	Success      bool    `json:"success"`
-	Error        string  `json:"error,omitempty"`
+	Name                  string                       `json:"name"`
+	Protocol              string                       `json:"protocol"`
+	Server                string                       `json:"server"`
+	Port                  int                          `json:"port"`
+	ProxyIP               string                       `json:"proxyIP,omitempty"`
+	ServerCandidate       string                       `json:"serverCandidate,omitempty"`
+	ServerOverride        bool                         `json:"serverOverride,omitempty"`
+	Baseline              bool                         `json:"baseline,omitempty"`
+	SourceID              string                       `json:"sourceID,omitempty"`
+	ProxyIPExitComparison string                       `json:"proxyIPExitComparison,omitempty"`
+	TransportStatus       string                       `json:"transportStatus,omitempty"`
+	Checks                map[string]MihomoTargetCheck `json:"checks,omitempty"`
+	Cloudflare            bool                         `json:"cloudflare"`
+	CloudflareChecked     bool                         `json:"cloudflareChecked"`
+	CloudflareStatusCode  int                          `json:"cloudflareStatusCode,omitempty"`
+	Google                bool                         `json:"google"`
+	CFLocation            string                       `json:"cfLocation,omitempty"`
+	CFColo                string                       `json:"cfColo,omitempty"`
+	CFExitIP              string                       `json:"cfExitIP,omitempty"`
+	CFExitIPKnown         bool                         `json:"cfExitIPKnown"`
+	CFExitIPOfficial      bool                         `json:"cfExitIPOfficial"`
+	ChatGPT               bool                         `json:"chatGPT"`
+	ChatGPTSession        bool                         `json:"chatGPTSession"`
+	OpenAIWeb             bool                         `json:"openAIWeb"`
+	OpenAIAPI             bool                         `json:"openAIAPI"`
+	OpenAIClient          bool                         `json:"openAIClient"`
+	YouTube               string                       `json:"youtube,omitempty"`
+	YouTubeFallback       bool                         `json:"youtubeFallback,omitempty"`
+	GoogleCountry         string                       `json:"googleCountry,omitempty"`
+	Netflix               bool                         `json:"netflix"`
+	NetflixStatus         int                          `json:"netflixStatus,omitempty"`
+	Disney                bool                         `json:"disney"`
+	DisneyKnown           bool                         `json:"disneyKnown"`
+	DisneyStage           string                       `json:"disneyStage,omitempty"`
+	DisneyReason          string                       `json:"disneyReason,omitempty"`
+	ProxyConfigYAML       string                       `json:"proxyConfigYAML,omitempty"`
+	Gemini                string                       `json:"gemini,omitempty"`
+	GeminiFallback        bool                         `json:"geminiFallback,omitempty"`
+	TikTok                string                       `json:"tiktok,omitempty"`
+	SpeedMBps             float64                      `json:"speedMBps,omitempty"`
+	LatencyMS             int64                        `json:"latencyMs"`
+	Success               bool                         `json:"success"`
+	Error                 string                       `json:"error,omitempty"`
 }
 
 type MihomoSummary struct {
-	Stopped        bool           `json:"stopped"`
-	Total          int            `json:"total"`
-	Success        int            `json:"success"`
-	ElapsedSeconds float64        `json:"elapsedSeconds"`
-	Results        []MihomoResult `json:"results"`
-	ServiceError   string         `json:"serviceError,omitempty"`
+	Mode                       string         `json:"mode"`
+	Stopped                    bool           `json:"stopped"`
+	Total                      int            `json:"total"`
+	Success                    int            `json:"success"`
+	CandidateTotal             int            `json:"candidateTotal"`
+	CandidateSuccess           int            `json:"candidateSuccess"`
+	CandidateRejected          int            `json:"candidateRejected"`
+	CandidateUntested          int            `json:"candidateUntested"`
+	CandidateTransportFailures int            `json:"candidateTransportFailures"`
+	BaselineTotal              int            `json:"baselineTotal"`
+	BaselineSuccess            int            `json:"baselineSuccess"`
+	TransportFailures          int            `json:"transportFailures"`
+	ElapsedSeconds             float64        `json:"elapsedSeconds"`
+	Results                    []MihomoResult `json:"results"`
+	ServiceError               string         `json:"serviceError,omitempty"`
 }
 
 type mihomoTask struct {
-	mapping map[string]any
-	name    string
-	proxyIP string
+	mapping            map[string]any
+	name               string
+	sourceID           string
+	proxyIP            string
+	serverCandidate    string
+	serverOverride     bool
+	baseline           bool
+	cloudflareOnly     bool
+	serverConnectivity bool
 }
 
 func isGitHubSubscriptionHost(host string) bool {
@@ -161,94 +211,232 @@ func buildMihomoTasks(data []byte, source string, candidates []string, mode stri
 	var tasks []mihomoTask
 	var notes []string
 
-	if mode != "proxyip" {
+	if mode != "proxyip" && mode != "server" {
 		mode = "original"
 		candidates = nil
 	}
-	if mode == "proxyip" && len(candidates) == 0 {
-		return nil, notes, errors.New("ProxyIP 注入模式需要先导入至少一个候选地址")
+	if mode != "original" && len(candidates) == 0 {
+		return nil, notes, errors.New("当前替换模式需要先导入至少一个候选地址")
 	}
 
 	decoded, decodeErr := edgetunnel.DecodeSubscription(data)
+	var nodes []edgetunnel.Node
 	if decodeErr == nil {
-		nodes, parseErr := edgetunnel.ParseSubscription(decoded)
-		if parseErr == nil {
-			if mode == "proxyip" {
-				for nodeIndex, node := range nodes {
-					for candidateIndex, candidate := range candidates {
-						updated, updateErr := edgetunnel.OverrideProxyIP(node.URI, candidate)
-						if updateErr != nil {
-							notes = append(notes, fmt.Sprintf("跳过 %s + %s：无法注入 ProxyIP：%v", node.Name, candidate, updateErr))
-							if strings.Contains(updateErr.Error(), "neither path nor serviceName") {
-								break
-							}
-							continue
-						}
-						mappings, mapErr := mihomocheck.ParseSubscriptionData([]byte(updated), "")
-						if mapErr != nil || len(mappings) == 0 {
-							notes = append(notes, fmt.Sprintf("跳过 %s + %s：Mihomo 转换失败：%v", node.Name, candidate, mapErr))
-							continue
-						}
-						mapping := mappings[0]
-						name := node.Name
-						if name == "" {
-							name = node.Server
-						}
-						mapping["name"] = fmt.Sprintf("%s | ProxyIP %s", name, candidate)
-						tasks = append(tasks, mihomoTask{mapping: mapping, name: mihomoMapString(mapping, "name"), proxyIP: candidate})
-						if len(tasks) >= mihomoMaxTasks {
-							if candidateIndex < len(candidates)-1 || nodeIndex < len(nodes)-1 {
-								notes = append(notes, fmt.Sprintf("组合数量达到 %d 上限，已截断剩余组合", mihomoMaxTasks))
-							}
-							return tasks, notes, nil
-						}
-					}
-				}
-				if len(tasks) == 0 {
-					return nil, notes, errors.New("EdgeTunnel 订阅中没有可注入 ProxyIP 的节点；请确认节点传输配置包含 Path 或 serviceName")
-				}
+		nodes, decodeErr = edgetunnel.ParseSubscription(decoded)
+	}
+	if decodeErr == nil && len(nodes) > 0 {
+		if mode == "original" {
+			mappings, err := mihomocheck.ParseSubscriptionData([]byte(decoded), source)
+			if err != nil {
+				mappings, err = mihomocheck.ParseSubscriptionData(data, source)
+			}
+			if err != nil {
+				return nil, notes, err
+			}
+			for _, mapping := range mappings {
+				tasks = append(tasks, mihomoTask{mapping: mapping, name: mihomoMapString(mapping, "name")})
+			}
+			return limitMihomoTasks(tasks, &notes), notes, nil
+		}
+
+		candidateTasks := 0
+		for nodeIndex, node := range nodes {
+			name := mihomoFirstNonEmpty(node.Name, node.Server)
+			baseMappings, baseErr := mihomocheck.ParseSubscriptionData([]byte(node.URI), "")
+			if baseErr == nil && len(baseMappings) > 0 && len(tasks) < mihomoMaxTasks {
+				baseline := baseMappings[0]
+				baselineName := name + " | 原节点基准"
+				baseline["name"] = baselineName
+				tasks = append(tasks, mihomoTask{
+					mapping: baseline, name: baselineName, sourceID: strconv.Itoa(nodeIndex), baseline: true,
+					cloudflareOnly: mode == "proxyip", serverConnectivity: mode == "server",
+				})
 			} else {
-				mappings, mapErr := mihomocheck.ParseSubscriptionData([]byte(decoded), source)
-				if mapErr != nil {
-					mappings, mapErr = mihomocheck.ParseSubscriptionData(data, source)
+				detail := "Mihomo 未解析出原始节点配置"
+				if baseErr != nil {
+					detail = baseErr.Error()
 				}
-				if mapErr != nil {
-					return nil, notes, mapErr
+				notes = append(notes, fmt.Sprintf("无法建立 %s 的原节点基准：%s", name, detail))
+			}
+
+			for candidateIndex, candidate := range candidates {
+				if len(tasks) >= mihomoMaxTasks {
+					notes = append(notes, fmt.Sprintf("检测任务达到 %d 上限，已截断剩余组合", mihomoMaxTasks))
+					return tasks, notes, nil
 				}
-				for _, mapping := range mappings {
-					tasks = append(tasks, mihomoTask{mapping: mapping, name: mihomoMapString(mapping, "name")})
+				var updated string
+				var updateErr error
+				if mode == "proxyip" {
+					updated, updateErr = edgetunnel.OverrideProxyIP(node.URI, candidate)
+				} else {
+					updated, updateErr = edgetunnel.OverrideServer(node.URI, candidate)
+				}
+				if updateErr != nil {
+					action := "替换 Server"
+					if mode == "proxyip" {
+						action = "注入 ProxyIP"
+					}
+					notes = append(notes, fmt.Sprintf("跳过 %s + %s：无法%s：%v", name, candidate, action, updateErr))
+					if mode == "proxyip" && strings.Contains(updateErr.Error(), "neither path nor serviceName") {
+						break
+					}
+					continue
+				}
+				mappings, mapErr := mihomocheck.ParseSubscriptionData([]byte(updated), "")
+				if mapErr != nil || len(mappings) == 0 {
+					notes = append(notes, fmt.Sprintf("跳过 %s + %s：Mihomo 转换失败：%v", name, candidate, mapErr))
+					continue
+				}
+				mapping := mappings[0]
+				if mode == "proxyip" {
+					mapping["name"] = fmt.Sprintf("%s | Worker ProxyIP %s", name, candidate)
+					tasks = append(tasks, mihomoTask{mapping: mapping, name: mihomoMapString(mapping, "name"), sourceID: strconv.Itoa(nodeIndex), proxyIP: candidate, cloudflareOnly: true})
+				} else {
+					mapping["name"] = fmt.Sprintf("%s | Server %s", name, candidate)
+					tasks = append(tasks, mihomoTask{
+						mapping: mapping, name: mihomoMapString(mapping, "name"), sourceID: strconv.Itoa(nodeIndex),
+						serverCandidate: candidate, serverOverride: true, serverConnectivity: true,
+					})
+				}
+				candidateTasks++
+				if len(tasks) >= mihomoMaxTasks && (candidateIndex < len(candidates)-1 || nodeIndex < len(nodes)-1) {
+					notes = append(notes, fmt.Sprintf("检测任务达到 %d 上限，已截断剩余组合", mihomoMaxTasks))
+					return tasks, notes, nil
 				}
 			}
-		} else if mode == "proxyip" {
-			return nil, notes, fmt.Errorf("ProxyIP 注入目前仅支持 EdgeTunnel 的 VLESS、Trojan、Shadowsocks URI 订阅：%w", parseErr)
 		}
-	} else if mode == "proxyip" {
-		return nil, notes, errors.New("ProxyIP 注入目前仅支持 EdgeTunnel 的 VLESS、Trojan、Shadowsocks URI 订阅；当前内容无法识别为 URI 列表")
+		if candidateTasks == 0 {
+			if mode == "proxyip" {
+				return nil, notes, errors.New("EdgeTunnel 订阅中没有可注入 Worker ProxyIP 的节点；请确认节点传输配置包含 Path 或 serviceName")
+			}
+			return nil, notes, errors.New("没有可替换 Server 的有效节点")
+		}
+		return tasks, notes, nil
 	}
 
-	// Non-EdgeTunnel input (Mihomo YAML, sing-box JSON, or other supported URI
-	// lists) is tested as-is. It is never silently rewritten with ProxyIP.
-	if len(tasks) == 0 {
-		mappings, parseErr := mihomocheck.ParseSubscriptionData(data, source)
-		if parseErr != nil {
-			return nil, notes, fmt.Errorf("Mihomo 订阅解析失败: %w", parseErr)
+	if mode == "proxyip" {
+		if decodeErr != nil {
+			return nil, notes, fmt.Errorf("Worker ProxyIP 注入仅支持 EdgeTunnel 的 VLESS、Trojan、Shadowsocks URI：%w", decodeErr)
 		}
+		return nil, notes, errors.New("Worker ProxyIP 注入仅支持 EdgeTunnel URI；Mihomo / Clash YAML 请使用 Server 替换模式")
+	}
+
+	mappings, parseErr := mihomocheck.ParseSubscriptionData(data, source)
+	if parseErr != nil {
+		return nil, notes, fmt.Errorf("Mihomo 订阅解析失败: %w", parseErr)
+	}
+	if mode == "original" {
 		for _, mapping := range mappings {
 			tasks = append(tasks, mihomoTask{mapping: mapping, name: mihomoMapString(mapping, "name")})
 		}
-		if mode == "proxyip" {
-			return nil, notes, errors.New("当前订阅格式不支持 ProxyIP 注入；请使用 EdgeTunnel 的 VLESS、Trojan 或 Shadowsocks URI 订阅")
-		}
+		return limitMihomoTasks(tasks, &notes), notes, nil
 	}
 
-	if len(tasks) == 0 {
-		return nil, notes, errors.New("订阅中没有可供 Mihomo 解析的节点")
+	for mappingIndex, mapping := range mappings {
+		name := mihomoMapString(mapping, "name")
+		sourceID := strconv.Itoa(mappingIndex)
+		baseline := maps.Clone(mapping)
+		baselineName := name + " | 原节点基准"
+		baseline["name"] = baselineName
+		tasks = append(tasks, mihomoTask{mapping: baseline, name: baselineName, sourceID: sourceID, baseline: true, serverConnectivity: true})
+		for _, candidate := range candidates {
+			if len(tasks) >= mihomoMaxTasks {
+				notes = append(notes, fmt.Sprintf("检测任务达到 %d 上限，已截断剩余组合", mihomoMaxTasks))
+				return tasks, notes, nil
+			}
+			host, port, hasPort, err := edgetunnel.ParseServerCandidate(candidate)
+			if err != nil {
+				notes = append(notes, fmt.Sprintf("跳过 %s + %s：%v", name, candidate, err))
+				continue
+			}
+			variant := maps.Clone(mapping)
+			variant["server"] = host
+			if hasPort {
+				portNumber, _ := strconv.Atoi(port)
+				variant["port"] = portNumber
+			}
+			variantName := fmt.Sprintf("%s | Server %s", name, candidate)
+			variant["name"] = variantName
+			tasks = append(tasks, mihomoTask{mapping: variant, name: variantName, sourceID: sourceID, serverCandidate: candidate, serverOverride: true, serverConnectivity: true})
+		}
 	}
-	if len(tasks) > mihomoMaxTasks {
-		tasks = tasks[:mihomoMaxTasks]
-		notes = append(notes, fmt.Sprintf("节点数量超过 %d，已截断", mihomoMaxTasks))
+	if len(tasks) == 0 {
+		return nil, notes, errors.New("订阅中没有可替换 Server 的有效节点")
 	}
 	return tasks, notes, nil
+}
+
+func limitMihomoTasks(tasks []mihomoTask, notes *[]string) []mihomoTask {
+	if len(tasks) > mihomoMaxTasks {
+		*notes = append(*notes, fmt.Sprintf("检测任务达到 %d 上限，已截断剩余节点", mihomoMaxTasks))
+		return tasks[:mihomoMaxTasks]
+	}
+	return tasks
+}
+
+func validateMihomoProxyIPCandidate(ctx context.Context, candidate string) (string, error) {
+	endpoint, err := edgetunnel.NormalizeProxyEndpoint(candidate)
+	if err != nil {
+		return "", err
+	}
+	host, _, err := net.SplitHostPort(endpoint)
+	if err != nil {
+		return "", fmt.Errorf("无效的 Worker ProxyIP 地址：%w", err)
+	}
+	addresses := make([]netip.Addr, 0, 2)
+	if addr, parseErr := netip.ParseAddr(strings.Trim(host, "[]")); parseErr == nil {
+		addresses = append(addresses, addr.Unmap())
+	} else {
+		resolveCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		resolved, resolveErr := net.DefaultResolver.LookupNetIP(resolveCtx, "ip", host)
+		cancel()
+		if resolveErr != nil {
+			return "", fmt.Errorf("ProxyIP 域名 %s DNS 解析失败：%w", host, resolveErr)
+		}
+		addresses = append(addresses, resolved...)
+	}
+	if len(addresses) == 0 {
+		return "", fmt.Errorf("ProxyIP %s 没有解析到 IP", host)
+	}
+	for _, addr := range addresses {
+		if !addr.IsGlobalUnicast() || addr.IsPrivate() || addr.IsLoopback() || addr.IsLinkLocalUnicast() {
+			return "", fmt.Errorf("ProxyIP %s 解析到非公网地址 %s", host, addr)
+		}
+		known, official := cloudflareip.CheckAddr(addr)
+		if !known {
+			return "", fmt.Errorf("无法确认 ProxyIP %s 的 Cloudflare 网段归属，已跳过以避免误用官方 CDN IP", addr)
+		}
+		if official {
+			return "", fmt.Errorf("%s 属于 Cloudflare 官方 CDN 网段，不能作为 Worker ProxyIP；可用于替换节点 Server", addr)
+		}
+	}
+	return endpoint, nil
+}
+
+func marshalMihomoProxyConfig(mapping map[string]any) string {
+	if len(mapping) == 0 {
+		return ""
+	}
+	proxy := make(map[string]any, len(mapping))
+	for key, value := range mapping {
+		switch strings.ToLower(key) {
+		case "sub_url", "sub_tag", "history_score", "last_result", "source_url":
+			continue
+		default:
+			proxy[key] = value
+		}
+	}
+	if len(proxy) == 0 {
+		return ""
+	}
+	payload := struct {
+		Proxies []map[string]any `yaml:"proxies"`
+	}{Proxies: []map[string]any{proxy}}
+	data, err := yaml.Marshal(payload)
+	if err != nil {
+		return ""
+	}
+	return string(data)
 }
 
 func normalizeMihomoConcurrency(value int) int {
@@ -260,7 +448,7 @@ func normalizeMihomoConcurrency(value int) int {
 
 func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 	started := time.Now()
-	summary := MihomoSummary{Results: make([]MihomoResult, 0)}
+	summary := MihomoSummary{Mode: options.MihomoMode, Results: make([]MihomoResult, 0)}
 	defer func() {
 		summary.Stopped = errors.Is(ctx.Err(), context.Canceled)
 		summary.ElapsedSeconds = time.Since(started).Seconds()
@@ -282,12 +470,58 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 		return
 	}
 	mihomoMode := options.MihomoMode
-	if mihomoMode != "proxyip" {
+	if mihomoMode != "proxyip" && mihomoMode != "server" {
 		mihomoMode = "original"
 	}
+	summary.Mode = mihomoMode
 	var candidates []string
-	if mihomoMode == "proxyip" {
-		candidates = splitProxyIPInputs(options.ProxyIPCandidates)
+	if mihomoMode != "original" {
+		rawCandidates := splitProxyIPInputs(options.ProxyIPCandidates)
+		if mihomoMode == "proxyip" {
+			seen := make(map[string]struct{}, len(rawCandidates))
+			for _, candidate := range rawCandidates {
+				validated, validationErr := validateMihomoProxyIPCandidate(ctx, candidate)
+				if validationErr != nil {
+					s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[跳过 ProxyIP] %s | %v", candidate, validationErr)})
+					continue
+				}
+				if _, exists := seen[validated]; exists {
+					continue
+				}
+				seen[validated] = struct{}{}
+				candidates = append(candidates, validated)
+			}
+		} else {
+			seen := make(map[string]struct{}, len(rawCandidates))
+			for _, candidate := range rawCandidates {
+				host, port, hasPort, parseErr := edgetunnel.ParseServerCandidate(candidate)
+				if parseErr != nil {
+					s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[跳过 Server 候选] %s | %v", candidate, parseErr)})
+					continue
+				}
+				normalized := host
+				if strings.Contains(host, ":") {
+					normalized = "[" + host + "]"
+				}
+				if hasPort {
+					normalized = net.JoinHostPort(host, port)
+				}
+				if _, exists := seen[normalized]; exists {
+					continue
+				}
+				seen[normalized] = struct{}{}
+				candidates = append(candidates, normalized)
+			}
+		}
+		if len(candidates) == 0 {
+			message := "没有有效的候选地址可供 Server 替换"
+			if mihomoMode == "proxyip" {
+				message = "没有符合条件的 Worker ProxyIP 候选；需要公网且不属于 Cloudflare 官方 CDN 网段的反代地址，实际连通性将在注入后通过 Cloudflare Trace 验证"
+			}
+			summary.ServiceError = message
+			s.emit("scan:error", ScanError{Message: message})
+			return
+		}
 	}
 	concurrency := normalizeMihomoConcurrency(options.MihomoConcurrency)
 	tasks, notes, err := buildMihomoTasks(data, source, candidates, mihomoMode)
@@ -300,16 +534,28 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 		return
 	}
 	summary.Total = len(tasks)
+	for _, task := range tasks {
+		if task.baseline {
+			summary.BaselineTotal++
+		} else {
+			summary.CandidateTotal++
+		}
+	}
 	speedTestURL := configureMihomoRuntime(options.SpeedTestURL, options.MihomoSpeedTest)
 	summary.Results = make([]MihomoResult, len(tasks))
 	modeLabel := "原订阅节点"
+	candidateLabel := "候选替换"
 	if mihomoMode == "proxyip" {
-		modeLabel = "ProxyIP 注入组合"
+		modeLabel, candidateLabel = "Worker ProxyIP 注入组合 + 原节点基准", "Worker ProxyIP 候选"
+	} else if mihomoMode == "server" {
+		modeLabel, candidateLabel = "Server 替换组合 + 原节点基准", "Server 候选"
 	}
-	s.emit("scan:log", ScanLog{Message: fmt.Sprintf("Mihomo 已解析 %d 个%s检测任务，节点并发数 %d，目标请求并发上限 %d", len(tasks), modeLabel, concurrency, mihomoTargetConcurrency)})
+	s.emit("scan:log", ScanLog{Message: fmt.Sprintf("Mihomo：%s；解析 %d 个任务（%s %d 个，原节点基准 %d 个），节点并发数 %d，目标请求并发上限 %d", modeLabel, len(tasks), candidateLabel, summary.CandidateTotal, summary.BaselineTotal, concurrency, mihomoTargetConcurrency)})
 	s.emit("scan:progress", ScanProgress{Phase: "mihomo", Done: 0, Total: len(tasks), Message: "已解析代理节点，准备并发实测"})
 	if mihomoMode == "proxyip" {
-		s.emit("scan:log", ScanLog{Message: "正在对 EdgeTunnel URI 注入 ProxyIP Path；原节点 Server、UUID、SNI、Host、端口和传输参数保持不变"})
+		s.emit("scan:log", ScanLog{Message: "Worker ProxyIP 只接受非 Cloudflare 官方 CDN 网段的公网反代地址。它写入 EdgeTunnel Path 的 proxyip 参数，改变 Worker 访问 Cloudflare CDN 失败时的回退出口；节点 Server、端口、UUID、SNI、Host 和传输参数保持不变。"})
+	} else if mihomoMode == "server" {
+		s.emit("scan:log", ScanLog{Message: "正在替换客户端连接 EdgeTunnel 的 Server 地址；候选带端口时使用候选端口，不带端口时保留节点原端口。TLS SNI、WebSocket Host、Path、UUID 和传输参数保持不变。允许使用 Cloudflare 官方 CDN IP 或非 CF 反代地址。注意：替换 Server 只改变客户端入口，不会配置 Worker 访问 Cloudflare CDN 的出口 ProxyIP；若 Worker 直连 CDN 失败，仍需单独设置 Worker ProxyIP。"})
 	}
 
 	targetLimit := make(chan struct{}, mihomoTargetConcurrency)
@@ -328,12 +574,37 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 				}
 				result := runMihomoTask(ctx, tasks[index], options.MihomoMediaCheck, options.MihomoSpeedTest, speedTestURL, targetLimit)
 				summary.Results[index] = result
-				if result.Success {
-					resultMu.Lock()
-					summary.Success++
-					resultMu.Unlock()
+				passed := result.Success
+				if mihomoMode == "proxyip" {
+					// Worker ProxyIP is specifically a Cloudflare CDN fallback. A
+					// successful connection to Google or another service is not a pass.
+					passed = result.Cloudflare
 				}
 				resultMu.Lock()
+				if tasks[index].baseline {
+					if passed {
+						summary.BaselineSuccess++
+					}
+				} else {
+					if passed {
+						summary.Success++
+						summary.CandidateSuccess++
+					} else if mihomoMode == "proxyip" {
+						if !result.CloudflareChecked {
+							summary.CandidateUntested++
+						} else {
+							summary.CandidateRejected++
+						}
+					}
+					if result.TransportStatus == "failed" || result.TransportStatus == "error" {
+						if mihomoMode == "proxyip" {
+							summary.CandidateTransportFailures++
+						}
+					}
+				}
+				if result.TransportStatus == "failed" {
+					summary.TransportFailures++
+				}
 				done++
 				current := done
 				alive := summary.Success
@@ -342,10 +613,25 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 				if label == "" {
 					label = result.Server
 				}
-				if result.Success {
-					s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[Mihomo 可用] %s | CF=%t | OpenAI=%t | YouTube=%s | %d ms", label, result.Cloudflare, result.OpenAIWeb, mihomoFirstNonEmpty(result.YouTube, "未知"), result.LatencyMS)})
+				if result.TransportStatus == "error" {
+					s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[节点配置错误] %s | %s", label, mihomoFirstNonEmpty(result.Error, "无法创建代理客户端"))})
+				} else if result.TransportStatus == "failed" {
+					s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[代理链路失败] %s | %s", label, mihomoFirstNonEmpty(result.Error, "代理连接未建立；目标服务未检测"))})
+				} else if mihomoMode == "proxyip" {
+					openAITag := mihomoOpenAITagLabel(result)
+					if result.Cloudflare {
+						s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[Cloudflare CDN 可达] %s | %s | Trace IP=%s | 地区=%s | 机房=%s | %d ms", label, openAITag, result.CFExitIP, result.CFLocation, result.CFColo, result.LatencyMS)})
+					} else if !result.CloudflareChecked {
+						detail := mihomoFirstNonEmpty(result.Error, result.Checks["transport"].Detail, "没有收到 Cloudflare HTTP 响应")
+						s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[ProxyIP 候选未完成验证] %s | %s | %s | 不是候选可用性结论", label, openAITag, detail)})
+					} else {
+						detail := mihomoFirstNonEmpty(result.Checks["cloudflare"].Detail, result.Checks["cloudflare"].Value, result.Error, "Cloudflare Trace 未通过")
+						s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[Cloudflare CDN 未通过] %s | %s | %s | 代理链路=%s", label, openAITag, detail, mihomoLogStatus(result.Checks["transport"]))})
+					}
+				} else if result.Success {
+					s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[代理链路已建立] %s | OpenAI Web=%s | Google=%s | YouTube=%s | Netflix=%s | Disney+=%s | Gemini=%s | TikTok=%s | %d ms", label, mihomoLogStatus(result.Checks["openai_web"]), mihomoLogStatus(result.Checks["google"]), mihomoLogStatus(result.Checks["youtube"]), mihomoLogStatus(result.Checks["netflix"]), mihomoLogStatusWithDetail(result.Checks["disney"]), mihomoLogStatus(result.Checks["gemini"]), mihomoLogStatus(result.Checks["tiktok"]), result.LatencyMS)})
 				} else {
-					s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[Mihomo 不可用] %s | %s", label, mihomoFirstNonEmpty(result.Error, "目标服务均未通过"))})
+					s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[代理链路未建立] %s | %s", label, mihomoFirstNonEmpty(result.Error, "代理连接未建立"))})
 				}
 				s.emit("scan:progress", ScanProgress{Phase: "mihomo", Done: current, Total: len(tasks), Alive: alive, Qualified: alive, Message: fmt.Sprintf("Mihomo 实测 %d/%d", current, len(tasks))})
 			}
@@ -361,9 +647,56 @@ feedLoop:
 	}
 	close(jobs)
 	wg.Wait()
+	if mihomoMode == "proxyip" {
+		compareProxyIPExitIPs(summary.Results)
+	}
 	if ctx.Err() == nil {
 		s.emit("scan:progress", ScanProgress{Phase: "complete", Done: len(tasks), Total: len(tasks), Alive: summary.Success, Qualified: summary.Success, Message: "Mihomo 实测完成"})
-		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("Mihomo 实测完成：%d/%d 个节点至少通过一项目标检测", summary.Success, summary.Total)})
+		if summary.BaselineTotal > 0 {
+			if mihomoMode == "proxyip" {
+				gptWeb, gptPlus, sameExit, changedExit := 0, 0, 0, 0
+				for _, item := range summary.Results {
+					if item.Baseline {
+						continue
+					}
+					if item.OpenAIWeb {
+						gptWeb++
+					}
+					if item.OpenAIClient {
+						gptPlus++
+					}
+					if item.ProxyIPExitComparison == "same" {
+						sameExit++
+					}
+					if item.ProxyIPExitComparison == "changed" {
+						changedExit++
+					}
+				}
+				s.emit("scan:log", ScanLog{Message: fmt.Sprintf("Worker ProxyIP 检测完成：Cloudflare CDN 可达 %d/%d；GPT 可用 %d（GPT⁺ %d）；出口 IP 与原节点相同 %d、不同 %d（仅作对照，不能单独证明参数是否生效）；Trace 未通过 %d；未完成验证 %d（入口/链路失败 %d）；原节点基准可达 %d/%d", summary.CandidateSuccess, summary.CandidateTotal, gptWeb, gptPlus, sameExit, changedExit, summary.CandidateRejected, summary.CandidateUntested, summary.CandidateTransportFailures, summary.BaselineSuccess, summary.BaselineTotal)})
+				if summary.BaselineSuccess > 0 && summary.CandidateSuccess > 0 {
+					s.emit("scan:log", ScanLog{Message: "说明：原节点基准中已有可直接访问 Cloudflare CDN 的节点。对这些节点，Worker 可能没有触发 ProxyIP 回退；本次只能确认注入参数后 CDN 可达，不能证明该候选反代实际被调用。需要通过 Worker 侧日志确认回退分支，或在直连失败的网络条件下复测。"})
+				} else if summary.BaselineSuccess == 0 && summary.CandidateSuccess > 0 {
+					s.emit("scan:log", ScanLog{Message: "说明：原节点基准未通过 Cloudflare CDN 探测，而注入候选后通过；这与 ProxyIP 回退生效的预期一致。"})
+				} else if summary.BaselineSuccess > 0 && summary.CandidateSuccess == 0 {
+					s.emit("scan:log", ScanLog{Message: "诊断：原节点可访问 Cloudflare CDN，但注入 Worker ProxyIP 后未通过。请检查候选反代是否支持 Cloudflare CDN 连接、端口是否正确，以及当前 Worker 是否识别该 Path 参数。"})
+				} else {
+					s.emit("scan:log", ScanLog{Message: "诊断：原节点和注入候选均未通过 Cloudflare CDN 探测。先检查原节点 Server、DNS、TLS / SNI、Host，再检查 Worker 版本与 ProxyIP 反代入口。"})
+				}
+			} else {
+				variantLabel := "Server 替换组合"
+				if mihomoMode != "server" {
+					variantLabel = "替换组合"
+				}
+				s.emit("scan:log", ScanLog{Message: fmt.Sprintf("Mihomo 检测完成：%s代理链路可用 %d/%d；原节点基准可用 %d/%d；代理链路失败 %d 个", variantLabel, summary.CandidateSuccess, summary.CandidateTotal, summary.BaselineSuccess, summary.BaselineTotal, summary.TransportFailures)})
+				if summary.BaselineSuccess > 0 && summary.CandidateSuccess == 0 {
+					s.emit("scan:log", ScanLog{Message: "诊断：原节点基准可用，但所有 Server 替换组合均未建立连接。检查候选地址和端口是否开放，并确认原节点 SNI、Host 与该入口匹配。"})
+				} else if summary.BaselineSuccess == 0 && summary.CandidateSuccess == 0 {
+					s.emit("scan:log", ScanLog{Message: "诊断：原节点基准和 Server 替换组合均未建立代理连接；先检查原节点 Server、DNS、TLS / SNI、Host 和传输配置。"})
+				}
+			}
+		} else {
+			s.emit("scan:log", ScanLog{Message: fmt.Sprintf("Mihomo 检测完成：%d/%d 个节点已建立代理连接；代理链路失败 %d 个", summary.Success, summary.Total, summary.TransportFailures)})
+		}
 	} else {
 		s.emit("scan:log", ScanLog{Message: "Mihomo 实测已停止，保留已完成结果"})
 	}
@@ -379,25 +712,198 @@ feedLoop:
 	}
 }
 
-func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest bool, speedURL string, targetLimit chan struct{}) (result MihomoResult) {
-	defer func() {
-		if recovered := recover(); recovered != nil {
-			result.Success = false
-			result.Error = fmt.Sprintf("Mihomo 检测异常: %v", recovered)
+func runMihomoProxyIPTask(ctx context.Context, result MihomoResult, client *http.Client, targetLimit chan struct{}) MihomoResult {
+	var (
+		cloudflareOK, cloudflareReceived              bool
+		cloudflareStatus                              int
+		cloudflareLocation, cloudflareIP              string
+		cloudflareErr                                 error
+		cloudflareLatency                             time.Duration
+		homeOK, cookiesOK, clientOK                   bool
+		homeIP, homeLoc, homeColo                     string
+		homeErr, cookiesErr, clientErr                error
+		cloudflareRan, homeRan, cookiesRan, clientRan bool
+	)
+	var wg sync.WaitGroup
+	launch := func(run func() error) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_ = runMihomoTarget(ctx, targetLimit, func() string { return errorString(run()) })
+		}()
+	}
+	launch(func() error {
+		cloudflareRan = true
+		started := time.Now()
+		cloudflareOK, cloudflareReceived, cloudflareStatus, cloudflareLocation, cloudflareIP, cloudflareErr = mihomocheck.CheckCloudflareDetailed(client)
+		cloudflareLatency = time.Since(started)
+		return cloudflareErr
+	})
+	launch(func() error {
+		homeRan = true
+		homeOK, homeIP, homeLoc, homeColo, homeErr = checkChatGPTHome(client)
+		return homeErr
+	})
+	launch(func() error {
+		cookiesRan = true
+		cookiesOK, cookiesErr = mihomocheck.CheckOpenAICookies(client)
+		return cookiesErr
+	})
+	launch(func() error {
+		clientRan = true
+		clientOK, clientErr = mihomocheck.CheckOpenAIClient(client)
+		return clientErr
+	})
+	wg.Wait()
+
+	result.LatencyMS = cloudflareLatency.Milliseconds()
+	result.Cloudflare = cloudflareOK
+	result.CloudflareChecked = cloudflareReceived
+	result.CloudflareStatusCode = cloudflareStatus
+	result.ChatGPT = homeOK
+	result.OpenAIWeb = cookiesOK || clientOK
+	result.OpenAIClient = cookiesOK && clientOK
+	result.CFExitIP = mihomoFirstNonEmpty(homeIP, cloudflareIP)
+	result.CFLocation = mihomoFirstNonEmpty(homeLoc, cloudflareLocation)
+	result.CFColo = homeColo
+	result.CFExitIPKnown, result.CFExitIPOfficial = cloudflareip.Check(result.CFExitIP)
+	if net.ParseIP(homeIP) != nil {
+		result.Cloudflare = true
+		result.CloudflareChecked = true
+		result.CloudflareStatusCode = http.StatusOK
+	}
+
+	if result.Cloudflare {
+		result.Checks["cloudflare"] = MihomoTargetCheck{Status: "available", Value: "Cloudflare CDN 可访问，Trace / 204 检测通过"}
+	} else if cloudflareReceived {
+		result.Checks["cloudflare"] = makeMihomoTargetCheck(false, "Cloudflare 有响应，但 Trace 未通过", cloudflareErr)
+	} else {
+		result.Checks["cloudflare"] = MihomoTargetCheck{Status: "not_tested", Value: "未收到 Cloudflare HTTP 响应", Detail: cloudflareErrString(cloudflareErr)}
+	}
+	if homeRan {
+		result.Checks["chatgpt"] = makeMihomoTargetCheck(homeOK, "ChatGPT 首页 HTTP 可访问", homeErr)
+	} else {
+		result.Checks["chatgpt"] = MihomoTargetCheck{Status: "not_tested", Value: "未检测（任务已取消）"}
+	}
+	if cookiesRan {
+		switch {
+		case cookiesErr != nil:
+			result.Checks["openai_cookies"] = makeMihomoTargetCheck(false, "", cookiesErr)
+		case cookiesOK:
+			result.Checks["openai_cookies"] = MihomoTargetCheck{Status: "available", Value: "cookie_requirements 未标记 unsupported_country"}
+		default:
+			result.Checks["openai_cookies"] = MihomoTargetCheck{Status: "restricted", Value: "cookie_requirements 标记 unsupported_country"}
 		}
-	}()
+	} else {
+		result.Checks["openai_cookies"] = MihomoTargetCheck{Status: "not_tested", Value: "未检测（任务已取消）"}
+	}
+	if clientRan {
+		switch {
+		case clientErr != nil:
+			result.Checks["openai_ios"] = makeMihomoTargetCheck(false, "", clientErr)
+		case clientOK:
+			result.Checks["openai_ios"] = MihomoTargetCheck{Status: "available", Value: "客户端地区信号未发现地区 / VPN 限制标记"}
+		default:
+			result.Checks["openai_ios"] = MihomoTargetCheck{Status: "restricted", Value: "客户端地区信号发现 unsupported_country / vpn 标记"}
+		}
+	} else {
+		result.Checks["openai_ios"] = MihomoTargetCheck{Status: "not_tested", Value: "未检测（任务已取消）"}
+	}
+	if result.OpenAIWeb {
+		result.Checks["openai_web"] = MihomoTargetCheck{Status: "available", Value: "Web 检测通过（Cookie / 客户端地区信号至少一项通过）"}
+	} else if cookiesErr != nil || clientErr != nil {
+		checkErr := cookiesErr
+		if checkErr == nil {
+			checkErr = clientErr
+		}
+		result.Checks["openai_web"] = makeMihomoTargetCheck(false, "", checkErr)
+	} else if cookiesRan && clientRan {
+		result.Checks["openai_web"] = MihomoTargetCheck{Status: "restricted", Value: "Cookie 与客户端地区信号均标记地区 / VPN 不支持"}
+	} else {
+		result.Checks["openai_web"] = MihomoTargetCheck{Status: "not_tested", Value: "未检测（任务已取消）"}
+	}
+	if result.OpenAIClient {
+		result.Checks["openai_client"] = MihomoTargetCheck{Status: "available", Value: "客户端检测通过（Cookie 与客户端地区信号均通过）"}
+	} else if result.OpenAIWeb {
+		result.Checks["openai_client"] = MihomoTargetCheck{Status: "partial", Value: "仅部分地区检测通过；客户端可用性未确认"}
+	} else if cookiesRan && clientRan {
+		result.Checks["openai_client"] = MihomoTargetCheck{Status: "restricted", Value: "客户端地区检测未通过"}
+	} else {
+		result.Checks["openai_client"] = MihomoTargetCheck{Status: "not_tested", Value: "未检测（任务已取消）"}
+	}
+	for _, key := range []string{"chatgpt_session", "openai_api", "google", "google_country", "youtube", "netflix", "disney", "gemini", "tiktok"} {
+		result.Checks[key] = MihomoTargetCheck{Status: "not_tested", Value: "未检测", Detail: "Worker ProxyIP 模式只验证 Cloudflare CDN 与 OpenAI Cookie / 客户端地区信号"}
+	}
+
+	cloudflareResponded := cloudflareRan && (cloudflareErr == nil || cloudflareReceived)
+	openAIResponded := (homeRan && (homeErr == nil || !isMihomoTransportFailure(homeErr))) ||
+		(cookiesRan && (cookiesErr == nil || !isMihomoTransportFailure(cookiesErr))) ||
+		(clientRan && (clientErr == nil || !isMihomoTransportFailure(clientErr)))
+	switch {
+	case cloudflareResponded || openAIResponded:
+		result.TransportStatus = "connected"
+		result.Checks["transport"] = MihomoTargetCheck{Status: "available", Value: "Cloudflare / OpenAI 目标已收到 HTTP 响应"}
+	case ctx.Err() != nil:
+		result.TransportStatus = "unknown"
+		result.Checks["transport"] = MihomoTargetCheck{Status: "not_tested", Value: "任务已取消"}
+	case isMihomoProxyHandshakeFailure(cloudflareErr) || isMihomoTransportFailure(homeErr) || isMihomoTransportFailure(cookiesErr) || isMihomoTransportFailure(clientErr):
+		result.TransportStatus = "failed"
+		result.Checks["transport"] = MihomoTargetCheck{Status: "failed", Value: "代理连接未建立", Detail: mihomoFirstNonEmpty(cloudflareErrString(cloudflareErr), errorString(homeErr), errorString(cookiesErr), errorString(clientErr))}
+	default:
+		result.TransportStatus = "unknown"
+		result.Checks["transport"] = MihomoTargetCheck{Status: "unknown", Value: "尚未确认代理链路"}
+	}
+	for index, err := range []error{cloudflareErr, homeErr, cookiesErr, clientErr} {
+		if err != nil {
+			message := err.Error()
+			if index == 0 && result.Cloudflare {
+				message = "Cloudflare 204 / 备用 Trace 预检未通过，但 ChatGPT Cloudflare Trace 已通过：" + message
+			}
+			result.Error = appendError(result.Error, message)
+		}
+	}
+	result.Success = result.Cloudflare
+	if !result.Success && result.Error == "" {
+		result.Error = "未能通过 Cloudflare CDN 检测；ProxyIP 候选不能据此判定为可用"
+	}
+	return result
+}
+
+func errorString(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest bool, speedURL string, targetLimit chan struct{}) (result MihomoResult) {
 	result.Name = task.name
 	result.ProxyIP = task.proxyIP
+	result.ServerCandidate = task.serverCandidate
+	result.ServerOverride = task.serverOverride
+	result.Baseline = task.baseline
+	result.SourceID = task.sourceID
 	result.Protocol = strings.ToUpper(mihomoMapString(task.mapping, "type"))
 	result.Server = mihomoMapString(task.mapping, "server")
 	result.Port = mihomoMapPort(task.mapping["port"])
-
-	client, clientErr := mihomocheck.CreateClientWithContext(ctx, task.mapping)
-	if clientErr != nil || client == nil || client.Client == nil {
-		result.Error = "Mihomo 无法创建该节点的代理客户端"
-		if clientErr != nil {
-			result.Error += ": " + clientErr.Error()
+	result.Checks = make(map[string]MihomoTargetCheck)
+	result.ProxyConfigYAML = marshalMihomoProxyConfig(task.mapping)
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			result.Success = false
+			result.TransportStatus = "unknown"
+			result.Error = fmt.Sprintf("Mihomo 检测异常: %v", recovered)
 		}
+	}()
+
+	client, createErr := mihomocheck.CreateClientWithContext(ctx, task.mapping)
+	if createErr != nil || client == nil || client.Client == nil {
+		result.TransportStatus = "error"
+		result.Error = "节点配置无法创建代理客户端"
+		if createErr != nil {
+			result.Error += ": " + createErr.Error()
+		}
+		result.Checks["transport"] = MihomoTargetCheck{Status: "error", Value: "代理客户端创建失败", Detail: result.Error}
 		return result
 	}
 	var closeOnce sync.Once
@@ -409,10 +915,31 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 	if targetLimit == nil {
 		targetLimit = make(chan struct{}, 8)
 	}
-	// Independent services are tested in parallel. The shared semaphore keeps
-	// total in-flight target checks bounded across every node worker.
-	targetErrors := make([]string, 8)
+	if task.cloudflareOnly {
+		return runMihomoProxyIPTask(ctx, result, client.Client, targetLimit)
+	}
+	// Run the Cloudflare preflight and independent service checks together. The
+	// shared semaphore bounds all in-flight target checks across all node workers.
+	targetErrors := make([]string, 14)
+	var cloudflareOK, cloudflareReceived bool
+	var cloudflareStatus int
+	var cloudflareLocation, cloudflareIP string
+	var cloudflareErr error
+	var cloudflareLatency time.Duration
+	var cloudflareRan bool
 	var chatGPTExitIP, chatGPTLoc, chatGPTColo string
+	var chatGPTOK, chatGPTSessionOK, openAIAPIOK, googleOK, netflixOK bool
+	var netflixStatusCode int
+	var tikTokRegion string
+	var chatGPTErr, cookieErr, clientErr, sessionErr, apiErr error
+	var googleErr, googleCountryErr, youtubeErr, netflixErr, disneyErr, geminiErr, tikTokErr error
+	var openAICookiesOK, openAIClientOK bool
+	var googleCountry, youtubePageRegion string
+	var speedMBps float64
+	var speedErr error
+	var disneyStatus mihomocheck.DisneyStatus
+	var geminiStatus mihomocheck.GeminiStatus
+	checkGoogle := mediaCheck || task.serverConnectivity
 	var wg sync.WaitGroup
 	launch := func(index int, check func() string) {
 		wg.Add(1)
@@ -422,87 +949,197 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 		}()
 	}
 
-	launch(0, func() string {
+	launch(13, func() string {
+		cloudflareRan = true
 		started := time.Now()
-		result.Cloudflare, result.CFLocation, result.CFExitIP = mihomocheck.CheckCloudflare(client.Client)
-		result.LatencyMS = time.Since(started).Milliseconds()
+		cloudflareOK, cloudflareReceived, cloudflareStatus, cloudflareLocation, cloudflareIP, cloudflareErr = mihomocheck.CheckCloudflareDetailed(client.Client)
+		cloudflareLatency = time.Since(started)
+		if cloudflareErr != nil {
+			return "Cloudflare CDN: " + cloudflareErr.Error()
+		}
 		return ""
 	})
-	launch(1, func() string {
+	launch(0, func() string {
 		var err error
-		result.ChatGPT, chatGPTExitIP, chatGPTLoc, chatGPTColo, err = checkChatGPTHome(client.Client)
+		chatGPTOK, chatGPTExitIP, chatGPTLoc, chatGPTColo, err = checkChatGPTHome(client.Client)
+		chatGPTErr = err
 		if err != nil {
 			return "ChatGPT 网页: " + err.Error()
 		}
 		return ""
 	})
+	launch(1, func() string {
+		openAICookiesOK, cookieErr = mihomocheck.CheckOpenAICookies(client.Client)
+		if cookieErr != nil {
+			return "OpenAI Cookie: " + cookieErr.Error()
+		}
+		return ""
+	})
 	launch(2, func() string {
-		cookiesOK, clientOK, err := mihomocheck.CheckOpenAI(client.Client)
-		result.OpenAIClient = cookiesOK && clientOK
-		result.OpenAIWeb = cookiesOK || clientOK
-		if err != nil {
-			return "OpenAI API/客户端: " + err.Error()
+		openAIClientOK, clientErr = mihomocheck.CheckOpenAIClient(client.Client)
+		if clientErr != nil {
+			return "OpenAI 客户端地区信号: " + clientErr.Error()
+		}
+		return ""
+	})
+	launch(3, func() string {
+		chatGPTSessionOK, sessionErr = mihomocheck.CheckChatGPTSession(client.Client)
+		if sessionErr != nil {
+			return "ChatGPT 登录态: " + sessionErr.Error()
+		}
+		return ""
+	})
+	launch(4, func() string {
+		openAIAPIOK, apiErr = mihomocheck.CheckOpenAIAPI(client.Client)
+		if apiErr != nil {
+			return "OpenAI API: " + apiErr.Error()
 		}
 		return ""
 	})
 	if mediaCheck {
-		launch(3, func() string {
-			region, err := mihomocheck.CheckYoutube(client.Client)
-			if err != nil {
-				return "YouTube: " + err.Error()
-			}
-			result.YouTube = region
-			return ""
-		})
-		launch(4, func() string {
-			netflix, err := mihomocheck.CheckNetflix(client.Client)
-			if err != nil {
-				return "Netflix: " + err.Error()
-			}
-			result.Netflix = netflix
-			return ""
-		})
 		launch(5, func() string {
-			disney, err := mihomocheck.CheckDisney(client.Client)
-			if err != nil {
-				return "Disney: " + err.Error()
+			googleCountry, googleCountryErr = mihomocheck.GetGoogleCountry(client.Client)
+			if googleCountryErr != nil {
+				return "Google 政策地区: " + googleCountryErr.Error()
 			}
-			result.Disney = disney
 			return ""
 		})
+	}
+	if checkGoogle {
 		launch(6, func() string {
-			gemini, err := mihomocheck.CheckGemini(client.Client)
-			if err == nil {
-				result.Gemini = gemini.Region
-				return ""
+			googleOK, googleErr = mihomocheck.CheckGoogle(client.Client)
+			if googleErr != nil {
+				return "Google: " + googleErr.Error()
 			}
-			if errors.Is(err, mihomocheck.ErrGeminiBotDetected) && ctx.Err() == nil {
-				if country, countryErr := mihomocheck.GetGoogleCountry(client.Client); countryErr == nil {
-					result.Gemini = mihomocheck.CheckGeminiByCountry(country).Region + " (地区推断)"
-					return ""
-				}
-			}
-			return "Gemini: " + err.Error()
-		})
-		launch(7, func() string {
-			region, err := mihomocheck.CheckTikTok(client.Client)
-			if err != nil {
-				return "TikTok: " + err.Error()
-			}
-			result.TikTok = region
 			return ""
 		})
 	}
-	wg.Wait()
+	if mediaCheck {
+		launch(7, func() string {
+			youtubePageRegion, youtubeErr = mihomocheck.CheckYoutube(client.Client)
+			if youtubeErr != nil {
+				return "YouTube: " + youtubeErr.Error()
+			}
+			return ""
+		})
+		launch(8, func() string {
+			netflixOK, netflixStatusCode, netflixErr = mihomocheck.CheckNetflix(client.Client)
+			if netflixErr != nil {
+				return "Netflix: " + netflixErr.Error()
+			}
+			return ""
+		})
+		launch(9, func() string {
+			disneyStatus, disneyErr = mihomocheck.CheckDisneyDetailed(client.Client)
+			if disneyErr != nil {
+				return "Disney+: " + disneyErr.Error()
+			}
+			return ""
+		})
+		launch(10, func() string {
+			geminiStatus, geminiErr = mihomocheck.CheckGemini(client.Client)
+			if geminiErr != nil && !errors.Is(geminiErr, mihomocheck.ErrGeminiBotDetected) {
+				return "Gemini: " + geminiErr.Error()
+			}
+			return ""
+		})
+		launch(11, func() string {
+			tikTokRegion, tikTokErr = mihomocheck.CheckTikTok(client.Client)
+			if tikTokErr != nil {
+				return "TikTok: " + tikTokErr.Error()
+			}
+			return ""
+		})
+	}
+	if speedTest {
+		launch(12, func() string {
+			speed, err := mihomocheck.CheckSpeed(client.Client, speedURL, 20<<20)
+			speedErr = err
+			if err != nil {
+				return "测速: " + err.Error()
+			}
+			speedMBps = speed / 1024
+			return ""
+		})
+	}
 
-	if chatGPTExitIP != "" {
-		result.CFExitIP = chatGPTExitIP
+	wg.Wait()
+	if speedErr == nil && speedMBps > 0 {
+		result.SpeedMBps = speedMBps
 	}
-	if chatGPTLoc != "" {
-		result.CFLocation = chatGPTLoc
+	result.ChatGPT = chatGPTOK
+	result.ChatGPTSession = chatGPTSessionOK
+	result.OpenAIAPI = openAIAPIOK
+	result.Google = googleOK
+	result.Netflix, result.NetflixStatus = netflixOK, netflixStatusCode
+	result.TikTok = tikTokRegion
+	if googleCountry != "" {
+		result.GoogleCountry = googleCountry
 	}
+	result.OpenAIWeb = openAICookiesOK || openAIClientOK
+	result.OpenAIClient = openAICookiesOK && openAIClientOK
+	if mediaCheck {
+		region, fallback, noPremium := mihomocheck.ResolveYouTubeRegion(youtubePageRegion, googleCountry)
+		result.YouTubeFallback = fallback
+		if region != "" {
+			result.YouTube = region
+			if noPremium {
+				result.YouTube += "⁻"
+			}
+		}
+		if fallback {
+			targetErrors[7] = ""
+		}
+		if errors.Is(geminiErr, mihomocheck.ErrGeminiBotDetected) && googleCountry != "" {
+			geminiStatus = mihomocheck.CheckGeminiByCountry(googleCountry)
+			geminiErr = nil
+			result.GeminiFallback = true
+		}
+		result.Gemini = geminiStatus.Label()
+		result.Disney, result.DisneyKnown = disneyStatus.Supported, disneyStatus.Determined
+		result.DisneyStage, result.DisneyReason = disneyStatus.Stage, disneyStatus.Reason
+	}
+
+	result.LatencyMS = cloudflareLatency.Milliseconds()
+	result.Cloudflare = cloudflareOK
+	result.CloudflareChecked = cloudflareReceived
+	result.CloudflareStatusCode = cloudflareStatus
+	result.CFExitIP = mihomoFirstNonEmpty(chatGPTExitIP, cloudflareIP)
+	result.CFLocation = mihomoFirstNonEmpty(chatGPTLoc, cloudflareLocation)
 	result.CFColo = chatGPTColo
-	for _, targetErr := range targetErrors {
+	result.CFExitIPKnown, result.CFExitIPOfficial = cloudflareip.Check(result.CFExitIP)
+	if net.ParseIP(chatGPTExitIP) != nil {
+		result.Cloudflare = true
+		result.CloudflareChecked = true
+		if !cloudflareOK {
+			result.CloudflareStatusCode = http.StatusOK
+		}
+		result.Checks["cloudflare"] = MihomoTargetCheck{Status: "available", Value: "ChatGPT Cloudflare Trace 返回有效出口 IP"}
+	} else if cloudflareOK {
+		value := "Cloudflare CDN 可访问"
+		if cloudflareStatus == http.StatusNoContent {
+			value = "Cloudflare generate_204 返回 HTTP 204"
+		}
+		result.Checks["cloudflare"] = MihomoTargetCheck{Status: "available", Value: value}
+	} else if cloudflareReceived {
+		result.Checks["cloudflare"] = makeMihomoTargetCheck(false, "Cloudflare 有 HTTP 响应，但 CDN / Trace 检查未通过", cloudflareErr)
+	} else {
+		result.Checks["cloudflare"] = MihomoTargetCheck{Status: "not_tested", Value: "未收到 Cloudflare HTTP 响应", Detail: cloudflareErrString(cloudflareErr)}
+	}
+	if result.Cloudflare || (cloudflareRan && (cloudflareErr == nil || cloudflareReceived)) {
+		result.TransportStatus = "connected"
+		result.Checks["transport"] = MihomoTargetCheck{Status: "available", Value: "Cloudflare 目标已返回 HTTP 响应"}
+	} else {
+		result.TransportStatus = "unknown"
+		result.Checks["transport"] = MihomoTargetCheck{Status: "unknown", Value: "Cloudflare 预检未取得响应，继续参考其他目标"}
+	}
+	for index, targetErr := range targetErrors {
+		if targetErr == "" {
+			continue
+		}
+		if index == 13 && result.Cloudflare {
+			targetErr = "Cloudflare 204 / 备用 Trace 预检未通过，但 ChatGPT Cloudflare Trace 已通过：" + strings.TrimPrefix(targetErr, "Cloudflare CDN: ")
+		}
 		result.Error = appendError(result.Error, targetErr)
 	}
 	if ctx.Err() != nil {
@@ -510,33 +1147,358 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 		return result
 	}
 
-	// Run the bandwidth test after service checks so a large download does not
-	// distort availability results or occupy the target-check semaphore.
-	if speedTest && ctx.Err() == nil {
-		if speed, speedErr := mihomocheck.CheckSpeed(client.Client, speedURL, 20<<20); speedErr == nil {
-			result.SpeedMBps = speed / 1024 // CheckSpeed returns KB/s.
+	result.Checks["chatgpt"] = makeMihomoTargetCheck(result.ChatGPT, "ChatGPT 首页 HTTP 可访问（不代表地区解锁或已登录）", chatGPTErr)
+	result.Checks["chatgpt_session"] = makeMihomoTargetCheck(result.ChatGPTSession, "已检测到登录态", sessionErr)
+	if !result.ChatGPTSession && sessionErr == nil {
+		result.Checks["chatgpt_session"] = MihomoTargetCheck{Status: "not_logged_in", Value: "未登录或无会话 Cookie"}
+	}
+	if cookieErr != nil {
+		result.Checks["openai_cookies"] = makeMihomoTargetCheck(false, "", cookieErr)
+	} else if openAICookiesOK {
+		result.Checks["openai_cookies"] = MihomoTargetCheck{Status: "available", Value: "cookie_requirements 未标记 unsupported_country"}
+	} else {
+		result.Checks["openai_cookies"] = MihomoTargetCheck{Status: "restricted", Value: "cookie_requirements 标记 unsupported_country"}
+	}
+	if clientErr != nil {
+		result.Checks["openai_ios"] = makeMihomoTargetCheck(false, "", clientErr)
+	} else if openAIClientOK {
+		result.Checks["openai_ios"] = MihomoTargetCheck{Status: "available", Value: "客户端地区信号未发现地区 / VPN 限制标记"}
+	} else {
+		result.Checks["openai_ios"] = MihomoTargetCheck{Status: "restricted", Value: "客户端地区信号发现 unsupported_country / vpn 标记"}
+	}
+	if result.OpenAIWeb {
+		result.Checks["openai_web"] = MihomoTargetCheck{Status: "available", Value: "Web 检测通过（Cookie / 客户端地区信号至少一项通过）"}
+	} else if cookieErr != nil || clientErr != nil {
+		checkErr := cookieErr
+		if checkErr == nil {
+			checkErr = clientErr
+		}
+		result.Checks["openai_web"] = makeMihomoTargetCheck(false, "", checkErr)
+	} else {
+		result.Checks["openai_web"] = MihomoTargetCheck{Status: "restricted", Value: "Cookie 与客户端地区信号均标记地区 / VPN 不支持"}
+	}
+	if result.OpenAIClient {
+		result.Checks["openai_client"] = MihomoTargetCheck{Status: "available", Value: "客户端检测通过（Cookie 与客户端地区信号均通过）"}
+	} else if result.OpenAIWeb {
+		result.Checks["openai_client"] = MihomoTargetCheck{Status: "partial", Value: "仅部分地区检测通过；客户端可用性未确认"}
+	} else {
+		result.Checks["openai_client"] = MihomoTargetCheck{Status: "restricted", Value: "客户端地区检测未通过"}
+	}
+	if result.OpenAIAPI {
+		result.Checks["openai_api"] = MihomoTargetCheck{Status: "reachable", Value: "API 服务端有响应（未验证 API Key）"}
+	} else {
+		result.Checks["openai_api"] = makeMihomoTargetCheck(false, "", apiErr)
+	}
+	if checkGoogle {
+		if googleErr != nil {
+			result.Checks["google"] = makeMihomoTargetCheck(false, "", googleErr)
+		} else if result.Google {
+			result.Checks["google"] = MihomoTargetCheck{Status: "available", Value: "gstatic 与 Google generate_204 均返回 HTTP 204"}
 		} else {
-			result.Error = appendError(result.Error, "测速: "+speedErr.Error())
+			result.Checks["google"] = MihomoTargetCheck{Status: "unavailable", Value: "两个 generate_204 检查未全部通过"}
+		}
+	} else {
+		result.Checks["google"] = MihomoTargetCheck{Status: "not_tested", Value: "未检测", Detail: "原节点 / 原订阅模式未启用 Google 连通性探测"}
+	}
+	if mediaCheck {
+		if result.GoogleCountry != "" {
+			result.Checks["google_country"] = MihomoTargetCheck{Status: "available", Value: "Google Country version = " + result.GoogleCountry}
+		} else {
+			result.Checks["google_country"] = MihomoTargetCheck{Status: "unknown", Value: "Google 政策页未取得地区码"}
+		}
+		switch {
+		case result.YouTubeFallback && result.YouTube != "" && !strings.HasSuffix(result.YouTube, "⁻"):
+			detail := "Google 政策页地区兜底；YouTube Premium 未完成独立验证"
+			if youtubeErr != nil {
+				detail += "；YouTube 页面请求失败：" + youtubeErr.Error()
+			}
+			result.Checks["youtube"] = MihomoTargetCheck{Status: "partial", Value: result.YouTube + " · 使用 Google 政策地区", Detail: detail}
+		case youtubeErr != nil:
+			result.Checks["youtube"] = makeMihomoTargetCheck(false, "", youtubeErr)
+		case result.YouTube == "CN":
+			result.Checks["youtube"] = MihomoTargetCheck{Status: "restricted", Value: "CN · YouTube 不可用"}
+		case result.YouTube == "BLOCKED":
+			result.Checks["youtube"] = MihomoTargetCheck{Status: "restricted", Value: "YouTube 返回地区 / 网络限制响应"}
+		case strings.HasSuffix(result.YouTube, "⁻") && strings.TrimSuffix(result.YouTube, "⁻") != "":
+			result.Checks["youtube"] = MihomoTargetCheck{Status: "available", Value: strings.TrimSuffix(result.YouTube, "⁻") + " · YouTube 可访问；Premium 不支持"}
+		case result.YouTube == "⁻":
+			result.Checks["youtube"] = MihomoTargetCheck{Status: "unknown", Value: "检测到 Premium 不支持标记，但未取得地区码"}
+		case result.YouTube != "":
+			value := strings.TrimSuffix(result.YouTube, "⁻") + " · YouTube 地区"
+			if result.YouTubeFallback {
+				value += "（Google 政策页兜底）"
+			}
+			if strings.HasSuffix(result.YouTube, "⁻") {
+				value += "；Premium 不支持"
+				result.Checks["youtube"] = MihomoTargetCheck{Status: "available", Value: value}
+			} else if result.YouTubeFallback {
+				value += "；Premium 未完成独立验证"
+				result.Checks["youtube"] = MihomoTargetCheck{Status: "partial", Value: value}
+			} else {
+				value += "；Premium 地区标记正常"
+				result.Checks["youtube"] = MihomoTargetCheck{Status: "available", Value: value}
+			}
+		default:
+			result.Checks["youtube"] = MihomoTargetCheck{Status: "unknown", Value: "页面未返回可识别的地区标记"}
+		}
+		if netflixErr != nil {
+			result.Checks["netflix"] = makeMihomoTargetCheck(false, "", netflixErr)
+		} else if result.Netflix {
+			result.Checks["netflix"] = MihomoTargetCheck{Status: "available", Value: "测试标题 81280792 返回 HTTP 200"}
+		} else {
+			result.Checks["netflix"] = MihomoTargetCheck{Status: "unavailable", Value: fmt.Sprintf("测试标题 81280792 返回 HTTP %d（要求 200）", result.NetflixStatus)}
+		}
+		if disneyErr != nil {
+			result.Checks["disney"] = makeMihomoTargetCheck(false, "", disneyErr)
+		} else if result.DisneyKnown && result.Disney {
+			result.Checks["disney"] = MihomoTargetCheck{Status: "available", Value: "Disney+ 地区支持", Detail: fmt.Sprintf("%s 阶段：%s", result.DisneyStage, result.DisneyReason)}
+		} else if result.DisneyKnown {
+			result.Checks["disney"] = MihomoTargetCheck{Status: "restricted", Value: "Disney+ 当前出口地区不受支持", Detail: fmt.Sprintf("%s 阶段：%s", result.DisneyStage, result.DisneyReason)}
+		} else {
+			result.Checks["disney"] = MihomoTargetCheck{Status: "unknown", Value: "Disney+ 未返回明确的地区支持标记，无法判定", Detail: result.DisneyReason}
+		}
+		if geminiErr != nil {
+			result.Checks["gemini"] = makeMihomoTargetCheck(false, "", geminiErr)
+		} else if geminiStatus.Region == "" {
+			result.Checks["gemini"] = MihomoTargetCheck{Status: "unknown", Value: geminiStatus.Label()}
+		} else if result.GeminiFallback {
+			result.Checks["gemini"] = MihomoTargetCheck{Status: "partial", Value: result.Gemini + "（Gemini 触发人机验证，使用 Google 政策地区兜底）"}
+		} else {
+			switch geminiStatus.Access {
+			case mihomocheck.GeminiAccessBlocked:
+				result.Checks["gemini"] = MihomoTargetCheck{Status: "restricted", Value: result.Gemini}
+			case mihomocheck.GeminiAccessSuspect:
+				result.Checks["gemini"] = MihomoTargetCheck{Status: "suspect", Value: result.Gemini}
+			default:
+				if geminiStatus.Region == "" {
+					result.Checks["gemini"] = MihomoTargetCheck{Status: "unknown", Value: "Gemini 页面未提供 viewer session 地区标记，无法判定"}
+				} else {
+					result.Checks["gemini"] = MihomoTargetCheck{Status: "available", Value: result.Gemini}
+				}
+			}
+		}
+		if tikTokErr != nil {
+			result.Checks["tiktok"] = makeMihomoTargetCheck(false, "", tikTokErr)
+		} else if result.TikTok != "" {
+			result.Checks["tiktok"] = MihomoTargetCheck{Status: "available", Value: "页面返回 region = " + result.TikTok}
+		} else {
+			result.Checks["tiktok"] = MihomoTargetCheck{Status: "unknown", Value: "TikTok 未返回 region 国家码，无法判定"}
+		}
+	} else {
+		for _, key := range []string{"google_country", "youtube", "netflix", "disney", "gemini", "tiktok"} {
+			result.Checks[key] = MihomoTargetCheck{Status: "not_tested", Value: "未检测", Detail: "已关闭媒体平台检测"}
 		}
 	}
-	result.Success = result.Cloudflare || result.ChatGPT || result.OpenAIWeb || result.YouTube != "" || result.Netflix || result.Disney || result.Gemini != "" || result.TikTok != ""
+
+	// If the Cloudflare preflight was inconclusive, any actual HTTP-level result
+	// from another target confirms that the proxy can carry traffic.
+	if result.TransportStatus == "unknown" {
+		for _, key := range []string{"chatgpt", "openai_cookies", "openai_ios", "openai_api", "google", "google_country", "youtube", "netflix", "disney", "gemini", "tiktok"} {
+			status := result.Checks[key].Status
+			receivedResponse := status == "available" || status == "reachable" || status == "restricted" || status == "challenge" || status == "unavailable" || status == "partial" || status == "suspect"
+			if status == "error" && result.Checks[key].Detail != "" && !isMihomoTransportFailure(errors.New(result.Checks[key].Detail)) {
+				receivedResponse = true
+			}
+			if (key == "disney" || key == "gemini" || key == "tiktok") && status == "unknown" {
+				receivedResponse = true
+			}
+			if receivedResponse {
+				result.TransportStatus = "connected"
+				result.Checks["transport"] = MihomoTargetCheck{Status: "available", Value: "已收到目标服务 HTTP 响应，代理转发已建立"}
+				break
+			}
+		}
+	}
+	if result.TransportStatus == "unknown" && isMihomoProxyHandshakeFailure(cloudflareErr) {
+		result.TransportStatus = "failed"
+		result.Checks["transport"] = MihomoTargetCheck{Status: "failed", Value: "代理 WebSocket 握手失败", Detail: cloudflareErr.Error()}
+	}
+	// A node is usable when the proxy transport itself is established. Regional
+	// service blocks must not turn a healthy proxy connection into a dead node.
+	result.Success = result.TransportStatus == "connected"
 	if !result.Success && result.Error == "" {
-		result.Error = "Cloudflare、ChatGPT、OpenAI 和媒体目标均未通过"
+		if result.TransportStatus == "unknown" {
+			result.Error = "无法确认代理链路；Cloudflare Trace 与其他目标均未返回可验证响应"
+		} else {
+			result.Error = "代理链路未建立；平台状态不作为节点连通性的替代判断"
+		}
 	}
 	return result
 }
 
-func runMihomoTarget(ctx context.Context, limit chan struct{}, check func() string) string {
-	select {
-	case limit <- struct{}{}:
-		defer func() { <-limit }()
-		if ctx.Err() != nil {
-			return ""
-		}
-		return check()
-	case <-ctx.Done():
+func cloudflareErrString(err error) string {
+	if err == nil {
 		return ""
 	}
+	return "Cloudflare Trace: " + err.Error()
+}
+
+func mihomoLogStatusWithDetail(check MihomoTargetCheck) string {
+	value := mihomoLogStatus(check)
+	if check.Detail == "" {
+		return value
+	}
+	detail := strings.Join(strings.Fields(check.Detail), " ")
+	if len(detail) > 160 {
+		detail = detail[:157] + "..."
+	}
+	return value + "（" + detail + "）"
+}
+
+func compareProxyIPExitIPs(results []MihomoResult) {
+	baseline := make(map[string]string)
+	for _, result := range results {
+		if result.Baseline && result.SourceID != "" && net.ParseIP(result.CFExitIP) != nil {
+			baseline[result.SourceID] = net.ParseIP(result.CFExitIP).String()
+		}
+	}
+	for i := range results {
+		if results[i].Baseline || results[i].SourceID == "" {
+			continue
+		}
+		baseIP := baseline[results[i].SourceID]
+		candidateIP := net.ParseIP(results[i].CFExitIP)
+		if baseIP == "" || candidateIP == nil {
+			results[i].ProxyIPExitComparison = "unknown"
+		} else if baseIP == candidateIP.String() {
+			results[i].ProxyIPExitComparison = "same"
+		} else {
+			results[i].ProxyIPExitComparison = "changed"
+		}
+	}
+}
+
+func mihomoOpenAITagLabel(result MihomoResult) string {
+	if result.OpenAIClient {
+		return "OpenAI=GPT⁺"
+	}
+	if result.OpenAIWeb {
+		return "OpenAI=GPT"
+	}
+	if result.Checks["openai_web"].Status == "not_tested" {
+		return "OpenAI=未检测"
+	}
+	return "OpenAI=未通过"
+}
+
+func mihomoLogStatus(check MihomoTargetCheck) string {
+	if check.Value != "" {
+		return check.Value
+	}
+	if check.Status != "" {
+		return check.Status
+	}
+	return "未检测"
+}
+
+func makeMihomoTargetCheck(ok bool, value string, err error) MihomoTargetCheck {
+	if ok {
+		return MihomoTargetCheck{Status: "available", Value: value}
+	}
+	if err == nil {
+		return MihomoTargetCheck{Status: "unavailable", Value: "目标未通过检测"}
+	}
+	message := strings.ToLower(err.Error())
+	status := "error"
+	switch {
+	case isMihomoTransportFailure(err):
+		status = "transport_error"
+	case strings.Contains(message, "challenge"), strings.Contains(message, "captcha"), strings.Contains(message, "人机验证"), strings.Contains(message, "http 429"):
+		status = "challenge"
+	case strings.Contains(message, "http 403"), strings.Contains(message, "http 451"), strings.Contains(message, "地区或网络限制"):
+		status = "restricted"
+	}
+	return MihomoTargetCheck{Status: status, Value: mihomoStatusLabel(status), Detail: err.Error()}
+}
+
+func mihomoStatusLabel(status string) string {
+	switch status {
+	case "transport_error":
+		return "代理连接失败"
+	case "challenge":
+		return "触发人机验证"
+	case "restricted":
+		return "地区或网络受限"
+	case "error":
+		return "检测异常"
+	default:
+		return "未通过检测"
+	}
+}
+
+func isMihomoProxyHandshakeFailure(err error) bool {
+	if err == nil {
+		return false
+	}
+	message := strings.ToLower(err.Error())
+	return strings.Contains(message, "failed to dial websocket") ||
+		strings.Contains(message, "websocket: bad handshake") ||
+		strings.Contains(message, "websocket handshake") ||
+		(strings.Contains(message, "unexpected status: 502") && strings.Contains(message, "websocket"))
+}
+
+func isMihomoTransportFailure(err error) bool {
+	if err == nil {
+		return false
+	}
+	message := strings.ToLower(err.Error())
+	if strings.Contains(message, "unexpected status: 502") && strings.Contains(message, "websocket") {
+		return true
+	}
+	for _, marker := range []string{
+		"failed to dial websocket", "websocket: bad handshake", "websocket handshake",
+		"failed to dial", "connection refused", "connection reset", "network is unreachable",
+		"no such host", "i/o timeout", "context deadline exceeded", "context canceled", "tls handshake timeout",
+	} {
+		if strings.Contains(message, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+func formatMihomoTransportError(err error) string {
+	if err == nil {
+		return "代理连接未建立；目标服务未检测"
+	}
+	message := err.Error()
+	lower := strings.ToLower(message)
+	if strings.Contains(lower, "502") && strings.Contains(lower, "websocket") {
+		return "代理 WebSocket 握手失败：上游返回 HTTP 502；已跳过其他目标检测"
+	}
+	if len(message) > 180 {
+		message = message[:180] + "…"
+	}
+	return "代理连接未建立：" + message + "；已跳过其他目标检测"
+}
+
+func runMihomoTarget(ctx context.Context, limit chan struct{}, check func() string) string {
+	var lastError string
+	for attempt := range 3 {
+		select {
+		case limit <- struct{}{}:
+			if ctx.Err() != nil {
+				<-limit
+				return ""
+			}
+			lastError = check()
+			<-limit
+		case <-ctx.Done():
+			return ""
+		}
+		if lastError == "" || !isMihomoTransportFailure(errors.New(lastError)) || attempt == 2 {
+			return lastError
+		}
+		delay := time.Duration(200*(attempt+1)+rand.IntN(150)) * time.Millisecond
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ""
+		case <-timer.C:
+		}
+	}
+	return lastError
 }
 
 func appendError(current, next string) string {
@@ -712,7 +1674,7 @@ func checkChatGPTHome(client *http.Client) (bool, string, string, string, error)
 	}
 	defer resp.Body.Close()
 	if strings.EqualFold(resp.Header.Get("Cf-Mitigated"), "challenge") {
-		return false, exitIP, loc, colo, nil
+		return false, exitIP, loc, colo, errors.New("触发 Cloudflare 人机验证")
 	}
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusBadRequest {
 		return false, exitIP, loc, colo, fmt.Errorf("首页 HTTP %d", resp.StatusCode)
@@ -723,7 +1685,7 @@ func checkChatGPTHome(client *http.Client) (bool, string, string, string, error)
 	}
 	lower := strings.ToLower(string(body))
 	if strings.Contains(lower, "cf-chl-") || strings.Contains(lower, "challenge-platform") || strings.Contains(lower, "just a moment") {
-		return false, exitIP, loc, colo, nil
+		return false, exitIP, loc, colo, errors.New("页面触发 Cloudflare 人机验证")
 	}
 	return true, exitIP, loc, colo, nil
 }

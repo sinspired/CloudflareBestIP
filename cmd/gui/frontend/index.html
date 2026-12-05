@@ -54,6 +54,11 @@
             <span class="accent-picker-current" aria-hidden="true"></span>
           </button>
           <div class="accent-picker-panel" role="group" aria-label="主题色" hidden>
+            <div class="accent-picker-heading">
+              <div><strong>主题颜色</strong><small>选择预设，或自定义颜色</small></div>
+              <code class="accent-picker-value">#FFD8BB</code>
+            </div>
+            <div class="accent-palette-caption">预设配色</div>
             <div class="accent-swatch-grid" aria-label="预设配色">
               <button type="button" class="accent-swatch" data-seed="#FFD8BB" title="杏桃 · #FFD8BB"><span></span><small>杏桃</small></button>
               <button type="button" class="accent-swatch" data-seed="#91B3C8" title="雾蓝 · #91B3C8"><span></span><small>雾蓝</small></button>
@@ -140,6 +145,11 @@
                 <span class="accent-picker-current" aria-hidden="true"></span>
               </button>
               <div class="accent-picker-panel" role="group" aria-label="主题色" hidden>
+            <div class="accent-picker-heading">
+              <div><strong>主题颜色</strong><small>选择预设，或自定义颜色</small></div>
+              <code class="accent-picker-value">#FFD8BB</code>
+            </div>
+            <div class="accent-palette-caption">预设配色</div>
                 <div class="accent-swatch-grid" aria-label="预设配色">
               <button type="button" class="accent-swatch" data-seed="#FFD8BB" title="杏桃 · #FFD8BB"><span></span><small>杏桃</small></button>
               <button type="button" class="accent-swatch" data-seed="#91B3C8" title="雾蓝 · #91B3C8"><span></span><small>雾蓝</small></button>
@@ -217,25 +227,25 @@
                   <div class="field-group"><label for="workerToken">访问令牌 <em>可选 · 仅自定义服务需要</em></label><input
                       id="workerToken" type="password" autocomplete="off" placeholder="自建服务启用鉴权时填写" /></div>
                 </details>
-                <div class="field-group proxyip-library-field mihomo-proxyip-only"><label for="proxyipLibrarySelect">ProxyIP
-                    候选来源</label><select id="proxyipLibrarySelect">
+                <div class="field-group proxyip-library-field mihomo-candidate-only"><label for="proxyipLibrarySelect">候选地址来源</label><select id="proxyipLibrarySelect">
                     <option value="default">默认组合：ProxyIPDB + BestProxy + EdgeTunnel 示例</option>
                   </select>
-                  <p class="field-hint">候选地址不是可用性结论；Worker 模式由 Cloudflare 网络筛选，Mihomo 模式会将候选注入支持的 EdgeTunnel URI 后真实连接。
+                  <p class="field-hint">这里的候选地址可用于 Server 替换；Worker ProxyIP 注入模式会额外校验其必须是非 Cloudflare 官方网段的公网反代入口。
                   </p>
                 </div>
-                <div class="proxyip-actions proxyip-import-actions mihomo-proxyip-only"><button class="button button-secondary"
+                <div class="proxyip-actions proxyip-import-actions mihomo-candidate-only"><button class="button button-secondary"
                     id="loadProxyIPLibrary" type="button">导入候选</button><button class="button button-secondary"
                     id="importScanResults" type="button">导入测速结果</button></div>
-                <div class="field-group proxyip-candidate-field mihomo-proxyip-only"><label for="proxyipInput">ProxyIP 候选
-                    <em>注入模式必填</em></label><textarea id="proxyipInput" rows="5" spellcheck="false"
-                    placeholder="每行一个 IP:端口、[IPv6]:端口或域名"></textarea>
-                  <p class="field-hint" id="proxyipStatus">留空时自动使用默认候选库，由 Worker 网络检测。</p>
+                <div class="field-group proxyip-candidate-field mihomo-candidate-only"><label for="proxyipInput" id="mihomoCandidateLabel">候选地址
+                    <em id="mihomoCandidateRequired">替换模式必填</em></label><textarea id="proxyipInput" rows="5" spellcheck="false"
+                    autocapitalize="off" autocorrect="off" autocomplete="off" placeholder="每行一个 IP、[IPv6]、域名或 host:port"></textarea>
+                  <p class="field-hint" id="mihomoCandidateHint">选择替换模式后，这里填写相应地址。</p>
+                  <p class="field-hint" id="proxyipStatus">替换模式需要导入或粘贴候选地址。</p>
                 </div>
-                <p class="field-hint mihomo-proxyip-only" id="proxyipLibraryStatus">默认候选无需手动导入。</p>
+                <p class="field-hint mihomo-candidate-only" id="proxyipLibraryStatus">默认候选无需手动导入。</p>
                 <section class="mihomo-settings" id="mihomoSettings" hidden>
                   <div class="field-group"><label for="subscriptionInput">Mihomo 订阅 / 节点配置</label><textarea
-                      id="subscriptionInput" rows="4" spellcheck="false"
+                      id="subscriptionInput" rows="8" wrap="soft" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off"
                       placeholder="粘贴订阅 URL、单条 vless:// / vmess:// URI、Base64 或 Mihomo YAML"></textarea>
                     <p class="field-hint">支持订阅链接、单条或多条 V2Ray URI（如 vless://）、Base64 订阅及 Mihomo / Clash YAML；单条 URI 直接粘贴即可，无需先转换成订阅。仅填写你有权使用的节点。<a href="https://github.com/cmliu/edgetunnel" target="_blank"
                         rel="noreferrer">查看部署说明</a></p>
@@ -246,7 +256,9 @@
                       <label><input id="mihomoModeOriginal" name="mihomoMode" type="radio" value="original" checked />
                         <span><strong>检测原订阅节点</strong><small>不修改节点配置，直接测试现有节点</small></span></label>
                       <label><input id="mihomoModeProxyIP" name="mihomoMode" type="radio" value="proxyip" />
-                        <span><strong>注入 ProxyIP 后检测</strong><small>将候选地址注入 EdgeTunnel 传输 Path</small></span></label>
+                        <span><strong>Worker ProxyIP 注入</strong><small>测试 Worker 访问 Cloudflare CDN 的回退出口，不改节点 Server</small></span></label>
+                      <label><input id="mihomoModeServer" name="mihomoMode" type="radio" value="server" />
+                        <span><strong>替换节点 Server</strong><small>修改客户端连接入口，可使用 CF CDN IP 或非 CF 反代</small></span></label>
                     </div>
                     <p class="field-hint" id="mihomoModeHint">直接检测订阅下发的节点，不修改原始传输参数；候选列表不会参与本次检测。</p>
                   </div>
@@ -257,14 +269,15 @@
                   </div>
                   <div class="mihomo-options">
                     <label><input id="mihomoMediaCheck" type="checkbox" checked />
-                      检测媒体平台：YouTube、Netflix、Disney+、Gemini、TikTok</label>
+                      检测媒体地区 / 解锁：YouTube、Netflix、Disney+、Gemini、TikTok</label>
+                    <small class="field-hint">Server 替换模式无论此项是否启用，都会额外检测 Google 的 gstatic 与 www 双端点 HTTP 204，作为非 Cloudflare 目标连通性基准。</small>
                     <label><input id="mihomoSpeedTest" type="checkbox" /> 通过节点下载测速（流量消耗较大）</label>
                   </div>
                   <div class="proxyip-actions"><button class="button button-secondary" id="inspectSubscription"
                       type="button">解析订阅</button></div>
                   <pre class="proxyip-output"
-                    id="subscriptionOutput">Mihomo 将通过每个节点真实建立代理连接，再检测 Cloudflare、OpenAI 和媒体服务。</pre>
-                  <p class="field-hint">原订阅模式直接检测解析出的节点。ProxyIP 注入模式仅支持 EdgeTunnel 的 VLESS、Trojan 和 Shadowsocks URI；不支持对 Mihomo YAML 或其他订阅格式注入。</p>
+                    id="subscriptionOutput">Mihomo 将通过每个节点真实建立代理连接；ProxyIP 模式验证 Cloudflare CDN 回退连通性，Server 模式额外验证 Google 双端点 204，地区检测按各服务自身标记判定。</pre>
+                  <p class="field-hint">原订阅模式不修改配置。Worker ProxyIP 注入只支持 EdgeTunnel 的 VLESS、Trojan、Shadowsocks URI，并且候选必须是非 CF 官方网段的公网反代地址。Server 替换支持 URI、Mihomo YAML 和 sing-box JSON；候选带端口时采用候选端口，否则保留节点原端口。两种替换模式均会保留原节点作为对照基准。</p>
                 </section>
               </section>
               <form id="scanForm">
@@ -430,6 +443,7 @@
                               <div class="result-country-menu" id="resultCountryMenu" aria-label="国家筛选条件"></div>
                             </details>
                             <button id="copyResults" type="button" disabled>复制 TXT</button>
+                            <button id="copyMihomoEndpoints" type="button" title="仅复制入口 IP:端口，不含节点协议参数" aria-label="复制入口 IP:端口" disabled hidden>复制入口 IP:端口</button>
                             <button id="downloadTxt" type="button" disabled>下载 TXT</button>
                             <button id="downloadCsv" type="button" disabled>下载 CSV</button>
                             <div class="result-selection-row" id="resultSelectionRow" hidden>
@@ -493,17 +507,21 @@
     <div class="log-drawer-backdrop" id="logDrawerBackdrop" hidden>
       <aside class="log-drawer" id="logDrawer" role="dialog" aria-modal="true" aria-labelledby="logDrawerTitle">
         <div class="log-drawer-header">
-          <div><strong id="logDrawerTitle">运行日志</strong><small id="logUnreadLabel">没有新日志</small></div>
-          <button class="log-drawer-close" id="closeLogDrawer" type="button" aria-label="关闭日志">关闭</button>
-        </div>
-        <section class="log-section" id="logSection">
-          <div class="activity-heading">
-            <h3>本次任务完整记录</h3>
+          <div class="log-drawer-title">
+            <strong id="logDrawerTitle">运行日志</strong>
+            <small id="logUnreadLabel">没有新日志</small>
+          </div>
+          <div class="log-drawer-header-actions">
             <div class="log-actions">
               <button id="copyLog" type="button" title="复制本次运行的完整日志">复制日志</button>
-              <button id="clearLog" type="button">清空</button>
+              <button id="clearLog" type="button" title="清空日志">清空</button>
             </div>
+            <button class="log-drawer-close" id="closeLogDrawer" type="button" aria-label="关闭日志" title="关闭日志">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg>
+            </button>
           </div>
+        </div>
+        <section class="log-section" id="logSection">
           <div class="log-box" id="logBox">
             <div class="log-empty">运行信息将在这里显示</div>
           </div>

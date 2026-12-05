@@ -243,7 +243,7 @@ func (s *ScanService) SaveResults(content, filename, format string) (string, err
 		return "", errors.New("应用窗口尚未初始化")
 	}
 	switch format {
-	case "txt", "csv":
+	case "txt", "csv", "yaml":
 	default:
 		return "", errors.New("不支持的导出格式")
 	}
@@ -273,9 +273,12 @@ func (s *ScanService) SaveResults(content, filename, format string) (string, err
 	}
 
 	dialog := app.Dialog.SaveFile().SetMessage("选择保存检测结果的位置").SetFilename(filename)
-	if format == "txt" {
+	switch format {
+	case "txt":
 		dialog.AddFilter("Edgetunnel 节点文本", "*.txt")
-	} else {
+	case "yaml":
+		dialog.AddFilter("Mihomo 节点配置", "*.yaml;*.yml")
+	case "csv":
 		dialog.AddFilter("CSV 表格文件", "*.csv")
 	}
 	dialog.AddFilter("所有文件", "*.*")
@@ -347,7 +350,7 @@ func (s *ScanService) loadSettings() (ScanOptions, error) {
 	if defaults.StatusBarTheme != "dark" && defaults.StatusBarTheme != "light" {
 		defaults.StatusBarTheme = "light"
 	}
-	if defaults.MihomoMode != "proxyip" {
+	if defaults.MihomoMode != "proxyip" && defaults.MihomoMode != "server" {
 		defaults.MihomoMode = "original"
 	}
 	if defaults.MihomoConcurrency <= 0 {
@@ -385,7 +388,7 @@ func (s *ScanService) saveSettings(settings ScanOptions) error {
 	if settings.TaskMode != "proxyip" && settings.TaskMode != "mihomo" {
 		settings.TaskMode = "cdn"
 	}
-	if settings.MihomoMode != "proxyip" {
+	if settings.MihomoMode != "proxyip" && settings.MihomoMode != "server" {
 		settings.MihomoMode = "original"
 	}
 	if settings.MihomoConcurrency <= 0 {

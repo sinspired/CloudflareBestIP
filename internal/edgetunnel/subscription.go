@@ -163,10 +163,11 @@ func ParseSubscription(text string) ([]Node, error) {
 	return nodes, nil
 }
 
-// OverrideServer changes only the URI authority host. It preserves the
-// original port, authentication, TLS SNI, transport Host, Path and fragment.
-// This is the CDN-edge-IP variant operation, not the ProxyIP operation.
-func OverrideServer(rawURI, candidateIP string) (string, error) {
+// OverrideServer changes the URI authority to a candidate IP or hostname.
+// An explicit candidate port replaces the original port; otherwise the
+// original node port is preserved. UUID, TLS SNI, transport Host, Path,
+// query parameters and fragment remain unchanged.
+func OverrideServer(rawURI, candidate string) (string, error) {
 	u, err := url.Parse(rawURI)
 	if err != nil {
 		return "", err
@@ -174,20 +175,61 @@ func OverrideServer(rawURI, candidateIP string) (string, error) {
 	if _, ok := supportedSchemes[strings.ToLower(u.Scheme)]; !ok || u.Hostname() == "" {
 		return "", errors.New("unsupported or invalid proxy URI")
 	}
-	addr, err := netip.ParseAddr(strings.Trim(candidateIP, "[]"))
+	host, candidatePort, hasCandidatePort, err := ParseServerCandidate(candidate)
 	if err != nil {
-		return "", fmt.Errorf("invalid candidate IP %q: %w", candidateIP, err)
+		return "", err
 	}
 	port := u.Port()
+	if hasCandidatePort {
+		port = candidatePort
+	}
 	if port == "" {
-		return "", errors.New("proxy URI has no explicit port")
+		return "", errors.New("proxy URI has no explicit port; provide a port in the Server candidate")
 	}
 	portNumber, err := strconv.ParseUint(port, 10, 16)
 	if err != nil || portNumber == 0 {
-		return "", fmt.Errorf("invalid proxy URI port %q", port)
+		return "", fmt.Errorf("invalid Server port %q", port)
 	}
-	u.Host = net.JoinHostPort(addr.String(), port)
+	u.Host = net.JoinHostPort(host, port)
 	return u.String(), nil
+}
+
+// ParseServerCandidate accepts an IP/hostname with an optional port.
+// It returns a normalized host and a decimal port when explicitly supplied.
+func ParseServerCandidate(candidate string) (host, port string, hasPort bool, err error) {
+	candidate = strings.TrimSpace(candidate)
+	if candidate == "" || strings.ContainsAny(candidate, "/?#@\\ 	\r\n") {
+		return "", "", false, fmt.Errorf("invalid Server candidate %q", candidate)
+	}
+	if endpoint, parseErr := netip.ParseAddrPort(candidate); parseErr == nil {
+		if endpoint.Port() == 0 {
+			return "", "", false, errors.New("Server port must be between 1 and 65535")
+		}
+		return endpoint.Addr().String(), strconv.Itoa(int(endpoint.Port())), true, nil
+	}
+	if addr, parseErr := netip.ParseAddr(strings.Trim(candidate, "[]")); parseErr == nil {
+		return addr.String(), "", false, nil
+	}
+	if parsedHost, parsedPort, splitErr := net.SplitHostPort(candidate); splitErr == nil {
+		if !proxyHostname.MatchString(parsedHost) {
+			return "", "", false, fmt.Errorf("invalid Server hostname %q", parsedHost)
+		}
+		portNumber, parseErr := strconv.ParseUint(parsedPort, 10, 16)
+		if parseErr != nil || portNumber == 0 {
+			return "", "", false, fmt.Errorf("invalid Server port %q", parsedPort)
+		}
+		return strings.TrimSuffix(strings.ToLower(parsedHost), "."), strconv.Itoa(int(portNumber)), true, nil
+	}
+	if strings.Contains(candidate, ":") || !proxyHostname.MatchString(candidate) {
+		return "", "", false, fmt.Errorf("invalid Server candidate %q (expected IP or hostname[:port])", candidate)
+	}
+	return strings.TrimSuffix(strings.ToLower(candidate), "."), "", false, nil
+}
+
+// NormalizeProxyEndpoint exposes EdgeTunnel's accepted ProxyIP endpoint format
+// so callers can validate/classify a candidate before embedding it in a URI.
+func NormalizeProxyEndpoint(candidate string) (string, error) {
+	return normalizeProxyEndpoint(candidate)
 }
 
 var (
@@ -323,10 +365,13 @@ func normalizeProxyEndpoint(candidate string) (string, error) {
 	// EdgeTunnel also accepts hostnames for ProxyIP. Allow a validated
 	// host:port form without accepting arbitrary URL syntax or path injection.
 	host, port, err := net.SplitHostPort(candidate)
-	if err != nil || host == "" {
-		return "", fmt.Errorf("invalid ProxyIP endpoint %q (expected IP or host:port)", candidate)
+	if err != nil {
+		if strings.ContainsAny(candidate, ":/?#@ \t\r\n[]") || !proxyHostname.MatchString(candidate) {
+			return "", fmt.Errorf("invalid ProxyIP endpoint %q (expected IP or hostname[:port])", candidate)
+		}
+		return net.JoinHostPort(candidate, "443"), nil
 	}
-	if strings.ContainsAny(host, "/?#@ \t\r\n") || !proxyHostname.MatchString(host) {
+	if host == "" || strings.ContainsAny(host, "/?#@ \t\r\n") || !proxyHostname.MatchString(host) {
 		return "", errors.New("invalid ProxyIP hostname")
 	}
 	portNum, err := strconv.ParseUint(port, 10, 16)
@@ -368,11 +413,13 @@ func replaceProxyPathMarker(pathValue, endpoint string) (string, bool) {
 
 func appendProxyPathMarker(pathValue, endpoint string) string {
 	pathPart, query, hasQuery := strings.Cut(pathValue, "?")
-	pathPart = strings.TrimRight(pathPart, "/") + "/proxyip=" + endpoint
 	if hasQuery {
-		return pathPart + "?" + query
+		if query == "" {
+			return pathPart + "?proxyip=" + endpoint
+		}
+		return pathPart + "?" + query + "&proxyip=" + endpoint
 	}
-	return pathPart
+	return strings.TrimRight(pathPart, "/") + "/proxyip=" + endpoint
 }
 
 // LoadSubscription accepts either raw proxy URI text or an HTTP(S) subscription

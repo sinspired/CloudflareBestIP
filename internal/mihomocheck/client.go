@@ -6,9 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
+	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -163,30 +167,151 @@ func doLimited(client *http.Client, method, rawURL string, maxBytes int64) (*htt
 	if err != nil {
 		return nil, nil, err
 	}
+	setBrowserHeaders(req)
+	return doRequestLimited(client, req, maxBytes)
+}
+
+func setBrowserHeaders(req *http.Request) {
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36")
-	req.Header.Set("Accept", "text/html,application/json;q=0.9,*/*;q=0.8")
+	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8")
 	req.Header.Set("Accept-Language", "en-US,en;q=0.9")
+}
+
+func doRequestLimited(client *http.Client, req *http.Request, maxBytes int64) (*http.Response, []byte, error) {
+	if client == nil {
+		return nil, nil, errors.New("HTTP 客户端为空")
+	}
+	if maxBytes <= 0 {
+		maxBytes = 256 << 10
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, nil, err
 	}
-	body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
-	_ = resp.Body.Close()
-	if readErr != nil {
-		return resp, nil, readErr
+	if resp == nil {
+		return nil, nil, errors.New("目标服务无响应")
 	}
-	if int64(len(body)) > maxBytes {
-		return resp, nil, fmt.Errorf("响应超过 %d bytes", maxBytes)
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes))
+	if err != nil {
+		return resp, nil, err
 	}
 	return resp, body, nil
 }
 
-func CheckCloudflare(client *http.Client) (bool, string, string) {
-	resp, body, err := doLimited(client, http.MethodGet, "https://www.cloudflare.com/cdn-cgi/trace", 32<<10)
-	if err != nil || resp == nil || resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return false, "", ""
+var cfCdnTraceBases = []string{
+	"https://4.ipw.cn",
+	"https://www.cloudflare.com",
+	"https://api.ipify.org",
+	"https://iplark.com",
+	"https://ifconfig.co",
+	"https://api.ip2location.io",
+	"https://api.ip.sb",
+	"https://realip.cc",
+	"https://ipapi.co",
+	"https://free.freeipapi.com",
+	"https://api.myip.com",
+	"https://api.ipbase.com",
+	"https://api.ipquery.io",
+}
+
+func CheckCloudflare(client *http.Client) (bool, string, string, error) {
+	ok, _, _, location, exitIP, err := CheckCloudflareDetailed(client)
+	return ok, location, exitIP, err
+}
+
+// CheckCloudflareDetailed mirrors the worker-facing CDN check: first test
+// Cloudflare's 204 endpoint, then fall back to one randomized CDN Trace host.
+// An HTTP response and a valid Trace result are tracked separately so callers
+// do not confuse a reachable proxy with a usable Cloudflare CDN route.
+func CheckCloudflareDetailed(client *http.Client) (ok, responseReceived bool, statusCode int, location, exitIP string, err error) {
+	return checkCloudflareDetailed(client, cfCdnTraceBases)
+}
+
+func checkCloudflareDetailed(client *http.Client, traceBases []string) (ok, responseReceived bool, statusCode int, location, exitIP string, err error) {
+	probeStatus, probeReceived, probeErr := checkCloudflare204(client)
+	responseReceived = probeReceived
+	statusCode = probeStatus
+	if probeReceived && probeStatus == http.StatusNoContent {
+		return true, true, probeStatus, "", "", nil
 	}
-	var location, exitIP string
+
+	if len(traceBases) == 0 {
+		if probeErr != nil {
+			return false, responseReceived, statusCode, "", "", probeErr
+		}
+		return false, responseReceived, statusCode, "", "", fmt.Errorf("Cloudflare generate_204 返回 HTTP %d，且没有可用 Trace 备用地址", probeStatus)
+	}
+
+	bases := append([]string(nil), traceBases...)
+	rand.Shuffle(len(bases), func(i, j int) { bases[i], bases[j] = bases[j], bases[i] })
+	base := bases[0]
+	traceLocation, traceIP, traceStatus, traceReceived, traceErr := fetchCloudflareTrace(client, base)
+	responseReceived = responseReceived || traceReceived
+	if traceReceived {
+		statusCode = traceStatus
+	}
+	if net.ParseIP(traceIP) != nil && traceLocation != "" {
+		return true, true, traceStatus, traceLocation, traceIP, nil
+	}
+	if probeErr != nil && traceErr != nil {
+		err = fmt.Errorf("Cloudflare generate_204 探测失败：%v；Trace 备用地址 %s 失败：%w", probeErr, base, traceErr)
+	} else if traceErr != nil {
+		err = fmt.Errorf("Cloudflare Trace 备用地址 %s 失败：%w", base, traceErr)
+	} else if probeErr != nil {
+		err = probeErr
+	} else {
+		err = fmt.Errorf("Cloudflare generate_204 返回 HTTP %d；Trace 未返回有效 loc / ip", probeStatus)
+	}
+	return false, responseReceived, statusCode, traceLocation, traceIP, err
+}
+
+func checkCloudflare204(client *http.Client) (statusCode int, responseReceived bool, err error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, "http://cp.cloudflare.com/generate_204", nil)
+	if err != nil {
+		return 0, false, err
+	}
+	setCloudflareHeaders(req)
+	req.Close = true
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, false, err
+	}
+	if resp == nil {
+		return 0, false, errors.New("Cloudflare generate_204 无响应")
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode, true, nil
+}
+
+func fetchCloudflareTrace(client *http.Client, baseURL string) (location, exitIP string, statusCode int, responseReceived bool, err error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	traceURL := strings.TrimRight(baseURL, "/") + "/cdn-cgi/trace"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, traceURL, nil)
+	if err != nil {
+		return "", "", 0, false, err
+	}
+	setCloudflareHeaders(req)
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", "", 0, false, err
+	}
+	if resp == nil {
+		return "", "", 0, false, errors.New("Cloudflare Trace 无响应")
+	}
+	defer resp.Body.Close()
+	responseReceived = true
+	statusCode = resp.StatusCode
+	if statusCode != http.StatusOK {
+		return "", "", statusCode, true, fmt.Errorf("HTTP %d", statusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 10<<10))
+	if err != nil && err != io.EOF {
+		return "", "", statusCode, true, err
+	}
 	for _, line := range strings.Split(string(body), "\n") {
 		key, value, ok := strings.Cut(strings.TrimSpace(line), "=")
 		if !ok {
@@ -199,147 +324,566 @@ func CheckCloudflare(client *http.Client) (bool, string, string) {
 			exitIP = value
 		}
 	}
-	return true, location, exitIP
+	if location == "" || net.ParseIP(exitIP) == nil {
+		return location, exitIP, statusCode, true, errors.New("响应缺少有效 loc / ip 字段")
+	}
+	return location, exitIP, statusCode, true, nil
 }
 
-func CheckOpenAI(client *http.Client) (bool, bool, error) {
-	cookiesOK := false
-	var errorsFound []error
-	if resp, body, err := doLimited(client, http.MethodGet, "https://chatgpt.com/api/auth/session", 128<<10); err != nil {
-		errorsFound = append(errorsFound, fmt.Errorf("ChatGPT 会话请求: %w", err))
-	} else if resp != nil && resp.StatusCode == http.StatusOK {
-		var session map[string]any
-		if json.Unmarshal(body, &session) == nil {
-			user, exists := session["user"]
-			cookiesOK = exists && user != nil && user != false
-		}
-	}
-
-	clientOK := false
-	if resp, _, err := doLimited(client, http.MethodGet, "https://api.openai.com/v1/models", 128<<10); err != nil {
-		errorsFound = append(errorsFound, fmt.Errorf("OpenAI API 请求: %w", err))
-	} else if resp != nil {
-		clientOK = resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusUnauthorized
-		if !clientOK {
-			errorsFound = append(errorsFound, fmt.Errorf("OpenAI API 返回 HTTP %d", resp.StatusCode))
-		}
-	}
-	if len(errorsFound) > 0 {
-		return cookiesOK, clientOK, errors.Join(errorsFound...)
-	}
-	return cookiesOK, clientOK, nil
+func setCloudflareHeaders(req *http.Request) {
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36")
+	req.Header.Set("Accept-Language", "en-US,en;q=0.5")
+	req.Header.Set("Sec-Ch-Ua", `"Chromium";v="122", "Google Chrome";v="122", "Not A(Brand";v="99"`)
+	req.Header.Set("Sec-Ch-Ua-Mobile", "?0")
+	req.Header.Set("Sec-Ch-Ua-Platform", `"Windows"`)
+	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8")
 }
+
+func CheckGoogle(client *http.Client) (bool, error) {
+	gstaticOK, err := checkGoogleEndpoint(client, "https://gstatic.com/generate_204")
+	if err != nil || !gstaticOK {
+		return false, err
+	}
+	return checkGoogleEndpoint(client, "https://www.google.com/generate_204")
+}
+
+func checkGoogleEndpoint(client *http.Client, endpoint string) (bool, error) {
+	req, err := http.NewRequest(http.MethodHead, endpoint, nil)
+	if err != nil {
+		return false, err
+	}
+	setBrowserHeaders(req)
+	req.Close = true
+	resp, err := client.Do(req)
+	if err != nil {
+		return false, err
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode == http.StatusNoContent, nil
+}
+
+// CheckOpenAI follows the provider's regional signals rather than treating a
+// successful HTTP response as proof that OpenAI is supported in the region.
+func CheckOpenAI(client *http.Client) (cookiesOK, clientOK bool, cookiesErr, clientErr error) {
+	cookiesOK, cookiesErr = CheckOpenAICookies(client)
+	clientOK, clientErr = CheckOpenAIClient(client)
+	return
+}
+
+func CheckOpenAICookies(client *http.Client) (bool, error) {
+	resp, body, err := doLimited(client, http.MethodGet, "https://api.openai.com/compliance/cookie_requirements", 64<<10)
+	if err != nil {
+		return false, err
+	}
+	unsupported := strings.Contains(strings.ToLower(string(body)), "unsupported_country")
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		if unsupported {
+			return false, nil
+		}
+		return false, fmt.Errorf("OpenAI cookie_requirements 返回 HTTP %d", resp.StatusCode)
+	}
+	return !unsupported, nil
+}
+
+func CheckOpenAIClient(client *http.Client) (bool, error) {
+	req, err := http.NewRequest(http.MethodGet, "https://ios.chat.openai.com", nil)
+	if err != nil {
+		return false, err
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 16_6_0 like Mac OS X) AppleWebKit/537.36 (KHTML, like Gecko) Mobile/16G29 ChatGPT/3.0")
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Requested-With", "com.openai.chatgpt")
+	req.Header.Set("Referer", "https://chat.openai.com/")
+	req.Header.Set("Accept-Language", "en-US,en;q=0.9")
+	req.Header.Set("Origin", "https://chat.openai.com")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	req.Header.Set("sec-ch-ua-mobile", "?1")
+	_, body, err := doRequestLimited(client, req, 64<<10)
+	if err != nil {
+		return false, err
+	}
+	lower := strings.ToLower(string(body))
+	return !strings.Contains(lower, "unsupported_country") && !strings.Contains(lower, "vpn"), nil
+}
+
+func CheckChatGPTSession(client *http.Client) (bool, error) {
+	resp, body, err := doLimited(client, http.MethodGet, "https://chatgpt.com/api/auth/session", 128<<10)
+	if err != nil {
+		return false, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return false, fmt.Errorf("ChatGPT 会话接口返回 HTTP %d", resp.StatusCode)
+	}
+	var session map[string]any
+	if err := json.Unmarshal(body, &session); err != nil {
+		return false, fmt.Errorf("ChatGPT 会话响应无法解析: %w", err)
+	}
+	user, exists := session["user"]
+	return exists && user != nil && user != false, nil
+}
+
+func CheckOpenAIAPI(client *http.Client) (bool, error) {
+	resp, _, err := doLimited(client, http.MethodGet, "https://api.openai.com/v1/models", 32<<10)
+	if err != nil {
+		return false, err
+	}
+	if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusUnauthorized {
+		return true, nil
+	}
+	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusUnavailableForLegalReasons {
+		return false, nil
+	}
+	return false, fmt.Errorf("OpenAI API 返回 HTTP %d", resp.StatusCode)
+}
+
+var reYoutubeRegion = regexp.MustCompile(`"INNERTUBE_CONTEXT_GL"\s*:\s*"([A-Z]{2})"`)
 
 func CheckYoutube(client *http.Client) (string, error) {
-	resp, _, err := doLimited(client, http.MethodGet, "https://www.youtube.com/generate_204", 32<<10)
+	req, err := http.NewRequest(http.MethodGet, "https://www.youtube.com/premium", nil)
 	if err != nil {
 		return "", err
 	}
-	if resp == nil || (resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusOK) {
-		if resp == nil {
-			return "", errors.New("YouTube 无响应")
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
+	req.Header.Set("Accept-Language", "en-US,en;q=0.9")
+	req.Header.Set("Sec-Fetch-Mode", "navigate")
+	req.Header.Set("Sec-Fetch-Site", "none")
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusFound || resp.StatusCode == http.StatusMovedPermanently {
+		location := resp.Header.Get("Location")
+		if strings.Contains(location, "google.cn") || strings.Contains(location, "sorry") {
+			return "CN", nil
 		}
-		return "", fmt.Errorf("YouTube 返回 HTTP %d", resp.StatusCode)
 	}
-	if region := strings.TrimSpace(resp.Header.Get("X-Goog-Region")); region != "" {
-		return strings.ToUpper(region), nil
+	if resp.StatusCode < 200 || resp.StatusCode >= 400 {
+		return "", fmt.Errorf("YouTube /premium 返回 HTTP %d", resp.StatusCode)
 	}
-	return "可访问", nil
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 128<<10))
+	if err != nil && err != io.EOF {
+		return "", err
+	}
+	return parseYouTubePage(body), nil
 }
 
-func CheckNetflix(client *http.Client) (bool, error) {
-	resp, _, err := doLimited(client, http.MethodGet, "https://www.netflix.com/title/80018499", 128<<10)
-	if err != nil {
-		return false, err
-	}
-	if resp == nil || resp.StatusCode < 200 || resp.StatusCode >= 400 {
-		if resp == nil {
-			return false, errors.New("Netflix 无响应")
+func parseYouTubePage(body []byte) string {
+	text := string(body)
+	for _, signal := range []string{"www.google.cn", `"gl":"CN"`, `youtube.com/unsupported_browser`} {
+		if strings.Contains(text, signal) {
+			return "CN"
 		}
-		return false, fmt.Errorf("Netflix 返回 HTTP %d", resp.StatusCode)
 	}
-	return true, nil
+	region := ""
+	if match := reYoutubeRegion.FindStringSubmatch(text); len(match) > 1 {
+		region = match[1]
+	}
+	if strings.Contains(text, "Premium is not available in your country") {
+		return region + "⁻"
+	}
+	return region
 }
 
-func CheckDisney(client *http.Client) (bool, error) {
-	resp, _, err := doLimited(client, http.MethodGet, "https://www.disneyplus.com/", 128<<10)
-	if err != nil {
-		return false, err
+// ResolveYouTubeRegion combines the page marker with Google's policy country.
+// A CN signal is authoritative; otherwise Google's country is the fallback when
+// YouTube omits a region or disagrees with the policy page.
+func ResolveYouTubeRegion(pageRegion, googleCountry string) (region string, fallback, noPremium bool) {
+	noPremium = strings.HasSuffix(pageRegion, "⁻")
+	pageRegion = strings.TrimSuffix(pageRegion, "⁻")
+	if pageRegion == "CN" {
+		return "CN", false, noPremium
 	}
-	if resp == nil || resp.StatusCode < 200 || resp.StatusCode >= 400 {
-		if resp == nil {
-			return false, errors.New("Disney+ 无响应")
-		}
-		return false, fmt.Errorf("Disney+ 返回 HTTP %d", resp.StatusCode)
+	if googleCountry != "" && (pageRegion == "" || pageRegion != googleCountry) {
+		return googleCountry, true, noPremium
 	}
-	return true, nil
+	return pageRegion, false, noPremium
 }
+
+func CheckNetflix(client *http.Client) (bool, int, error) {
+	const titleID = "81280792"
+	req, err := http.NewRequest(http.MethodGet, "https://www.netflix.com/title/"+titleID, nil)
+	if err != nil {
+		return false, 0, err
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36")
+	resp, err := client.Do(req)
+	if err != nil {
+		return false, 0, err
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode == http.StatusOK, resp.StatusCode, nil
+}
+
+type DisneyStatus struct {
+	Supported  bool   `json:"supported"`
+	Determined bool   `json:"determined"`
+	Stage      string `json:"stage,omitempty"`
+	Reason     string `json:"reason,omitempty"`
+}
+
+type disneyEndpoints struct {
+	Devices string
+	Token   string
+	GraphQL string
+}
+
+var defaultDisneyEndpoints = disneyEndpoints{
+	Devices: "https://disney.api.edge.bamgrid.com/devices",
+	Token:   "https://disney.api.edge.bamgrid.com/token",
+	GraphQL: "https://disney.api.edge.bamgrid.com/graph/v1/device/graphql",
+}
+
+func CheckDisney(client *http.Client) (supported, determined bool, err error) {
+	status, err := CheckDisneyDetailed(client)
+	return status.Supported, status.Determined, err
+}
+
+func CheckDisneyDetailed(client *http.Client) (DisneyStatus, error) {
+	return checkDisneyDetailed(client, defaultDisneyEndpoints)
+}
+
+func checkDisneyDetailed(client *http.Client, endpoints disneyEndpoints) (DisneyStatus, error) {
+	const (
+		assertion      = `{"deviceFamily":"browser","applicationRuntime":"chrome","deviceProfile":"windows","attributes":{}}`
+		cookieTemplate = "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&latitude=0&longitude=0&platform=browser&subject_token=%s&subject_token_type=%s"
+		authorization  = "Bearer ZGlzbmV5JmJyb3dzZXImMS4wLjA.Cu56AgSfBTDag5NiRA81oLHkDZfu5L3CKadnefEAY84"
+		userAgent      = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36"
+	)
+	result := DisneyStatus{}
+	newRequest := func(method, endpoint, body string) (*http.Request, error) {
+		req, err := http.NewRequest(method, endpoint, strings.NewReader(body))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("User-Agent", userAgent)
+		req.Header.Set("Authorization", authorization)
+		return req, nil
+	}
+	readJSON := func(req *http.Request) (map[string]any, int, error) {
+		resp, body, err := doRequestLimited(client, req, 64<<10)
+		if err != nil {
+			return nil, 0, err
+		}
+		var data map[string]any
+		if err := json.Unmarshal(body, &data); err != nil {
+			return nil, resp.StatusCode, fmt.Errorf("Disney+ API 返回 HTTP %d，且响应不是可解析的 JSON: %w", resp.StatusCode, err)
+		}
+		return data, resp.StatusCode, nil
+	}
+
+	result.Stage = "devices"
+	req, err := newRequest(http.MethodPost, endpoints.Devices, assertion)
+	if err != nil {
+		return result, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	device, statusCode, err := readJSON(req)
+	if err != nil {
+		return result, fmt.Errorf("Disney+ devices 阶段：%w", err)
+	}
+	if statusCode < 200 || statusCode >= 300 {
+		return result, fmt.Errorf("Disney+ devices API 返回 HTTP %d", statusCode)
+	}
+	assertionToken, _ := device["assertion"].(string)
+	if assertionToken == "" {
+		result.Reason = "devices API 未返回 assertion token"
+		return result, nil
+	}
+
+	result.Stage = "token"
+	tokenBody := strings.Replace(cookieTemplate, "%s", url.QueryEscape(assertionToken), 1)
+	tokenBody = strings.Replace(tokenBody, "%s", url.QueryEscape("urn:bamtech:params:oauth:token-type:device"), 1)
+	req, err = newRequest(http.MethodPost, endpoints.Token, tokenBody)
+	if err != nil {
+		return result, err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	token, statusCode, err := readJSON(req)
+	if err != nil {
+		return result, fmt.Errorf("Disney+ token 阶段：%w", err)
+	}
+	if description, _ := token["error_description"].(string); description == "forbidden-location" {
+		result.Determined = true
+		result.Reason = "Token API 明确返回 forbidden-location"
+		return result, nil
+	}
+	if statusCode < 200 || statusCode >= 300 {
+		return result, fmt.Errorf("Disney+ token API 返回 HTTP %d", statusCode)
+	}
+	refreshToken, _ := token["refresh_token"].(string)
+	if refreshToken == "" {
+		result.Reason = "Token API 未返回 refresh_token，无法继续地区检查"
+		return result, nil
+	}
+
+	result.Stage = "graphql"
+	payload, err := json.Marshal(map[string]any{
+		"query":     "mutation refreshToken($input: RefreshTokenInput!) {refreshToken(refreshToken: $input) {activeSession {sessionId}}}",
+		"variables": map[string]any{"input": map[string]string{"refreshToken": refreshToken}},
+	})
+	if err != nil {
+		return result, err
+	}
+	req, err = newRequest(http.MethodPost, endpoints.GraphQL, string(payload))
+	if err != nil {
+		return result, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	gql, statusCode, err := readJSON(req)
+	if err != nil {
+		return result, fmt.Errorf("Disney+ GraphQL 阶段：%w", err)
+	}
+	if statusCode < 200 || statusCode >= 300 {
+		return result, fmt.Errorf("Disney+ GraphQL API 返回 HTTP %d", statusCode)
+	}
+	extensions, _ := gql["extensions"].(map[string]any)
+	sdk, _ := extensions["sdk"].(map[string]any)
+	session, _ := sdk["session"].(map[string]any)
+	value, ok := session["inSupportedLocation"].(bool)
+	if !ok {
+		result.Reason = "GraphQL 响应缺少 extensions.sdk.session.inSupportedLocation"
+		return result, nil
+	}
+	result.Supported = value
+	result.Determined = true
+	if value {
+		result.Reason = "GraphQL inSupportedLocation=true"
+	} else {
+		result.Reason = "GraphQL inSupportedLocation=false"
+	}
+	return result, nil
+}
+
+type GeminiAccess uint8
+
+const (
+	GeminiAccessNormal GeminiAccess = iota
+	GeminiAccessBlocked
+	GeminiAccessSuspect
+)
 
 type GeminiStatus struct {
 	Region string
+	IsEU   bool
+	Access GeminiAccess
 }
 
-var ErrGeminiBotDetected = errors.New("Gemini 检测遇到机器人验证")
+var (
+	reGeminiRegion = regexp.MustCompile(`\[1,null,null,\d+,\d+,\\?"([A-Z]{3})\\?"`)
+	reGeminiEdHLke = regexp.MustCompile(`\[45700351,null,(true|false),null,null,null,\\?"edHLke\\?"\]`)
+	reGeminiXgpeRd = regexp.MustCompile(`\[45631641,null,(true|false),null,null,null,\\?"XgpeRd\\?"\]`)
+)
+
+var geminiBlockedRegions = map[string]bool{
+	"CHN": true, "RUS": true, "BLR": true, "CUB": true, "IRN": true, "PRK": true, "SYR": true,
+}
+
+var geminiEUMembers = map[string]bool{
+	"AT": true, "BE": true, "BG": true, "CY": true, "CZ": true, "DE": true, "DK": true,
+	"EE": true, "ES": true, "FI": true, "FR": true, "GR": true, "HR": true, "HU": true,
+	"IE": true, "IT": true, "LT": true, "LU": true, "LV": true, "MT": true, "NL": true,
+	"PL": true, "PT": true, "RO": true, "SE": true, "SI": true, "SK": true,
+	"NO": true, "IS": true, "LI": true,
+}
+
+var geminiCountryCodes = map[string]string{
+	"USA": "US", "CAN": "CA", "MEX": "MX", "GBR": "GB", "IRL": "IE", "FRA": "FR", "DEU": "DE",
+	"ESP": "ES", "ITA": "IT", "NLD": "NL", "BEL": "BE", "CHE": "CH", "AUT": "AT", "SWE": "SE",
+	"NOR": "NO", "DNK": "DK", "FIN": "FI", "POL": "PL", "PRT": "PT", "CZE": "CZ", "GRC": "GR",
+	"BGR": "BG", "CYP": "CY", "EST": "EE", "HRV": "HR", "HUN": "HU", "LVA": "LV", "LTU": "LT",
+	"LUX": "LU", "MLT": "MT", "ROU": "RO", "SVK": "SK", "SVN": "SI", "ISL": "IS", "LIE": "LI",
+	"JPN": "JP", "KOR": "KR", "SGP": "SG", "HKG": "HK", "MAC": "MO", "CHN": "CN", "TWN": "TW",
+	"AUS": "AU", "NZL": "NZ", "IND": "IN", "IDN": "ID", "MYS": "MY", "THA": "TH", "VNM": "VN",
+	"PHL": "PH", "BRA": "BR", "ARG": "AR", "CHL": "CL", "COL": "CO", "ZAF": "ZA", "TUR": "TR",
+	"ARE": "AE", "SAU": "SA", "ISR": "IL", "UKR": "UA", "RUS": "RU", "BLR": "BY", "CUB": "CU",
+	"IRN": "IR", "PRK": "KP", "SYR": "SY", "EGY": "EG",
+}
+
+var ErrGeminiBotDetected = errors.New("Gemini 触发 Google /sorry/ 人机验证，不能据此判定地区封锁")
 
 func CheckGemini(client *http.Client) (GeminiStatus, error) {
-	resp, body, err := doLimited(client, http.MethodGet, "https://gemini.google.com/app", 256<<10)
+	localClient := *client
+	botDetected := false
+	localClient.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if strings.Contains(req.URL.Path, "/sorry/") {
+			botDetected = true
+			return http.ErrUseLastResponse
+		}
+		if len(via) >= 5 {
+			return http.ErrUseLastResponse
+		}
+		return nil
+	}
+	req, err := http.NewRequest(http.MethodGet, "https://gemini.google.com/", nil)
 	if err != nil {
 		return GeminiStatus{}, err
 	}
-	if resp == nil {
-		return GeminiStatus{}, errors.New("Gemini 无响应")
+	setBrowserHeaders(req)
+	resp, body, err := doRequestLimited(&localClient, req, 1<<20)
+	if err != nil {
+		return GeminiStatus{}, err
 	}
-	if strings.EqualFold(resp.Header.Get("Cf-Mitigated"), "challenge") || resp.StatusCode == http.StatusTooManyRequests {
+	if botDetected || (resp.Request != nil && strings.Contains(resp.Request.URL.Path, "/sorry/")) {
 		return GeminiStatus{}, ErrGeminiBotDetected
 	}
-	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusUnavailableForLegalReasons {
-		return GeminiStatus{}, fmt.Errorf("Gemini 地区或网络限制（HTTP %d）", resp.StatusCode)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 400 {
+	if resp.StatusCode != http.StatusOK {
 		return GeminiStatus{}, fmt.Errorf("Gemini 返回 HTTP %d", resp.StatusCode)
 	}
-	region := strings.TrimSpace(resp.Header.Get("X-Goog-Region"))
-	if region == "" {
-		region = "可访问"
+	return parseGeminiStatus(body)
+}
+
+func parseGeminiStatus(body []byte) (GeminiStatus, error) {
+	match := reGeminiRegion.FindSubmatch(body)
+	if len(match) < 2 {
+		return GeminiStatus{}, nil
 	}
-	_ = body
-	return GeminiStatus{Region: region}, nil
+	region3 := string(match[1])
+	region := geminiCountryCodes[region3]
+	if region == "" {
+		region = region3
+	}
+	status := GeminiStatus{Region: region, IsEU: geminiEUMembers[region]}
+	if !geminiBlockedRegions[region3] {
+		status.Access = GeminiAccessNormal
+		return status, nil
+	}
+	status.Access = GeminiAccessBlocked
+	if matchGeminiFlag(reGeminiEdHLke, body) && matchGeminiFlag(reGeminiXgpeRd, body) {
+		status.Access = GeminiAccessSuspect
+	}
+	return status, nil
+}
+
+func CheckGeminiByCountry(alpha2 string) GeminiStatus {
+	alpha2 = strings.ToUpper(strings.TrimSpace(alpha2))
+	region3 := map[string]string{
+		"CN": "CHN", "RU": "RUS", "BY": "BLR", "CU": "CUB", "IR": "IRN", "KP": "PRK", "SY": "SYR",
+	}[alpha2]
+	if alpha2 == "" {
+		return GeminiStatus{}
+	}
+	status := GeminiStatus{Region: alpha2, IsEU: geminiEUMembers[alpha2], Access: GeminiAccessNormal}
+	if region3 != "" && geminiBlockedRegions[region3] {
+		status.Access = GeminiAccessBlocked
+	}
+	return status
+}
+
+func matchGeminiFlag(pattern *regexp.Regexp, body []byte) bool {
+	match := pattern.FindSubmatch(body)
+	return len(match) > 1 && string(match[1]) == "true"
+}
+
+func (status GeminiStatus) Label() string {
+	if status.Region == "" {
+		return "无法判定（页面未提供地区标记）"
+	}
+	region := status.Region
+	if status.IsEU {
+		region += " · EU/EEA"
+	}
+	switch status.Access {
+	case GeminiAccessBlocked:
+		return region + " · 地区不支持"
+	case GeminiAccessSuspect:
+		return region + " · 功能标记疑似已开放，需复核"
+	default:
+		return region + " · 地区支持"
+	}
 }
 
 func GetGoogleCountry(client *http.Client) (string, error) {
-	resp, _, err := doLimited(client, http.MethodGet, "https://www.google.com/generate_204", 16<<10)
+	resp, body, err := doLimited(client, http.MethodGet, "https://policies.google.com/terms?hl=en-US", 512<<10)
 	if err != nil {
 		return "", err
 	}
-	if resp == nil || resp.StatusCode < 200 || resp.StatusCode >= 400 {
-		return "", errors.New("Google 国家/地区探测失败")
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("Google policies 返回 HTTP %d", resp.StatusCode)
 	}
-	if country := strings.TrimSpace(resp.Header.Get("X-Goog-Region")); country != "" {
-		return strings.ToUpper(country), nil
-	}
-	return "", errors.New("Google 未返回地区标记")
+	return parseGoogleCountryVersion(body)
 }
 
-func CheckGeminiByCountry(country string) GeminiStatus {
-	country = strings.ToUpper(strings.TrimSpace(country))
-	if country == "" {
-		return GeminiStatus{Region: "未知地区"}
+func parseGoogleCountryVersion(body []byte) (string, error) {
+	plain := strings.ToLower(html.UnescapeString(reHTMLTags.ReplaceAllString(string(body), " ")))
+	const marker = "country version:"
+	index := strings.Index(plain, marker)
+	if index < 0 {
+		return "", errors.New("Google policies 页面未找到 Country version 地区信息")
 	}
-	return GeminiStatus{Region: country}
+	value := strings.TrimLeft(plain[index+len(marker):], " \t\r\n:：")
+	bestName, bestCode := "", ""
+	for name, code := range googleCountryCodes {
+		if !strings.HasPrefix(value, name) || len(name) < len(bestName) {
+			continue
+		}
+		if len(value) > len(name) && isASCIIAlpha(value[len(name)]) {
+			continue
+		}
+		bestName, bestCode = name, code
+	}
+	if bestCode == "" {
+		return "", fmt.Errorf("无法识别 Google Country version: %s", strings.TrimSpace(value))
+	}
+	return bestCode, nil
+}
+
+func isASCIIAlpha(value byte) bool {
+	return value >= 'a' && value <= 'z'
+}
+
+var reHTMLTags = regexp.MustCompile(`<[^>]+>`)
+var googleCountryCodes = map[string]string{
+	"united states": "US", "united kingdom": "GB", "united arab emirates": "AE",
+	"south korea": "KR", "north korea": "KP", "czech republic": "CZ", "czechia": "CZ",
+	"hong kong": "HK", "macau": "MO", "taiwan": "TW", "new zealand": "NZ",
+	"saudi arabia": "SA", "south africa": "ZA", "costa rica": "CR", "dominican republic": "DO",
+	"russia": "RU", "belarus": "BY", "china": "CN", "cuba": "CU", "iran": "IR", "syria": "SY",
+	"japan": "JP", "singapore": "SG", "canada": "CA", "australia": "AU", "germany": "DE",
+	"france": "FR", "netherlands": "NL", "india": "IN", "brazil": "BR", "mexico": "MX",
+	"ireland": "IE", "italy": "IT", "spain": "ES", "switzerland": "CH", "sweden": "SE",
+	"norway": "NO", "denmark": "DK", "finland": "FI", "poland": "PL", "portugal": "PT",
+	"austria": "AT", "belgium": "BE", "thailand": "TH", "malaysia": "MY", "indonesia": "ID",
+	"philippines": "PH", "vietnam": "VN", "turkey": "TR", "israel": "IL", "ukraine": "UA",
+	"egypt": "EG", "argentina": "AR", "chile": "CL", "colombia": "CO", "peru": "PE",
+	"greece": "GR", "romania": "RO", "hungary": "HU", "bulgaria": "BG", "croatia": "HR",
+	"slovakia": "SK", "slovenia": "SI", "estonia": "EE", "latvia": "LV", "lithuania": "LT",
+	"luxembourg": "LU", "malta": "MT", "cyprus": "CY", "iceland": "IS", "liechtenstein": "LI",
 }
 
 func CheckTikTok(client *http.Client) (string, error) {
-	resp, _, err := doLimited(client, http.MethodGet, "https://www.tiktok.com/", 128<<10)
+	req, err := http.NewRequest(http.MethodGet, "https://www.tiktok.com/", nil)
 	if err != nil {
 		return "", err
 	}
-	if resp == nil || resp.StatusCode < 200 || resp.StatusCode >= 400 {
-		if resp == nil {
-			return "", errors.New("TikTok 无响应")
-		}
-		return "", fmt.Errorf("TikTok 返回 HTTP %d", resp.StatusCode)
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36")
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", err
 	}
-	return "可访问", nil
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", nil
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 128<<10))
+	if err != nil && err != io.EOF {
+		return "", err
+	}
+	region, err := parseTikTokRegion(body)
+	if err != nil {
+		return "", nil
+	}
+	return region, nil
+}
+
+func parseTikTokRegion(body []byte) (string, error) {
+	match := regexp.MustCompile(`"region"\s*:\s*"([A-Z]{2})"`).FindSubmatch(body)
+	if len(match) < 2 {
+		return "", errors.New("TikTok 页面未找到 region 国家码")
+	}
+	return string(match[1]), nil
 }
 
 func CheckSpeed(client *http.Client, rawURL string, maxBytes int64) (float64, error) {

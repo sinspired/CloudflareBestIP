@@ -195,6 +195,8 @@ func (c ProxyIPChecker) checkToiCFBatch(ctx context.Context, candidates []string
 			query.Set("timeoutMs", "8000")
 		}
 		if query.Get("readLimit") == "" {
+			// Maximum response bytes read by the Worker's generic probe; this is
+			// not a Netflix/media-unlock limit or a service verdict.
 			query.Set("readLimit", "131072")
 		}
 		parsed.RawQuery = query.Encode()

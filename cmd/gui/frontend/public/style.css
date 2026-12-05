@@ -10631,16 +10631,15 @@ html[data-theme] #resultToolbarActions .selection-tools button:hover:not(:disabl
   display:table-cell !important;
 }
 
-/* Uniform card geometry: all cards use the same fixed row height, with the
-   metadata area taking the remaining space and the footer pinned to the base. */
+/* Cards share a row height naturally, but grow when users enable extra fields. */
 .result-section .result-cards {
-  grid-auto-rows:252px !important;
+  grid-auto-rows:minmax(220px, auto) !important;
 }
 .result-section .result-card {
-  height:252px !important;
-  min-height:252px !important;
-  max-height:252px !important;
-  overflow:hidden;
+  height:auto !important;
+  min-height:220px !important;
+  max-height:none !important;
+  overflow:visible !important;
 }
 .result-section .result-card-header { flex:0 0 auto; }
 .result-section .result-card-subtitle {
@@ -10649,11 +10648,12 @@ html[data-theme] #resultToolbarActions .selection-tools button:hover:not(:disabl
   white-space:nowrap;
 }
 .result-section .result-card-fields {
-  overflow-y:auto;
-  overscroll-behavior:contain;
-  scrollbar-width:thin;
-  scrollbar-color:var(--line2) transparent;
+  flex:1 0 auto;
+  min-height:0;
+  overflow:visible !important;
+  overscroll-behavior:auto;
 }
+.result-section .result-card-footer { margin-top:auto !important; }
 
 /* Round 23: keep desktop mode navigation anchored at the top of the dock. */
 @media (min-width:1001px) {
@@ -10824,4 +10824,1762 @@ html[data-theme][data-accent][data-accent-seed] .country-filter-options,
 html[data-theme][data-accent][data-accent-seed] .proxyip-output {
   scrollbar-color:var(--scrollbar-thumb) transparent !important;
   scrollbar-width:thin !important;
+}
+
+/* Round 25: compact table type column and calm, consistent controls. */
+#workspaceGrid[data-task-mode="cdn"] #resultSection table {
+  width:100% !important;
+  min-width:0;
+  table-layout:fixed !important;
+}
+#workspaceGrid[data-task-mode="cdn"] #resultSection th[data-column-key="endpoint"] { width:24% !important; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection th[data-column-key="location"] { width:19% !important; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection th[data-column-key="type"] { width:6% !important; min-width:42px !important; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection th[data-column-key="http"] { width:9% !important; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection th[data-column-key="speed"] { width:13% !important; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection th[data-column-key="company"] { width:29% !important; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection td[data-column-key="type"] {
+  width:6% !important;
+  padding-left:5px !important;
+  padding-right:5px !important;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+/* Keep optional columns scrollable without shrinking the six-column default view. */
+#workspaceGrid[data-task-mode="cdn"] #resultSection[data-visible-column-count]:not([data-visible-column-count="6"]) table {
+  width:max-content !important;
+  min-width:100% !important;
+}
+#workspaceGrid[data-task-mode="cdn"] #resultSection[data-visible-column-count]:not([data-visible-column-count="6"]) th[data-column-key="type"] { width:72px !important; }
+
+/* The column picker is an icon-only affordance, never a boxed button. */
+.result-toolbar-main .result-column-settings > summary,
+.result-toolbar-main .result-column-settings > summary:hover,
+.result-toolbar-main .result-column-settings[open] > summary,
+.result-toolbar-main .result-column-settings[open] > summary:hover {
+  width:28px !important;
+  min-width:28px !important;
+  height:28px !important;
+  padding:0 !important;
+  border:0 !important;
+  outline-offset:3px;
+  border-radius:0 !important;
+  background:transparent !important;
+  box-shadow:none !important;
+  color:var(--muted) !important;
+}
+.result-toolbar-main .result-column-settings > summary:hover,
+.result-toolbar-main .result-column-settings[open] > summary { color:var(--ink) !important; }
+
+/* Company names can be long: give them a dedicated full-width card row. */
+.result-card-cdn .result-card-field.wide,
+.result-card-proxyip .result-card-field.wide,
+.result-card-mihomo .result-card-field.wide { grid-column:1 / -1 !important; }
+.result-card-cdn .result-card-field.wide strong,
+.result-card-proxyip .result-card-field.wide strong,
+.result-card-mihomo .result-card-field.wide strong {
+  display:block;
+  max-width:100%;
+  overflow-wrap:anywhere;
+  white-space:normal;
+  line-height:1.45;
+}
+
+/* Round 25: traditional-color presets use refined rectangular color chips. */
+.accent-picker-panel.is-portaled .accent-swatch-grid,
+.accent-picker .accent-swatch-grid {
+  grid-template-columns:repeat(2,minmax(0,1fr)) !important;
+  gap:7px !important;
+}
+.accent-picker-panel.is-portaled .accent-swatch,
+.accent-picker .accent-swatch {
+  height:36px !important;
+  min-height:36px !important;
+  flex-direction:row !important;
+  justify-content:flex-start !important;
+  align-items:center !important;
+  gap:8px !important;
+  padding:0 8px !important;
+  border:1px solid var(--line) !important;
+  border-radius:9px !important;
+  background:var(--panel2) !important;
+  box-shadow:none !important;
+}
+.accent-picker-panel.is-portaled .accent-swatch span,
+.accent-picker .accent-swatch span {
+  width:20px !important;
+  height:20px !important;
+  min-width:20px !important;
+  flex:0 0 20px !important;
+  border-radius:6px !important;
+  border:1px solid rgba(70,75,78,.18) !important;
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.2),0 1px 2px rgba(0,0,0,.08) !important;
+}
+.accent-picker-panel.is-portaled .accent-swatch small,
+.accent-picker .accent-swatch small {
+  font-size:10px !important;
+  line-height:1.2 !important;
+  font-weight:600 !important;
+  text-align:left !important;
+  letter-spacing:.01em;
+}
+.accent-picker-panel.is-portaled .accent-swatch[aria-pressed="true"],
+.accent-picker .accent-swatch[aria-pressed="true"] {
+  border-color:var(--accent-border) !important;
+  background:var(--accent-soft) !important;
+  box-shadow:inset 0 0 0 1px var(--accent-border) !important;
+}
+
+/* All scrollable regions share the subdued neutral scrollbar used by CDN. */
+html[data-effective-theme="light"] { --scrollbar-thumb:#e1e4dc !important; --scrollbar-thumb-hover:#d0d6cc !important; }
+html[data-effective-theme="dark"] { --scrollbar-thumb:#343936 !important; --scrollbar-thumb-hover:#414842 !important; }
+html[data-theme][data-accent][data-accent-seed] * { scrollbar-color:var(--scrollbar-thumb) transparent !important; }
+html[data-theme][data-accent][data-accent-seed] *::-webkit-scrollbar-thumb {
+  background:var(--scrollbar-thumb) !important;
+  background-clip:padding-box !important;
+  border:1px solid transparent !important;
+  border-radius:10px !important;
+}
+html[data-theme][data-accent][data-accent-seed] *::-webkit-scrollbar-thumb:hover {
+  background:var(--scrollbar-thumb-hover) !important;
+  background-clip:padding-box !important;
+}
+
+/* Round 26: remove the display-picker chrome completely. Keep only the
+   floating labels and native check controls; no button or panel surface. */
+html[data-theme][data-accent][data-accent-seed] .result-toolbar-main .result-column-settings,
+html[data-theme][data-accent][data-accent-seed] .result-toolbar-main .result-column-settings > summary,
+html[data-theme][data-accent][data-accent-seed] .result-toolbar-main .result-column-settings > summary:hover,
+html[data-theme][data-accent][data-accent-seed] .result-toolbar-main .result-column-settings[open] > summary,
+html[data-theme][data-accent][data-accent-seed] .result-toolbar-main .result-column-settings[open] > summary:hover {
+  border:0 !important;
+  outline:0 !important;
+  background:transparent !important;
+  box-shadow:none !important;
+  -webkit-backdrop-filter:none !important;
+  backdrop-filter:none !important;
+}
+html[data-theme][data-accent][data-accent-seed] .result-toolbar-main .result-column-settings > summary {
+  width:28px !important;
+  min-width:28px !important;
+  height:28px !important;
+  padding:0 !important;
+  border-radius:0 !important;
+  color:var(--muted) !important;
+}
+html[data-theme][data-accent][data-accent-seed] .result-toolbar-main .result-column-settings > summary:hover,
+html[data-theme][data-accent][data-accent-seed] .result-toolbar-main .result-column-settings[open] > summary {
+  color:var(--ink) !important;
+}
+html[data-theme][data-accent][data-accent-seed] .result-column-menu,
+html[data-theme][data-accent][data-accent-seed] .result-column-menu.is-portaled {
+  padding:5px 0 !important;
+  border:0 !important;
+  border-radius:0 !important;
+  background:transparent !important;
+  color:var(--ink) !important;
+  box-shadow:none !important;
+  -webkit-backdrop-filter:none !important;
+  backdrop-filter:none !important;
+}
+html[data-theme][data-accent][data-accent-seed] .result-column-menu label,
+html[data-theme][data-accent][data-accent-seed] .result-column-menu label:hover {
+  padding:5px 2px !important;
+  border:0 !important;
+  border-radius:0 !important;
+  background:transparent !important;
+  box-shadow:none !important;
+}
+html[data-theme][data-accent][data-accent-seed] .result-column-menu input {
+  box-shadow:none !important;
+}
+
+/* CDN cards use a deliberate two-column metric grid. This keeps speed,
+   latency and network type from collapsing into three narrow columns. */
+.result-card-cdn .result-card-fields {
+  display:grid !important;
+  grid-template-columns:repeat(2,minmax(0,1fr)) !important;
+  align-content:start !important;
+  align-items:start !important;
+  column-gap:18px !important;
+  row-gap:9px !important;
+  min-width:0 !important;
+}
+.result-card-cdn .result-card-field {
+  min-width:0 !important;
+  max-width:100% !important;
+  overflow:hidden;
+}
+.result-card-cdn .result-card-field.metric {
+  min-height:0 !important;
+  padding:0 !important;
+  border:0 !important;
+  border-radius:0 !important;
+  background:transparent !important;
+}
+.result-card-cdn .result-card-field.metric strong {
+  display:block;
+  min-width:0;
+  max-width:100%;
+  overflow-wrap:anywhere;
+  white-space:normal;
+  line-height:1.4;
+}
+.result-card-cdn .result-card-field.metric-speed strong { white-space:nowrap; }
+.result-card-cdn .result-card-field.metric-type strong { white-space:nowrap; }
+.result-card-cdn .result-card-field.wide { grid-column:1 / -1 !important; }
+
+/* Match every scrolling surface to the restrained CDN configuration-pane
+   scrollbar. These neutral translucent values never use the accent color. */
+html[data-theme][data-accent][data-accent-seed][data-effective-theme="light"] *,
+html[data-theme][data-accent][data-accent-seed][data-effective-theme="light"] * {
+  scrollbar-color:rgba(105,112,118,.20) transparent !important;
+}
+html[data-theme][data-accent][data-accent-seed][data-effective-theme="light"] *::-webkit-scrollbar-thumb {
+  background:rgba(105,112,118,.18) !important;
+  border:2px solid transparent !important;
+  background-clip:padding-box !important;
+  border-radius:10px !important;
+}
+html[data-theme][data-accent][data-accent-seed][data-effective-theme="light"] *::-webkit-scrollbar-thumb:hover {
+  background:rgba(105,112,118,.30) !important;
+  background-clip:padding-box !important;
+}
+html[data-theme][data-accent][data-accent-seed][data-effective-theme="dark"] * {
+  scrollbar-color:rgba(170,180,188,.18) transparent !important;
+}
+html[data-theme][data-accent][data-accent-seed][data-effective-theme="dark"] *::-webkit-scrollbar-thumb {
+  background:rgba(170,180,188,.16) !important;
+  border:2px solid transparent !important;
+  background-clip:padding-box !important;
+  border-radius:10px !important;
+}
+html[data-theme][data-accent][data-accent-seed][data-effective-theme="dark"] *::-webkit-scrollbar-thumb:hover {
+  background:rgba(170,180,188,.26) !important;
+  background-clip:padding-box !important;
+}
+
+/* Round 27 corrections: remove chrome from the trigger only; preserve the
+   floating settings panel as a readable surface. */
+.result-toolbar-main .result-column-settings {
+  border:0 !important;
+  background:transparent !important;
+  box-shadow:none !important;
+  padding:0 !important;
+}
+.result-toolbar-main .result-column-settings > summary,
+.result-toolbar-main .result-column-settings > summary:hover,
+.result-toolbar-main .result-column-settings[open] > summary,
+.result-toolbar-main .result-column-settings[open] > summary:hover {
+  border:0 !important;
+  outline:0 !important;
+  border-radius:5px !important;
+  background:transparent !important;
+  box-shadow:none !important;
+  -webkit-backdrop-filter:none !important;
+  backdrop-filter:none !important;
+}
+/* Keep the actual picker panel styled; only the trigger above is unboxed. */
+html[data-theme][data-accent][data-accent-seed] .result-column-menu,
+html[data-theme][data-accent][data-accent-seed] .result-column-menu.is-portaled {
+  padding:10px 12px !important;
+  border:1px solid var(--line) !important;
+  border-radius:12px !important;
+  background:var(--panel) !important;
+  color:var(--ink) !important;
+  box-shadow:0 12px 32px rgba(0,0,0,.16) !important;
+  -webkit-backdrop-filter:blur(14px) !important;
+  backdrop-filter:blur(14px) !important;
+}
+html[data-theme][data-accent][data-accent-seed] .result-column-menu label,
+html[data-theme][data-accent][data-accent-seed] .result-column-menu label:hover {
+  padding:6px 7px !important;
+  border-radius:7px !important;
+  background:transparent !important;
+}
+
+/* Add roughly one CJK glyph to the network-type column without making it
+   compete with endpoint, latency, speed or company. */
+#workspaceGrid[data-task-mode="cdn"] #resultSection th[data-column-key="type"],
+#workspaceGrid[data-task-mode="cdn"] #resultSection td[data-column-key="type"] {
+  width:76px !important;
+  min-width:76px !important;
+  max-width:76px !important;
+  padding-left:7px !important;
+  padding-right:7px !important;
+}
+
+/* Vertically center toggle capsules, labels and native checkbox controls. */
+.toggle-row,
+html[data-theme][data-accent][data-accent-seed] .toggle-row {
+  display:flex !important;
+  align-items:center !important;
+}
+.toggle,
+html[data-theme][data-accent][data-accent-seed] .toggle {
+  display:inline-flex !important;
+  align-items:center !important;
+  align-self:center !important;
+  min-height:32px !important;
+  line-height:1.35 !important;
+  gap:8px !important;
+}
+.toggle > span {
+  display:inline-block !important;
+  position:relative !important;
+  flex:0 0 31px !important;
+  align-self:center !important;
+  margin:0 !important;
+  vertical-align:middle !important;
+}
+.toggle > b,
+.toggle > strong,
+.toggle > span + b {
+  align-self:center !important;
+  line-height:1.35 !important;
+}
+
+/* Refined traditional-color swatches: quiet porcelain surface, restrained
+   ink, and a small lacquer-like color tile. */
+.accent-picker-panel .accent-swatch-grid,
+.accent-picker-panel.is-portaled .accent-swatch-grid {
+  grid-template-columns:repeat(2,minmax(0,1fr)) !important;
+  gap:7px !important;
+}
+.accent-picker-panel .accent-swatch,
+.accent-picker-panel.is-portaled .accent-swatch {
+  position:relative !important;
+  min-height:38px !important;
+  height:38px !important;
+  display:flex !important;
+  flex-direction:row !important;
+  justify-content:flex-start !important;
+  align-items:center !important;
+  gap:9px !important;
+  padding:0 9px !important;
+  border:1px solid color-mix(in srgb, var(--line) 76%, transparent) !important;
+  border-radius:8px !important;
+  background:color-mix(in srgb, var(--panel2) 78%, transparent) !important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.28) !important;
+  transition:border-color .16s ease, background .16s ease, transform .16s ease !important;
+}
+.accent-picker-panel .accent-swatch:hover,
+.accent-picker-panel.is-portaled .accent-swatch:hover {
+  transform:translateY(-1px);
+  border-color:var(--accent-border) !important;
+  background:var(--surface-hover) !important;
+}
+.accent-picker-panel .accent-swatch span,
+.accent-picker-panel.is-portaled .accent-swatch span {
+  width:19px !important;
+  height:19px !important;
+  min-width:19px !important;
+  flex:0 0 19px !important;
+  border-radius:5px !important;
+  border:1px solid rgba(55,55,48,.20) !important;
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.24), 0 1px 2px rgba(32,28,20,.12) !important;
+}
+.accent-picker-panel .accent-swatch small,
+.accent-picker-panel.is-portaled .accent-swatch small {
+  flex:1 1 auto !important;
+  color:var(--ink) !important;
+  font-family:"Noto Serif SC","Songti SC","STSong",serif !important;
+  font-size:11px !important;
+  font-weight:600 !important;
+  letter-spacing:.08em !important;
+  line-height:1.2 !important;
+  text-align:left !important;
+}
+.accent-picker-panel .accent-swatch[aria-pressed="true"],
+.accent-picker-panel.is-portaled .accent-swatch[aria-pressed="true"] {
+  border-color:var(--accent-border) !important;
+  background:var(--accent-soft) !important;
+  box-shadow:inset 0 0 0 1px var(--accent-border), inset 0 1px 0 rgba(255,255,255,.25) !important;
+}
+
+
+/* Theme picker: compact palette first, then a clearly separated custom editor. */
+.accent-picker-panel.is-portaled {
+  width:288px !important;
+  min-width:0 !important;
+  max-width:calc(100vw - 24px) !important;
+  max-height:calc(100dvh - 24px) !important;
+  padding:15px !important;
+  gap:9px !important;
+  overflow-x:hidden !important;
+  overflow-y:auto !important;
+  border:1px solid color-mix(in srgb, var(--line) 82%, var(--accent-border)) !important;
+  border-radius:16px !important;
+  background:var(--panel) !important;
+  box-shadow:0 20px 56px rgba(12,20,30,.24), 0 3px 10px rgba(12,20,30,.10) !important;
+  -webkit-backdrop-filter:blur(22px) saturate(1.25) !important;
+  backdrop-filter:blur(22px) saturate(1.25) !important;
+}
+.accent-picker-heading {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  padding:1px 1px 10px;
+  border-bottom:1px solid var(--line);
+}
+.accent-picker-heading > div { display:flex; min-width:0; flex-direction:column; gap:3px; }
+.accent-picker-heading strong { color:var(--ink); font-size:13px; font-weight:700; letter-spacing:.01em; }
+.accent-picker-heading small { color:var(--muted); font-size:9px; }
+.accent-picker-value {
+  position:relative;
+  flex:0 0 auto;
+  padding:5px 8px 5px 20px;
+  border:1px solid var(--line);
+  border-radius:7px;
+  background:var(--panel2);
+  color:var(--ink);
+  font:10px/1.2 ui-monospace,SFMono-Regular,Consolas,monospace;
+  font-variant-numeric:tabular-nums;
+}
+.accent-picker-value::before {
+  position:absolute;
+  top:50%;
+  left:7px;
+  width:8px;
+  height:8px;
+  border:1px solid rgba(0,0,0,.12);
+  border-radius:3px;
+  background:var(--swatch-color, var(--accent));
+  content:"";
+  transform:translateY(-50%);
+}
+.accent-palette-caption {
+  margin:1px 0 0;
+  color:var(--muted);
+  font-size:9px;
+  font-weight:650;
+  letter-spacing:.04em;
+}
+.accent-picker-panel.is-portaled .accent-swatch-grid {
+  grid-template-columns:repeat(3,minmax(0,1fr)) !important;
+  gap:6px !important;
+}
+.accent-picker-panel.is-portaled .accent-swatch {
+  min-width:0 !important;
+  width:100% !important;
+  height:34px !important;
+  min-height:34px !important;
+  flex-direction:row !important;
+  justify-content:flex-start !important;
+  gap:6px !important;
+  padding:0 7px !important;
+  border:1px solid var(--line) !important;
+  border-radius:8px !important;
+  background:var(--panel2) !important;
+  box-shadow:none !important;
+}
+.accent-picker-panel.is-portaled .accent-swatch:hover {
+  border-color:var(--accent-border) !important;
+  background:var(--surface-hover) !important;
+  transform:translateY(-1px);
+}
+.accent-picker-panel.is-portaled .accent-swatch span {
+  width:15px !important;
+  height:15px !important;
+  min-width:15px !important;
+  flex:0 0 15px !important;
+  border:1px solid rgba(40,45,48,.18) !important;
+  border-radius:4px !important;
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.24), 0 1px 2px rgba(0,0,0,.08) !important;
+}
+.accent-picker-panel.is-portaled .accent-swatch small {
+  min-width:0 !important;
+  overflow:hidden !important;
+  color:var(--ink) !important;
+  font-family:inherit !important;
+  font-size:10px !important;
+  font-weight:600 !important;
+  letter-spacing:0 !important;
+  line-height:1.2 !important;
+  text-align:left !important;
+  text-overflow:ellipsis !important;
+  white-space:nowrap !important;
+}
+.accent-picker-panel.is-portaled .accent-swatch[aria-pressed="true"] {
+  border-color:var(--accent-border) !important;
+  background:var(--accent-soft) !important;
+  box-shadow:inset 0 0 0 1px var(--accent-border) !important;
+}
+.accent-picker-panel.is-portaled .accent-custom-control {
+  display:flex !important;
+  flex-direction:column !important;
+  align-items:stretch !important;
+  gap:8px !important;
+  margin-top:1px !important;
+  padding-top:11px !important;
+  border-top:1px solid var(--line) !important;
+}
+.accent-picker-panel.is-portaled .accent-custom-control > span {
+  color:var(--ink) !important;
+  font-size:10px !important;
+  font-weight:650 !important;
+}
+.accent-picker-panel.is-portaled .accent-spectrum {
+  height:86px !important;
+  border:1px solid var(--line) !important;
+  border-radius:9px !important;
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.08) !important;
+}
+.accent-picker-panel.is-portaled .accent-spectrum-marker {
+  width:14px;
+  height:14px;
+  box-shadow:0 0 0 1px rgba(0,0,0,.42), 0 1px 4px rgba(0,0,0,.2);
+}
+.accent-picker-panel.is-portaled .accent-hue-control,
+.accent-picker-panel.is-portaled .accent-hex-control {
+  display:grid !important;
+  grid-template-columns:38px minmax(0,1fr) !important;
+  align-items:center !important;
+  gap:9px !important;
+  color:var(--muted) !important;
+  font-size:9px !important;
+}
+.accent-picker-panel.is-portaled .accent-hue { width:100%; height:20px; margin:0; }
+.accent-picker-panel.is-portaled .accent-hex {
+  height:32px !important;
+  padding:5px 9px !important;
+  border:1px solid var(--line) !important;
+  border-radius:8px !important;
+  background:var(--surface-inset,var(--panel2)) !important;
+  color:var(--ink) !important;
+  font:11px ui-monospace,SFMono-Regular,Consolas,monospace !important;
+}
+.accent-picker-panel.is-portaled .accent-hex:focus-visible {
+  outline:2px solid var(--accent) !important;
+  outline-offset:2px;
+}
+.accent-picker-panel.is-portaled.is-compact .accent-swatch-grid {
+  grid-template-columns:minmax(0,1fr) !important;
+}
+.accent-picker-panel.is-portaled.is-compact .accent-swatch {
+  height:32px !important;
+  min-height:32px !important;
+}
+
+/* Native checkboxes are centered against their text and share one touch target. */
+.mihomo-options { gap:7px !important; }
+.mihomo-options label {
+  display:flex !important;
+  align-items:center !important;
+  min-height:36px;
+  gap:9px !important;
+  padding:7px 10px;
+  border:1px solid var(--line);
+  border-radius:9px;
+  background:var(--panel2);
+  color:var(--ink) !important;
+  font-size:10px !important;
+  line-height:1.4;
+  cursor:pointer;
+  transition:border-color .15s ease, background-color .15s ease;
+}
+.mihomo-options label:hover,
+.mihomo-options label:focus-within {
+  border-color:var(--accent-border);
+  background:var(--surface-hover);
+}
+.mihomo-options input[type="checkbox"] {
+  display:block;
+  flex:0 0 16px;
+  width:16px !important;
+  height:16px !important;
+  margin:0 !important;
+  padding:0;
+  accent-color:var(--accent) !important;
+  vertical-align:middle;
+  cursor:pointer;
+}
+.country-filter-option,
+.result-column-menu label {
+  align-items:center !important;
+  line-height:1.35;
+}
+.country-filter-option input[type="checkbox"],
+.result-column-menu input[type="checkbox"] {
+  display:block;
+  flex:0 0 14px;
+  width:14px !important;
+  height:14px !important;
+  margin:0 !important;
+  padding:0;
+  accent-color:var(--accent) !important;
+}
+
+/* Log drawer: give the history room and make each severity easy to scan. */
+.log-drawer-backdrop {
+  align-items:stretch;
+  justify-content:flex-end;
+  padding:38px 28px 48px !important;
+  background:rgba(10,16,24,.42) !important;
+  -webkit-backdrop-filter:blur(7px) !important;
+  backdrop-filter:blur(7px) !important;
+}
+.log-drawer {
+  width:min(880px,76vw) !important;
+  min-width:420px !important;
+  height:100% !important;
+  min-height:0;
+  padding:20px !important;
+  border:1px solid var(--line) !important;
+  border-radius:18px !important;
+  background:var(--panel) !important;
+  box-shadow:0 24px 72px rgba(0,0,0,.22) !important;
+}
+.log-drawer-header {
+  flex:0 0 auto;
+  gap:16px;
+  padding:2px 1px 15px !important;
+  border-bottom:1px solid var(--line);
+}
+.log-drawer-header strong { font-size:15px !important; letter-spacing:.01em; }
+.log-drawer-header small { font-size:10px !important; }
+.log-drawer-close,
+.log-drawer .log-actions button {
+  min-height:32px !important;
+  padding:0 11px !important;
+  border:1px solid var(--line) !important;
+  border-radius:8px !important;
+  background:var(--panel2) !important;
+  color:var(--muted) !important;
+  font-size:10px !important;
+  font-weight:600;
+  transition:border-color .15s ease, background-color .15s ease, color .15s ease;
+}
+.log-drawer-close:hover,
+.log-drawer .log-actions button:hover {
+  border-color:var(--accent-border) !important;
+  background:var(--accent-soft) !important;
+  color:var(--accent) !important;
+}
+.log-drawer .log-section {
+  flex:1 1 auto;
+  min-height:0;
+  padding-top:14px !important;
+}
+.log-drawer .activity-heading {
+  flex:0 0 auto;
+  min-height:34px;
+  justify-content:space-between;
+  gap:12px;
+  margin:0;
+  padding:0 1px 10px;
+  border-bottom:1px solid var(--line);
+}
+.log-drawer .activity-heading h3 {
+  margin:0 !important;
+  color:var(--ink) !important;
+  font-size:11px !important;
+  font-weight:650;
+}
+.log-drawer .log-actions { display:flex; flex-wrap:wrap; gap:7px !important; }
+.log-drawer .log-box {
+  flex:1 1 auto !important;
+  min-height:0 !important;
+  margin-top:10px !important;
+  padding:8px !important;
+  overflow:auto !important;
+  border:1px solid var(--line) !important;
+  border-radius:12px !important;
+  background:var(--surface-inset,var(--panel2)) !important;
+  color:var(--ink) !important;
+  font:11px/1.65 ui-monospace,SFMono-Regular,Consolas,monospace !important;
+  font-variant-numeric:tabular-nums;
+  scrollbar-gutter:stable;
+}
+.log-drawer .log-line {
+  display:flex;
+  align-items:flex-start;
+  gap:0;
+  min-width:0;
+  padding:5px 8px !important;
+  border:0 !important;
+  border-bottom:1px solid color-mix(in srgb, var(--line) 72%, transparent) !important;
+  border-radius:6px !important;
+  color:var(--ink) !important;
+  line-height:1.65;
+  overflow-wrap:anywhere;
+  transition:background-color .12s ease;
+}
+.log-drawer .log-line:hover { background:var(--surface-hover); }
+.log-drawer .log-line:last-child { border-bottom:0 !important; }
+.log-drawer .log-line::before {
+  display:block !important;
+  flex:0 0 6px;
+  width:6px !important;
+  height:6px;
+  margin:7px 10px 0 1px;
+  padding:0 !important;
+  border-radius:50%;
+  background:var(--muted);
+  color:transparent !important;
+  content:"" !important;
+  opacity:.55;
+}
+.log-drawer .log-line[data-level="warning"]::before { background:var(--warning); opacity:1; }
+.log-drawer .log-line[data-level="error"]::before { background:var(--danger); opacity:1; }
+.log-drawer .log-line-success::before { background:var(--success); opacity:1; }
+.log-drawer .log-line[data-level="warning"] { background:color-mix(in srgb, var(--warning-soft) 22%, transparent); }
+.log-drawer .log-line[data-level="error"] { background:color-mix(in srgb, var(--danger-soft) 20%, transparent); }
+.log-drawer .log-empty { padding:20px 12px !important; color:var(--muted) !important; text-align:center; }
+@media (max-width:760px) {
+  .log-drawer-backdrop {
+    align-items:flex-end !important;
+    justify-content:center !important;
+    padding:10px 8px calc(112px + env(safe-area-inset-bottom,0px)) !important;
+  }
+  .log-drawer {
+    width:100% !important;
+    min-width:0 !important;
+    height:min(76vh,720px) !important;
+    max-height:calc(100dvh - 132px - env(safe-area-inset-bottom,0px));
+    padding:14px !important;
+    border-radius:16px !important;
+  }
+  .log-drawer-header { padding-bottom:12px !important; }
+  .log-drawer .log-box { font-size:10px !important; line-height:1.6 !important; }
+  .log-drawer .log-line { padding:5px 6px !important; }
+}
+
+/* Follow-up: keep log controls visually separate from the scrollable log surface. */
+.log-drawer .log-section,
+.log-drawer .activity-heading,
+.log-drawer .log-actions {
+  background:transparent !important;
+  box-shadow:none !important;
+}
+.log-drawer .activity-heading {
+  border-bottom:1px solid var(--line) !important;
+}
+.log-drawer .log-actions button {
+  border-color:transparent !important;
+  background:transparent !important;
+  box-shadow:none !important;
+  color:var(--muted) !important;
+}
+.log-drawer .log-actions button:hover {
+  border-color:var(--accent-border) !important;
+  background:var(--accent-soft) !important;
+  color:var(--accent) !important;
+}
+.log-drawer .log-box {
+  background:var(--surface-inset,var(--panel2)) !important;
+}
+.log-drawer .log-line .log-content {
+  flex:1 1 auto;
+  min-width:0;
+  white-space:pre-wrap;
+  overflow-wrap:anywhere;
+}
+.log-token {
+  display:inline;
+  border-radius:3px;
+  font-variant-numeric:tabular-nums;
+}
+.log-token-ip {
+  padding:0 2px;
+  background:var(--accent-soft);
+  color:var(--accent);
+  font-weight:650;
+  white-space:nowrap;
+}
+.log-token-number {
+  color:var(--success);
+  font-weight:600;
+}
+.log-token-file {
+  color:var(--warning);
+  text-decoration:underline dotted color-mix(in srgb,var(--warning) 48%,transparent);
+  text-underline-offset:2px;
+}
+
+/* Final layout: log actions live in the drawer header; ProxyIP cards grow with content. */
+#logDrawer .log-drawer-header {
+  display:flex !important;
+  align-items:center !important;
+  justify-content:space-between !important;
+  gap:16px !important;
+  padding:2px 1px 15px !important;
+  border-bottom:1px solid var(--line) !important;
+}
+#logDrawer .log-drawer-title {
+  display:flex !important;
+  flex:1 1 auto;
+  flex-direction:column;
+  align-items:flex-start;
+  gap:5px;
+  min-width:0;
+}
+#logDrawer .log-drawer-header-actions {
+  display:flex !important;
+  flex:0 0 auto;
+  align-items:center;
+  gap:8px;
+  margin-left:auto;
+}
+#logDrawer .log-drawer-header-actions .log-actions {
+  display:flex !important;
+  align-items:center;
+  gap:6px !important;
+  margin:0 !important;
+  padding:0 !important;
+  background:transparent !important;
+  box-shadow:none !important;
+}
+#logDrawer .log-drawer-header-actions .log-actions button {
+  min-height:32px !important;
+  padding:0 10px !important;
+  border-color:transparent !important;
+  border-radius:8px !important;
+  background:transparent !important;
+  box-shadow:none !important;
+  color:var(--muted) !important;
+  white-space:nowrap;
+}
+#logDrawer .log-drawer-header-actions .log-actions button:hover {
+  border-color:var(--accent-border) !important;
+  background:var(--accent-soft) !important;
+  color:var(--accent) !important;
+}
+#logDrawer .log-drawer-close {
+  display:inline-flex !important;
+  width:32px !important;
+  min-width:32px !important;
+  height:32px !important;
+  min-height:32px !important;
+  align-items:center;
+  justify-content:center;
+  padding:0 !important;
+  border-color:transparent !important;
+  border-radius:8px !important;
+  background:transparent !important;
+  color:var(--muted) !important;
+}
+#logDrawer .log-drawer-close svg {
+  display:block;
+  width:17px;
+  height:17px;
+}
+#logDrawer .log-drawer-close:hover {
+  border-color:var(--accent-border) !important;
+  background:var(--accent-soft) !important;
+  color:var(--accent) !important;
+}
+#logDrawer .log-section {
+  display:flex !important;
+  flex:1 1 auto !important;
+  flex-direction:column;
+  min-height:0 !important;
+  padding-top:14px !important;
+  border:0 !important;
+  border-radius:0 !important;
+  background:transparent !important;
+  box-shadow:none !important;
+}
+#logDrawer .log-box {
+  flex:1 1 auto !important;
+  min-height:0 !important;
+  margin-top:0 !important;
+}
+
+/* ProxyIP cards size from their content; long metadata must never compress the footer. */
+#workspaceGrid[data-task-mode="proxyip"] .result-section .result-cards {
+  grid-auto-rows:max-content !important;
+  align-items:start !important;
+  align-content:start !important;
+}
+#workspaceGrid[data-task-mode="proxyip"] .result-card-proxyip {
+  display:flex !important;
+  flex:0 0 auto !important;
+  flex-direction:column !important;
+  align-self:start !important;
+  width:100%;
+  height:auto !important;
+  min-height:360px !important;
+  max-height:none !important;
+  overflow:visible !important;
+  box-sizing:border-box;
+}
+#workspaceGrid[data-task-mode="proxyip"] .result-card-proxyip .result-card-header {
+  flex:0 0 auto !important;
+}
+#workspaceGrid[data-task-mode="proxyip"] .result-card-proxyip .result-card-fields {
+  display:grid !important;
+  flex:0 0 auto !important;
+  width:100%;
+  min-height:0 !important;
+  height:auto !important;
+  overflow:visible !important;
+  align-content:start !important;
+  padding-right:0 !important;
+}
+#workspaceGrid[data-task-mode="proxyip"] .result-card-proxyip .result-card-field {
+  min-width:0;
+  align-content:start;
+}
+#workspaceGrid[data-task-mode="proxyip"] .result-card-proxyip .result-card-field strong {
+  display:block;
+  max-height:none !important;
+  overflow:visible !important;
+  text-overflow:clip !important;
+  white-space:normal !important;
+  overflow-wrap:anywhere !important;
+}
+#workspaceGrid[data-task-mode="proxyip"] .result-card-proxyip .result-card-footer {
+  display:block !important;
+  flex:0 0 auto !important;
+  width:100%;
+  min-height:0 !important;
+  margin-top:18px !important;
+  padding-top:12px !important;
+  overflow:visible !important;
+  text-overflow:clip !important;
+  white-space:normal !important;
+  overflow-wrap:anywhere !important;
+  box-sizing:border-box;
+  line-height:1.55;
+}
+
+/* Keep the default six-column CDN list readable without forcing a wider table. */
+#workspaceGrid[data-task-mode="cdn"] #resultSection[data-visible-column-count="6"] th[data-column-key="endpoint"] { width:29% !important; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection[data-visible-column-count="6"] th[data-column-key="location"] { width:27% !important; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection[data-visible-column-count="6"] th[data-column-key="type"] { width:6% !important; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection[data-visible-column-count="6"] th[data-column-key="http"] { width:8% !important; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection[data-visible-column-count="6"] th[data-column-key="speed"] { width:12% !important; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection[data-visible-column-count="6"] th[data-column-key="company"] { width:18% !important; }
+
+@media (max-width:760px) {
+  #workspaceGrid[data-task-mode="proxyip"] .result-card-proxyip { min-height:380px !important; }
+}
+
+/* ProxyIP card column count follows the shared responsive result grid. */
+
+/* The header action group must stay on one horizontal line. */
+#logDrawer .log-drawer-header-actions {
+  display:flex !important;
+  flex-direction:row !important;
+  flex-wrap:nowrap !important;
+  align-items:center !important;
+  justify-content:flex-end !important;
+  gap:8px !important;
+}
+#logDrawer .log-drawer-header-actions .log-actions {
+  display:flex !important;
+  flex-direction:row !important;
+  flex-wrap:nowrap !important;
+  align-items:center !important;
+  gap:6px !important;
+}
+#logDrawer .log-drawer-header-actions .log-actions button,
+#logDrawer .log-drawer-close {
+  flex:0 0 auto !important;
+}
+#logDrawer .log-drawer-close {
+  flex-basis:32px !important;
+}
+
+/* Leave a narrow gap above the bottom action dock and inside the drawer. */
+@media (min-width:761px) {
+  .log-drawer-backdrop { padding-bottom:84px !important; }
+}
+@media (min-width:761px) and (max-height:690px) {
+  .log-drawer-backdrop { padding-bottom:78px !important; }
+}
+#logDrawer .log-section {
+  padding-bottom:10px !important;
+}
+@media (max-width:760px) {
+  .log-drawer-backdrop {
+    padding-bottom:calc(100px + env(safe-area-inset-bottom,0px)) !important;
+  }
+}
+
+/* The Mihomo subscription editor remains selectable and large enough for URI/YAML input. */
+#workspaceGrid[data-task-mode="mihomo"] .configuration-panel[data-task-mode="mihomo"] .proxyip-config,
+#workspaceGrid[data-task-mode="mihomo"] .configuration-panel[data-task-mode="mihomo"] #proxyipConfig {
+  flex:1 1 auto !important;
+  min-height:0 !important;
+  overflow-y:auto !important;
+  overscroll-behavior:contain;
+}
+
+/* Keep the Mihomo subscription editor interactive in the frameless Wails window. */
+#mihomoSettings,
+#mihomoSettings .field-group,
+#mihomoSettings label[for="subscriptionInput"],
+#mihomoSettings #subscriptionInput {
+  app-region:no-drag !important;
+  -webkit-app-region:no-drag !important;
+  --wails-draggable:no-drag !important;
+  user-select:text !important;
+  -webkit-user-select:text !important;
+}
+#mihomoSettings .field-group {
+  position:relative !important;
+}
+#mihomoSettings #subscriptionInput {
+  position:relative !important;
+  z-index:2 !important;
+  display:block !important;
+  width:100% !important;
+  min-height:156px !important;
+  height:156px !important;
+  padding:10px 11px !important;
+  font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace !important;
+  font-size:11px !important;
+  line-height:1.55 !important;
+  white-space:pre-wrap !important;
+  overflow-wrap:anywhere !important;
+  word-break:break-word !important;
+  overflow-x:hidden !important;
+  overflow-y:auto !important;
+  resize:vertical !important;
+  cursor:text !important;
+  pointer-events:auto !important;
+  touch-action:auto !important;
+  caret-color:var(--accent) !important;
+  scrollbar-gutter:stable;
+}
+#mihomoSettings #subscriptionInput::selection {
+  background:var(--accent-soft) !important;
+  color:var(--ink) !important;
+}
+#mihomoSettings #subscriptionInput:focus-visible {
+  outline:2px solid var(--accent-border) !important;
+  outline-offset:1px;
+}
+@media (max-width:760px) {
+  #mihomoSettings #subscriptionInput {
+    min-height:190px !important;
+    height:190px !important;
+    font-size:12px !important;
+  }
+}
+
+
+/* Result cards use natural row heights. Only the results viewport scrolls. */
+#workspaceGrid[data-task-mode="proxyip"] .activity-panel,
+#workspaceGrid[data-task-mode="mihomo"] .activity-panel,
+#workspaceGrid[data-task-mode="proxyip"] .activity-columns,
+#workspaceGrid[data-task-mode="mihomo"] .activity-columns {
+  min-width:0 !important;
+  min-height:0 !important;
+}
+#workspaceGrid[data-task-mode="proxyip"] #resultSection,
+#workspaceGrid[data-task-mode="mihomo"] #resultSection {
+  display:flex !important;
+  flex:1 1 0 !important;
+  flex-direction:column !important;
+  height:100% !important;
+  min-width:0 !important;
+  min-height:0 !important;
+  max-height:none !important;
+  overflow:hidden !important;
+}
+#workspaceGrid[data-task-mode="proxyip"] #resultSection .result-heading,
+#workspaceGrid[data-task-mode="mihomo"] #resultSection .result-heading {
+  flex:0 0 auto !important;
+}
+#workspaceGrid[data-task-mode="proxyip"] #resultSection[data-view="cards"] .result-cards,
+#workspaceGrid[data-task-mode="mihomo"] #resultSection[data-view="cards"] .result-cards {
+  display:grid !important;
+  flex:1 1 0 !important;
+  width:100% !important;
+  height:auto !important;
+  min-width:0 !important;
+  min-height:0 !important;
+  max-height:none !important;
+  grid-template-columns:repeat(2,minmax(0,1fr)) !important;
+  grid-template-rows:none !important;
+  grid-auto-flow:row !important;
+  grid-auto-rows:max-content !important;
+  align-content:start !important;
+  align-items:start !important;
+  justify-items:stretch !important;
+  gap:12px !important;
+  overflow-x:hidden !important;
+  overflow-y:auto !important;
+  overscroll-behavior:contain;
+  scrollbar-gutter:stable;
+}
+#workspaceGrid[data-task-mode="proxyip"] #resultSection[data-view="cards"] .result-card-proxyip,
+#workspaceGrid[data-task-mode="mihomo"] #resultSection[data-view="cards"] .result-card-mihomo {
+  display:flex !important;
+  align-self:start !important;
+  width:100% !important;
+  height:auto !important;
+  min-width:0 !important;
+  max-height:none !important;
+  flex:0 0 auto !important;
+  flex-direction:column !important;
+  overflow:visible !important;
+  box-sizing:border-box !important;
+}
+#workspaceGrid[data-task-mode="proxyip"] #resultSection[data-view="cards"] .result-card-proxyip {
+  min-height:360px !important;
+}
+#workspaceGrid[data-task-mode="mihomo"] #resultSection[data-view="cards"] .result-card-mihomo {
+  min-height:220px !important;
+}
+#workspaceGrid[data-task-mode="proxyip"] #resultSection[data-view="cards"] .result-card-proxyip .result-card-fields,
+#workspaceGrid[data-task-mode="mihomo"] #resultSection[data-view="cards"] .result-card-mihomo .result-card-fields {
+  flex:0 0 auto !important;
+  width:100% !important;
+  min-width:0 !important;
+  min-height:max-content !important;
+  height:auto !important;
+  overflow:visible !important;
+  align-content:start !important;
+}
+#workspaceGrid[data-task-mode="proxyip"] #resultSection[data-view="cards"] .result-card-proxyip .result-card-footer,
+#workspaceGrid[data-task-mode="mihomo"] #resultSection[data-view="cards"] .result-card-mihomo .result-card-footer {
+  display:block !important;
+  flex:0 0 auto !important;
+  width:100% !important;
+  min-height:0 !important;
+  margin-top:16px !important;
+  overflow:visible !important;
+  overflow-wrap:anywhere !important;
+  box-sizing:border-box !important;
+}
+@media (max-width:760px) {
+  #workspaceGrid[data-task-mode="proxyip"] #resultSection[data-view="cards"] .result-cards,
+  #workspaceGrid[data-task-mode="mihomo"] #resultSection[data-view="cards"] .result-cards {
+    grid-template-columns:minmax(0,1fr) !important;
+  }
+}
+
+/* Grid rows must follow each card's content. Extra cards extend the scroll area;
+   they must never distribute a fixed result height across implicit rows. */
+#workspaceGrid[data-task-mode="proxyip"] #resultSection[data-view="cards"] #resultCards,
+#workspaceGrid[data-task-mode="mihomo"] #resultSection[data-view="cards"] #resultCards {
+  display:grid !important;
+  grid-template-columns:repeat(2,minmax(0,1fr)) !important;
+  grid-template-rows:none !important;
+  grid-auto-flow:row !important;
+  grid-auto-rows:max-content !important;
+  align-content:start !important;
+  align-items:start !important;
+  justify-content:stretch !important;
+  justify-items:stretch !important;
+  flex:1 1 0 !important;
+  height:auto !important;
+  min-height:0 !important;
+  max-height:none !important;
+  overflow-x:hidden !important;
+  overflow-y:auto !important;
+}
+#workspaceGrid[data-task-mode="proxyip"] #resultSection[data-view="cards"] #resultCards > .result-card-proxyip,
+#workspaceGrid[data-task-mode="mihomo"] #resultSection[data-view="cards"] #resultCards > .result-card-mihomo {
+  align-self:start !important;
+  height:auto !important;
+  min-height:max-content !important;
+  max-height:none !important;
+  flex:none !important;
+  overflow:visible !important;
+}
+#workspaceGrid[data-task-mode="proxyip"] #resultSection[data-view="cards"] #resultCards > .result-card-proxyip .result-card-fields,
+#workspaceGrid[data-task-mode="mihomo"] #resultSection[data-view="cards"] #resultCards > .result-card-mihomo .result-card-fields {
+  flex:none !important;
+  height:auto !important;
+  min-height:max-content !important;
+  overflow:visible !important;
+}
+#workspaceGrid[data-task-mode="proxyip"] #resultSection[data-view="cards"] #resultCards > .result-card-proxyip .result-card-footer,
+#workspaceGrid[data-task-mode="mihomo"] #resultSection[data-view="cards"] #resultCards > .result-card-mihomo .result-card-footer {
+  flex:none !important;
+  height:auto !important;
+  min-height:0 !important;
+  margin-top:16px !important;
+  overflow:visible !important;
+  white-space:normal !important;
+}
+@media (max-width:760px) {
+  #workspaceGrid[data-task-mode="proxyip"] #resultSection[data-view="cards"] #resultCards,
+  #workspaceGrid[data-task-mode="mihomo"] #resultSection[data-view="cards"] #resultCards {
+    grid-template-columns:minmax(0,1fr) !important;
+  }
+}
+
+#workspaceGrid[data-task-mode="mihomo"] #resultSection[data-view="cards"] .mihomo-platform-status strong {
+  display:block !important;
+  overflow:visible !important;
+  white-space:pre-line !important;
+  overflow-wrap:anywhere !important;
+  text-overflow:clip !important;
+}
+
+
+/* Stable scroll gutter: place the configuration scrollbar in the panel's unused right inset. */
+#workspaceGrid[data-task-mode="cdn"] .configuration-panel #scanForm,
+#workspaceGrid[data-task-mode="mihomo"] .configuration-panel #proxyipConfig {
+  box-sizing:border-box !important;
+  width:calc(100% + 12px) !important;
+  margin-right:-12px !important;
+  padding-right:12px !important;
+  scrollbar-gutter:stable !important;
+  overscroll-behavior:contain;
+}
+#workspaceGrid[data-task-mode="cdn"] .configuration-panel #scanForm::-webkit-scrollbar,
+#workspaceGrid[data-task-mode="mihomo"] .configuration-panel #proxyipConfig::-webkit-scrollbar {
+  width:6px;
+}
+#workspaceGrid[data-task-mode="cdn"] .configuration-panel #scanForm::-webkit-scrollbar-thumb,
+#workspaceGrid[data-task-mode="mihomo"] .configuration-panel #proxyipConfig::-webkit-scrollbar-thumb {
+  border-radius:8px;
+  background:color-mix(in srgb, var(--muted) 34%, transparent);
+}
+
+/* Mihomo settings are content inside the configuration panel, not a second nested card. */
+#workspaceGrid[data-task-mode="mihomo"] #mihomoSettings,
+html[data-theme][data-accent][data-accent-seed] #workspaceGrid[data-task-mode="mihomo"] #mihomoSettings {
+  margin:0 !important;
+  padding:0 !important;
+  border:0 !important;
+  border-radius:0 !important;
+  outline:0 !important;
+  background:transparent !important;
+  box-shadow:none !important;
+}
+
+/* CDN cards grow to their content. The two-column grid adds rows instead of shrinking cards. */
+#workspaceGrid[data-task-mode="cdn"] #resultSection {
+  display:flex !important;
+  flex:1 1 0 !important;
+  flex-direction:column !important;
+  min-width:0 !important;
+  min-height:0 !important;
+  height:100% !important;
+  max-height:none !important;
+  overflow:hidden !important;
+}
+#workspaceGrid[data-task-mode="cdn"] #resultSection .result-heading {
+  flex:0 0 auto !important;
+}
+#workspaceGrid[data-task-mode="cdn"] #resultSection[data-view="cards"] #resultCards {
+  display:grid !important;
+  grid-template-columns:repeat(2,minmax(0,1fr)) !important;
+  grid-template-rows:none !important;
+  grid-auto-flow:row !important;
+  grid-auto-rows:max-content !important;
+  align-content:start !important;
+  align-items:start !important;
+  justify-items:stretch !important;
+  flex:1 1 0 !important;
+  width:100% !important;
+  height:auto !important;
+  min-width:0 !important;
+  min-height:0 !important;
+  max-height:none !important;
+  overflow-x:hidden !important;
+  overflow-y:auto !important;
+  overscroll-behavior:contain;
+  scrollbar-gutter:stable;
+  padding:8px 9px 16px !important;
+  gap:12px !important;
+}
+#workspaceGrid[data-task-mode="cdn"] #resultSection[data-view="cards"] #resultCards > .result-card-cdn {
+  display:flex !important;
+  flex:0 0 auto !important;
+  flex-direction:column !important;
+  align-self:start !important;
+  width:100% !important;
+  height:auto !important;
+  min-width:0 !important;
+  min-height:0 !important;
+  max-height:none !important;
+  overflow:visible !important;
+  box-sizing:border-box !important;
+}
+#workspaceGrid[data-task-mode="cdn"] #resultSection[data-view="cards"] #resultCards > .result-card-cdn .result-card-header {
+  flex:0 0 auto !important;
+  min-width:0 !important;
+}
+#workspaceGrid[data-task-mode="cdn"] #resultSection[data-view="cards"] #resultCards > .result-card-cdn .result-card-subtitle {
+  white-space:normal !important;
+  overflow:visible !important;
+  overflow-wrap:anywhere !important;
+  text-overflow:clip !important;
+}
+#workspaceGrid[data-task-mode="cdn"] #resultSection[data-view="cards"] #resultCards > .result-card-cdn .result-card-fields {
+  display:grid !important;
+  flex:0 0 auto !important;
+  width:100% !important;
+  height:auto !important;
+  min-width:0 !important;
+  min-height:max-content !important;
+  max-height:none !important;
+  overflow:visible !important;
+  align-content:start !important;
+  align-items:start !important;
+}
+#workspaceGrid[data-task-mode="cdn"] #resultSection[data-view="cards"] #resultCards > .result-card-cdn .result-card-field {
+  min-width:0 !important;
+  max-width:100% !important;
+  height:auto !important;
+  max-height:none !important;
+  overflow:visible !important;
+}
+#workspaceGrid[data-task-mode="cdn"] #resultSection[data-view="cards"] #resultCards > .result-card-cdn .result-card-field strong {
+  display:block !important;
+  max-width:100% !important;
+  overflow:visible !important;
+  overflow-wrap:anywhere !important;
+  white-space:normal !important;
+  text-overflow:clip !important;
+}
+#workspaceGrid[data-task-mode="cdn"] #resultSection[data-view="cards"] #resultCards > .result-card-cdn .result-card-footer {
+  display:block !important;
+  flex:0 0 auto !important;
+  width:100% !important;
+  height:auto !important;
+  min-height:0 !important;
+  max-height:none !important;
+  margin-top:14px !important;
+  padding-top:10px !important;
+  overflow:visible !important;
+  overflow-wrap:anywhere !important;
+  white-space:normal !important;
+}
+@media (max-width:760px) {
+  #workspaceGrid[data-task-mode="cdn"] #resultSection[data-view="cards"] #resultCards {
+    grid-template-columns:minmax(0,1fr) !important;
+  }
+}
+
+/* Final layout corrections: the scrollbar occupies the unused panel-side inset,
+   while the content keeps its original width. */
+#workspaceGrid[data-task-mode="cdn"] .configuration-panel #scanForm,
+#workspaceGrid[data-task-mode="mihomo"] .configuration-panel #proxyipConfig {
+  box-sizing:content-box !important;
+  width:calc(100% + 12px) !important;
+  max-width:none !important;
+  margin-right:-12px !important;
+  padding-right:0 !important;
+  scrollbar-gutter:stable !important;
+  overflow-y:auto !important;
+  overscroll-behavior:contain;
+}
+#workspaceGrid[data-task-mode="cdn"] .configuration-panel #scanForm::-webkit-scrollbar,
+#workspaceGrid[data-task-mode="mihomo"] .configuration-panel #proxyipConfig::-webkit-scrollbar {
+  width:8px;
+}
+#workspaceGrid[data-task-mode="cdn"] .configuration-panel #scanForm::-webkit-scrollbar-thumb,
+#workspaceGrid[data-task-mode="mihomo"] .configuration-panel #proxyipConfig::-webkit-scrollbar-thumb {
+  border:2px solid transparent;
+  border-radius:8px;
+  background:color-mix(in srgb,var(--muted) 35%,transparent);
+  background-clip:padding-box;
+}
+
+/* Mihomo content belongs directly to the configuration panel; don't nest a second card. */
+#workspaceGrid[data-task-mode="mihomo"] .configuration-panel #proxyipConfig,
+#workspaceGrid[data-task-mode="mihomo"] .configuration-panel #mihomoSettings,
+html[data-theme][data-accent][data-accent-seed] #workspaceGrid[data-task-mode="mihomo"] .configuration-panel #proxyipConfig,
+html[data-theme][data-accent][data-accent-seed] #workspaceGrid[data-task-mode="mihomo"] .configuration-panel #mihomoSettings {
+  margin:0 !important;
+  padding:0 !important;
+  border:0 !important;
+  border-radius:0 !important;
+  outline:0 !important;
+  background:transparent !important;
+  background-image:none !important;
+  box-shadow:none !important;
+}
+#workspaceGrid[data-task-mode="mihomo"] .configuration-panel #proxyipConfig {
+  padding-right:0 !important;
+}
+#workspaceGrid[data-task-mode="mihomo"] #mihomoSettings:not([hidden]) {
+  display:grid !important;
+  gap:12px !important;
+  margin-top:14px !important;
+  padding-top:14px !important;
+  border-top:1px solid var(--line) !important;
+}
+#workspaceGrid[data-task-mode="mihomo"] #mihomoSettings[hidden] {
+  display:none !important;
+}
+
+/* A CDN card is sized by its own content. The result viewport scrolls; cards never do. */
+#workspaceGrid[data-task-mode="cdn"] #resultSection {
+  display:flex !important;
+  flex:1 1 0 !important;
+  flex-direction:column !important;
+  min-width:0 !important;
+  min-height:0 !important;
+  height:100% !important;
+  overflow:hidden !important;
+}
+#workspaceGrid[data-task-mode="cdn"] #resultSection[data-view="cards"] #resultCards {
+  display:grid !important;
+  flex:1 1 0 !important;
+  width:100% !important;
+  height:0 !important;
+  min-width:0 !important;
+  min-height:0 !important;
+  max-height:none !important;
+  grid-template-columns:repeat(2,minmax(0,1fr)) !important;
+  grid-template-rows:none !important;
+  grid-auto-flow:row !important;
+  grid-auto-rows:max-content !important;
+  align-content:start !important;
+  align-items:start !important;
+  justify-items:stretch !important;
+  gap:12px !important;
+  overflow-x:hidden !important;
+  overflow-y:auto !important;
+  overscroll-behavior:contain;
+  scrollbar-gutter:stable;
+  padding:8px 10px 18px !important;
+}
+#workspaceGrid[data-task-mode="cdn"] #resultSection[data-view="cards"] #resultCards > .result-card-cdn {
+  display:flex !important;
+  flex:0 0 auto !important;
+  flex-direction:column !important;
+  align-self:start !important;
+  width:100% !important;
+  height:max-content !important;
+  min-width:0 !important;
+  min-height:0 !important;
+  max-height:none !important;
+  overflow:visible !important;
+  box-sizing:border-box !important;
+}
+#workspaceGrid[data-task-mode="cdn"] #resultSection[data-view="cards"] #resultCards > .result-card-cdn .result-card-header {
+  flex:0 0 auto !important;
+  min-width:0 !important;
+  height:auto !important;
+}
+#workspaceGrid[data-task-mode="cdn"] #resultSection[data-view="cards"] #resultCards > .result-card-cdn .result-card-identity,
+#workspaceGrid[data-task-mode="cdn"] #resultSection[data-view="cards"] #resultCards > .result-card-cdn .result-card-title-line {
+  min-width:0 !important;
+  max-width:100% !important;
+}
+#workspaceGrid[data-task-mode="cdn"] #resultSection[data-view="cards"] #resultCards > .result-card-cdn .result-card-title,
+#workspaceGrid[data-task-mode="cdn"] #resultSection[data-view="cards"] #resultCards > .result-card-cdn .result-card-subtitle {
+  max-width:100% !important;
+  white-space:normal !important;
+  overflow:visible !important;
+  overflow-wrap:anywhere !important;
+  text-overflow:clip !important;
+}
+#workspaceGrid[data-task-mode="cdn"] #resultSection[data-view="cards"] #resultCards > .result-card-cdn .result-card-fields {
+  display:grid !important;
+  flex:0 0 auto !important;
+  grid-template-columns:repeat(3,minmax(0,1fr)) !important;
+  grid-auto-rows:max-content !important;
+  align-content:start !important;
+  align-items:start !important;
+  width:100% !important;
+  height:max-content !important;
+  min-width:0 !important;
+  min-height:0 !important;
+  max-height:none !important;
+  overflow:visible !important;
+}
+#workspaceGrid[data-task-mode="cdn"] #resultSection[data-view="cards"] #resultCards > .result-card-cdn .result-card-field {
+  min-width:0 !important;
+  min-height:0 !important;
+  height:auto !important;
+  max-height:none !important;
+  overflow:visible !important;
+}
+#workspaceGrid[data-task-mode="cdn"] #resultSection[data-view="cards"] #resultCards > .result-card-cdn .result-card-field strong {
+  display:block !important;
+  min-width:0 !important;
+  max-width:100% !important;
+  height:auto !important;
+  max-height:none !important;
+  overflow:visible !important;
+  overflow-wrap:anywhere !important;
+  white-space:normal !important;
+  text-overflow:clip !important;
+  -webkit-line-clamp:unset !important;
+  line-clamp:none !important;
+}
+#workspaceGrid[data-task-mode="cdn"] #resultSection[data-view="cards"] #resultCards > .result-card-cdn .result-card-footer {
+  display:block !important;
+  position:static !important;
+  flex:0 0 auto !important;
+  width:100% !important;
+  height:auto !important;
+  min-width:0 !important;
+  min-height:0 !important;
+  max-height:none !important;
+  margin:14px 0 0 !important;
+  padding:10px 0 0 !important;
+  overflow:visible !important;
+  overflow-wrap:anywhere !important;
+  white-space:normal !important;
+  text-overflow:clip !important;
+  line-height:1.5 !important;
+}
+@media (max-width:760px) {
+  #workspaceGrid[data-task-mode="cdn"] #resultSection[data-view="cards"] #resultCards {
+    grid-template-columns:minmax(0,1fr) !important;
+  }
+  #workspaceGrid[data-task-mode="cdn"] #resultSection[data-view="cards"] #resultCards > .result-card-cdn .result-card-fields {
+    grid-template-columns:repeat(2,minmax(0,1fr)) !important;
+  }
+}
+
+.result-card-group-title {
+  grid-column:1 / -1 !important;
+  min-width:0;
+  margin:5px 0 0;
+  padding:8px 0 2px;
+  border-top:1px solid var(--line);
+  color:var(--muted);
+  font-size:10px;
+  font-weight:700;
+  letter-spacing:.02em;
+  line-height:1.4;
+}
+.result-card-group-title:first-child {
+  margin-top:0;
+  padding-top:0;
+  border-top:0;
+}
+
+/* Result cards: keep verdicts visible and move protocol diagnostics behind Details. */
+.result-card-tags {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:6px;
+  min-width:0;
+  margin:-2px 0 11px;
+}
+.result-service-tag {
+  display:inline-flex;
+  align-items:center;
+  min-height:23px;
+  padding:3px 8px;
+  border:1px solid var(--line);
+  border-radius:7px;
+  background:var(--panel2);
+  color:var(--muted);
+  font-size:10px;
+  font-weight:700;
+  line-height:1.2;
+  white-space:nowrap;
+}
+.result-service-tag.success {
+  border-color:color-mix(in srgb,var(--success,#39765a) 24%,var(--line));
+  background:color-mix(in srgb,var(--success-soft,rgba(57,118,90,.08)) 72%,transparent);
+  color:var(--success,#39765a);
+}
+.result-service-tag.partial {
+  border-color:color-mix(in srgb,var(--accent) 30%,var(--line));
+  background:var(--accent-soft);
+  color:var(--accent);
+}
+.result-service-tag.failed {
+  border-color:color-mix(in srgb,var(--danger,#ad4d52) 24%,var(--line));
+  background:color-mix(in srgb,var(--danger-soft,rgba(173,77,82,.08)) 72%,transparent);
+  color:var(--danger,#ad4d52);
+}
+.result-service-tag.unknown {
+  border-color:color-mix(in srgb,var(--warning,#94651f) 24%,var(--line));
+  background:color-mix(in srgb,var(--warning-soft,rgba(148,101,31,.08)) 72%,transparent);
+  color:var(--warning,#94651f);
+}
+.result-card-mihomo .result-card-fields {
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:9px 14px;
+}
+.result-card-mihomo .result-card-field strong {
+  overflow-wrap:anywhere;
+  white-space:normal;
+}
+.result-card-details {
+  min-width:0;
+  margin-top:10px;
+  border-top:1px solid var(--line);
+}
+.result-card-details > summary {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  min-height:32px;
+  padding:7px 1px 2px;
+  color:var(--muted);
+  cursor:pointer;
+  font-size:10px;
+  font-weight:650;
+  list-style:none;
+  user-select:none;
+}
+.result-card-details > summary::-webkit-details-marker { display:none; }
+.result-card-details > summary::after {
+  content:"";
+  width:7px;
+  height:7px;
+  margin-right:3px;
+  border-right:1.5px solid currentColor;
+  border-bottom:1.5px solid currentColor;
+  transform:rotate(45deg) translateY(-2px);
+  transition:transform .16s ease;
+}
+.result-card-details[open] > summary::after {
+  transform:rotate(225deg) translate(-1px,-1px);
+}
+.result-card-details > summary:hover { color:var(--ink); }
+.result-card-details .result-card-detail-fields {
+  padding:8px 0 2px;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+}
+.result-card-mihomo .result-card-footer {
+  margin-top:10px !important;
+}
+@media (max-width:760px) {
+  .result-card-mihomo .result-card-fields,
+  .result-card-details .result-card-detail-fields {
+    grid-template-columns:repeat(2,minmax(0,1fr));
+  }
+}
+
+/* Mihomo list: keep the decision columns first and allow a real horizontal viewport. */
+#workspaceGrid[data-task-mode="mihomo"] #resultSection .table-wrap {
+  width:100% !important;
+  min-width:0 !important;
+  max-width:100% !important;
+  overflow-x:auto !important;
+  overflow-y:auto !important;
+  overscroll-behavior-x:contain;
+  scrollbar-gutter:stable;
+}
+#workspaceGrid[data-task-mode="mihomo"] #resultSection .table-wrap table {
+  width:max-content !important;
+  min-width:100% !important;
+  max-width:none !important;
+  table-layout:fixed !important;
+}
+#workspaceGrid[data-task-mode="mihomo"] #resultSection .table-wrap th[data-column-key],
+#workspaceGrid[data-task-mode="mihomo"] #resultSection .table-wrap td[data-column-key] {
+  box-sizing:border-box !important;
+  padding:9px 10px !important;
+  font-size:11px !important;
+  vertical-align:middle;
+  white-space:nowrap;
+}
+#workspaceGrid[data-task-mode="mihomo"] #resultSection .table-wrap th[data-column-key="name"] { width:230px !important; min-width:230px !important; }
+#workspaceGrid[data-task-mode="mihomo"] #resultSection .table-wrap th[data-column-key="proxy"] { width:185px !important; min-width:185px !important; }
+#workspaceGrid[data-task-mode="mihomo"] #resultSection .table-wrap th[data-column-key="transport"] { width:135px !important; min-width:135px !important; }
+#workspaceGrid[data-task-mode="mihomo"] #resultSection .table-wrap th[data-column-key="cloudflare"] { width:150px !important; min-width:150px !important; }
+#workspaceGrid[data-task-mode="mihomo"] #resultSection .table-wrap th[data-column-key="chatgpt"] { width:105px !important; min-width:105px !important; }
+#workspaceGrid[data-task-mode="mihomo"] #resultSection .table-wrap th[data-column-key="platforms"] { width:285px !important; min-width:285px !important; }
+#workspaceGrid[data-task-mode="mihomo"] #resultSection .table-wrap th[data-column-key="exit"] { width:220px !important; min-width:220px !important; }
+#workspaceGrid[data-task-mode="mihomo"] #resultSection .table-wrap th[data-column-key="latency"] { width:85px !important; min-width:85px !important; }
+#workspaceGrid[data-task-mode="mihomo"] #resultSection .table-wrap th[data-column-key="speed"] { width:95px !important; min-width:95px !important; }
+#workspaceGrid[data-task-mode="mihomo"] #resultSection .table-wrap td[data-column-key="name"],
+#workspaceGrid[data-task-mode="mihomo"] #resultSection .table-wrap td[data-column-key="proxy"],
+#workspaceGrid[data-task-mode="mihomo"] #resultSection .table-wrap td[data-column-key="transport"],
+#workspaceGrid[data-task-mode="mihomo"] #resultSection .table-wrap td[data-column-key="cloudflare"],
+#workspaceGrid[data-task-mode="mihomo"] #resultSection .table-wrap td[data-column-key="chatgpt"],
+#workspaceGrid[data-task-mode="mihomo"] #resultSection .table-wrap td[data-column-key="latency"],
+#workspaceGrid[data-task-mode="mihomo"] #resultSection .table-wrap td[data-column-key="speed"] {
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+#workspaceGrid[data-task-mode="mihomo"] #resultSection .table-wrap td[data-column-key="platforms"] {
+  white-space:normal !important;
+  overflow:visible;
+}
+#workspaceGrid[data-task-mode="mihomo"] #resultSection .table-wrap td[data-column-key="exit"] {
+  white-space:normal !important;
+  overflow-wrap:anywhere;
+}
+#workspaceGrid[data-task-mode="mihomo"] .mihomo-list-tags {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:4px;
+  min-width:0;
+}
+#workspaceGrid[data-task-mode="mihomo"] .mihomo-list-tags .result-service-tag,
+#workspaceGrid[data-task-mode="mihomo"] td[data-column-key="chatgpt"] .result-service-tag {
+  display:inline-flex;
+  flex:0 0 auto;
+  align-items:center;
+  justify-content:center;
+  min-height:21px;
+  padding:2px 7px;
+  border-radius:6px;
+  font-size:10px;
+  line-height:1.25;
+  white-space:nowrap;
+}
+@media (max-width:760px) {
+  #workspaceGrid[data-task-mode="mihomo"] #resultSection .table-wrap th[data-column-key],
+  #workspaceGrid[data-task-mode="mihomo"] #resultSection .table-wrap td[data-column-key] {
+    padding:8px 9px !important;
+    font-size:10px !important;
+  }
+  #workspaceGrid[data-task-mode="mihomo"] #resultSection .table-wrap td[data-column-key]::before {
+    content:none !important;
+    display:none !important;
+  }
+}
+#workspaceGrid[data-task-mode="mihomo"] #resultSection .table-wrap th[data-column-key="name"],
+#workspaceGrid[data-task-mode="mihomo"] #resultSection .table-wrap td[data-column-key="name"] {
+  position:sticky;
+  left:0;
+  z-index:2;
+  background:inherit;
+}
+#workspaceGrid[data-task-mode="mihomo"] #resultSection .table-wrap thead th[data-column-key="name"] {
+  z-index:4;
+  background:var(--panel2);
+}
+@media (max-width:760px) {
+  #workspaceGrid[data-task-mode="mihomo"] #resultSection[data-view="list"] .table-wrap {
+    overflow-x:auto !important;
+    overflow-y:auto !important;
+    max-width:100% !important;
+  }
+  #workspaceGrid[data-task-mode="mihomo"] #resultSection[data-view="list"] .table-wrap table {
+    display:table !important;
+    width:max-content !important;
+    min-width:100% !important;
+    table-layout:fixed !important;
+    border-collapse:separate !important;
+  }
+  #workspaceGrid[data-task-mode="mihomo"] #resultSection[data-view="list"] .table-wrap thead {
+    display:table-header-group !important;
+  }
+  #workspaceGrid[data-task-mode="mihomo"] #resultSection[data-view="list"] .table-wrap tbody {
+    display:table-row-group !important;
+  }
+  #workspaceGrid[data-task-mode="mihomo"] #resultSection[data-view="list"] .table-wrap tr[data-result-key] {
+    display:table-row !important;
+    grid-template-columns:none !important;
+    min-width:0 !important;
+  }
+  #workspaceGrid[data-task-mode="mihomo"] #resultSection[data-view="list"] .table-wrap th,
+  #workspaceGrid[data-task-mode="mihomo"] #resultSection[data-view="list"] .table-wrap td {
+    display:table-cell !important;
+  }
+}
+#workspaceGrid[data-task-mode="mihomo"] td[data-column-key="transport"] .result-service-tag,
+#workspaceGrid[data-task-mode="mihomo"] td[data-column-key="cloudflare"] .result-service-tag {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  min-height:21px;
+  padding:2px 7px;
+  border-radius:6px;
+  font-size:10px;
+  line-height:1.25;
+  white-space:nowrap;
+}
+#workspaceGrid[data-task-mode="mihomo"] #resultSection .table-wrap th[data-column-key],
+#workspaceGrid[data-task-mode="mihomo"] #resultSection .table-wrap td[data-column-key] {
+  max-width:none !important;
 }
