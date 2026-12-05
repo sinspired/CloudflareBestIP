@@ -1,265 +1,179 @@
-> License: GPL-3.0-only. See [LICENSE](LICENSE).
-
 # CloudflareBestIP
 
-[![Go Version](https://img.shields.io/github/go-mod/go-version/sinspired/CloudflareBestIP?logo=go&label=Go)](https://github.com/sinspired/CloudflareBestIP)
-[![Release Version](https://img.shields.io/github/v/release/sinspired/CloudflareBestIP?display_name=tag&logo=github&label=Release)](https://github.com/sinspired/CloudflareBestIP/releases/latest)
-[![GitHub repo size](https://img.shields.io/github/repo-size/sinspired/CloudflareBestIP?logo=github)
-](https://github.com/sinspired/CloudflareBestIP)
-[![GitHub last commit](https://img.shields.io/github/last-commit/sinspired/CloudflareBestIP?logo=github&label=最后提交：)](https://github.com/sinspired/CloudflareBestIP)
+[![Go](https://img.shields.io/github/go-mod/go-version/sinspired/CloudflareBestIP?logo=go)](https://github.com/sinspired/CloudflareBestIP/blob/main/go.mod)
+[![Release](https://img.shields.io/github/v/release/sinspired/CloudflareBestIP?display_name=tag&logo=github)](https://github.com/sinspired/CloudflareBestIP/releases/latest)
+[![Build](https://github.com/sinspired/CloudflareBestIP/actions/workflows/create_release.yml/badge.svg)](https://github.com/sinspired/CloudflareBestIP/actions/workflows/create_release.yml)
 
-[![build and release](https://github.com/sinspired/CloudflareBestIP/actions/workflows/create_release.yml/badge.svg)](https://github.com/sinspired/CloudflareBestIP/actions/workflows/create_release.yml)
+CloudflareBestIP 是一个使用 Go 编写的 Cloudflare IP 优选与代理检测工具，提供桌面 GUI、CLI，以及 Android 和 iOS 构建包。
 
-CloudflareBestIP 采用go编写的小工具。能够自动下载知名的几个ip库，自适应识别文件格式进行测速优选。
+它不只检测 IP 是否能连接，还可以测试延迟、下载速度、Cloudflare CDN 连通性、出口 IP 和网络属性；也可以通过 Worker 筛选 ProxyIP，并使用 Mihomo 对 EdgeTunnel 节点进行真实代理验证。
 
-如设置了domain和token，优选ip结果可直接上传到云端，实现自动化更新。
-
-
-支持跨平台编译。
 
 ## 📸 预览
 
 ![preview](./docs/img/gui.png)
 
-# 安装与构建
+## 功能
 
-项目同时提供命令行版和 Wails 桌面版，共用同一套测速引擎。需要 Go 1.27.4、Wails v3.1.0、Node.js 和 pnpm。
+### CDN IP 优选
 
-构建 CLI（会自动创建 `bin/`）：
+- 使用内置 IP 地址库，也支持导入本地 TXT、ZIP、CIDR 文件或填写自定义下载地址。
+- 并发检测 TCP 连通性、TLS / HTTP 响应、延迟和下载速度。
+- 显示 Cloudflare 官方 IP 网段归属、机房位置、国家地区、ASN、ISP / Company 和网络类型等信息。
+- 支持国家筛选、延迟和速度门槛、并发控制及结果数量限制。
+- 可复制或导出 `IP:端口#备注`，也可下载包含完整检测数据的 CSV。
+
+### Worker ProxyIP 筛选
+
+通过 Cloudflare Worker 检查 ProxyIP 候选地址，支持 CMLiu API 和 ToiCF `/probe` API。可批量解析 IP / 域名，并执行 Worker 侧的 TCP、TLS 和 HTTP 探测。
+
+ProxyIP 预筛选不等于 EdgeTunnel 端到端验证。Worker 运行环境必须支持 `cloudflare:sockets`，应部署为 **Workers Module Worker**，不能部署成 Snippets。
+
+项目提供 API-only Worker 网关和部署脚本，详见 [`deploy/proxyip-worker/README.md`](deploy/proxyip-worker/README.md)。
+
+### Mihomo / EdgeTunnel 真实代理检测
+
+支持粘贴 VLESS 等节点 URI、订阅链接、Base64 订阅，以及 Clash / Mihomo YAML。可分别执行：
+
+- **原节点检测**：验证原始节点的代理链路。
+- **ProxyIP 注入**：在 EdgeTunnel 节点 Path 中注入 ProxyIP，检查 Worker 出口及 Cloudflare CDN 访问情况。
+- **Server 替换**：替换客户端连接的 Server 地址，验证候选入口是否可用。
+
+检测结果以代理链路、Cloudflare CDN 和服务解锁结论为主，详细请求状态和错误信息收纳在检测详情中。支持 ChatGPT / OpenAI、Google、YouTube、Netflix、Disney+、Gemini、TikTok 等目标，并可选测速。
+
+**ProxyIP 和 Server 不是同一个位置：** ProxyIP 是 Worker 访问 Cloudflare CDN 时使用的回退地址；Server 是客户端连接的入口地址。Cloudflare 官方 CDN IP 可以作为 Server 候选，但不应作为 ProxyIP 候选；ProxyIP 候选应使用非 Cloudflare 官方 CDN 地址。解锁标签反映检测端点返回的地区和可访问性信号，不保证账号登录、订阅权益或每项产品功能均可使用。
+
+## 下载
+
+前往 [GitHub Releases](https://github.com/sinspired/CloudflareBestIP/releases/latest) 下载最新版本。Release 标题使用版本号，文件按平台和架构区分。
+
+| 平台 | 文件 | 说明 |
+| --- | --- | --- |
+| Windows x64 | `CloudflareBestIP-windows-amd64-setup.exe` | 安装版 |
+| Windows x64 | `CloudflareBestIP-windows-amd64.exe` | 免安装 GUI |
+| Windows ARM64 | `CloudflareBestIP-windows-arm64-setup.exe` | 安装版 |
+| Windows ARM64 | `CloudflareBestIP-windows-arm64.exe` | 免安装 GUI |
+| macOS | `CloudflareBestIP-macos-*.app.zip` | Intel / Apple Silicon，当前发布包未进行 Developer ID 签名和公证 |
+| Linux | `CloudflareBestIP-linux-*.deb` | Debian / Ubuntu 等发行版安装包 |
+| Linux | `CloudflareBestIP-linux-*.tar.gz` | 通用压缩包；桌面环境需要 GTK 4 和 WebKitGTK 6.0 |
+| Android | `CloudflareBestIP-android-universal.apk` | 通用 APK，可直接安装 |
+| Android | `CloudflareBestIP-android-universal.aab` | Android App Bundle，用于应用商店发布 |
+| iOS | `CloudflareBestIP-ios-device*.ipa` | 是否可直接安装取决于发布包是否已使用有效 Apple 证书和描述文件签名 |
+| CLI | `CloudflareBestIP-cli_*` | Windows、Linux、macOS 多架构命令行程序 |
+
+Windows 免安装版仍需要 WebView2 Runtime。Linux 压缩包需要系统提供 GTK 4 和 WebKitGTK 6.0。macOS 首次运行可能受到 Gatekeeper 提示；当前发布包没有 Developer ID 签名和公证。Android APK 可直接安装，AAB 主要用于应用商店。iOS 设备安装需要有效签名和匹配的描述文件。
+
+Release 中的 `checksums-cli.txt` 和 `checksums-platform.txt` 可用于校验下载文件。
+
+## 快速使用
+
+### 桌面 GUI
+
+1. 从 Releases 下载对应系统和架构的 GUI 安装包或免安装包。
+2. 打开程序，在 **CDN IP** 页面选择内置地址库，或导入自己的 IP 文件。
+3. 设置端口、并发数、延迟和下载速度要求，然后开始检测。
+4. 在结果中查看 IP、机房、ISP、延迟和速度；按需复制 TXT 或下载 CSV。
+
+支持的常见输入格式：
+
+```text
+104.16.0.1
+104.16.0.1:443
+104.16.0.1:443#备注
+104.16.0.0/24
+```
+
+ZIP 文件可以包含多个 TXT / CIDR 文件。单独 IP、`IP:端口`、带 `#备注` 的地址和 CIDR 均可作为候选输入。
+
+### Worker ProxyIP
+
+在 **ProxyIP** 页面配置 Worker 地址和 API 协议，再输入候选 IP 或域名开始筛选。默认配置使用 CMLiu 兼容 API；也可选择 ToiCF API。需要自建服务时，按照 [`Worker 部署说明`](deploy/proxyip-worker/README.md) 操作。
+
+### Mihomo / EdgeTunnel
+
+在 **Mihomo** 页面粘贴你有权使用的节点 URI 或订阅内容，选择原节点、ProxyIP 注入或 Server 替换模式，再开始检测。ProxyIP 注入与 Server 替换的作用位置不同，请按实际用途选择。
+
+### CLI
+
+下载与当前系统和 CPU 架构匹配的 `CloudflareBestIP-cli_*` 文件，在终端运行。常用参数可通过 `-h` 查看。
 
 ```powershell
+# Windows x64：检测内置地址库
+.\CloudflareBestIP-cli_windows_x86_64.exe -file all -num 10
+
+# 检测指定 IP
+.\CloudflareBestIP-cli_windows_x86_64.exe -ip "1.1.1.1,1.0.0.1" -port 443
+```
+
+Linux x64 对应文件名为 `CloudflareBestIP-cli_linux_amd64`，运行前执行 `chmod +x`。ARM64 和 macOS 请下载相应架构的 CLI 文件。
+
+CLI 默认输出 `result.csv`。ASN / ISP 信息可使用 `-api`、`-proxycheck-key`、`-iplocate-key`、`-ipdata-key` 配置相应服务的 API Key；完整参数列表以 `CloudflareBestIP-cli -h` 为准。
+
+## 内置 IP 地址库与数据来源
+
+内置地址库会从上游获取候选数据。第三方列表的测试地区、运营商、筛选条件和更新时间各不相同，不能代表你的本地网络表现；建议把它们作为候选来源，再用本机网络复测。
+
+| 来源 | 内容 | 上游 / 维护者 |
+| --- | --- | --- |
+| CMliu | 中转 IP 总包和汇总列表 | [cmliu](https://github.com/cmliu) |
+| IPDB | Proxy IP、Best Proxy、Best CF、Cloudflare IPv4 / IPv6 候选 | [ymyuuu/IPDB](https://github.com/ymyuuu/IPDB) |
+| SVIP-S | 高速优选和全部可用列表；测试环境为中国陕西移动 | [svip-s/cloudflare_ip](https://github.com/svip-s/cloudflare_ip) |
+| LancelotRar | 电信线路扫描 Top 100 | [LancelotRar/best-cf-ips](https://github.com/LancelotRar/best-cf-ips) |
+| CleanIP | 电信、联通、移动等社区候选聚合 | [CleanIP](https://cleanip.io/cf-best-ip) |
+| Cloudflare | 官方 IPv4 / IPv6 地址段 | [IPv4](https://www.cloudflare.com/ips-v4) · [IPv6](https://www.cloudflare.com/ips-v6) |
+
+Cloudflare 机房代码和位置数据参考 [LufsX 的 Cloudflare 数据中心 IATA 列表](https://github.com/LufsX/Cloudflare-Data-Center-IATA-Code-list)，并以 Cloudflare 的 [Locations 数据](https://speed.cloudflare.com/locations) 作为来源之一。IP 的 ASN、ISP 和网络类型信息可由 [ipapi.is](https://ipapi.is/)、[proxycheck.io](https://proxycheck.io/)、[iplocate.io](https://iplocate.io/) 和 [ipdata.co](https://ipdata.co/) 等服务提供；实际使用情况取决于服务额度、网络环境和所配置的 API Key。
+
+## 从源码构建
+
+### 环境要求
+
+- Go **1.27.4**（以 `go.mod` 为准）
+- [Wails v3.1.0](https://wails.io/)
+- Node.js 22 和 pnpm 10
+- 对应平台的原生构建工具链；Android / iOS 还需要相应 SDK、NDK、JDK 或 Xcode
+
+安装 Wails CLI：
+
+```bash
+go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+```
+
+在项目根目录构建：
+
+```bash
+# CLI
 wails3 task build:cli
+
+# 当前操作系统的桌面 GUI
+wails3 task build
 ```
 
-或者
+构建任务会安装前端依赖、生成 Wails bindings 并构建前端。程序和安装包统一输出到 `bin/`。
+
+Windows 安装包示例：
 
 ```powershell
-go build -trimpath -buildvcs=false -ldflags="-w -s" -o ./bin/cloudflarebestip.exe ./cmd/cli
+wails3 task windows:package GUI_VERSION=v2.0.0 ARCH=amd64
 ```
 
-构建并运行桌面版：
+Android 发布包需要配置固定签名文件和 GitHub Actions Secrets，步骤见 [`docs/android-signing.md`](docs/android-signing.md)。各平台高级构建任务见根目录 `Taskfile.yml` 和 `build/*/Taskfile.yml`。
 
-```powershell
-wails3 task run:desktop
-```
+## 鸣谢
 
-单独构建 Windows 桌面程序：
+感谢以下项目和维护者提供 IP 数据、探测实现或基础组件：
 
-```powershell
-wails3 task build:desktop
-```
+- **IP 数据**：[CMliu](https://github.com/cmliu)、[ymyuuu/IPDB](https://github.com/ymyuuu/IPDB)、[SVIP-S](https://github.com/svip-s/cloudflare_ip)、[LancelotRar](https://github.com/LancelotRar/best-cf-ips)、[CleanIP](https://cleanip.io/cf-best-ip) 和 [Cloudflare](https://www.cloudflare.com/)。
+- **ProxyIP Worker**：[CMLiu / CF-Workers-CheckProxyIP](https://github.com/cmliu/CF-Workers-CheckProxyIP) 和 [ToiCF / CF-Workers-CheckProxyIP](https://github.com/ToiCF/CF-Workers-CheckProxyIP)。本项目的 ToiCF 支持为 API 协议适配；自建 Worker 部署脚本会下载 CMLiu 上游探测代码。
+- **机房位置数据**：[LufsX / Cloudflare-Data-Center-IATA-Code-list](https://github.com/LufsX/Cloudflare-Data-Center-IATA-Code-list)。
+- **代理协议实现**：[Mihomo](https://github.com/MetaCubeX/mihomo)；桌面及移动应用框架：[Wails](https://github.com/wailsapp/wails)。
 
-构建 Windows GUI 与 NSIS 安装包（可传入语义化版本）：
+第三方代码和数据仍分别适用其上游许可证及使用条款。Worker 上游代码的许可证说明见 [`deploy/proxyip-worker/THIRD_PARTY_NOTICES.md`](deploy/proxyip-worker/THIRD_PARTY_NOTICES.md)。
 
-```powershell
-wails3 task build:windows GUI_VERSION=v1.2.3
-wails3 task package:windows GUI_VERSION=v1.2.3
-```
+## 反馈与许可
 
-构建 Android Debug APK（默认 arm64，Windows / Linux / macOS 均可交叉编译）：
+- 问题反馈与功能建议：[GitHub Issues](https://github.com/sinspired/CloudflareBestIP/issues)
+- 项目讨论与更新：[GitHub Releases](https://github.com/sinspired/CloudflareBestIP/releases)
+第三方代码和数据分别适用其上游许可证及使用条款；Worker 上游代码的具体说明见 [`THIRD_PARTY_NOTICES.md`](deploy/proxyip-worker/THIRD_PARTY_NOTICES.md)。
 
-```powershell
-wails3 task build:android ARCH=arm64 GUI_VERSION=v1.2.3
-```
-
-构建 Android Release APK 或 AAB：
-
-```powershell
-wails3 task package:android ARCH=arm64 GUI_VERSION=v1.2.3
-wails3 task bundle:android ARCH=arm64 GUI_VERSION=v1.2.3
-```
-
-GitHub Actions 发布 Android 正式包前，需要配置四项 Android 签名 Secrets，生成方法见 [Android 发布签名](docs/android-signing.md)。
-
-Windows 构建需要安装 Android SDK、JDK 和 NDK，并配置 `ANDROID_HOME` / `ANDROID_SDK_ROOT`、`ANDROID_NDK_HOME`。NDK 使用 `windows-x86_64` 工具链；`ARCH=arm64` 面向实体设备，`ARCH=amd64` 面向 x86_64 模拟器。Android 使用 NDK 启用 CGO，通过系统 Bionic/netd 解析 DNS，以保留系统 Private DNS、VPN DNS 和网络配置；Manifest 声明 `INTERNET` 与 `ACCESS_NETWORK_STATE`，时区从 `persist.sys.timezone` 读取，并通过 `time/tzdata` 提供时区数据库。Go 链接参数启用 16 KB page-size 兼容。
-
-所有本地程序与安装包统一输出到 `bin/`；`build/` 仅保存平台构建资源和脚本。
-
-也可以直接生成前端绑定并构建：
-
-```powershell
-cd cmd/gui
-wails3 generate bindings -clean
-cd frontend
-pnpm install
-pnpm run build
-```
-
-## ProxyIP Worker 筛选
-
-ProxyIP 与普通 CDN IP 测速是两种不同任务。ProxyIP 模式支持 CMLiu 与 ToiCF 两种 API 协议：**CMLiu 为默认主方案**，ToiCF `/probe` 为兼容方案。程序会识别粘贴的完整 `/probe?candidate=...` 测试 URL，并清除 README 示例候选参数，改为 POST 批量提交真正的候选地址。
-
-- CMLiu：调用 `POST /resolve-batch`（每批最多 15 个输入）和 `POST /check`（每批最多 12 个候选）；DNS / TXT 展开由 Worker 执行。
-- ToiCF：调用 `POST /probe`，每批最多 8 个候选；API 本身没有 `/resolve-batch`，域名仅使用本机 DNS 的 A / AAAA 记录展开，不支持 TXT 记录。
-- 两种协议都执行真实 TCP / TLS / HTTP 探测。`/cdn-cgi/trace` 只能作为辅助观测，不能单独作为 ProxyIP 可用性的通过标准。
-- 如果 API 返回 `connect() is not available in Snippets`，程序会标记为 Worker 运行环境不支持 TCP Sockets，不会误报为候选 IP 失效。必须部署为 Cloudflare Workers Module Worker，不能部署成 Snippets。
-- 默认预填 CMLiu 社区探针；公共服务可能被 WAF、BIC、Access 或限流策略阻止。遇到 403/1010 时，建议部署本仓库的 API-only Worker 并使用自有 Custom Domain。API-only 不是绕过 Cloudflare 安全盾的方法。
-- `deploy/proxyip-worker/` 提供本仓库维护的 API 网关源码、源码复制入口，以及 Windows PowerShell / macOS / Linux 部署脚本。部署脚本下载 CMLiu 上游探测核心（其 `LICENSE` 标为 GPL-3.0，但 README 仍写 MIT，许可证声明冲突见第三方说明），使用本仓库 `worker-api.js` 隐藏网页 UI，只暴露 `/health`、`/resolve`、`/resolve-batch`、`/check` JSON API，并支持可选 `API_TOKEN`、CORS 和批量限制。
-- ToiCF 兼容资料：<https://github.com/ToiCF/CF-Workers-CheckProxyIP>；CMLiu 主方案：<https://github.com/cmliu/CF-Workers-CheckProxyIP>。
-
-Worker 预筛选不等于真实 EdgeTunnel 代理验证。端到端验证仍需提供有权使用的 EdgeTunnel 节点订阅/URI，再由 Mihomo 对原始节点或注入 ProxyIP 的节点变体执行连接和媒体检测。
-
-## Stage 9 Android WebView 与交互优化
-
-- IP 地址库、结果筛选、ProxyIP 来源和 Worker 配置下拉框统一使用自绘列表，避免旧版 Android WebView 调用简陋的系统 Spinner；支持触摸滚动、键盘方向键、Home/End 和标签点击打开。
-- Android 复制优先尝试 Clipboard API，失败后调用原生 ClipboardManager，最后回退到隐藏 textarea + `execCommand("copy")`。
-- 日志继续使用固定容量环形缓冲区，最多保留 10,000 行、日志抽屉最多渲染最近 1,200 行；进度期间只对任务级错误、停止和完成显示单条短暂通知，逐 IP / 单地址库错误留在完整日志中。
-- GitHub 下载内置 18 个代理候选地址，由项目内的 `internal/githubproxy` 并发校验内容哈希、测速并缓存可用代理；IP 库文件、位置数据库及 Mihomo GitHub 订阅在官方地址失败后自动回退，非 GitHub 域名保持原请求路径。
-- 主题切换同步调用 `application.Mobile.SetStatusBar()`，调整 Android 状态栏图标明暗和背景色；复制文本优先调用 Go 绑定的原生 `CopyToClipboard(text) bool` 并检查真实返回值，再回退 Clipboard API 和传统 WebView 复制方式；各阶段写入可见调试日志。
-- IP 地址库的手动路径/下载 URL 输入放入“高级”折叠区，日常使用只需选择地址库或浏览文件。
-- 全局移除按钮和控件焦点 outline，旧 WebView 的 Flexbox gap 使用运行时检测与 margin 降级。
-
-## Stage 8 修复记录
-
-- 运行日志增加“复制日志”按钮；复制范围是本次完整日志（最多保留 10,000 行），不受界面仅显示最近 1,200 行的限制。
-- IP 库下载请求优先协商 HTTP/2，并使用与当前 Edge/Chromium 主版本一致的导航请求头；成功和失败日志均显示 HTTP 协议版本，便于判断是否仍被 Cloudflare 安全策略拦截。
-- CleanIP `IP:port#运营商/地区备注` 格式增加回归测试；解析时仅使用 `#` 前的 IP 和端口，备注不会影响候选地址。
-- Windows Android 构建在没有 `cygpath` 时也会把 `D:\...` / `C:\...` SDK、NDK 路径转换为 Git Bash 可访问的 `/d/...` 路径；同时支持 `ANDROID_NDK_HOME` 和 `ANDROID_NDK_ROOT`。
-
-## Stage 6 修复记录
-
-- 修复下载测速在采样超时后丢弃已下载字节、导致测速速度被记为 0 的回归；超时/主动停止时保留部分样本，其他读取错误记录具体原因。
-- 下载测速请求增加同源 Referer/Origin 与浏览器 Fetch 请求头；HTTP 403 会记录 CF-Ray 和精简响应信息，区分远端安全策略拒绝与实际下载速度不足。
-- 下载采样时长从响应头到达后开始计时，单次采样最多 10 秒；连接错误产生的部分样本仅供诊断，不计入达标结果。
-- CleanIP 元数据下载尝试使用系统代理和浏览器导航请求头；若遇到需要 JavaScript/浏览器验证的 Cloudflare Challenge，Go 原生 HTTP 客户端仍无法完成验证，可先在浏览器下载 TXT 后从 GUI 选择本地文件。
-- 结果页同时显示未达标与失败节点，低于 1 MB/s 的速度保留 4 位小数。
-- Wails bindings 生成不再强制设置 `GOOS`，使用宿主 Go 工具链；Android 的 `GOOS=android` 和 NDK 仅用于 `.so` 编译。
-- 通过 `app.SetIcon` 设置 Windows 原生应用图标，复用当前项目 Logo。
-
-## IP 地址库
-
-GUI 的“IP 地址库”下拉框会列出程序内置来源，也可以通过“浏览文件”选择本地 TXT / ZIP 文件，或在输入框填写本地路径、HTTP(S) 下载地址。自定义远程地址会先下载到临时目录并验证文件内容；内置库仅按来源名触发下载更新，本地文件即使与内置库同名，也不会被远程文件覆盖。
-
-当前内置来源共 13 个：
-
-- **CMliu**：`txt.zip`（分端口、分地区的 ZIP）和 `cm.txt`（`all.txt` 汇总列表）。
-- **IPDB**：Proxy、Best Proxy、Best CF，以及 Cloudflare IPv4 / IPv6 候选。
-- **Cloudflare 官方网段**：IPv4、IPv6 CIDR，仅作为完整地址范围，不是预先测过的优选 IP。
-- **SVIP-S**：高速优选、全部可用两种列表；上游测试环境为中国陕西移动。
-- **LancelotRar**：电信线路独立扫描 Top 100 列表。
-- **CleanIP**：第三方电信、联通、移动候选聚合。
-
-社区优选结果依赖上游测试地区和运营商，不代表本机实际延迟或下载速度；建议选择少量候选做本地复测。来源可能调整或停止服务，GUI 允许直接填写新的 HTTP(S) 地址，无需等待程序发版。
-
-# 参数说明
-
-**CloudflareBestIP** 可以接受以下参数：
-
-- -ip 直接检测ip地址
-- -file IP地址文件名称(_.txt或_.zip) (default "txt.zip")
-- -outfile 输出文件名称(自动设置) (default "result.csv")
-- -port 默认端口 (default 443)
-- -num 测速结果数量 (default 6)
-- -dlall 对所有延迟合格的 IP 执行下载测速
-- -speedlimit 最低下载速度(MB/s) (default 5)
-- -max 延迟检测最大并发数 (default 200)
-- -speedtest 下载测速协程数量,设为0禁用测速 (default 1)
-- -tcplimit TCP 平均延迟上限(ms) (default 2000)
-- -httplimit HTTP 延迟上限(ms) (default 9999)
-- -iplib 为true时检查ip库中的文件并依次下载 (default false)
-- -mulnum 多协程测速造成测速不准，可进行倍数补偿 (default 1)
-- -tls 是否启用TLS (default true)
-- -url 测速文件地址 (default "speed.cloudflare.com/\_\_down?bytes=200000000")
-- -country 国家代码(US,SG,JP,DE...)，以逗号分隔，留空时检测所有
-- -not 排除的国家代码(US,SG,JP,DE...)
-- -domain 上传地址，默认为空,用Text2KV项目建立的简易文件存储storage.example.com (default "")
-- -token 上传地址的Text2KV项目token(default "")
-- -api ipapi.is API Key，支持逗号分隔多个 Key (default "")
-- -cidr-samples 每个 CIDR 随机抽样的 IP 数量 (default 64)
-- -losslimit TCP 丢包率上限 (default 0.5)
-- -gpt 检测 IP 是否可用于 ChatGPT (default false)
-
-命令行键入 `-h` 获取帮助，例如 `bin/CloudflareBestIP-cli.exe -h`。
-
-# 运行
-
-在终端中运行以下命令来启动程序：
-
-### 不带参数运行
-
-Linux
-
-```shell
-./bin/CloudflareBestIP-cli
-```
-
-Windows
-
-```pwsh
-./bin/CloudflareBestIP-cli.exe
-```
-
-默认参数会检测网络情况（请关闭代理），之后会自动下载默认ip库并自动测速
-
-### 设置参数
-
-```pwsh
-./BestipTest.exe -tcplimit=300 -httplimit=300 -speedlimit=5 -tls=true -port=443 -iplib=false -max=1000 -speedtest=5 -file="txt.zip" -outfile="result_源文件名.csv" -num=10 -dlall=false -countries="US,Sg,DE" -not="HK" -domain="" -token="" -api=""
-```
-
-请替换参数值以符合您的实际需求。
-
-**注意：**
-
-`-domain="x.xxx.com"` 和 `-token="password"`,当优选结果 >0 时会提示是否上传优选ip结果到云端，需要输入域名和token。可以参考<https://github.com/sinspired/CF-Workers-TEXT2KV> 自行搭建文件存储服务
-
-`api` 请自行至 <https://ipapi.is/> 申请，用于获取优选IP的ASN信息
-
-**文件格式：**
-
-支持txt格式和zip格式，部分zip文件程序可以自动解压、合并、去重。支持的ip格式如下：
-
-- 单行ip的txt文件，程序按照指定的端口进行检测
-- `ip:port` 格式的txt文件，程序会识别ip和端口号；也支持 `ip:port#备注`，会忽略 `#` 后面的注释
-- CIDR 格式的ip文件
-- 如果是从FOFA等网站下载的文件，可以把文件名设置为`ASN-Tls-PORT.txt`，把多个文件打包成一个`zip`文件,程序可以直接识别解压，然后根据文件名的tls状态和端口号检测。Tls 的值为0或1，对应false/true。
-- 使用参数 `-ip=""` 检测 `ip` 或 `ip:port` 格式的ip，多个IP使用 `,` 分割
-
-**命名规范：**
-
-`-file` 参数应遵循以下命名规范
-
-- txt文件，可命名为 ip*filename.txt，程序会识别"*"切出filename，以便设置输出文件名 result_filename.csv
-- zip文件，直接filename.zip
-- -outfile，建议使用 `result_"源文件名".csv` 格式
-
-**输出结果：**
-
-优化了命令行界面输出，可以直观查看程序执行情况，优选ip结果存入 `result_"源文件名".csv` 中。
-
-关于 ASN 信息 ，可自行至 https://ipapi.is/ 申请api，程序默认会判断优选 iP 的iso及company信息，会对IP类型进行简单判断。比如“商宽”、“机房”等。
-
-如顺利获取 asn 信息，理想的 IP 国家格式将被设置为：`US-Uni商务-CF-209242丨FileName`，未获取到 asn 信息会回退为 `US`
-
-# 最新发行版下载
-
-[![Release Detail](https://img.shields.io/github/v/release/sinspired/CloudflareBestIP?sort=date&display_name=release&logo=github&label=Release)](https://github.com/sinspired/CloudflareBestIP/releases/latest)
-
-## 桌面端结果导出
-
-桌面端检测完成后，结果区默认显示并导出全部通过 TCP/HTTP 检测的有效节点；测速提前结束时，尚未完成下载测速的存活节点也会保留，并标记为“未测速”。可以切换为“达标优选”只导出达到最低速度阈值的节点。
-
-- **复制 TXT / 下载 TXT**：输出 `IP:端口#名称`。名称使用短标签标记 IP/机房国家、机房、`TLS/NoTLS`、原生/广播、网络类型、速度和延迟；完整 Company / ASN 仍保留在结果表格与 CSV 中，避免导入 EdgeTunnel 时备注过长。
-- **下载 CSV**：输出完整结构化数据，包含 IP、端口、TLS、位置、ISP / Company、ASN、IP 属性、TCP/HTTP 延迟、下载速度、测速状态、是否达标及对应的 EdgeTunnel 导入行，适合归档或二次处理。
-- **复制日志**：复制本次运行的完整日志，不受界面只保留最近若干行的显示限制。
-
-底部状态栏统一显示当前检测阶段、进度、完成数量和存活节点数；日志与结果区使用独立滚动区域。
-
-Mihomo 实测使用项目内的轻量订阅解析与 HTTP 检测实现，并直接复用项目已经依赖的 Mihomo `adapter.ParseProxy`；不再直接依赖 `github.com/sinspired/subs-check-pro/v3`。
-
-# 鸣谢及相关仓库
-
-[cmliu](https://github.com/cmliu)、[ToiCF](https://github.com/ToiCF)
-
-部分逻辑参考相关仓库
-
-[cmliu/CF-Workers-CheckProxyIP](https://github.com/cmliu/CF-Workers-CheckProxyIP)、[ToiCF/CF-Workers-CheckProxyIP](ToiCF/CF-Workers-CheckProxyIP)
-
-### 📣 使用交流，功能讨论，issue 反馈，新版本通知
-
-- > Telegram 群组：[subs-check性能版](https://t.me/subs_check_pro)⁠
-- > Telegram 频道：[关注频道](https://t.me/sinspired_ai)⁠
-
-# 免责声明
-
-本工具仅供学习和研究使用，不鼓励或支持任何非法活动。使用者应自行承担风险并遵守相关法律法规。
+本工具用于网络连通性测试和学习研究。请仅检测你拥有或获准使用的 IP、Worker 和代理节点，并遵守所在地法律法规及相关服务条款。
