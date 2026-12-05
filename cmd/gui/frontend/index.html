@@ -504,6 +504,22 @@
       </div><!-- .workspace-shell -->
     </main>
 
+    <div class="mobile-update-backdrop" id="mobileUpdateBackdrop" hidden>
+      <section class="mobile-update-dialog" role="dialog" aria-modal="true" aria-labelledby="mobileUpdateTitle">
+        <div class="mobile-update-heading">
+          <span class="mobile-update-kicker">CLOUDFLARE BEST IP</span>
+          <h2 id="mobileUpdateTitle">发现新版本</h2>
+          <strong id="mobileUpdateVersion" class="mobile-update-version">v0.0.0</strong>
+        </div>
+        <div class="mobile-update-meta" id="mobileUpdateMeta"></div>
+        <div class="mobile-update-notes" id="mobileUpdateNotes">新版本已经发布。</div>
+        <div class="mobile-update-actions">
+          <button class="mobile-update-later" id="mobileUpdateLater" type="button">稍后</button>
+          <button class="mobile-update-download" id="mobileUpdateDownload" type="button">下载 APK</button>
+        </div>
+      </section>
+    </div>
+
     <div class="log-drawer-backdrop" id="logDrawerBackdrop" hidden>
       <aside class="log-drawer" id="logDrawer" role="dialog" aria-modal="true" aria-labelledby="logDrawerTitle">
         <div class="log-drawer-header">

@@ -4,8 +4,10 @@ import (
 	"embed"
 	"log"
 
+	"github.com/sinspired/CloudflareBestIP/internal/appupdate"
 	"github.com/sinspired/CloudflareBestIP/internal/scanservice"
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 var (
@@ -26,6 +28,7 @@ func init() {
 	application.RegisterEvent[scanservice.ScanError]("scan:error")
 	application.RegisterEvent[scanservice.ScanSummary]("scan:complete")
 	application.RegisterEvent[scanservice.ProxyIPTaskSummary]("proxyip:complete")
+	application.RegisterEvent[appupdate.MobileInfo]("app:update-available")
 }
 
 func main() {
@@ -68,6 +71,24 @@ func main() {
 		windowOptions.BackgroundColour = application.NewRGB(246, 246, 244)
 	}
 	app.Window.NewWithOptions(windowOptions)
+
+	if isMobile {
+		if application.System.IsPlatform(application.PlatformAndroid) {
+			app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(_ *application.ApplicationEvent) {
+				startAndroidUpdateChecks(app)
+			})
+		}
+	} else if GuiVersion == "" || GuiVersion == "dev" || GuiVersion == "unknown" {
+		log.Printf("开发版本不启用自动更新")
+	} else if canUpdate, reason := canSelfUpdate(); !canUpdate {
+		log.Printf("当前安装方式不支持应用内自更新: %s", reason)
+	} else if err := initDesktopUpdater(app); err != nil {
+		log.Printf("初始化自动更新失败: %v", err)
+	} else {
+		app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(_ *application.ApplicationEvent) {
+			startDesktopUpdateChecks(app)
+		})
+	}
 
 	if err := app.Run(); err != nil {
 		log.Fatal(err)

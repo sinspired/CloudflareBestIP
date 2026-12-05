@@ -111,6 +111,7 @@ type ScanOptions = {
   workerEndpoint?: string; workerToken?: string; workerProvider?: "auto" | "cmliu" | "toicf"; proxyIPCandidates?: string; subscriptionInput?: string; proxyIPLibrary?: string; taskMode?: "cdn" | "proxyip" | "mihomo"; mihomoMediaCheck?: boolean; mihomoSpeedTest?: boolean; mihomoMode: "original" | "proxyip" | "server"; mihomoConcurrency: number; statusBarTheme?: "light" | "dark";
 };
 type IPLibraryInfo = { id: string; label: string; description: string; format: string };
+type MobileUpdateInfo = { hasUpdate: boolean; currentVersion: string; latestVersion: string; releaseNotes: string; publishDate: string; downloadURL: string; assetSize: string };
 type ProxyIPCheckItem = { source: string; candidate: string; success: boolean };
 type WorkerExitInfo = { ip?: string; ipType?: string; colo?: string; asn?: number | string; asOrganization?: string; country?: string; region?: string; city?: string; loc?: string };
 type WorkerProbeResult = { exit?: WorkerExitInfo; error?: string; status_code?: number; connect_ms?: number | null; tls_ms?: number | null; http_ms?: number | null; target?: string };
@@ -4078,7 +4079,47 @@ const eventData = <T,>(event: unknown): T => {
   return event as T;
 };
 
+let pendingMobileUpdate: MobileUpdateInfo | null = null;
+const mobileUpdateBackdrop = document.getElementById("mobileUpdateBackdrop");
+const mobileUpdateVersion = document.getElementById("mobileUpdateVersion");
+const mobileUpdateMeta = document.getElementById("mobileUpdateMeta");
+const mobileUpdateNotes = document.getElementById("mobileUpdateNotes");
+const mobileUpdateDownload = document.getElementById("mobileUpdateDownload") as HTMLButtonElement | null;
+const closeMobileUpdate = () => {
+  if (mobileUpdateBackdrop) mobileUpdateBackdrop.hidden = true;
+};
+
+byId<HTMLButtonElement>("mobileUpdateLater").addEventListener("click", closeMobileUpdate);
+mobileUpdateDownload?.addEventListener("click", () => {
+  const update = pendingMobileUpdate;
+  if (!update || !update.downloadURL) return;
+  mobileUpdateDownload.disabled = true;
+  ScanService.OpenInBrowser(update.downloadURL).then(() => {
+    closeMobileUpdate();
+  }).catch(error => {
+    addLog(`打开 APK 下载链接失败：${String(error)}`);
+  }).finally(() => {
+    if (mobileUpdateDownload) mobileUpdateDownload.disabled = false;
+  });
+});
+mobileUpdateBackdrop?.addEventListener("click", event => {
+  if (event.target === mobileUpdateBackdrop) closeMobileUpdate();
+});
+
+function showMobileUpdate(info: MobileUpdateInfo) {
+  if (!isMobileRuntime || !info || !info.hasUpdate || !info.downloadURL || !mobileUpdateBackdrop) return;
+  pendingMobileUpdate = info;
+  if (mobileUpdateVersion) mobileUpdateVersion.textContent = info.latestVersion ? `v${info.latestVersion}` : "新版本";
+  if (mobileUpdateMeta) {
+    const values = [info.publishDate, info.assetSize].filter(Boolean);
+    mobileUpdateMeta.textContent = values.join(" · ");
+  }
+  if (mobileUpdateNotes) mobileUpdateNotes.textContent = info.releaseNotes || "新版本已经发布，建议及时更新。";
+  mobileUpdateBackdrop.hidden = false;
+}
+
 try {
+  Events.On("app:update-available", event => showMobileUpdate(eventData<MobileUpdateInfo>(event)));
   Events.On("scan:state", event => setRunning(Boolean(eventData<{ running: boolean }>(event).running)));
   Events.On("scan:progress", event => updateProgress(eventData<ScanProgress>(event)));
   Events.On("scan:log", event => addLog(eventData<{ message: string }>(event).message));

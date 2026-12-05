@@ -273,3 +273,88 @@ func probe(ctx context.Context, prefix string) (float64, time.Duration, error) {
 	elapsed := time.Since(started)
 	return float64(len(body)) / elapsed.Seconds() / 1024, elapsed, nil
 }
+
+// NewHTTPClient creates an HTTP client that retries GitHub requests through the
+// built-in proxy pool when the direct request fails or is blocked.
+func NewHTTPClient(timeout time.Duration) *http.Client {
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	return &http.Client{
+		Timeout: timeout,
+		Transport: &fallbackTransport{base: &http.Transport{
+			Proxy:                 ieproxy.GetProxyFunc(),
+			ForceAttemptHTTP2:     true,
+			TLSHandshakeTimeout:   10 * time.Second,
+			ResponseHeaderTimeout: 15 * time.Second,
+			MaxIdleConns:          16,
+			MaxIdleConnsPerHost:   4,
+			IdleConnTimeout:       30 * time.Second,
+		}},
+	}
+}
+
+type fallbackTransport struct {
+	base http.RoundTripper
+}
+
+func (t *fallbackTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	directResp, directErr := t.base.RoundTrip(req)
+	if req.Method != http.MethodGet || !IsGitHubURL(req.URL.String()) || !shouldRetryGitHubResponse(directResp, directErr) {
+		return directResp, directErr
+	}
+
+	excluded := make([]string, 0, 2)
+	for range 2 {
+		prefix, err := BestExcluding(req.Context(), excluded...)
+		if err != nil {
+			break
+		}
+		proxiedURL, ok := ProxyURL(req.URL.String(), prefix)
+		if !ok {
+			break
+		}
+		parsedURL, err := url.Parse(proxiedURL)
+		if err != nil {
+			Invalidate(prefix)
+			excluded = append(excluded, prefix)
+			continue
+		}
+		proxyReq := req.Clone(req.Context())
+		proxyReq.URL = parsedURL
+		proxyReq.Host = ""
+		if req.Body != nil {
+			if req.GetBody == nil {
+				break
+			}
+			proxyReq.Body, err = req.GetBody()
+			if err != nil {
+				break
+			}
+		}
+
+		proxyResp, proxyErr := t.base.RoundTrip(proxyReq)
+		if proxyErr == nil && !shouldRetryGitHubResponse(proxyResp, nil) {
+			if directResp != nil {
+				_ = directResp.Body.Close()
+			}
+			return proxyResp, nil
+		}
+		if proxyResp != nil {
+			_ = proxyResp.Body.Close()
+		}
+		Invalidate(prefix)
+		excluded = append(excluded, prefix)
+	}
+	return directResp, directErr
+}
+
+func shouldRetryGitHubResponse(resp *http.Response, err error) bool {
+	if err != nil {
+		return true
+	}
+	if resp == nil {
+		return false
+	}
+	return resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500
+}

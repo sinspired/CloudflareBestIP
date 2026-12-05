@@ -63,7 +63,7 @@ jobs:
       - name: Build Windows installer and portable binary
         shell: pwsh
         run: |
-          wails3 task windows:package "GUI_VERSION=$env:GITHUB_REF_NAME" "ARCH=${{ matrix.arch }}"
+          wails3 task windows:package "GUI_VERSION=$env:GITHUB_REF_NAME" "ARCH=${{ matrix.arch }}" "INSTALL_SCOPE=user"
           New-Item -ItemType Directory -Force bin/release-assets | Out-Null
           $installer = Get-ChildItem bin -File -Filter "*-${{ matrix.arch }}-installer.exe" | Select-Object -First 1
           if (-not $installer) { throw 'Windows installer was not generated in bin/.' }
@@ -490,10 +490,28 @@ jobs:
 
           (
             cd bin/release-assets
-            find . -maxdepth 1 -type f ! -name 'checksums-platform.txt' -print0 \
-              | sort -z \
-              | xargs -0 sha256sum > checksums-platform.txt
+            for file in *; do
+              [ -f "$file" ] || continue
+              [ "$file" = 'checksums-platform.txt' ] && continue
+              sha256sum "$file"
+            done | LC_ALL=C sort -k2 > checksums-platform.txt
           )
+
+          test -s bin/release-assets/checksums-platform.txt
+          updater_assets=(
+            CloudflareBestIP-windows-amd64.exe
+            CloudflareBestIP-windows-arm64.exe
+            CloudflareBestIP-macos-amd64.app.zip
+            CloudflareBestIP-macos-arm64.app.zip
+            CloudflareBestIP-linux-amd64.tar.gz
+            CloudflareBestIP-linux-arm64.tar.gz
+          )
+          for file in "${updater_assets[@]}"; do
+            if ! grep -Eq "^[a-fA-F0-9]{64}  ${file}$" bin/release-assets/checksums-platform.txt; then
+              echo "Missing updater checksum entry: $file" >&2
+              exit 1
+            fi
+          done
 
       - name: Validate GoReleaser config
         uses: goreleaser/goreleaser-action@v7

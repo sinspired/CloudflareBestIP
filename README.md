@@ -8,7 +8,6 @@ CloudflareBestIP 是一个使用 Go 编写的 Cloudflare IP 优选与代理检�
 
 它不只检测 IP 是否能连接，还可以测试延迟、下载速度、Cloudflare CDN 连通性、出口 IP 和网络属性；也可以通过 Worker 筛选 ProxyIP，并使用 Mihomo 对 EdgeTunnel 节点进行真实代理验证。
 
-
 ## 📸 预览
 
 ![preview](./docs/img/gui.png)
@@ -47,23 +46,29 @@ ProxyIP 预筛选不等于 EdgeTunnel 端到端验证。Worker 运行环境必�
 
 前往 [GitHub Releases](https://github.com/sinspired/CloudflareBestIP/releases/latest) 下载最新版本。Release 标题使用版本号，文件按平台和架构区分。
 
-| 平台 | 文件 | 说明 |
-| --- | --- | --- |
-| Windows x64 | `CloudflareBestIP-windows-amd64-setup.exe` | 安装版 |
-| Windows x64 | `CloudflareBestIP-windows-amd64.exe` | 免安装 GUI |
-| Windows ARM64 | `CloudflareBestIP-windows-arm64-setup.exe` | 安装版 |
-| Windows ARM64 | `CloudflareBestIP-windows-arm64.exe` | 免安装 GUI |
-| macOS | `CloudflareBestIP-macos-*.app.zip` | Intel / Apple Silicon，当前发布包未进行 Developer ID 签名和公证 |
-| Linux | `CloudflareBestIP-linux-*.deb` | Debian / Ubuntu 等发行版安装包 |
-| Linux | `CloudflareBestIP-linux-*.tar.gz` | 通用压缩包；桌面环境需要 GTK 4 和 WebKitGTK 6.0 |
-| Android | `CloudflareBestIP-android-universal.apk` | 通用 APK，可直接安装 |
-| Android | `CloudflareBestIP-android-universal.aab` | Android App Bundle，用于应用商店发布 |
-| iOS | `CloudflareBestIP-ios-device*.ipa` | 是否可直接安装取决于发布包是否已使用有效 Apple 证书和描述文件签名 |
-| CLI | `CloudflareBestIP-cli_*` | Windows、Linux、macOS 多架构命令行程序 |
+| 平台          | 文件                                       | 说明                                                              |
+| ------------- | ------------------------------------------ | ----------------------------------------------------------------- |
+| Windows x64   | `CloudflareBestIP-windows-amd64-setup.exe` | 安装版                                                            |
+| Windows x64   | `CloudflareBestIP-windows-amd64.exe`       | 免安装 GUI                                                        |
+| Windows ARM64 | `CloudflareBestIP-windows-arm64-setup.exe` | 安装版                                                            |
+| Windows ARM64 | `CloudflareBestIP-windows-arm64.exe`       | 免安装 GUI                                                        |
+| macOS         | `CloudflareBestIP-macos-*.app.zip`         | Intel / Apple Silicon，当前发布包未进行 Developer ID 签名和公证   |
+| Linux         | `CloudflareBestIP-linux-*.deb`             | Debian / Ubuntu 等发行版安装包                                    |
+| Linux         | `CloudflareBestIP-linux-*.tar.gz`          | 通用压缩包；桌面环境需要 GTK 4 和 WebKitGTK 6.0                   |
+| Android       | `CloudflareBestIP-android-universal.apk`   | 通用 APK，可直接安装                                              |
+| Android       | `CloudflareBestIP-android-universal.aab`   | Android App Bundle，用于应用商店发布                              |
+| iOS           | `CloudflareBestIP-ios-device*.ipa`         | 是否可直接安装取决于发布包是否已使用有效 Apple 证书和描述文件签名 |
+| CLI           | `CloudflareBestIP-cli_*`                   | Windows、Linux、macOS 多架构命令行程序                            |
 
 Windows 免安装版仍需要 WebView2 Runtime。Linux 压缩包需要系统提供 GTK 4 和 WebKitGTK 6.0。macOS 首次运行可能受到 Gatekeeper 提示；当前发布包没有 Developer ID 签名和公证。Android APK 可直接安装，AAB 主要用于应用商店。iOS 设备安装需要有效签名和匹配的描述文件。
 
 Release 中的 `checksums-cli.txt` 和 `checksums-platform.txt` 可用于校验下载文件。
+
+## 自动更新
+
+- **Windows / macOS / Linux 桌面版**：启动后检查更新，之后每 6 小时检查一次。只有发现新版本时才打开 Wails 更新窗口；下载、校验和安装由更新器完成，应用会在准备好后提示重启。
+- **Android**：启动后检查更新，之后每 24 小时检查一次。发现新版本时显示提醒并提供通用 APK 下载链接，安装需要用户确认。
+- **Linux DEB**：建议通过系统包管理器更新；Linux tar.gz、Windows 免安装版和 macOS 应用包需要放在当前用户可写的目录中。Windows 新版安装包采用当前用户安装范围，以支持免管理员权限更新；此前安装在 Program Files 的旧版需要重新安装一次用户级安装包。
 
 ## 快速使用
 
@@ -113,14 +118,14 @@ CLI 默认输出 `result.csv`。ASN / ISP 信息可使用 `-api`、`-proxycheck-
 
 内置地址库会从上游获取候选数据。第三方列表的测试地区、运营商、筛选条件和更新时间各不相同，不能代表你的本地网络表现；建议把它们作为候选来源，再用本机网络复测。
 
-| 来源 | 内容 | 上游 / 维护者 |
-| --- | --- | --- |
-| CMliu | 中转 IP 总包和汇总列表 | [cmliu](https://github.com/cmliu) |
-| IPDB | Proxy IP、Best Proxy、Best CF、Cloudflare IPv4 / IPv6 候选 | [ymyuuu/IPDB](https://github.com/ymyuuu/IPDB) |
-| SVIP-S | 高速优选和全部可用列表；测试环境为中国陕西移动 | [svip-s/cloudflare_ip](https://github.com/svip-s/cloudflare_ip) |
-| LancelotRar | 电信线路扫描 Top 100 | [LancelotRar/best-cf-ips](https://github.com/LancelotRar/best-cf-ips) |
-| CleanIP | 电信、联通、移动等社区候选聚合 | [CleanIP](https://cleanip.io/cf-best-ip) |
-| Cloudflare | 官方 IPv4 / IPv6 地址段 | [IPv4](https://www.cloudflare.com/ips-v4) · [IPv6](https://www.cloudflare.com/ips-v6) |
+| 来源        | 内容                                                       | 上游 / 维护者                                                                         |
+| ----------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| CMliu       | 中转 IP 总包和汇总列表                                     | [cmliu](https://github.com/cmliu)                                                     |
+| IPDB        | Proxy IP、Best Proxy、Best CF、Cloudflare IPv4 / IPv6 候选 | [ymyuuu/IPDB](https://github.com/ymyuuu/IPDB)                                         |
+| SVIP-S      | 高速优选和全部可用列表；测试环境为中国陕西移动             | [svip-s/cloudflare_ip](https://github.com/svip-s/cloudflare_ip)                       |
+| LancelotRar | 电信线路扫描 Top 100                                       | [LancelotRar/best-cf-ips](https://github.com/LancelotRar/best-cf-ips)                 |
+| CleanIP     | 电信、联通、移动等社区候选聚合                             | [CleanIP](https://cleanip.io/cf-best-ip)                                              |
+| Cloudflare  | 官方 IPv4 / IPv6 地址段                                    | [IPv4](https://www.cloudflare.com/ips-v4) · [IPv6](https://www.cloudflare.com/ips-v6) |
 
 Cloudflare 机房代码和位置数据参考 [LufsX 的 Cloudflare 数据中心 IATA 列表](https://github.com/LufsX/Cloudflare-Data-Center-IATA-Code-list)，并以 Cloudflare 的 [Locations 数据](https://speed.cloudflare.com/locations) 作为来源之一。IP 的 ASN、ISP 和网络类型信息可由 [ipapi.is](https://ipapi.is/)、[proxycheck.io](https://proxycheck.io/)、[iplocate.io](https://iplocate.io/) 和 [ipdata.co](https://ipdata.co/) 等服务提供；实际使用情况取决于服务额度、网络环境和所配置的 API Key。
 
@@ -174,6 +179,6 @@ Android 发布包需要配置固定签名文件和 GitHub Actions Secrets，步�
 
 - 问题反馈与功能建议：[GitHub Issues](https://github.com/sinspired/CloudflareBestIP/issues)
 - 项目讨论与更新：[GitHub Releases](https://github.com/sinspired/CloudflareBestIP/releases)
-第三方代码和数据分别适用其上游许可证及使用条款；Worker 上游代码的具体说明见 [`THIRD_PARTY_NOTICES.md`](deploy/proxyip-worker/THIRD_PARTY_NOTICES.md)。
+  第三方代码和数据分别适用其上游许可证及使用条款；Worker 上游代码的具体说明见 [`THIRD_PARTY_NOTICES.md`](deploy/proxyip-worker/THIRD_PARTY_NOTICES.md)。
 
 本工具用于网络连通性测试和学习研究。请仅检测你拥有或获准使用的 IP、Worker 和代理节点，并遵守所在地法律法规及相关服务条款。

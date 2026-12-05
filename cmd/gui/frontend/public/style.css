@@ -12583,3 +12583,49 @@ html[data-theme][data-accent][data-accent-seed] #workspaceGrid[data-task-mode="m
 #workspaceGrid[data-task-mode="mihomo"] #resultSection .table-wrap td[data-column-key] {
   max-width:none !important;
 }
+
+/* Android update reminder: ES2019-era WebViews, no gap/color-mix dependency. */
+.mobile-update-backdrop {
+  position: fixed;
+  z-index: 5000;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(12, 16, 22, 0.58);
+}
+.mobile-update-backdrop[hidden] { display: none !important; }
+.mobile-update-dialog {
+  width: 100%;
+  max-width: 440px;
+  max-height: 82vh;
+  display: flex;
+  flex-direction: column;
+  padding: 24px;
+  overflow: hidden;
+  color: var(--ink, #292e29);
+  background: var(--panel, #fcfbf7);
+  border: 1px solid var(--line, rgba(128, 128, 128, 0.2));
+  border-radius: 22px;
+  box-shadow: 0 24px 72px rgba(0, 0, 0, 0.28);
+}
+.mobile-update-heading { text-align: center; flex: 0 0 auto; }
+.mobile-update-kicker { display: block; margin-bottom: 8px; color: var(--muted, #85897f); font-size: 10px; font-weight: 700; letter-spacing: 1.4px; }
+.mobile-update-heading h2 { margin: 0 0 10px; font-size: 19px; line-height: 1.35; }
+.mobile-update-version { display: inline-block; padding: 5px 12px; color: var(--blue, #536f59); background: rgba(83, 111, 89, 0.12); border-radius: 999px; font: 600 13px/1.4 monospace; }
+.mobile-update-meta { margin-top: 14px; color: var(--muted, #85897f); font: 11px/1.5 monospace; text-align: center; }
+.mobile-update-notes { margin-top: 16px; padding: 12px; overflow-y: auto; min-height: 48px; max-height: 34vh; color: var(--ink, #292e29); background: var(--bg, rgba(128, 128, 128, 0.08)); border-radius: 12px; font-size: 12px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; user-select: text; -webkit-user-select: text; }
+.mobile-update-actions { display: flex; flex: 0 0 auto; margin-top: 18px; }
+.mobile-update-actions button { flex: 1 1 0; min-width: 0; min-height: 42px; padding: 0 12px; border: 0; border-radius: 999px; font-size: 13px; font-weight: 600; cursor: pointer; }
+.mobile-update-actions button + button { margin-left: 10px; }
+.mobile-update-later { color: var(--muted, #85897f); background: var(--panel2, rgba(128, 128, 128, 0.12)); }
+.mobile-update-download { color: #fff; background: var(--blue, #536f59); }
+.mobile-update-download:disabled { opacity: 0.55; }
+@media (max-width: 420px) {
+  .mobile-update-dialog { padding: 20px; border-radius: 19px; }
+  .mobile-update-notes { max-height: 30vh; }
+}
