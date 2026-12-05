@@ -48,10 +48,9 @@ type ProxyCheckResult struct {
 	CloudflareOfficial bool            `json:"cloudflare_official"`
 }
 
-// ClassifyProxyIPResult identifies whether the tested candidate itself belongs
-// to Cloudflare's official CDN ranges. The checkip module is the single source
-// of truth for these ranges. An unparseable hostname or classifier-init error
-// remains unknown; it is never incorrectly labeled as a non-Cloudflare IP.
+// ClassifyProxyIPResult identifies whether the tested candidate belongs to
+// the embedded Cloudflare CDN/company ranges. An unparseable hostname remains
+// unknown; it is never incorrectly labeled as a non-Cloudflare IP.
 func ClassifyProxyIPResult(result *ProxyCheckResult) {
 	if result == nil {
 		return

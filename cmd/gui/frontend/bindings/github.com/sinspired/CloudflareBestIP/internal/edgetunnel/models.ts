@@ -30,7 +30,4 @@ export interface ProxyCheckResult {
     "timestamp": string;
     "probe_results": json$0.RawMessage;
     "runtime_error"?: string;
-    "candidate_ip_family"?: string;
-    "cloudflare_ip_known": boolean;
-    "cloudflare_official": boolean;
 }

@@ -1,41 +1,95 @@
-// Package cloudflareip classifies IP addresses against Cloudflare's official
-// CDN ranges bundled by github.com/sinspired/checkip.
+// Package cloudflareip classifies IP addresses using Cloudflare's published CDN
+// ranges and the additional Cloudflare company ranges reported by ipinfo.
 package cloudflareip
 
 import (
-	"log/slog"
+	"bufio"
+	"fmt"
 	"net/netip"
 	"strings"
-	"sync"
 
-	"github.com/sinspired/checkip/pkg/ipinfo"
+	"github.com/sinspired/CloudflareBestIP/internal/data"
 )
 
-var (
-	clientOnce sync.Once
-	client     *ipinfo.Client
-	clientErr  error
+const (
+	ipv4File = "cloudflare_cdn_ipv4.txt"
+	ipv6File = "cloudflare_cdn_ipv6.txt"
 )
 
-func getClient() (*ipinfo.Client, error) {
-	clientOnce.Do(func() {
-		// Only the embedded CDN CIDR database is needed. Sentinel entries keep
-		// New from restoring the default remote API lists.
-		client, clientErr = ipinfo.New(
-			ipinfo.WithIPAPIs("disabled"),
-			ipinfo.WithGeoAPIs("disabled"),
-		)
-		if clientErr != nil {
-			slog.Warn("初始化 Cloudflare 官方 IP 判断失败", "error", clientErr)
-		}
-	})
-	return client, clientErr
+type prefixIndex struct {
+	ipv4 [33]map[netip.Addr]struct{}
+	ipv6 [129]map[netip.Addr]struct{}
 }
 
-// Check reports whether ip can be classified and whether it belongs to an
-// official Cloudflare CDN range. It never treats malformed input or an
-// initialization failure as a non-Cloudflare address.
-func Check(ip string) (known, official bool) {
+var cloudflareRanges = loadCloudflareRanges()
+
+func loadCloudflareRanges() prefixIndex {
+	var index prefixIndex
+	load := func(name string, ipv4 bool) {
+		file, err := data.CloudflareCDN.Open(name)
+		if err != nil {
+			panic(err)
+		}
+		defer file.Close()
+
+		scanner := bufio.NewScanner(file)
+		scanner.Buffer(make([]byte, 4096), 1024*1024)
+		for lineNo := 1; scanner.Scan(); lineNo++ {
+			line, _, _ := strings.Cut(strings.TrimPrefix(scanner.Text(), "\uFEFF"), "#")
+			line = strings.TrimSpace(line)
+			if line == "" {
+				continue
+			}
+
+			prefix, err := parsePrefix(line)
+			if err != nil {
+				panic(fmt.Errorf("%s:%d: %w", name, lineNo, err))
+			}
+			if prefix.Addr().Is4() != ipv4 {
+				panic(fmt.Errorf("%s:%d: address family mismatch: %s", name, lineNo, prefix))
+			}
+			prefix = prefix.Masked()
+			bits := prefix.Bits()
+			if ipv4 {
+				if index.ipv4[bits] == nil {
+					index.ipv4[bits] = make(map[netip.Addr]struct{})
+				}
+				index.ipv4[bits][prefix.Addr()] = struct{}{}
+			} else {
+				if index.ipv6[bits] == nil {
+					index.ipv6[bits] = make(map[netip.Addr]struct{})
+				}
+				index.ipv6[bits][prefix.Addr()] = struct{}{}
+			}
+		}
+		if err := scanner.Err(); err != nil {
+			panic(fmt.Errorf("read %s: %w", name, err))
+		}
+	}
+
+	load(ipv4File, true)
+	load(ipv6File, false)
+	return index
+}
+
+func parsePrefix(value string) (netip.Prefix, error) {
+	if prefix, err := netip.ParsePrefix(value); err == nil {
+		return prefix.Masked(), nil
+	}
+	addr, err := netip.ParseAddr(value)
+	if err != nil {
+		return netip.Prefix{}, err
+	}
+	if addr.Zone() != "" {
+		return netip.Prefix{}, fmt.Errorf("zone identifiers are not allowed: %s", value)
+	}
+	return netip.PrefixFrom(addr, addr.BitLen()), nil
+}
+
+// Check reports whether ip is valid and whether it belongs to the embedded
+// Cloudflare CDN/company ranges. A valid IP outside those ranges is known but
+// not matched; malformed input remains unknown.
+func Check(ip string) (known, cloudflare bool) {
 	addr, err := netip.ParseAddr(strings.TrimSpace(ip))
 	if err != nil {
 		return false, false
@@ -44,20 +98,29 @@ func Check(ip string) (known, official bool) {
 }
 
 // CheckAddr is the netip form of Check.
-func CheckAddr(addr netip.Addr) (known, official bool) {
+func CheckAddr(addr netip.Addr) (known, cloudflare bool) {
 	if !addr.IsValid() {
 		return false, false
 	}
 	addr = addr.Unmap()
-	c, err := getClient()
-	if err != nil || c == nil {
-		return false, false
-	}
-	info := &ipinfo.IPData{}
 	if addr.Is4() {
-		info.IPv4 = addr.String()
-	} else {
-		info.IPv6 = addr.String()
+		for bits, entries := range cloudflareRanges.ipv4 {
+			if entries == nil {
+				continue
+			}
+			if _, ok := entries[netip.PrefixFrom(addr, bits).Masked().Addr()]; ok {
+				return true, true
+			}
+		}
+		return true, false
 	}
-	return true, c.CheckCDN(info)
+	for bits, entries := range cloudflareRanges.ipv6 {
+		if entries == nil {
+			continue
+		}
+		if _, ok := entries[netip.PrefixFrom(addr, bits).Masked().Addr()]; ok {
+			return true, true
+		}
+	}
+	return true, false
 }

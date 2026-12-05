@@ -24,6 +24,8 @@
 *.bat
 locations*.json
 !internal/engine/data/locations.json
+!internal/data/cloudflare_cdn_ipv4.txt
+!internal/data/cloudflare_cdn_ipv6.txt
 
 
 # Dependency directories (remove the comment below to include it)
