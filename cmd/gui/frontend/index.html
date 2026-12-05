@@ -46,38 +46,36 @@
         </a>
         <button class="theme-toggle mobile-theme-toggle" id="mobileThemeToggle" type="button" aria-label="切换主题"
           title="切换主题">
-          <svg class="theme-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
-            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <g class="theme-icon-sun">
-              <circle cx="12" cy="12" r="3.6" />
-              <path
-                d="M12 2.5v2M12 19.5v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2.5 12h2m15 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" />
-            </g>
-            <g class="theme-icon-moon">
-              <path d="M20.2 15.2A8.5 8.5 0 0 1 8.8 3.8 8.6 8.6 0 1 0 20.2 15.2Z" />
-            </g>
-            <g class="theme-icon-system">
-              <rect x="4" y="5" width="16" height="12" rx="2" />
-              <path d="M9 21h6m-3-4v4" />
-            </g>
-          </svg>
+          <svg class="theme-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"></svg>
         </button>
         <div class="accent-picker mobile-accent-picker">
           <button class="accent-picker-trigger" type="button" aria-haspopup="true" aria-expanded="false" aria-label="选择配色风格" title="配色风格">
             <span class="accent-picker-current" aria-hidden="true"></span>
           </button>
           <div class="accent-picker-panel" role="group" aria-label="主题色" hidden>
-            <div class="accent-swatch-grid">
-              <button type="button" class="accent-swatch" data-seed="#FFD8BB" aria-label="杏桃色 FFD8BB" title="杏桃 · #FFD8BB"><span></span><small>杏桃</small></button>
-              <button type="button" class="accent-swatch" data-seed="#91B3C8" aria-label="雾蓝色 91B3C8" title="雾蓝 · #91B3C8"><span></span><small>雾蓝</small></button>
-              <button type="button" class="accent-swatch" data-seed="#9CBBA9" aria-label="松石色 9CBBA9" title="松石 · #9CBBA9"><span></span><small>松石</small></button>
-              <button type="button" class="accent-swatch" data-seed="#C49A86" aria-label="陶土色 C49A86" title="陶土 · #C49A86"><span></span><small>陶土</small></button>
+            <div class="accent-swatch-grid" aria-label="预设配色">
+              <button type="button" class="accent-swatch" data-seed="#FFD8BB" title="杏桃 · #FFD8BB"><span></span><small>杏桃</small></button>
+              <button type="button" class="accent-swatch" data-seed="#91B3C8" title="雾蓝 · #91B3C8"><span></span><small>雾蓝</small></button>
+              <button type="button" class="accent-swatch" data-seed="#9CBBA9" title="松石 · #9CBBA9"><span></span><small>松石</small></button>
+              <button type="button" class="accent-swatch" data-seed="#C49A86" title="陶土 · #C49A86"><span></span><small>陶土</small></button>
+              <button type="button" class="accent-swatch" data-seed="#2563EB" title="海蓝 · #2563EB"><span></span><small>海蓝</small></button>
+              <button type="button" class="accent-swatch" data-seed="#059669" title="翡翠 · #059669"><span></span><small>翡翠</small></button>
+              <button type="button" class="accent-swatch" data-seed="#7C3AED" title="紫罗兰 · #7C3AED"><span></span><small>紫罗兰</small></button>
+              <button type="button" class="accent-swatch" data-seed="#E11D48" title="玫红 · #E11D48"><span></span><small>玫红</small></button>
+              <button type="button" class="accent-swatch" data-seed="#D97706" title="琥珀 · #D97706"><span></span><small>琥珀</small></button>
+              <button type="button" class="accent-swatch" data-seed="#0891B2" title="青蓝 · #0891B2"><span></span><small>青蓝</small></button>
+              <button type="button" class="accent-swatch" data-seed="#475569" title="石墨 · #475569"><span></span><small>石墨</small></button>
+              <button type="button" class="accent-swatch" data-seed="#EA580C" title="橘红 · #EA580C"><span></span><small>橘红</small></button>
             </div>
-            <label class="accent-custom-control">
-              <span>自定义主题色</span>
-              <input class="accent-custom-input" type="color" value="#FFD8BB" aria-label="选择自定义主题色" />
-              <output class="accent-custom-value">#FFD8BB</output>
-            </label>
+            <div class="accent-custom-control">
+              <span>自定义颜色</span>
+              <div class="accent-spectrum" role="slider" tabindex="0" aria-label="颜色饱和度和明度" aria-valuemin="0" aria-valuemax="100">
+                <span class="accent-spectrum-marker"></span>
+              </div>
+              <label class="accent-hue-control"><span>色相</span><input class="accent-hue" type="range" min="0" max="360" value="210" aria-label="色相" /></label>
+              <label class="accent-hex-control"><span>HEX</span><input class="accent-hex" type="text" value="#2563EB" maxlength="7" spellcheck="false" aria-label="手动输入 HEX 颜色值" /></label>
+            </div>
           </div>
         </div>
         <div class="window-controls" role="group" aria-label="窗口控制">
@@ -97,10 +95,6 @@
     <main class="main-content">
       <div class="workspace-shell">
         <section class="task-mode-toolbar" id="taskModeToolbar" aria-label="全局检测模式">
-          <a class="rail-brand" href="https://github.com/sinspired/CloudflareBestIP" target="_blank"
-            rel="noopener noreferrer" aria-label="访问 Cloudflare Best IP GitHub 仓库" title="Cloudflare Best IP · GitHub">
-            <img class="rail-brand-icon" src="/appicon.png" alt="" />
-          </a>
           <div class="task-mode-switch" role="group" aria-label="检测模式">
             <button type="button" class="active" data-mode="cdn" data-label="CDN IP 测速" aria-label="CDN IP 测速"
               aria-pressed="true">
@@ -146,36 +140,34 @@
                 <span class="accent-picker-current" aria-hidden="true"></span>
               </button>
               <div class="accent-picker-panel" role="group" aria-label="主题色" hidden>
-                <div class="accent-swatch-grid">
-                  <button type="button" class="accent-swatch" data-seed="#FFD8BB" aria-label="杏桃色 FFD8BB" title="杏桃 · #FFD8BB"><span></span><small>杏桃</small></button>
-                  <button type="button" class="accent-swatch" data-seed="#91B3C8" aria-label="雾蓝色 91B3C8" title="雾蓝 · #91B3C8"><span></span><small>雾蓝</small></button>
-                  <button type="button" class="accent-swatch" data-seed="#9CBBA9" aria-label="松石色 9CBBA9" title="松石 · #9CBBA9"><span></span><small>松石</small></button>
-                  <button type="button" class="accent-swatch" data-seed="#C49A86" aria-label="陶土色 C49A86" title="陶土 · #C49A86"><span></span><small>陶土</small></button>
-                </div>
-                <label class="accent-custom-control">
-                  <span>自定义主题色</span>
-                  <input class="accent-custom-input" type="color" value="#FFD8BB" aria-label="选择自定义主题色" />
-                  <output class="accent-custom-value">#FFD8BB</output>
-                </label>
+                <div class="accent-swatch-grid" aria-label="预设配色">
+              <button type="button" class="accent-swatch" data-seed="#FFD8BB" title="杏桃 · #FFD8BB"><span></span><small>杏桃</small></button>
+              <button type="button" class="accent-swatch" data-seed="#91B3C8" title="雾蓝 · #91B3C8"><span></span><small>雾蓝</small></button>
+              <button type="button" class="accent-swatch" data-seed="#9CBBA9" title="松石 · #9CBBA9"><span></span><small>松石</small></button>
+              <button type="button" class="accent-swatch" data-seed="#C49A86" title="陶土 · #C49A86"><span></span><small>陶土</small></button>
+              <button type="button" class="accent-swatch" data-seed="#2563EB" title="海蓝 · #2563EB"><span></span><small>海蓝</small></button>
+              <button type="button" class="accent-swatch" data-seed="#059669" title="翡翠 · #059669"><span></span><small>翡翠</small></button>
+              <button type="button" class="accent-swatch" data-seed="#7C3AED" title="紫罗兰 · #7C3AED"><span></span><small>紫罗兰</small></button>
+              <button type="button" class="accent-swatch" data-seed="#E11D48" title="玫红 · #E11D48"><span></span><small>玫红</small></button>
+              <button type="button" class="accent-swatch" data-seed="#D97706" title="琥珀 · #D97706"><span></span><small>琥珀</small></button>
+              <button type="button" class="accent-swatch" data-seed="#0891B2" title="青蓝 · #0891B2"><span></span><small>青蓝</small></button>
+              <button type="button" class="accent-swatch" data-seed="#475569" title="石墨 · #475569"><span></span><small>石墨</small></button>
+              <button type="button" class="accent-swatch" data-seed="#EA580C" title="橘红 · #EA580C"><span></span><small>橘红</small></button>
+            </div>
+            <div class="accent-custom-control">
+              <span>自定义颜色</span>
+              <div class="accent-spectrum" role="slider" tabindex="0" aria-label="颜色饱和度和明度" aria-valuemin="0" aria-valuemax="100">
+                <span class="accent-spectrum-marker"></span>
+              </div>
+              <label class="accent-hue-control"><span>色相</span><input class="accent-hue" type="range" min="0" max="360" value="210" aria-label="色相" /></label>
+              <label class="accent-hex-control"><span>HEX</span><input class="accent-hex" type="text" value="#2563EB" maxlength="7" spellcheck="false" aria-label="手动输入 HEX 颜色值" /></label>
+            </div>
               </div>
             </div>
             <button class="theme-toggle rail-theme-toggle" id="themeToggle" type="button" aria-label="切换主题"
               title="切换主题">
-              <svg class="theme-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
-                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <g class="theme-icon-sun">
-                  <circle cx="12" cy="12" r="3.6" />
-                  <path
-                    d="M12 2.5v2M12 19.5v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2.5 12h2m15 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" />
-                </g>
-                <g class="theme-icon-moon">
-                  <path d="M20.2 15.2A8.5 8.5 0 0 1 8.8 3.8 8.6 8.6 0 1 0 20.2 15.2Z" />
-                </g>
-                <g class="theme-icon-system">
-                  <rect x="4" y="5" width="16" height="12" rx="2" />
-                  <path d="M9 21h6m-3-4v4" />
-                </g>
-              </svg>
+              <svg class="theme-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"></svg>
             </button>
           </div>
         </section>
@@ -403,42 +395,52 @@
                       </div>
                       <div class="result-tools" id="resultTools">
                         <div class="result-toolbar-main" id="resultToolbarMain">
-                          <div class="result-view-switch" role="group" aria-label="结果视图">
-                            <button id="resultViewCards" type="button" aria-pressed="false">卡片</button>
-                            <button id="resultViewList" type="button" aria-pressed="true">列表</button>
+                          <div class="result-toolbar-group result-toolbar-group-view">
+                            <div class="result-view-switch" role="group" aria-label="结果视图">
+                              <button id="resultViewCards" type="button" aria-pressed="false">卡片</button>
+                              <button id="resultViewList" type="button" aria-pressed="true">列表</button>
+                            </div>
+                            <details class="result-column-settings" id="resultColumnSettings">
+                              <summary aria-label="设置当前视图显示的信息" title="设置当前视图显示的信息"><svg viewBox="0 0 24 24" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="2" y1="14" x2="6" y2="14"></line><line x1="10" y1="8" x2="14" y2="8"></line><line x1="18" y1="16" x2="22" y2="16"></line></svg></summary>
+                              <div class="result-column-menu" id="resultColumnMenu" aria-label="选择显示的信息"></div>
+                            </details>
                           </div>
-                          <details class="result-column-settings" id="resultColumnSettings" hidden>
-                            <summary>显示列</summary>
-                            <div class="result-column-menu" id="resultColumnMenu" aria-label="选择显示的结果列"></div>
-                          </details>
-                          <div class="mobile-sort-tools" id="mobileSortTools" aria-label="检测结果排序">
-                            <select id="resultSortSelect" aria-label="排序字段">
-                              <option value="none">默认顺序</option>
-                              <option value="ip">IP 地址</option>
-                              <option value="location">地理位置</option>
-                              <option value="ispType">IP 类型</option>
-                              <option value="ispOrg">Company</option>
-                              <option value="ispAsn">ASN</option>
-                              <option value="tcpLatencyMs">TCP 延迟</option>
-                              <option value="latencyMs">HTTP 延迟</option>
-                              <option value="downloadSpeed">下载速度</option>
+                          <div class="result-toolbar-group result-toolbar-group-filter">
+                            <div class="mobile-sort-tools" id="mobileSortTools" aria-label="检测结果排序">
+                              <select id="resultSortSelect" aria-label="排序字段">
+                                <option value="none">默认顺序</option>
+                                <option value="ip">IP 地址</option>
+                                <option value="location">地理位置</option>
+                                <option value="ispType">IP 类型</option>
+                                <option value="ispOrg">Company</option>
+                                <option value="ispAsn">ASN</option>
+                                <option value="tcpLatencyMs">TCP 延迟</option>
+                                <option value="latencyMs">HTTP 延迟</option>
+                                <option value="downloadSpeed">下载速度</option>
+                              </select>
+                            </div>
+                            <select id="resultFilter" aria-label="筛选检测结果" title="选择导出范围">
+                              <option value="all">可用</option>
+                              <option value="qualified">达标</option>
                             </select>
                           </div>
-                          <select id="resultFilter" aria-label="筛选检测结果" title="选择导出范围">
-                            <option value="all">可用</option>
-                            <option value="qualified">达标</option>
-                          </select>
-                          <button id="copyResults" type="button" disabled>复制 TXT</button>
-                          <button id="downloadTxt" type="button" disabled>下载 TXT</button>
-                          <button id="downloadCsv" type="button" disabled>下载 CSV</button>
-                        </div>
-                        <div class="result-selection-row" id="resultSelectionRow" hidden>
-                          <span class="selection-tools" id="selectionTools" hidden>
-                            <span id="selectionCount">已选 0 项</span>
-                            <button id="selectAllResults" type="button">全选</button>
-                            <button id="copySelectedResults" type="button">复制选中</button>
-                            <button id="clearResultSelection" type="button">取消选择</button>
-                          </span>
+                          <div class="result-toolbar-group result-toolbar-group-actions" id="resultToolbarActions">
+                            <details class="result-country-filter" id="resultCountryFilter">
+                              <summary id="resultCountryFilterTrigger" aria-label="按国家筛选" title="按国家筛选"><svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon></svg><span class="country-filter-count" id="countryFilterCount" hidden></span></summary>
+                              <div class="result-country-menu" id="resultCountryMenu" aria-label="国家筛选条件"></div>
+                            </details>
+                            <button id="copyResults" type="button" disabled>复制 TXT</button>
+                            <button id="downloadTxt" type="button" disabled>下载 TXT</button>
+                            <button id="downloadCsv" type="button" disabled>下载 CSV</button>
+                            <div class="result-selection-row" id="resultSelectionRow" hidden>
+                              <span class="selection-tools" id="selectionTools" hidden>
+                                <span id="selectionCount">已选 0 项</span>
+                                <button id="selectAllResults" type="button">全选</button>
+                                <button id="copySelectedResults" type="button">复制选中</button>
+                                <button id="clearResultSelection" type="button">取消选择</button>
+                              </span>
+                            </div>
+                          </div>
                         </div>
                       </div>
                     </div>

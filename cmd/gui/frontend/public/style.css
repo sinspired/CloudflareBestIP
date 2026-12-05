@@ -2054,12 +2054,6 @@ html[data-theme="dark"] .dock-status-copy small { color:#a0a8a1; }
   height:18px;
   flex:0 0 18px;
 }
-.theme-icon-sun,
-.theme-icon-moon,
-.theme-icon-system { display:none; }
-html[data-effective-theme="light"] .theme-icon-sun { display:block; }
-html[data-theme="dark"] .theme-icon-moon { display:block; }
-html[data-theme="system"] .theme-icon-system { display:block; }
 .mobile-theme-toggle {
   display:inline-flex;
   width:36px;
@@ -8894,4 +8888,1940 @@ html[data-theme][data-accent][data-accent-seed] #scanForm > .advanced-settings[o
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface-inset) !important;
+}
+
+
+/* Round 14: adaptive result density, theme-aware sorting, clearer cards and logs. */
+#resultSection [data-column-key][data-auto-hidden="true"] {
+  display: none !important;
+}
+#resultSection .table-wrap {
+  min-width: 0;
+  width: 100%;
+  overflow: auto;
+}
+#resultSection table {
+  width: 100%;
+  min-width: 520px;
+  table-layout: auto;
+}
+#resultSection th[data-column-key] {
+  width: auto !important;
+  padding: 8px 8px;
+  white-space: nowrap;
+}
+#resultSection td[data-column-key] {
+  max-width: 240px;
+  padding: 8px 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#resultSection th[data-column-key="endpoint"],
+#resultSection td[data-column-key="endpoint"],
+#resultSection th[data-column-key="candidate"],
+#resultSection td[data-column-key="candidate"],
+#resultSection th[data-column-key="name"],
+#resultSection td[data-column-key="name"] {
+  min-width: 150px;
+}
+#resultSection td.result-action-anchor {
+  position: relative;
+  padding-right: 38px !important;
+}
+#resultSection .sort-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 24px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: color .12s ease, background-color .12s ease;
+}
+#resultSection th:hover .sort-button,
+#resultSection .sort-button:hover,
+#resultSection .sort-button.active,
+#resultSection .sort-button.active .sort-indicator {
+  color: var(--accent) !important;
+}
+#resultSection th:hover {
+  background: var(--surface-hover, var(--panel2)) !important;
+}
+#resultSection .sort-indicator {
+  min-width: 8px;
+  color: var(--muted);
+  opacity: .62;
+  font-size: 8px;
+}
+#resultSection .sort-button.active .sort-indicator { opacity: 1; }
+
+/* The two-word result filter should not consume the same width as the sort field. */
+#resultToolbarMain .custom-select-resultFilter {
+  width: 76px !important;
+  min-width: 76px !important;
+  flex: 0 0 76px !important;
+}
+#resultToolbarMain .custom-select-resultFilter .custom-select-trigger {
+  width: 100%;
+  min-width: 0;
+  justify-content: center;
+  padding-right: 6px;
+  padding-left: 7px;
+}
+#resultToolbarMain .custom-select-resultFilter .custom-select-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Keep view, filter and export actions on natural rows instead of compressing pills. */
+.result-heading { align-items: flex-start; flex-wrap: wrap; }
+.result-tools { min-width: 0; width: 100%; }
+.result-toolbar-main {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  min-width: 0;
+  width: 100%;
+}
+.result-toolbar-main > * { min-width: 0; }
+.result-toolbar-main .result-view-switch { flex: 0 0 auto; }
+.result-toolbar-main .result-column-settings:not([hidden]) { flex: 0 0 auto; }
+.result-toolbar-main .mobile-sort-tools { flex: 1 1 126px; min-width: 112px; }
+.result-toolbar-main .mobile-sort-tools .custom-select,
+.result-toolbar-main .mobile-sort-tools .custom-select-trigger { width: 100%; min-width: 0; }
+.result-toolbar-main > button {
+  flex: 0 1 auto;
+  min-width: 74px;
+  min-height: 29px;
+  padding: 5px 9px;
+  white-space: nowrap;
+}
+.result-selection-row { justify-content: flex-start; width: 100%; }
+.result-selection-row .selection-tools {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.result-selection-row .selection-tools button { min-height: 28px; }
+.result-selection-row #clearResultSelection {
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+.result-selection-row #clearResultSelection:hover {
+  background: var(--accent-soft);
+}
+@media (max-width: 1100px) and (min-width: 761px) {
+  .result-heading { display: flex !important; align-items: flex-start; }
+  .result-heading-copy { flex: 1 1 100%; }
+  .result-tools { flex: 1 1 100%; }
+  .result-toolbar-main { justify-content: flex-start !important; }
+  #resultToolbarMain .custom-select-resultFilter { width: 76px !important; flex-basis: 76px !important; }
+  .result-toolbar-main > button { flex: 0 1 auto; }
+  #resultSection table { min-width: 500px; }
+}
+@media (max-width: 760px) {
+  .result-heading { display: flex !important; align-items: stretch !important; }
+  .result-heading-copy { width: 100%; }
+  .result-tools { display: flex !important; width: 100%; }
+  .result-toolbar-main {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center;
+    gap: 6px;
+  }
+  .result-toolbar-main .mobile-sort-tools { flex: 1 1 120px; min-width: 105px; }
+  #resultToolbarMain .custom-select-resultFilter { width: 76px !important; flex: 0 0 76px !important; }
+  .result-toolbar-main > button { flex: 1 1 88px; min-width: 82px; }
+  .result-selection-row .selection-tools {
+    display: flex !important;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    width: 100%;
+    overflow: visible;
+  }
+  .result-selection-row .selection-tools > span { margin-right: auto; }
+  .result-selection-row .selection-tools button { flex: 0 1 auto; }
+  #resultSection table { min-width: 480px; }
+}
+
+/* CDN marker: a small Cloudflare-colored cloud, not a large status capsule. */
+.cf-ip-badge {
+  gap: 4px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  font-size: 8px;
+  font-weight: 650;
+}
+.cf-ip-badge.official {
+  border-color: rgba(243,128,32,.18);
+  background: rgba(243,128,32,.075);
+  color: #a85a1d;
+}
+.cf-cloud-icon {
+  display: block;
+  width: 15px;
+  height: 11px;
+  flex: 0 0 auto;
+}
+html[data-theme="dark"] .cf-ip-badge.official,
+html[data-theme="system"] .cf-ip-badge.official {
+  border-color: rgba(243,160,74,.18);
+  background: rgba(243,160,74,.08);
+  color: #e2b16f;
+}
+.result-endpoint-value { gap: 6px; }
+
+/* Cards prioritize measurable performance, then less frequently used metadata. */
+.result-card {
+  min-width: 0;
+  padding: 12px 13px;
+  border-radius: 12px;
+}
+.result-card-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px 10px;
+  margin-bottom: 10px;
+}
+.result-card-identity {
+  display: flex;
+  flex: 1 1 180px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+.result-card-title { flex: 0 1 auto; min-width: 0; }
+.result-card-subtitle { flex: 1 1 100%; min-width: 0; }
+.result-card-identity .cf-ip-badge { align-self: center; margin: 0; }
+.result-card-badge { padding: 4px 8px; }
+.result-card-copy { flex: 0 0 auto; min-height: 28px; }
+.result-card-fields {
+  grid-template-columns: repeat(auto-fit, minmax(116px, 1fr));
+  gap: 9px 11px;
+}
+.result-card-field { align-content: start; gap: 3px; min-width: 0; }
+.result-card-field.metric {
+  min-height: 54px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel2);
+}
+.result-card-field.metric strong { font-size: 12px; font-weight: 700; }
+.result-card-field small { font-size: 9px; }
+.result-card-field strong { font-size: 10px; line-height: 1.4; }
+@media (max-width: 1100px) and (min-width: 761px) {
+  .result-card-fields { grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); }
+}
+@media (max-width: 760px) {
+  .result-card { padding: 11px; }
+  .result-card-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .result-card-field.metric { min-height: 50px; padding: 7px; }
+}
+
+/* Log drawer: stronger hierarchy, quieter controls and more readable log rows. */
+.log-drawer-backdrop {
+  padding: 58px 14px 82px;
+  background: rgba(12,18,28,.34);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+.log-drawer {
+  width: min(720px, 58vw);
+  min-width: 390px;
+  padding: 18px;
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: 0 16px 48px rgba(20,30,45,.18);
+}
+.log-drawer-header { padding-bottom: 12px; }
+.log-drawer-header strong { font-size: 14px; }
+.log-drawer-header small { font-size: 10px; }
+.log-drawer-close,
+.log-drawer .log-actions button {
+  min-height: 29px;
+  padding: 5px 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel2);
+  color: var(--muted);
+  font-size: 10px;
+  transition: background-color .12s ease, color .12s ease, border-color .12s ease;
+}
+.log-drawer-close:hover,
+.log-drawer .log-actions button:hover {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.log-drawer .activity-heading h3 { font-size: 11px; color: var(--ink); }
+.log-drawer .log-section { padding-top: 13px; }
+.log-drawer .log-box {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-inset, var(--panel2));
+  color: var(--ink);
+  font-size: 10px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.log-drawer .log-line {
+  padding: 4px 7px;
+  border-bottom: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--ink);
+}
+.log-drawer .log-line:last-child { border-bottom: 0; }
+.log-drawer .log-line::before {
+  display: inline-block;
+  width: 13px;
+  color: var(--accent);
+  opacity: .68;
+}
+.log-drawer .log-empty { padding: 12px 4px; color: var(--muted); }
+html[data-theme="dark"] .log-drawer .log-box,
+html[data-theme="system"] .log-drawer .log-box { background: var(--panel2); }
+@media (max-width: 760px) {
+  .log-drawer-backdrop {
+    padding: 10px 8px 112px;
+    padding-bottom: calc(112px + env(safe-area-inset-bottom, 0px));
+  }
+  .log-drawer {
+    width: 100%;
+    min-width: 0;
+    height: 74vh;
+    height: min(74vh, 680px);
+    padding: 13px;
+    border-radius: 14px;
+  }
+  .log-drawer .log-box { font-size: 9px; }
+}
+
+
+/* Round 14: responsive result actions, semantic badges, and log readability. */
+#workspaceGrid[data-task-mode="cdn"] #resultToolbarMain .custom-select-resultFilter {
+  width: 70px !important;
+  min-width: 70px !important;
+  flex: 0 0 70px !important;
+}
+#workspaceGrid[data-task-mode="proxyip"] #resultToolbarMain .custom-select-resultFilter {
+  width: 94px !important;
+  min-width: 94px !important;
+  flex: 0 0 94px !important;
+}
+#workspaceGrid[data-task-mode="mihomo"] #resultToolbarMain .custom-select-resultFilter {
+  width: 110px !important;
+  min-width: 110px !important;
+  flex: 0 0 110px !important;
+}
+#resultToolbarMain .custom-select-resultFilter .custom-select-trigger {
+  padding-left: 5px;
+  padding-right: 5px;
+  gap: 3px;
+}
+#resultToolbarMain .custom-select-resultFilter .custom-select-value {
+  max-width: 38px;
+  font-size: 10px;
+}
+.result-toolbar-main,
+.result-selection-row,
+.result-selection-row .selection-tools {
+  min-width: 0;
+  max-width: 100%;
+}
+.result-toolbar-main > button { flex: 0 1 auto; }
+.result-selection-row .selection-tools #clearResultSelection {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.result-selection-row .selection-tools #clearResultSelection:hover {
+  background: var(--surface-selected, var(--accent-soft));
+}
+
+/* Keep the four high-value CDN columns visible as the table narrows. */
+@media (min-width: 761px) {
+  #resultSection table { min-width: 500px; }
+}
+#resultSection th[data-auto-hidden="true"],
+#resultSection td[data-auto-hidden="true"] { display: none !important; }
+#resultSection[data-view="list"] .table-wrap { min-width: 0; }
+#resultSection[data-view="cards"] .result-cards { min-width: 0; }
+@media (max-width: 1099px) and (min-width: 761px) {
+  .result-heading { align-items: flex-start; gap: 7px; }
+  .result-heading-copy { flex: 0 1 auto; min-width: 0; }
+  .result-tools { flex: 1 1 100%; min-width: 0; }
+  .result-toolbar-main { justify-content: flex-start; gap: 6px; }
+  .result-toolbar-main .mobile-sort-tools { flex: 1 1 145px; min-width: 120px; max-width: 220px; }
+  .result-toolbar-main > button { flex: 0 1 auto; min-width: 70px; }
+  .result-selection-row { justify-content: flex-start; }
+  .result-selection-row .selection-tools { justify-content: flex-start; }
+}
+@media (max-width: 760px) {
+  #workspaceGrid[data-task-mode] #resultToolbarMain .custom-select-resultFilter {
+    width: 100% !important;
+    min-width: 0 !important;
+    flex: 1 1 auto !important;
+  }
+  .result-toolbar-main { gap: 5px; }
+  .result-toolbar-main .mobile-sort-tools { flex: 1 1 116px; min-width: 104px; }
+  .result-toolbar-main > button { flex: 1 1 82px; min-width: 76px; }
+  .result-selection-row .selection-tools { gap: 4px; }
+}
+
+/* The native/broadcast IP attribute is opt-in; company is the useful default replacement. */
+#resultSection[data-view="list"] th[data-column-key="company"] { min-width: 112px; }
+#resultSection[data-view="list"] td[data-column-key="company"] { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+
+/* More compact card hierarchy: metrics first, secondary metadata below. */
+.result-card { min-width: 0; }
+.result-card-header { min-width: 0; }
+.result-card-identity { min-width: 0; }
+.result-card-identity .cf-ip-badge { flex: 0 0 auto; }
+.result-card-fields { align-items: stretch; }
+.result-card-field.metric { min-width: 0; }
+.result-card-proxyip .result-card-fields,
+.result-card-mihomo .result-card-fields { grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); }
+.result-card-proxyip .result-card-field.wide,
+.result-card-mihomo .result-card-field.wide { grid-column: 1 / -1; }
+.result-card-proxyip .result-card-subtitle,
+.result-card-mihomo .result-card-subtitle { overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .result-card-proxyip .result-card-fields,
+  .result-card-mihomo .result-card-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .result-card-header { gap: 6px; }
+  .result-card-identity { flex-basis: 100%; }
+  .result-card-copy { min-height: 27px; }
+}
+
+/* Log drawer: clear header, compact actions, and restrained severity markers. */
+.log-drawer {
+  width: min(760px, 64vw);
+  min-width: 390px;
+  border-color: var(--line);
+}
+.log-drawer-header { align-items: center; padding-bottom: 13px; }
+.log-drawer-header > div { gap: 5px; }
+.log-drawer .activity-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--line);
+}
+.log-drawer .log-actions { gap: 6px; }
+.log-drawer .log-box {
+  padding: 9px 10px;
+  font-size: 10px;
+  line-height: 1.7;
+  font-variant-numeric: tabular-nums;
+}
+.log-drawer .log-line {
+  position: relative;
+  padding: 3px 5px 3px 7px;
+  border-bottom-color: var(--line);
+  border-radius: 4px;
+}
+.log-drawer .log-line::before {
+  width: 12px;
+  color: var(--muted);
+  opacity: .5;
+}
+.log-drawer .log-line[data-level="warning"]::before,
+.log-drawer .log-line[data-level="error"]::before { opacity: .9; }
+.log-drawer .log-line[data-level="warning"]::before { color: var(--warning, #b58a3b); }
+.log-drawer .log-line[data-level="error"]::before { color: var(--danger, #bf6666); }
+.log-drawer .log-line-success::before { color: var(--success, #5b9b7a); }
+@media (max-width: 760px) {
+  .log-drawer { width: 100%; min-width: 0; }
+  .log-drawer .log-box { font-size: 9px; line-height: 1.65; }
+}
+
+
+/* Sort affordance stays tied to the user's accent color without tinting the whole header. */
+#resultSection .sort-button:hover,
+#resultSection .sort-button.active {
+  background: var(--accent-soft);
+  color: var(--accent) !important;
+}
+#resultSection .sort-button:hover .sort-indicator,
+#resultSection .sort-button.active .sort-indicator { color: var(--accent) !important; }
+#resultSection th:hover { color: var(--accent); }
+
+/* Round 15: theme-aware progress, quieter status chips and stable result toolbar. */
+html[data-theme][data-accent][data-accent-seed] .dock-progress {
+  background: var(--surface-inset, var(--line)) !important;
+  border: 1px solid var(--line);
+}
+html[data-theme][data-accent][data-accent-seed] .dock-progress span,
+html[data-theme][data-accent][data-accent-seed] .progress-value {
+  background: var(--accent) !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+html[data-theme][data-accent][data-accent-seed] .stage-top strong,
+html[data-theme][data-accent][data-accent-seed] .dock-percent {
+  color: var(--accent) !important;
+}
+
+/* The four overview metrics are compact cards, with enough room for their hints. */
+html[data-theme][data-accent][data-accent-seed] .metrics .metric-card {
+  box-sizing: border-box;
+  height: auto !important;
+  min-height: 66px;
+  padding: 9px 12px 10px !important;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+html[data-theme][data-accent][data-accent-seed] .metric-card > span {
+  line-height: 1.35;
+}
+html[data-theme][data-accent][data-accent-seed] .metric-card strong {
+  line-height: 1.12;
+}
+html[data-theme][data-accent][data-accent-seed] .metric-card small {
+  margin-top: 4px;
+  line-height: 1.35;
+}
+
+/* Status chips follow the restrained result-card language, not a glossy glass effect. */
+html[data-theme][data-accent][data-accent-seed] .result-card-badge,
+html[data-theme][data-accent][data-accent-seed] .run-state {
+  box-sizing: border-box;
+  min-height: 27px;
+  padding: 5px 10px !important;
+  border: 1px solid var(--line) !important;
+  border-radius: 999px !important;
+  line-height: 1.2;
+  box-shadow: none !important;
+  background-image: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  text-shadow: none !important;
+}
+html[data-theme][data-accent][data-accent-seed] .result-card-badge.success,
+html[data-theme][data-accent][data-accent-seed] .result-card-badge.qualified,
+html[data-theme][data-accent][data-accent-seed] .run-state.completed {
+  color: var(--success) !important;
+  background: var(--success-soft) !important;
+  border-color: var(--success-border) !important;
+}
+html[data-theme][data-accent][data-accent-seed] .result-card-badge.failed,
+html[data-theme][data-accent][data-accent-seed] .run-state.error {
+  color: var(--danger) !important;
+  background: var(--danger-soft) !important;
+  border-color: var(--danger-border) !important;
+}
+html[data-theme][data-accent][data-accent-seed] .result-card-badge.unknown,
+html[data-theme][data-accent][data-accent-seed] .run-state.stopping,
+html[data-theme][data-accent][data-accent-seed] .run-state.stopped {
+  color: var(--warning) !important;
+  background: var(--warning-soft) !important;
+  border-color: var(--warning-border) !important;
+}
+html[data-theme][data-accent][data-accent-seed] .run-state.running {
+  color: var(--status-running) !important;
+  background: var(--status-running-soft) !important;
+  border-color: var(--status-running-border) !important;
+}
+html[data-theme][data-accent][data-accent-seed] .run-state:not(.running):not(.stopping):not(.stopped):not(.completed):not(.error) {
+  color: var(--muted) !important;
+  background: var(--surface-toolbar) !important;
+  border-color: var(--line) !important;
+}
+
+/* Keep the view switch at the first control position. Hide the duplicate result count
+   visually while retaining its live text for assistive technology. */
+.result-heading-copy {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  clip-path: inset(50%) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+.result-toolbar-main .result-view-switch {
+  order: -1;
+  flex: 0 0 auto;
+}
+.result-toolbar-main .result-column-settings {
+  box-sizing: border-box;
+  width: 72px;
+  min-width: 72px;
+  flex: 0 0 72px;
+}
+.result-toolbar-main .result-column-settings > summary {
+  box-sizing: border-box;
+  width: 100%;
+  justify-content: center;
+}
+/* Reserve the same slot while the column picker is unavailable in card view.
+   This prevents the export controls from jumping when switching views. */
+.result-toolbar-main .result-column-settings[hidden] {
+  display: inline-flex !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+.result-toolbar-main {
+  align-content: flex-start;
+  row-gap: 6px;
+}
+.result-section .table-wrap,
+.result-section .result-cards {
+  box-sizing: border-box;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+}
+.result-section .table-wrap { overflow: auto; }
+.result-section .result-cards { align-content: start; }
+
+/* The filter text is short in CDN mode; keep its trigger compact without clipping longer modes. */
+#workspaceGrid[data-task-mode="cdn"] #resultToolbarMain .custom-select-resultFilter {
+  width: 64px !important;
+  min-width: 64px !important;
+  flex: 0 0 64px !important;
+}
+#workspaceGrid[data-task-mode="proxyip"] #resultToolbarMain .custom-select-resultFilter {
+  width: 86px !important;
+  min-width: 86px !important;
+  flex: 0 0 86px !important;
+}
+#workspaceGrid[data-task-mode="mihomo"] #resultToolbarMain .custom-select-resultFilter {
+  width: 102px !important;
+  min-width: 102px !important;
+  flex: 0 0 102px !important;
+}
+#resultToolbarMain .custom-select-resultFilter .custom-select-value {
+  max-width: none !important;
+  min-width: 0;
+}
+
+@media (max-width: 1100px) and (min-width: 761px) {
+  html[data-theme][data-accent][data-accent-seed] .metrics .metric-card {
+    min-height: 64px;
+    padding: 8px 9px 9px !important;
+  }
+  .result-toolbar-main .result-column-settings { width: 68px; min-width: 68px; flex-basis: 68px; }
+}
+@media (max-width: 760px) {
+  html[data-theme][data-accent][data-accent-seed] .metrics .metric-card {
+    min-height: 61px;
+    padding: 8px 7px 9px !important;
+  }
+  .result-toolbar-main .result-column-settings[hidden] { display: none !important; }
+}
+@media (max-height: 690px) and (min-width: 761px) {
+  html[data-theme][data-accent][data-accent-seed] .metrics .metric-card {
+    min-height: 60px;
+    padding: 7px 10px 8px !important;
+  }
+}
+
+
+/* Round 16: distribute result controls, keep the column menu above the table,
+   and use a monochrome Cloudflare mark beside each IP endpoint. */
+.result-heading {
+  position: relative;
+  z-index: 8;
+  overflow: visible;
+}
+.result-tools {
+  position: relative;
+  z-index: 9;
+  overflow: visible;
+}
+.result-toolbar-main {
+  position: relative;
+  z-index: 10;
+  display: grid !important;
+  grid-template-columns: auto minmax(130px, 1fr) auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px 12px;
+  overflow: visible;
+}
+.result-toolbar-group {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.result-toolbar-group-view { justify-self: start; }
+.result-toolbar-group-filter { justify-self: center; }
+.result-toolbar-group-actions { justify-self: end; justify-content: flex-end; }
+.result-toolbar-group-actions > button {
+  flex: 0 0 auto;
+  min-width: 70px;
+}
+.result-column-settings { position: relative; z-index: 20; }
+.result-column-settings[open] { z-index: 100; }
+.result-column-menu {
+  z-index: 1000 !important;
+  max-height: min(62vh, 380px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  box-shadow: 0 16px 36px rgba(20, 30, 45, .22);
+}
+.result-section .table-wrap { position: relative; z-index: 0; }
+
+/* The Cloudflare mark is intentionally monochrome: normal contrast means
+   confirmed official range; reduced contrast means non-official or unknown. */
+.cf-ip-badge {
+  display: inline-flex !important;
+  width: 17px;
+  min-width: 17px;
+  height: 14px;
+  flex: 0 0 17px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--ink) !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  vertical-align: middle;
+}
+.cf-cloud-icon {
+  display: block !important;
+  width: 16px !important;
+  height: 11px !important;
+  flex: 0 0 16px;
+  overflow: visible !important;
+  clip: auto !important;
+  clip-path: none !important;
+  white-space: normal !important;
+  border: 0 !important;
+  color: currentColor;
+}
+.cf-ip-badge.official { opacity: .88; }
+.cf-ip-badge.nonofficial { opacity: .42; }
+.cf-ip-badge.unknown { opacity: .24; }
+.result-endpoint-value {
+  display: inline-flex;
+  max-width: 100%;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+}
+.result-endpoint-value > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.result-card-title-line {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 7px;
+}
+.result-card-title-line .result-card-title { min-width: 0; }
+.result-card-title-line .cf-ip-badge { align-self: center; }
+
+/* Updated default widths: endpoint, location, type, timings, speed and Company. */
+#workspaceGrid[data-task-mode="cdn"] #resultSection table {
+  width: 100%;
+  table-layout: fixed;
+}
+#workspaceGrid[data-task-mode="cdn"] #resultSection th[data-column-key="endpoint"] { width: 20% !important; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection th[data-column-key="location"] { width: 18% !important; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection th[data-column-key="type"] { width: 14% !important; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection th[data-column-key="tcp"],
+#workspaceGrid[data-task-mode="cdn"] #resultSection th[data-column-key="http"] { width: 8% !important; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection th[data-column-key="speed"] { width: 13% !important; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection th[data-column-key="company"] { width: 19% !important; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection td[data-column-key="company"] { overflow: hidden; text-overflow: ellipsis; }
+#workspaceGrid[data-task-mode="proxyip"] #resultSection[data-visible-column-count="3"] table {
+  width: 100%;
+  min-width: 0 !important;
+  table-layout: fixed;
+}
+#workspaceGrid[data-task-mode="proxyip"] #resultSection[data-visible-column-count="3"] th[data-column-key="candidate"] { width: 32% !important; }
+#workspaceGrid[data-task-mode="proxyip"] #resultSection[data-visible-column-count="3"] th[data-column-key="location"] { width: 34% !important; }
+#workspaceGrid[data-task-mode="proxyip"] #resultSection[data-visible-column-count="3"] th[data-column-key="company"] { width: 34% !important; }
+#workspaceGrid[data-task-mode="proxyip"] #resultSection[data-visible-column-count="3"] td[data-column-key] { overflow: hidden; text-overflow: ellipsis; }
+
+@media (min-width: 1101px) {
+  .result-toolbar-main { grid-template-columns: auto minmax(130px, 1fr) auto; }
+}
+@media (min-width: 761px) and (max-width: 1100px) {
+  .result-toolbar-main {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .result-toolbar-group-view { grid-column: 1; grid-row: 1; }
+  .result-toolbar-group-filter { grid-column: 2; grid-row: 1; justify-self: end; }
+  .result-toolbar-group-actions { grid-column: 1 / -1; grid-row: 2; justify-self: end; }
+  .result-column-menu { left: 0; right: auto; }
+}
+@media (max-width: 760px) {
+  .result-toolbar-main {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 7px;
+  }
+  .result-toolbar-group-view,
+  .result-toolbar-group-filter,
+  .result-toolbar-group-actions {
+    grid-column: 1;
+    justify-self: stretch;
+    width: 100%;
+  }
+  .result-toolbar-group-view { justify-content: flex-start; }
+  .result-toolbar-group-filter { justify-content: flex-start; }
+  .result-toolbar-group-actions { justify-content: flex-end; }
+  .result-toolbar-group-actions > button { flex: 1 1 0; min-width: 0; }
+  .result-column-menu { left: 0; right: auto; }
+}
+
+/* Dock status dot and unread count use the selected theme accent as well. */
+html[data-theme][data-accent][data-accent-seed] .dock-indicator,
+html[data-theme][data-accent][data-accent-seed] .dock-indicator.running {
+  background: var(--accent) !important;
+  box-shadow: 0 0 0 4px var(--accent-soft) !important;
+}
+html[data-theme][data-accent][data-accent-seed] .dock-indicator.stopping {
+  background: var(--amber) !important;
+  box-shadow: 0 0 0 4px var(--amber-soft, var(--accent-soft)) !important;
+}
+html[data-theme][data-accent][data-accent-seed] #logUnreadBadge {
+  border: 1px solid var(--accent-border) !important;
+  background: var(--accent-soft) !important;
+  color: var(--accent) !important;
+  box-shadow: none !important;
+}
+
+/* Final column proportions take precedence over legacy nth-column sizing. */
+#workspaceGrid[data-task-mode="cdn"] #resultSection th[data-column-key="endpoint"] { width: 20% !important; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection th[data-column-key="location"] { width: 18% !important; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection th[data-column-key="type"] { width: 14% !important; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection th[data-column-key="tcp"],
+#workspaceGrid[data-task-mode="cdn"] #resultSection th[data-column-key="http"] { width: 8% !important; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection th[data-column-key="speed"] { width: 13% !important; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection th[data-column-key="company"] { width: 19% !important; }
+#workspaceGrid[data-task-mode="proxyip"] #resultSection[data-visible-column-count="3"] th[data-column-key="candidate"] { width: 32% !important; }
+#workspaceGrid[data-task-mode="proxyip"] #resultSection[data-visible-column-count="3"] th[data-column-key="location"] { width: 34% !important; }
+#workspaceGrid[data-task-mode="proxyip"] #resultSection[data-visible-column-count="3"] th[data-column-key="company"] { width: 34% !important; }
+#resultSection td[data-column-key="endpoint"],
+#resultSection td[data-column-key="candidate"] { min-width: 0; }
+#resultSection td[data-column-key="endpoint"] .result-endpoint-value,
+#resultSection td[data-column-key="candidate"] .result-endpoint-value { max-width: 100%; }
+
+
+/* Round 16: consistent theme accent for dock indicators and unread count. */
+html[data-theme][data-accent-seed] #dockIndicator,
+html[data-theme][data-accent-seed] #dockIndicator.running {
+  background: var(--accent) !important;
+  box-shadow: 0 0 0 4px var(--accent-soft) !important;
+}
+html[data-theme][data-accent-seed] #dockIndicator.stopping {
+  background: var(--amber) !important;
+  box-shadow: 0 0 0 4px var(--amber-soft, var(--accent-soft)) !important;
+}
+html[data-theme][data-accent-seed] #logUnreadBadge {
+  display: inline-flex !important;
+  min-width: 17px;
+  height: 17px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 5px;
+  border: 1px solid var(--accent-border) !important;
+  border-radius: 999px;
+  background: var(--accent-soft) !important;
+  color: var(--accent) !important;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  box-shadow: none !important;
+}
+html[data-theme][data-accent-seed] #logUnreadBadge[hidden] { display: none !important; }
+
+/* The columns picker is portaled to body and therefore cannot be clipped by panels. */
+.result-column-menu.is-portaled {
+  position: fixed !important;
+  z-index: 2147483000 !important;
+  right: auto !important;
+  bottom: auto !important;
+  display: grid !important;
+  box-sizing: border-box;
+  max-width: calc(100vw - 24px);
+  max-height: min(62vh, 380px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: 0 16px 38px rgba(12, 20, 34, .28);
+}
+
+/* Keep the view picker at the start and export actions visually grouped on the right. */
+.result-toolbar-main {
+  width: 100%;
+  grid-template-columns: max-content minmax(120px, 1fr) max-content !important;
+  column-gap: 12px;
+}
+.result-toolbar-group-view { justify-self: start; }
+.result-toolbar-group-filter { justify-self: center; }
+.result-toolbar-group-actions {
+  justify-self: end;
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+.result-toolbar-group-actions > button {
+  display: inline-flex;
+  min-height: 31px;
+  height: 31px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.result-toolbar-group-view .result-view-switch { margin-right: 2px; }
+.result-toolbar-group-view .result-column-settings { margin-left: 2px; }
+@media (min-width: 761px) and (max-width: 1100px) {
+  .result-toolbar-main { grid-template-columns: minmax(0, 1fr) max-content !important; }
+  .result-toolbar-group-filter { justify-self: end; }
+  .result-toolbar-group-actions { grid-column: 1 / -1; justify-self: end; }
+}
+@media (max-width: 760px) {
+  .result-toolbar-main { grid-template-columns: minmax(0, 1fr) !important; }
+  .result-toolbar-group-actions { flex-wrap: wrap; justify-content: flex-end; }
+  .result-toolbar-group-actions > button { flex: 0 1 auto; min-width: 76px; }
+}
+
+
+/* Round 17: make scan state semantic rather than theme-accent dependent. */
+.run-state.running,
+.run-state.completed,
+html[data-theme][data-accent][data-accent-seed] .run-state.running,
+html[data-theme][data-accent][data-accent-seed] .run-state.completed {
+  color: var(--success, #39765a) !important;
+  border-color: var(--success-border, rgba(57,118,90,.24)) !important;
+  background: var(--success-soft, rgba(57,118,90,.08)) !important;
+}
+.run-state.stopping,
+.run-state.stopped,
+html[data-theme][data-accent][data-accent-seed] .run-state.stopping,
+html[data-theme][data-accent][data-accent-seed] .run-state.stopped {
+  color: var(--warning, var(--amber, #94651f)) !important;
+  border-color: var(--warning-border, rgba(148,101,31,.24)) !important;
+  background: var(--warning-soft, rgba(148,101,31,.08)) !important;
+}
+.run-state.error,
+html[data-theme][data-accent][data-accent-seed] .run-state.error {
+  color: var(--danger, #ad4d52) !important;
+  border-color: var(--danger-border, rgba(173,77,82,.24)) !important;
+  background: var(--danger-soft, rgba(173,77,82,.08)) !important;
+}
+
+/* The result total and availability/qualified filter are redundant with the
+   summary metrics and the color-coded speed value. Keep the live region in DOM. */
+.result-heading-copy {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+#resultToolbarMain .result-toolbar-group-filter .custom-select-resultFilter {
+  display: none !important;
+}
+
+/* Keep the view and column controls on the left; selection replaces only the
+   export controls on the right, without covering or shifting the toolbar. */
+#resultToolbarActions[data-selection-active="true"] > #copyResults,
+#resultToolbarActions[data-selection-active="true"] > #downloadTxt,
+#resultToolbarActions[data-selection-active="true"] > #downloadCsv {
+  display: none !important;
+}
+#resultToolbarMain,
+#resultToolbarMain .result-toolbar-group-actions {
+  visibility: visible !important;
+}
+#resultToolbarMain .result-toolbar-group-actions #resultSelectionRow {
+  position: static !important;
+  inset: auto !important;
+  display: inline-flex;
+  width: auto;
+  min-width: 0;
+  align-items: center;
+  justify-content: flex-end;
+  margin: 0;
+  pointer-events: auto;
+}
+#resultToolbarMain .result-toolbar-group-actions #resultSelectionRow[hidden] {
+  display: none !important;
+}
+#resultToolbarActions .selection-tools {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+#resultToolbarActions .selection-tools[hidden] { display: none !important; }
+#resultToolbarActions .selection-tools > span {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+#resultToolbarActions .selection-tools button {
+  display: inline-flex;
+  min-height: 31px;
+  height: 31px;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel2);
+  color: var(--ink);
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+#resultToolbarActions .selection-tools button:hover:not(:disabled) {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+@media (max-width: 760px) {
+  #resultToolbarActions .selection-tools { flex-wrap: wrap; }
+  #resultToolbarActions .selection-tools button { flex: 0 1 auto; }
+}
+
+/* CDN cards use the same performance signal as the table. Avoid a second
+   success/qualified badge and avoid looking like another summary metric card. */
+.result-card-cdn {
+  padding: 10px 9px !important;
+  border: 0 !important;
+  border-bottom: 1px solid var(--line) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.result-card-cdn:hover {
+  border-color: var(--line) !important;
+  background: var(--panel2) !important;
+  box-shadow: none !important;
+}
+.result-card-cdn.result-selected {
+  border-color: var(--line) !important;
+  background: var(--panel2) !important;
+  box-shadow: inset 2px 0 0 var(--accent) !important;
+}
+.result-card-cdn .result-card-header {
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.result-card-cdn .result-card-title { font-size: 13px; font-weight: 700; }
+.result-card-cdn .result-card-subtitle { font-size: 10px; line-height: 1.45; }
+.result-card-cdn .result-card-fields {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 14px;
+}
+.result-card-cdn .result-card-field {
+  min-width: 0;
+  align-content: start;
+  gap: 3px;
+}
+.result-card-cdn .result-card-field.metric {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.result-card-cdn .result-card-field.metric strong { font-size: 13px; font-weight: 700; }
+.result-card-cdn .result-card-field small { font-size: 9px; }
+.result-card-cdn .result-card-field strong { font-size: 10px; line-height: 1.45; }
+.result-card-cdn .result-card-field.metric-speed strong { overflow: visible; }
+.result-card-cdn .result-card-field.metric-speed .speed-qualified { color: var(--success, #39765a); }
+.result-card-cdn .result-card-field.metric-speed .speed-partial:not(.speed-qualified) { color: var(--warning, #94651f); }
+.result-card-cdn .result-card-field.metric-speed .speed-error { color: var(--danger, #ad4d52); }
+.result-card-cdn .result-card-field.metric-speed .speed-unavailable { color: var(--muted); }
+.speed-error { color: var(--danger, #ad4d52); }
+.speed-unavailable { color: var(--muted); }
+.result-card-cdn .result-card-copy {
+  min-height: 27px;
+  padding: 0 8px;
+  border-radius: 7px;
+  background: var(--panel2);
+  color: var(--ink);
+}
+.result-card-cdn .result-card-badge { display: none !important; }
+.result-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 14px; }
+@media (max-width: 1100px) and (min-width: 761px) {
+  .result-cards { grid-template-columns: minmax(0, 1fr); }
+  .result-card-cdn .result-card-fields { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .result-cards { grid-template-columns: minmax(0, 1fr); }
+  .result-card-cdn { padding: 10px 6px !important; }
+  .result-card-cdn .result-card-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+}
+
+/* The network-type column is core information; latency columns are hidden first. */
+#workspaceGrid[data-task-mode="cdn"] #resultSection table { table-layout: fixed; width: 100%; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection th[data-column-key="endpoint"] { width: 28% !important; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection th[data-column-key="location"] { width: 14% !important; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection th[data-column-key="type"] { width: 14% !important; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection th[data-column-key="tcp"],
+#workspaceGrid[data-task-mode="cdn"] #resultSection th[data-column-key="http"] { width: 7% !important; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection th[data-column-key="speed"] { width: 13% !important; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection th[data-column-key="company"] { width: 17% !important; }
+#workspaceGrid[data-task-mode="cdn"] .table-wrap[data-density="balanced"] th[data-column-key="endpoint"],
+#workspaceGrid[data-task-mode="cdn"] .table-wrap[data-density="compact"] th[data-column-key="endpoint"] { width: 34% !important; }
+#workspaceGrid[data-task-mode="cdn"] .table-wrap[data-density="balanced"] th[data-column-key="location"],
+#workspaceGrid[data-task-mode="cdn"] .table-wrap[data-density="compact"] th[data-column-key="location"] { width: 16% !important; }
+#workspaceGrid[data-task-mode="cdn"] .table-wrap[data-density="balanced"] th[data-column-key="type"],
+#workspaceGrid[data-task-mode="cdn"] .table-wrap[data-density="compact"] th[data-column-key="type"] { width: 16% !important; }
+#workspaceGrid[data-task-mode="cdn"] .table-wrap[data-density="balanced"] th[data-column-key="speed"],
+#workspaceGrid[data-task-mode="cdn"] .table-wrap[data-density="compact"] th[data-column-key="speed"] { width: 15% !important; }
+#workspaceGrid[data-task-mode="cdn"] .table-wrap[data-density="balanced"] th[data-column-key="company"],
+#workspaceGrid[data-task-mode="cdn"] .table-wrap[data-density="compact"] th[data-column-key="company"] { width: 19% !important; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection td[data-column-key="type"],
+#workspaceGrid[data-task-mode="cdn"] #resultSection td[data-column-key="company"] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Round 18: keep the desktop rail focused on task modes; the native titlebar owns the app logo. */
+@media (min-width: 1001px) {
+  html.is-desktop .task-mode-toolbar > .rail-brand { display: none !important; }
+  html.is-desktop .task-mode-toolbar > .task-mode-switch {
+    margin-top: 0 !important;
+    margin-bottom: auto !important;
+  }
+}
+
+/* Result information settings apply to both cards and the table. */
+.result-column-hint {
+  grid-column: 1 / -1;
+  margin: 0 0 5px;
+  padding: 0 2px 7px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.5;
+}
+.result-column-settings[hidden] { display: none !important; }
+
+/* Speed color communicates the configured threshold only: qualified = success, otherwise muted. */
+html[data-theme][data-accent][data-accent-seed] .speed-value {
+  color: var(--muted) !important;
+  font-weight: 620;
+}
+html[data-theme][data-accent][data-accent-seed] .speed-value.speed-qualified {
+  color: var(--success) !important;
+  font-weight: 760;
+}
+html[data-theme][data-accent][data-accent-seed] .speed-value.speed-error {
+  color: var(--danger) !important;
+}
+html[data-theme][data-accent][data-accent-seed] .speed-value.speed-unavailable {
+  color: var(--muted) !important;
+}
+
+/* Cloudflare's official orange is reserved for confirmed Cloudflare ranges. */
+html[data-theme][data-accent][data-accent-seed] .cf-ip-badge {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--muted) !important;
+  padding-inline: 1px !important;
+}
+html[data-theme][data-accent][data-accent-seed] .cf-ip-badge.official { color: #F38020 !important; }
+html[data-theme][data-accent][data-accent-seed] .cf-ip-badge.nonofficial { color: var(--muted) !important; opacity: .62; }
+html[data-theme][data-accent][data-accent-seed] .cf-ip-badge.unknown { color: var(--muted) !important; opacity: .38; }
+.cf-ip-badge .cf-cloud-icon { display: block; width: 17px; height: 13px; }
+
+/* Give result cards a complete, even edge. Scroll padding keeps the soft shadow visible on every side. */
+.result-section .result-cards {
+  gap: 9px 12px !important;
+  padding: 8px 9px 16px !important;
+  scroll-padding: 8px;
+}
+.result-card-cdn {
+  border: 1px solid var(--line) !important;
+  border-radius: 11px !important;
+  background: var(--panel) !important;
+  box-shadow: 0 2px 8px rgba(24, 38, 62, .045) !important;
+}
+.result-card-cdn:hover {
+  border-color: var(--accent-border) !important;
+  background: var(--panel) !important;
+  box-shadow: 0 4px 12px rgba(24, 38, 62, .075) !important;
+}
+.result-card-cdn.result-selected {
+  border-color: var(--accent-border) !important;
+  background: var(--panel2) !important;
+  box-shadow: 0 2px 8px rgba(24, 38, 62, .045), inset 2px 0 0 var(--accent) !important;
+}
+
+
+/* Round 18 follow-up: the picker remains available in card mode, including compact screens. */
+@media (max-width: 760px) {
+  .result-toolbar-main .result-column-settings { display: block !important; }
+  .result-toolbar-main .result-column-settings[hidden] { display: none !important; }
+}
+
+/* Every result card has a complete outline; avoid the clipped bottom-edge-only appearance. */
+.result-card {
+  border: 1px solid var(--line) !important;
+  border-radius: 11px !important;
+  box-shadow: 0 2px 8px rgba(24, 38, 62, .045) !important;
+}
+.result-card:hover {
+  border-color: var(--accent-border) !important;
+  box-shadow: 0 4px 12px rgba(24, 38, 62, .075) !important;
+}
+.result-card.result-selected {
+  border-color: var(--accent-border) !important;
+  box-shadow: 0 2px 8px rgba(24, 38, 62, .045), inset 2px 0 0 var(--accent) !important;
+}
+
+
+/* Round 20: pin desktop task navigation to the top of the left rail. */
+@media (min-width:1001px) {
+  .task-mode-toolbar {
+    justify-content:flex-start !important;
+    align-items:center !important;
+    padding-top:10px !important;
+  }
+  .task-mode-toolbar > .rail-brand { flex:0 0 auto; margin:0 0 14px !important; }
+  .task-mode-toolbar > .task-mode-switch { flex:0 0 auto; margin:0 !important; }
+  .task-mode-toolbar > .rail-bottom { margin-top:auto !important; }
+}
+
+/* Feather icon controls. The details summary remains the actual hit target. */
+.result-column-settings > summary {
+  width:32px;
+  min-width:32px;
+  height:30px;
+  padding:0;
+  gap:0;
+  font-size:0;
+}
+.result-column-settings > summary::after { display:none !important; content:none !important; }
+.result-column-settings > summary svg,
+.result-country-filter > summary svg {
+  display:block;
+  width:16px;
+  height:16px;
+  fill:none;
+  stroke:currentColor;
+  stroke-width:1.8;
+  stroke-linecap:round;
+  stroke-linejoin:round;
+}
+.result-column-settings[open] > summary,
+.result-country-filter[open] > summary { color:var(--accent); border-color:var(--accent-border); }
+.result-toolbar-group-filter { display:flex; align-items:center; gap:7px; }
+.result-country-filter { position:relative; flex:0 0 auto; z-index:24; }
+.result-country-filter[open] { z-index:110; }
+.result-country-filter > summary {
+  position:relative;
+  display:inline-flex;
+  width:32px;
+  min-width:32px;
+  height:30px;
+  align-items:center;
+  justify-content:center;
+  padding:0;
+  border:1px solid var(--line);
+  border-radius:8px;
+  background:var(--panel);
+  color:var(--muted);
+  cursor:pointer;
+  list-style:none;
+  -webkit-tap-highlight-color:transparent;
+}
+.result-country-filter > summary::-webkit-details-marker { display:none; }
+.result-country-filter > summary:hover,
+.result-country-filter > summary.active { color:var(--accent); border-color:var(--accent-border); background:var(--accent-soft); }
+.country-filter-count {
+  position:absolute;
+  top:-5px;
+  right:-5px;
+  display:flex;
+  min-width:15px;
+  height:15px;
+  align-items:center;
+  justify-content:center;
+  padding:0 3px;
+  border-radius:8px;
+  background:var(--accent);
+  color:var(--accent-contrast);
+  font-size:9px;
+  font-weight:700;
+  line-height:1;
+}
+.result-country-menu {
+  position:absolute;
+  top:calc(100% + 7px);
+  right:0;
+  z-index:120;
+  display:flex;
+  width:230px;
+  max-width:min(230px,calc(100vw - 24px));
+  max-height:min(360px,calc(100vh - 100px));
+  flex-direction:column;
+  gap:8px;
+  padding:11px;
+  overflow:hidden;
+  border:1px solid var(--line);
+  border-radius:12px;
+  background:var(--panel);
+  color:var(--ink);
+  box-shadow:0 12px 32px rgba(0,0,0,.20);
+}
+.country-filter-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.country-filter-heading strong { color:var(--ink); font-size:11px; font-weight:650; }
+.country-filter-heading button { padding:3px 6px; border:0; border-radius:5px; background:transparent; color:var(--accent); font-size:10px; }
+.country-filter-heading button:disabled { opacity:.4; cursor:default; }
+.country-filter-search {
+  width:100%;
+  min-height:30px;
+  padding:5px 8px;
+  border:1px solid var(--line);
+  border-radius:7px;
+  outline:none;
+  background:var(--surface-inset,var(--panel2));
+  color:var(--ink);
+  font-size:10px;
+}
+.country-filter-search:focus { border-color:var(--accent); }
+.country-filter-options { display:flex; min-height:0; flex-direction:column; gap:2px; overflow:auto; }
+.country-filter-option { display:flex; min-height:29px; align-items:center; gap:8px; padding:3px 5px; border-radius:6px; color:var(--ink); font-size:10px; cursor:pointer; }
+.country-filter-option:hover { background:var(--surface-hover,var(--panel2)); }
+.country-filter-option[hidden] { display:none; }
+.country-filter-option input { width:14px; height:14px; margin:0; accent-color:var(--accent); }
+
+/* The two result layouts have independent column preferences. */
+.result-column-hint { grid-column:1/-1; margin:0 0 4px; color:var(--muted); font-size:9px; line-height:1.45; }
+.result-column-settings > summary:focus-visible,
+.result-country-filter > summary:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+
+/* Full custom color picker: palette, two-dimensional spectrum, hue and HEX. */
+.accent-picker .accent-swatch-grid {
+  grid-template-columns:repeat(4,minmax(0,1fr)) !important;
+  gap:7px !important;
+}
+.accent-picker .accent-swatch,
+.accent-picker.mobile-accent-picker .accent-swatch {
+  height:54px !important;
+  min-height:54px;
+  flex-direction:column !important;
+  justify-content:center;
+  gap:5px;
+  padding:5px 3px;
+  border-radius:9px;
+}
+.accent-picker .accent-swatch span {
+  width:26px !important;
+  height:26px !important;
+  min-width:26px;
+  flex:0 0 26px;
+  border-radius:50%;
+}
+.accent-picker .accent-swatch small { font-size:9px; text-align:center; }
+.accent-picker .accent-custom-control {
+  display:flex;
+  flex-direction:column;
+  align-items:stretch;
+  gap:9px;
+  padding-top:10px;
+}
+.accent-picker .accent-custom-control > span { font-size:10px; font-weight:650; }
+.accent-spectrum {
+  position:relative;
+  width:100%;
+  height:112px;
+  overflow:hidden;
+  border:1px solid var(--line);
+  border-radius:8px;
+  background-color:#2563eb;
+  background-image:linear-gradient(to top,#000,transparent),linear-gradient(to right,#fff,#2563eb);
+  cursor:crosshair;
+  touch-action:none;
+}
+.accent-spectrum-marker {
+  position:absolute;
+  width:13px;
+  height:13px;
+  border:2px solid #fff;
+  border-radius:50%;
+  box-shadow:0 0 0 1px rgba(0,0,0,.5);
+  transform:translate(-50%,-50%);
+  pointer-events:none;
+}
+.accent-hue-control,
+.accent-hex-control { display:grid; grid-template-columns:40px minmax(0,1fr); align-items:center; gap:8px; color:var(--muted); font-size:10px; }
+.accent-hue { width:100%; min-width:0; height:18px; margin:0; accent-color:var(--accent); cursor:pointer; }
+.accent-hex {
+  width:100%;
+  min-width:0;
+  height:30px;
+  padding:4px 8px;
+  border:1px solid var(--line);
+  border-radius:7px;
+  outline:none;
+  background:var(--surface-inset,var(--panel2));
+  color:var(--ink);
+  font:11px ui-monospace,SFMono-Regular,Consolas,monospace;
+}
+.accent-hex:focus { border-color:var(--accent); }
+.accent-picker-panel.is-portaled .accent-swatch-grid { grid-template-columns:repeat(4,minmax(0,1fr)) !important; }
+.accent-picker-panel.is-portaled .accent-custom-control { display:flex; flex-direction:column; align-items:stretch; }
+.accent-picker-panel.is-portaled .accent-spectrum { height:112px; }
+.accent-picker-panel.is-portaled .accent-hue-control,
+.accent-picker-panel.is-portaled .accent-hex-control { display:grid; grid-template-columns:40px minmax(0,1fr); }
+.accent-picker-panel.is-portaled .accent-hex { width:100%; min-width:0; }
+
+/* Icon-only copy action with an explicit success state. */
+.result-card-copy {
+  display:inline-flex;
+  width:30px;
+  min-width:30px;
+  height:30px;
+  min-height:30px;
+  align-items:center;
+  justify-content:center;
+  padding:0;
+  border:1px solid var(--line);
+  border-radius:8px;
+  background:var(--panel2);
+  color:var(--accent);
+}
+.result-card-copy svg { display:block; width:15px; height:15px; }
+.result-card-copy .copy-check { display:none; }
+.result-card-copy.copied { border-color:var(--success-border); background:var(--success-soft); color:var(--success); }
+.result-card-copy.copied .copy-icon { display:none; }
+.result-card-copy.copied .copy-check { display:block; }
+.result-card-footer {
+  margin-top:10px;
+  padding-top:8px;
+  border-top:1px solid var(--line);
+  color:var(--muted);
+  font-size:9px;
+  line-height:1.4;
+}
+
+/* Selection actions should not form a heavy capsule over the result toolbar. */
+.selection-tools {
+  padding:0;
+  border:0;
+  border-radius:0;
+  background:transparent;
+}
+.selection-tools button {
+  border-color:transparent;
+  background:var(--surface-hover,var(--panel2));
+  color:var(--muted);
+}
+.selection-tools button:hover:not(:disabled) {
+  border-color:var(--accent-border);
+  background:var(--accent-soft);
+  color:var(--accent);
+}
+
+.accent-swatch[data-seed="#2563EB"] { --swatch:#2563EB; }
+.accent-swatch[data-seed="#059669"] { --swatch:#059669; }
+.accent-swatch[data-seed="#7C3AED"] { --swatch:#7C3AED; }
+.accent-swatch[data-seed="#E11D48"] { --swatch:#E11D48; }
+.accent-swatch[data-seed="#D97706"] { --swatch:#D97706; }
+.accent-swatch[data-seed="#0891B2"] { --swatch:#0891B2; }
+.accent-swatch[data-seed="#475569"] { --swatch:#475569; }
+.accent-swatch[data-seed="#EA580C"] { --swatch:#EA580C; }
+
+.accent-swatch[data-seed="#FFD8BB"] { --swatch:#FFD8BB; }
+.accent-swatch[data-seed="#91B3C8"] { --swatch:#91B3C8; }
+.accent-swatch[data-seed="#9CBBA9"] { --swatch:#9CBBA9; }
+.accent-swatch[data-seed="#C49A86"] { --swatch:#C49A86; }
+
+.accent-hue {
+  appearance:none;
+  -webkit-appearance:none;
+  height:16px;
+  border:0;
+  border-radius:10px;
+  background:linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00);
+}
+.accent-hue::-webkit-slider-runnable-track { height:8px; border-radius:8px; background:linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00); }
+.accent-hue::-webkit-slider-thumb {
+  width:15px;
+  height:15px;
+  margin-top:-3.5px;
+  border:2px solid #fff;
+  border-radius:50%;
+  background:#64748b;
+  box-shadow:0 0 0 1px rgba(0,0,0,.35);
+  -webkit-appearance:none;
+}
+
+
+/* Round 21: keep the accent picker as a vertical panel; labels and custom
+   controls must remain inside the popup instead of inheriting the old grid. */
+.accent-picker-panel.is-portaled {
+  display:flex !important;
+  width:244px !important;
+  min-width:0 !important;
+  grid-template-columns:none !important;
+  grid-auto-flow:row !important;
+  flex-direction:column !important;
+  align-items:stretch !important;
+  gap:10px !important;
+  padding:12px !important;
+  overflow-y:auto;
+  box-sizing:border-box;
+}
+.accent-picker-panel.is-portaled .accent-swatch-grid {
+  display:grid !important;
+  width:100% !important;
+  grid-template-columns:repeat(4,minmax(0,1fr)) !important;
+  gap:6px !important;
+}
+.accent-picker-panel.is-portaled .accent-swatch,
+.accent-picker-panel.is-portaled .accent-swatch small {
+  min-width:0 !important;
+  max-width:100%;
+}
+.accent-picker-panel.is-portaled .accent-swatch {
+  display:flex !important;
+  height:52px !important;
+  min-height:52px !important;
+  flex-direction:column !important;
+  align-items:center !important;
+  justify-content:center !important;
+  gap:5px !important;
+  padding:4px 2px !important;
+}
+.accent-picker-panel.is-portaled .accent-swatch span {
+  display:block !important;
+  width:23px !important;
+  height:23px !important;
+  min-width:23px !important;
+  flex:0 0 23px !important;
+  border-radius:50% !important;
+}
+.accent-picker-panel.is-portaled .accent-swatch small {
+  display:block !important;
+  width:100%;
+  overflow:hidden;
+  color:var(--ink) !important;
+  font-size:9px !important;
+  line-height:1.2 !important;
+  font-weight:550;
+  text-align:center;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.accent-picker-panel.is-portaled .accent-custom-control {
+  display:flex !important;
+  width:100%;
+  flex-direction:column !important;
+  align-items:stretch !important;
+  gap:8px !important;
+  padding-top:10px !important;
+  border-top:1px solid var(--line);
+  box-sizing:border-box;
+}
+.accent-picker-panel.is-portaled .accent-spectrum { width:100%; height:94px !important; flex:none; }
+.accent-picker-panel.is-portaled .accent-hue-control,
+.accent-picker-panel.is-portaled .accent-hex-control { display:grid !important; width:100%; grid-template-columns:38px minmax(0,1fr) !important; }
+.accent-picker-panel.is-portaled .accent-hex { width:100% !important; min-width:0 !important; }
+
+/* Result view and country controls are deliberately secondary to export. */
+.result-view-switch { padding:2px !important; gap:1px !important; border-radius:7px !important; }
+.result-view-switch button { min-height:27px !important; height:27px !important; padding:0 8px !important; font-size:10px !important; border-radius:5px !important; }
+.result-toolbar-group-actions .result-country-filter { order:0; margin-right:1px; }
+.result-toolbar-group-actions #copyResults { order:1; }
+.result-toolbar-group-actions #downloadTxt { order:2; }
+.result-toolbar-group-actions #downloadCsv { order:3; }
+.result-country-filter > summary {
+  width:28px !important;
+  min-width:28px !important;
+  height:28px !important;
+  border-color:transparent !important;
+  border-radius:7px !important;
+  background:transparent !important;
+  color:var(--muted) !important;
+}
+.result-country-filter > summary svg { width:14px !important; height:14px !important; }
+.result-country-filter > summary:hover,
+.result-country-filter > summary.active,
+.result-country-filter[open] > summary {
+  color:var(--accent) !important;
+  border-color:var(--accent-border) !important;
+  background:var(--accent-soft) !important;
+}
+.result-toolbar-group-filter { justify-self:start !important; }
+
+/* Selection status and actions stay visually unboxed in every theme. */
+#resultToolbarActions .selection-tools,
+html[data-accent] #resultToolbarActions .selection-tools,
+html[data-theme] #resultToolbarActions .selection-tools {
+  padding:0 !important;
+  border:0 !important;
+  border-radius:0 !important;
+  background:transparent !important;
+  box-shadow:none !important;
+}
+#resultToolbarActions .selection-tools button,
+html[data-accent] #resultToolbarActions .selection-tools button,
+html[data-theme] #resultToolbarActions .selection-tools button {
+  border-color:transparent !important;
+  border-radius:6px !important;
+  background:transparent !important;
+  box-shadow:none !important;
+  color:var(--muted) !important;
+}
+#resultToolbarActions .selection-tools button:hover:not(:disabled),
+html[data-accent] #resultToolbarActions .selection-tools button:hover:not(:disabled),
+html[data-theme] #resultToolbarActions .selection-tools button:hover:not(:disabled) {
+  border-color:var(--accent-border) !important;
+  background:var(--accent-soft) !important;
+  color:var(--accent) !important;
+}
+
+/* Round 22: desktop rail starts with the three task modes; the duplicate logo link is removed. */
+@media (min-width:1001px) {
+  .task-mode-toolbar {
+    display:flex !important;
+    flex-direction:column !important;
+    justify-content:flex-start !important;
+    align-items:center !important;
+    padding-top:10px !important;
+    padding-bottom:9px !important;
+  }
+  .task-mode-toolbar > .rail-brand { display:none !important; }
+  .task-mode-toolbar > .task-mode-switch {
+    display:flex !important;
+    flex:0 0 auto !important;
+    align-self:stretch !important;
+    margin:0 !important;
+  }
+  .task-mode-toolbar > .rail-bottom { flex:0 0 auto !important; margin-top:auto !important; }
+}
+
+/* Traditional-color palette: use a small rectangular pigment swatch instead of a dot. */
+.accent-picker-panel.is-portaled .accent-swatch {
+  height:48px !important;
+  min-height:48px !important;
+  gap:5px !important;
+}
+.accent-picker-panel.is-portaled .accent-swatch span {
+  width:30px !important;
+  min-width:30px !important;
+  height:15px !important;
+  min-height:15px !important;
+  flex:0 0 15px !important;
+  border:1px solid rgba(60,65,58,.18) !important;
+  border-radius:4px !important;
+  box-shadow:inset 0 1px 1px rgba(255,255,255,.2), 0 1px 2px rgba(20,30,20,.08) !important;
+}
+.accent-picker-panel.is-portaled .accent-swatch small {
+  font-size:10px !important;
+  font-weight:600 !important;
+  letter-spacing:.02em;
+}
+
+/* Display settings are a quiet icon action, visually aligned with the view switch. */
+.result-toolbar-main .result-column-settings {
+  width:32px !important;
+  min-width:32px !important;
+  flex:0 0 32px !important;
+}
+.result-toolbar-main .result-column-settings > summary {
+  width:32px !important;
+  min-width:32px !important;
+  height:28px !important;
+  border:1px solid transparent !important;
+  border-radius:6px !important;
+  background:transparent !important;
+  color:var(--muted) !important;
+  opacity:.78;
+}
+.result-toolbar-main .result-column-settings > summary:hover,
+.result-toolbar-main .result-column-settings[open] > summary {
+  border-color:var(--line) !important;
+  background:var(--surface-hover,var(--panel2)) !important;
+  color:var(--ink) !important;
+  opacity:1;
+}
+
+/* Cards in the same grid row share a height; metadata footer stays on the bottom edge. */
+.result-section .result-cards {
+  align-items:stretch !important;
+  grid-auto-rows:minmax(220px, auto);
+}
+.result-section .result-card {
+  display:flex !important;
+  flex-direction:column !important;
+  height:100%;
+  min-height:220px;
+  box-sizing:border-box;
+}
+.result-section .result-card-fields {
+  flex:1 1 auto;
+  align-content:start;
+  min-height:0;
+}
+.result-section .result-card-footer {
+  flex:0 0 auto;
+  width:100%;
+  min-height:28px;
+  display:flex;
+  align-items:flex-end;
+  margin-top:auto !important;
+  padding-top:8px;
+  box-sizing:border-box;
+}
+.result-section .result-card-stage {
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+
+/* The result table must show every selected column; horizontal scrolling handles narrow widths. */
+#resultSection [data-column-key][data-auto-hidden="true"] {
+  display:table-cell !important;
+}
+
+/* Uniform card geometry: all cards use the same fixed row height, with the
+   metadata area taking the remaining space and the footer pinned to the base. */
+.result-section .result-cards {
+  grid-auto-rows:252px !important;
+}
+.result-section .result-card {
+  height:252px !important;
+  min-height:252px !important;
+  max-height:252px !important;
+  overflow:hidden;
+}
+.result-section .result-card-header { flex:0 0 auto; }
+.result-section .result-card-subtitle {
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.result-section .result-card-fields {
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  scrollbar-width:thin;
+  scrollbar-color:var(--line2) transparent;
+}
+
+/* Round 23: keep desktop mode navigation anchored at the top of the dock. */
+@media (min-width:1001px) {
+  html.is-desktop .workspace-shell > .task-mode-toolbar,
+  html.is-desktop .task-mode-toolbar#taskModeToolbar {
+    align-self:stretch !important;
+    height:100% !important;
+    min-height:0 !important;
+    display:flex !important;
+    flex-direction:column !important;
+    justify-content:flex-start !important;
+    align-items:center !important;
+    padding-top:12px !important;
+    gap:0 !important;
+  }
+  html.is-desktop .task-mode-toolbar#taskModeToolbar > .task-mode-switch {
+    align-self:stretch !important;
+    flex:0 0 auto !important;
+    margin:0 !important;
+    justify-content:flex-start !important;
+  }
+  html.is-desktop .task-mode-toolbar#taskModeToolbar > .rail-bottom { margin-top:auto !important; }
+}
+
+/* Prevent native checkbox glyphs from leaking through the custom switch track. */
+html[data-theme][data-accent][data-accent-seed] .toggle input[type="checkbox"] {
+  position:absolute !important;
+  width:1px !important;
+  height:1px !important;
+  margin:0 !important;
+  padding:0 !important;
+  opacity:0 !important;
+  appearance:none !important;
+  -webkit-appearance:none !important;
+  border:0 !important;
+  clip:rect(0 0 0 0) !important;
+  clip-path:inset(50%) !important;
+  overflow:hidden !important;
+  pointer-events:none !important;
+}
+
+/* List columns are user-controlled; checked columns widen the table and scroll horizontally. */
+#resultSection .table-wrap { overflow-x:auto !important; overscroll-behavior-x:contain; }
+#resultSection .table-wrap > table { width:max-content !important; min-width:100% !important; table-layout:auto !important; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection th[data-column-key="type"],
+#workspaceGrid[data-task-mode="cdn"] #resultSection td[data-column-key="type"] {
+  width:104px !important;
+  min-width:104px !important;
+  max-width:116px !important;
+  white-space:nowrap;
+}
+#workspaceGrid[data-task-mode="cdn"] #resultSection th[data-column-key="endpoint"] { min-width:190px !important; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection th[data-column-key="location"] { min-width:145px !important; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection th[data-column-key="http"],
+#workspaceGrid[data-task-mode="cdn"] #resultSection th[data-column-key="tcp"] { min-width:82px !important; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection th[data-column-key="speed"] { min-width:105px !important; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection th[data-column-key="company"] { min-width:150px !important; }
+
+/* Display-settings control: compact, visually aligned with the card/list switch. */
+.result-toolbar-main .result-column-settings { width:34px !important; min-width:34px !important; flex:0 0 34px !important; }
+.result-toolbar-main .result-column-settings > summary {
+  width:30px !important; min-width:30px !important; height:30px !important;
+  padding:0 !important; border:1px solid transparent !important;
+  border-radius:8px !important; background:transparent !important;
+  color:var(--muted) !important; box-shadow:none !important;
+}
+.result-toolbar-main .result-column-settings > summary:hover,
+.result-toolbar-main .result-column-settings[open] > summary {
+  background:var(--surface-hover) !important;
+  border-color:var(--line) !important;
+  color:var(--ink) !important;
+}
+
+@media (min-width:1001px) {
+  .task-mode-toolbar#taskModeToolbar {
+    justify-content:flex-start !important;
+    align-items:center !important;
+    padding-top:12px !important;
+  }
+  .task-mode-toolbar#taskModeToolbar > .task-mode-switch {
+    flex-direction:column !important;
+    justify-content:flex-start !important;
+    align-items:stretch !important;
+    width:100% !important;
+    margin:0 !important;
+  }
+}
+
+
+/* Round 24: theme-accent loading marker, compact default table, quiet settings control,
+   and consistent theme-aware scrollbars for every independently scrolling panel. */
+html[data-theme][data-accent][data-accent-seed] .result-skeleton.is-loading .result-skeleton-indicator {
+  background:var(--accent) !important;
+  box-shadow:0 0 0 3px var(--accent-soft) !important;
+}
+html[data-theme][data-accent][data-accent-seed] .result-skeleton.is-idle .result-skeleton-indicator {
+  background:var(--accent) !important;
+  box-shadow:0 0 0 3px var(--accent-soft) !important;
+  opacity:.48;
+}
+
+/* The six default CDN columns fit the normal desktop viewport without horizontal scrolling. */
+#workspaceGrid[data-task-mode="cdn"] #resultSection th[data-column-key="type"],
+#workspaceGrid[data-task-mode="cdn"] #resultSection td[data-column-key="type"] {
+  width:62px !important;
+  min-width:62px !important;
+  max-width:68px !important;
+  padding-left:7px !important;
+  padding-right:7px !important;
+  white-space:nowrap;
+}
+#workspaceGrid[data-task-mode="cdn"] #resultSection .table-wrap {
+  overflow-x:auto !important;
+}
+#workspaceGrid[data-task-mode="cdn"] #resultSection table {
+  width:100% !important;
+  min-width:0 !important;
+  table-layout:fixed !important;
+}
+#workspaceGrid[data-task-mode="cdn"] #resultSection th[data-column-key="endpoint"] { width:22%; min-width:170px !important; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection th[data-column-key="location"] { width:18%; min-width:130px !important; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection th[data-column-key="http"] { width:9%; min-width:72px !important; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection th[data-column-key="speed"] { width:12%; min-width:92px !important; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection th[data-column-key="company"] { width:19%; min-width:130px !important; }
+
+/* Display settings is an icon-only control, not a bordered button/card. */
+.result-toolbar-main .result-column-settings {
+  width:30px !important; min-width:30px !important; flex:0 0 30px !important;
+  padding:0 !important; border:0 !important; background:transparent !important;
+  box-shadow:none !important;
+}
+.result-toolbar-main .result-column-settings > summary,
+.result-toolbar-main .result-column-settings > summary:hover,
+.result-toolbar-main .result-column-settings[open] > summary {
+  width:30px !important; min-width:30px !important; height:30px !important;
+  padding:0 !important; border:0 !important; border-radius:6px !important;
+  background:transparent !important; box-shadow:none !important;
+  color:var(--muted) !important;
+}
+.result-toolbar-main .result-column-settings > summary:hover,
+.result-toolbar-main .result-column-settings[open] > summary { color:var(--accent) !important; }
+
+/* Derive scrollbar colors from the active theme and selected accent, including proxy/Mihomo. */
+html[data-effective-theme="light"] {
+  --scrollbar-thumb:color-mix(in srgb,var(--accent) 20%,#aeb8b0);
+  --scrollbar-thumb-hover:color-mix(in srgb,var(--accent) 34%,#8e9b92);
+}
+html[data-effective-theme="dark"] {
+  --scrollbar-thumb:color-mix(in srgb,var(--accent) 24%,#59636a);
+  --scrollbar-thumb-hover:color-mix(in srgb,var(--accent) 38%,#68747b);
+}
+html[data-theme][data-accent][data-accent-seed] * {
+  scrollbar-color:var(--scrollbar-thumb) transparent !important;
+}
+html[data-theme][data-accent][data-accent-seed] *::-webkit-scrollbar-thumb {
+  border:1px solid transparent !important;
+  border-radius:10px !important;
+  background:var(--scrollbar-thumb) !important;
+  background-clip:padding-box !important;
+}
+html[data-theme][data-accent][data-accent-seed] *::-webkit-scrollbar-thumb:hover {
+  background:var(--scrollbar-thumb-hover) !important;
+  background-clip:padding-box !important;
+}
+html[data-theme][data-accent][data-accent-seed] .proxyip-config,
+html[data-theme][data-accent][data-accent-seed] .mihomo-settings,
+html[data-theme][data-accent][data-accent-seed] .country-filter-options,
+html[data-theme][data-accent][data-accent-seed] .proxyip-output {
+  scrollbar-color:var(--scrollbar-thumb) transparent !important;
+  scrollbar-width:thin !important;
 }
