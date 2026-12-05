@@ -31,7 +31,8 @@ upx:
       - linux
     goarch:
       - amd64
-    compress: "5"
+    compress: best
+    lzma: true
   - enabled: true
     ids:
       - cloudflarebestip-cli
@@ -39,7 +40,8 @@ upx:
       - windows
     goarch:
       - arm64
-    compress: "5"
+    compress: best
+    lzma: false
   - enabled: true
     ids:
       - cloudflarebestip-cli
@@ -47,7 +49,8 @@ upx:
       - linux
     goarch:
       - arm64
-    compress: "5"
+    compress: best
+    lzma: true
 archives:
   - id: cli-binaries
     ids:
@@ -115,8 +118,9 @@ release:
     | Windows | `CloudflareBestIP-windows-amd64.exe`、`CloudflareBestIP-windows-arm64.exe` | 免安装 GUI 二进制，需要 WebView2 Runtime |
     | macOS | `CloudflareBestIP-macos-*.app.zip` | Intel / Apple Silicon；未进行 Developer ID 签名和公证 |
     | Linux | `CloudflareBestIP-linux-*.tar.gz`、`*.deb` | x64 / ARM64；桌面运行需要 GTK 4 和 WebKitGTK 6.0 |
-    | Android | `CloudflareBestIP-android-universal.apk` | 通用 APK，支持 arm64 和 x86_64 |
-    | Android | `CloudflareBestIP-android-universal.aab` | Google Play 上架包 |
+    | Android | `CloudflareBestIP-android-arm64-v8a.apk` | ARM64 设备安装包 |
+    | Android | `CloudflareBestIP-android-x86_64.apk` | x86_64 设备 / 模拟器安装包 |
+    | Android | `CloudflareBestIP-android-universal.aab` | 同时包含 ARM64 和 x86_64，供 Google Play 上架 |
     | iOS | `CloudflareBestIP-ios-device*.ipa` | 配置 Apple 证书和描述文件后可安装；否则为需重新签名的 ad-hoc 包 |
     | CLI | `CloudflareBestIP-cli_*` | 按操作系统和处理器架构区分 |
   footer: |

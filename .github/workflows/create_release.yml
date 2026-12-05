@@ -248,7 +248,7 @@ jobs:
           mkdir -p bin/release-assets
           test -s bin/cloudflarebestip
 
-          upx bin/cloudflarebestip
+          upx --best bin/cloudflarebestip
           upx -t bin/cloudflarebestip
 
           tar -czf "bin/release-assets/CloudflareBestIP-linux-${{ matrix.arch }}.tar.gz" \
@@ -353,19 +353,56 @@ jobs:
           keytool -list -storetype PKCS12 -keystore "$keystore" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
           echo "ANDROID_KEYSTORE_FILE=$keystore" >> "$GITHUB_ENV"
 
-      - name: Build and verify signed universal APK and AAB
+      - name: Build and verify signed ABI-specific APKs and universal AAB
         shell: bash
         run: |
-          wails3 task android:package:fat "GUI_VERSION=${GITHUB_REF_NAME}"
-          wails3 task android:bundle:fat "GUI_VERSION=${GITHUB_REF_NAME}"
-
-          test -s bin/cloudflarebestip.apk
-          test -s bin/cloudflarebestip.aab
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs bin/cloudflarebestip.apk
-          jarsigner -verify bin/cloudflarebestip.aab >/dev/null
-
           mkdir -p bin/release-assets
-          cp bin/cloudflarebestip.apk bin/release-assets/CloudflareBestIP-android-universal.apk
+          apksigner="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+
+          # Build one ABI per APK. Remove the previous Wails shared library first,
+          # otherwise Gradle may package both ABIs into the next APK.
+          rm -f \
+            build/android/app/src/main/jniLibs/arm64-v8a/libwails.so \
+            build/android/app/src/main/jniLibs/x86_64/libwails.so
+          rm -rf build/android/app/build
+          wails3 task android:package "GUI_VERSION=${GITHUB_REF_NAME}" ARCH=arm64
+          test -s bin/cloudflarebestip.apk
+          "$apksigner" verify --verbose --print-certs bin/cloudflarebestip.apk
+          apk_libs=$(unzip -Z1 bin/cloudflarebestip.apk | grep -E '^lib/(arm64-v8a|x86_64)/libwails\.so$' || true)
+          if [ "$apk_libs" != 'lib/arm64-v8a/libwails.so' ]; then
+            echo "Unexpected native libraries in ARM64 APK: ${apk_libs:-none}" >&2
+            exit 1
+          fi
+          cp bin/cloudflarebestip.apk bin/release-assets/CloudflareBestIP-android-arm64-v8a.apk
+
+          rm -f \
+            build/android/app/src/main/jniLibs/arm64-v8a/libwails.so \
+            build/android/app/src/main/jniLibs/x86_64/libwails.so
+          rm -rf build/android/app/build
+          wails3 task android:package "GUI_VERSION=${GITHUB_REF_NAME}" ARCH=amd64
+          test -s bin/cloudflarebestip.apk
+          "$apksigner" verify --verbose --print-certs bin/cloudflarebestip.apk
+          apk_libs=$(unzip -Z1 bin/cloudflarebestip.apk | grep -E '^lib/(arm64-v8a|x86_64)/libwails\.so$' || true)
+          if [ "$apk_libs" != 'lib/x86_64/libwails.so' ]; then
+            echo "Unexpected native libraries in x86_64 APK: ${apk_libs:-none}" >&2
+            exit 1
+          fi
+          cp bin/cloudflarebestip.apk bin/release-assets/CloudflareBestIP-android-x86_64.apk
+
+          # The Play Store bundle intentionally contains both ABIs.
+          rm -f \
+            build/android/app/src/main/jniLibs/arm64-v8a/libwails.so \
+            build/android/app/src/main/jniLibs/x86_64/libwails.so
+          rm -rf build/android/app/build
+          wails3 task android:bundle:fat "GUI_VERSION=${GITHUB_REF_NAME}"
+          test -s bin/cloudflarebestip.aab
+          jarsigner -verify bin/cloudflarebestip.aab >/dev/null
+          aab_libs=$(unzip -Z1 bin/cloudflarebestip.aab | grep -E '^base/lib/(arm64-v8a|x86_64)/libwails\.so$' | sort || true)
+          expected_aab_libs=$(printf '%s\n' 'base/lib/arm64-v8a/libwails.so' 'base/lib/x86_64/libwails.so' | sort)
+          if [ "$aab_libs" != "$expected_aab_libs" ]; then
+            echo "Unexpected native libraries in universal AAB: ${aab_libs:-none}" >&2
+            exit 1
+          fi
           cp bin/cloudflarebestip.aab bin/release-assets/CloudflareBestIP-android-universal.aab
 
       - name: Upload Android artifact
@@ -553,7 +590,8 @@ jobs:
             CloudflareBestIP-linux-amd64.deb
             CloudflareBestIP-linux-arm64.tar.gz
             CloudflareBestIP-linux-arm64.deb
-            CloudflareBestIP-android-universal.apk
+            CloudflareBestIP-android-arm64-v8a.apk
+            CloudflareBestIP-android-x86_64.apk
             CloudflareBestIP-android-universal.aab
           )
 
