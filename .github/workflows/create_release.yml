@@ -52,6 +52,27 @@ jobs:
             throw "makensis.exe was not found under $nsis"
           }
 
+      - name: Install UPX
+        shell: pwsh
+        env:
+          UPX_VERSION: 5.3.1
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP "upx-$env:UPX_VERSION-win64.zip"
+          $destination = Join-Path $env:RUNNER_TEMP 'upx'
+          $url = "https://github.com/upx/upx/releases/download/v$env:UPX_VERSION/upx-$env:UPX_VERSION-win64.zip"
+
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          Expand-Archive -Path $archive -DestinationPath $destination -Force
+
+          $upx = Get-ChildItem -Path $destination -Filter upx.exe -Recurse |
+            Select-Object -First 1
+          if (-not $upx) {
+            throw 'upx.exe was not found in the UPX archive.'
+          }
+
+          Add-Content -Path $env:GITHUB_PATH -Value $upx.DirectoryName
+          & $upx.FullName --version
+
       - name: Install Wails CLI
         shell: pwsh
         run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
@@ -64,15 +85,35 @@ jobs:
         shell: pwsh
         run: |
           wails3 task windows:package "GUI_VERSION=$env:GITHUB_REF_NAME" "ARCH=${{ matrix.arch }}" "INSTALL_SCOPE=user"
+
           New-Item -ItemType Directory -Force bin/release-assets | Out-Null
-          $installer = Get-ChildItem bin -File -Filter "*-${{ matrix.arch }}-installer.exe" | Select-Object -First 1
-          if (-not $installer) { throw 'Windows installer was not generated in bin/.' }
+
+          $installer = Get-ChildItem bin -File -Filter "*-${{ matrix.arch }}-installer.exe" |
+            Select-Object -First 1
+          if (-not $installer) {
+            throw 'Windows installer was not generated in bin/.'
+          }
           Copy-Item $installer.FullName "bin/release-assets/CloudflareBestIP-windows-${{ matrix.arch }}-setup.exe"
 
-          $portable = "bin/cloudflarebestip.exe"
+          $portable = 'bin/cloudflarebestip.exe'
           if (-not (Test-Path $portable) -or (Get-Item $portable).Length -eq 0) {
             throw 'Windows portable GUI executable was not generated in bin/.'
           }
+
+          $upxArgs = @('--best')
+          if ('${{ matrix.arch }}' -eq 'arm64') {
+            $upxArgs += '--no-lzma'
+          }
+          & upx @upxArgs $portable
+          if ($LASTEXITCODE -ne 0) {
+            throw 'UPX compression failed for Windows portable binary.'
+          }
+
+          & upx -t $portable
+          if ($LASTEXITCODE -ne 0) {
+            throw 'UPX verification failed for Windows portable binary.'
+          }
+
           Copy-Item $portable "bin/release-assets/CloudflareBestIP-windows-${{ matrix.arch }}.exe"
 
       - name: Upload Windows artifact
@@ -178,16 +219,41 @@ jobs:
       - name: Install Wails CLI
         run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
 
+      - name: Install UPX
+        shell: bash
+        env:
+          UPX_VERSION: 5.3.1
+          UPX_ARCH: ${{ matrix.arch }}
+        run: |
+          archive="upx-${UPX_VERSION}-${UPX_ARCH}_linux.tar.xz"
+          url="https://github.com/upx/upx/releases/download/v${UPX_VERSION}/${archive}"
+
+          curl -fsSL "$url" -o "$RUNNER_TEMP/$archive"
+          tar -xJf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
+
+          upx_dir="$RUNNER_TEMP/upx-${UPX_VERSION}-${UPX_ARCH}_linux"
+          test -x "$upx_dir/upx"
+          echo "$upx_dir" >> "$GITHUB_PATH"
+          "$upx_dir/upx" --version
+
       - name: Install frontend dependencies
         working-directory: cmd/gui/frontend
         run: pnpm install --frozen-lockfile
 
       - name: Build Linux application and DEB
+        shell: bash
         run: |
           wails3 task linux:create:deb "GUI_VERSION=${GITHUB_REF_NAME}" "ARCH=${{ matrix.arch }}"
+
           mkdir -p bin/release-assets
           test -s bin/cloudflarebestip
-          tar -czf "bin/release-assets/CloudflareBestIP-linux-${{ matrix.arch }}.tar.gz" -C bin cloudflarebestip
+
+          upx bin/cloudflarebestip
+          upx -t bin/cloudflarebestip
+
+          tar -czf "bin/release-assets/CloudflareBestIP-linux-${{ matrix.arch }}.tar.gz" \
+            -C bin cloudflarebestip
+
           debs=(bin/*.deb)
           if [ "${#debs[@]}" -ne 1 ] || [ ! -s "${debs[0]}" ]; then
             echo "Expected exactly one DEB package in bin/." >&2
@@ -449,6 +515,22 @@ jobs:
           pattern: release-*
           path: bin/release-assets
           merge-multiple: true
+
+      - name: Install UPX
+        shell: bash
+        env:
+          UPX_VERSION: 5.3.1
+        run: |
+          archive="upx-${UPX_VERSION}-amd64_linux.tar.xz"
+          url="https://github.com/upx/upx/releases/download/v${UPX_VERSION}/${archive}"
+
+          curl -fsSL "$url" -o "$RUNNER_TEMP/$archive"
+          tar -xJf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
+
+          upx_dir="$RUNNER_TEMP/upx-${UPX_VERSION}-amd64_linux"
+          test -x "$upx_dir/upx"
+          echo "$upx_dir" >> "$GITHUB_PATH"
+          "$upx_dir/upx" --version
 
       - name: Validate packages and generate checksums
         shell: bash

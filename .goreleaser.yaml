@@ -20,6 +20,34 @@ builds:
       - linux_arm64
       - darwin_amd64
       - darwin_arm64
+# Compress CLI binaries for Windows and Linux only.
+# Windows ARM64 currently uses NRV; UPX does not support LZMA for PE/ARM64.
+upx:
+  - enabled: true
+    ids:
+      - cloudflarebestip-cli
+    goos:
+      - windows
+      - linux
+    goarch:
+      - amd64
+    compress: "5"
+  - enabled: true
+    ids:
+      - cloudflarebestip-cli
+    goos:
+      - windows
+    goarch:
+      - arm64
+    compress: "5"
+  - enabled: true
+    ids:
+      - cloudflarebestip-cli
+    goos:
+      - linux
+    goarch:
+      - arm64
+    compress: "5"
 archives:
   - id: cli-binaries
     ids:
