@@ -27,7 +27,7 @@ archives:
     formats:
       - binary
     name_template: >-
-      {{ .Binary }}_{{ .Os }}_{{ if eq .Arch "amd64" }}x86_64{{ else }}{{ .Arch }}{{ end }}{{ .ArtifactExt }}
+      CloudflareBestIP-cli_{{ .Os }}_{{ if eq .Arch "amd64" }}x86_64{{ else }}{{ .Arch }}{{ end }}
 checksum:
   name_template: checksums-cli.txt
 changelog:
@@ -71,7 +71,7 @@ changelog:
     - title: 其他更新
       order: 9999
 release:
-  name_template: 'CloudflareBestIP {{ .Tag }} | 跨平台 GUI + CLI'
+  name_template: '{{ .Tag }}'
   prerelease: auto
   mode: replace
   preflight:
@@ -84,6 +84,7 @@ release:
     | 平台 | 文件 | 说明 |
     | --- | --- | --- |
     | Windows | `CloudflareBestIP-windows-*-setup.exe` | x64 / ARM64 安装程序，未进行 Authenticode 签名 |
+    | Windows | `CloudflareBestIP-windows-amd64.exe`、`CloudflareBestIP-windows-arm64.exe` | 免安装 GUI 二进制，需要 WebView2 Runtime |
     | macOS | `CloudflareBestIP-macos-*.app.zip` | Intel / Apple Silicon；未进行 Developer ID 签名和公证 |
     | Linux | `CloudflareBestIP-linux-*.tar.gz`、`*.deb` | x64 / ARM64；桌面运行需要 GTK 4 和 WebKitGTK 6.0 |
     | Android | `CloudflareBestIP-android-universal.apk` | 通用 APK，支持 arm64 和 x86_64 |

@@ -60,7 +60,7 @@ jobs:
         working-directory: cmd/gui/frontend
         run: pnpm install --frozen-lockfile
 
-      - name: Build Windows installer
+      - name: Build Windows installer and portable binary
         shell: pwsh
         run: |
           wails3 task windows:package "GUI_VERSION=$env:GITHUB_REF_NAME" "ARCH=${{ matrix.arch }}"
@@ -68,6 +68,12 @@ jobs:
           $installer = Get-ChildItem bin -File -Filter "*-${{ matrix.arch }}-installer.exe" | Select-Object -First 1
           if (-not $installer) { throw 'Windows installer was not generated in bin/.' }
           Copy-Item $installer.FullName "bin/release-assets/CloudflareBestIP-windows-${{ matrix.arch }}-setup.exe"
+
+          $portable = "bin/cloudflarebestip.exe"
+          if (-not (Test-Path $portable) -or (Get-Item $portable).Length -eq 0) {
+            throw 'Windows portable GUI executable was not generated in bin/.'
+          }
+          Copy-Item $portable "bin/release-assets/CloudflareBestIP-windows-${{ matrix.arch }}.exe"
 
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v7
@@ -456,7 +462,9 @@ jobs:
 
           required_files=(
             CloudflareBestIP-windows-amd64-setup.exe
+            CloudflareBestIP-windows-amd64.exe
             CloudflareBestIP-windows-arm64-setup.exe
+            CloudflareBestIP-windows-arm64.exe
             CloudflareBestIP-macos-amd64.app.zip
             CloudflareBestIP-macos-arm64.app.zip
             CloudflareBestIP-linux-amd64.tar.gz
