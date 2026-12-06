@@ -2477,7 +2477,7 @@ function createSpeedValue(item: ScanResult): HTMLSpanElement {
   return speed;
 }
 
-function renderCDNCard(item: ScanResult) {
+function renderCDNCard(item: ScanResult, container: ParentNode = resultCards) {
   const key = resultKey(item);
   const title = formatEndpoint(item);
   const location = [item.country, item.dataCenter, item.city].filter(Boolean).join(" / ") || "位置未知";
@@ -2498,10 +2498,10 @@ function renderCDNCard(item: ScanResult) {
   footer.textContent = item.ispSource ? `信息来源：${item.ispSource}` : "信息来源：IP 情报与 Cloudflare Trace";
   card.card.appendChild(footer);
   attachResultCard(card.card);
-  resultCards.appendChild(card.card);
+  container.appendChild(card.card);
 }
 
-function renderProxyIPCard(item: ProxyIPWorkerResult) {
+function renderProxyIPCard(item: ProxyIPWorkerResult, container: ParentNode = resultCards) {
   const key = resultKey(item);
   const officialKnown = item.cloudflare_ip_known === true;
   const official = item.cloudflare_official === true;
@@ -2538,7 +2538,7 @@ function renderProxyIPCard(item: ProxyIPWorkerResult) {
   stage.title = stage.textContent;
   card.card.appendChild(stage);
   attachResultCard(card.card);
-  resultCards.appendChild(card.card);
+  container.appendChild(card.card);
 }
 
 function appendMihomoTagStrip(card: HTMLElement, item: MihomoResult) {
@@ -2554,7 +2554,26 @@ function appendMihomoTagStrip(card: HTMLElement, item: MihomoResult) {
   card.insertBefore(strip, card.querySelector(".result-card-fields"));
 }
 
-function renderMihomoCard(item: MihomoResult) {
+function createCardCopyButton(label: string, getText: () => string): HTMLButtonElement {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "result-card-mini-btn";
+  btn.textContent = label;
+  btn.addEventListener("click", async event => {
+    event.stopPropagation();
+    const content = getText();
+    if (!content) { addToast("该项暂无可复制内容", "warning"); return; }
+    if (await copyText(content)) {
+      btn.classList.add("copied");
+      const prev = btn.textContent || label;
+      btn.textContent = "已复制";
+      window.setTimeout(() => { btn.classList.remove("copied"); btn.textContent = prev; }, 1200);
+    }
+  });
+  return btn;
+}
+
+function renderMihomoCard(item: MihomoResult, container: ParentNode = resultCards) {
   const key = resultKey(item);
   const title = item.name || `${item.server}:${item.port}`;
   const mode = (lastMihomoSummary && lastMihomoSummary.mode) || mihomoMode;
@@ -2581,34 +2600,15 @@ function renderMihomoCard(item: MihomoResult) {
     : (speedFailed ? "测速失败" : "未测速");
   appendCardField(card.fields, "下载速度", speedText, "metric");
 
-  // 分层：快捷复制按钮组（YAML / 入口 / 分享摘要 / 调试 JSON）
+  // 第一层：整齐的 3 列快捷动作栏（复制 YAML / 复制入口 / 复制摘要）
   const copyStrip = document.createElement("div");
   copyStrip.className = "result-card-copy-strip";
-  const addQuickCopy = (label: string, getText: () => string) => {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "result-card-mini-btn";
-    btn.textContent = label;
-    btn.addEventListener("click", async event => {
-      event.stopPropagation();
-      const content = getText();
-      if (!content) { addToast("该项暂无可复制内容", "warning"); return; }
-      if (await copyText(content)) {
-        btn.classList.add("copied");
-        const prev = btn.textContent || label;
-        btn.textContent = "已复制";
-        window.setTimeout(() => { btn.classList.remove("copied"); btn.textContent = prev; }, 1200);
-      }
-    });
-    copyStrip.appendChild(btn);
-  };
-  addQuickCopy("复制 YAML", () => mihomoNodeConfigText(item));
-  addQuickCopy("复制入口", () => mihomoCandidateText(item));
-  addQuickCopy("复制分享摘要", () => mihomoShareSummaryText(item));
-  addQuickCopy("复制调试 JSON", () => JSON.stringify(item, null, 2));
+  copyStrip.appendChild(createCardCopyButton("复制 YAML", () => mihomoNodeConfigText(item)));
+  copyStrip.appendChild(createCardCopyButton("复制入口", () => mihomoCandidateText(item)));
+  copyStrip.appendChild(createCardCopyButton("复制摘要", () => mihomoShareSummaryText(item)));
   card.card.appendChild(copyStrip);
 
-  // 第二层：详细判定依据与复杂报错，默认折叠
+  // 第二层：详细判定依据、报错和调试 JSON 全部收进折叠区
   const detailFields = document.createElement("div");
   detailFields.className = "result-card-fields result-card-detail-fields";
   appendCardGroup(detailFields, "代理链路与测速详情");
@@ -2637,15 +2637,20 @@ function renderMihomoCard(item: MihomoResult) {
   }
   if (item.error) appendCardField(detailFields, "完整调试报错", item.error, "wide");
 
+  const debugRow = document.createElement("div");
+  debugRow.className = "result-card-debug-row";
+  debugRow.appendChild(createCardCopyButton("复制调试 JSON", () => JSON.stringify(item, null, 2)));
+  detailFields.appendChild(debugRow);
+
   const details = document.createElement("details");
   details.className = "result-card-details";
   const summary = document.createElement("summary");
-  summary.textContent = "展开详细判定依据与报错日志";
+  summary.textContent = "展开详细判定依据与调试信息";
   details.append(summary, detailFields);
   card.card.appendChild(details);
 
   attachResultCard(card.card);
-  resultCards.appendChild(card.card);
+  container.appendChild(card.card);
 }
 
 function setResultMode(mode: "cdn" | "proxyip" | "mihomo", resetFilter = true) {
@@ -2716,9 +2721,11 @@ function renderProxyIPSummary(summary: ProxyIPTaskSummary) {
     const row = resultBody.insertRow(); const cell = row.insertCell(); cell.colSpan = visibleResultColumnCount("proxyip"); cell.className = "table-empty";
     cell.textContent = emptyText;
   } else {
+    const cardFragment = document.createDocumentFragment();
+    const rowFragment = document.createDocumentFragment();
     for (const item of items) {
-      if (resultView === "cards") { renderProxyIPCard(item); continue; }
-      const row = resultBody.insertRow();
+      if (resultView === "cards") { renderProxyIPCard(item, cardFragment); continue; }
+      const row = document.createElement("tr");
       attachResultRow(row, item);
       const officialKnown = item.cloudflare_ip_known === true;
       const verdict = !item.success ? (item.runtime_error ? "异常" : "失败") : !officialKnown ? "未知" : item.cloudflare_official ? "优选" : "反代";
@@ -2755,7 +2762,10 @@ function renderProxyIPSummary(summary: ProxyIPTaskSummary) {
       appendModeCell(row, "asn", asnValue, asnValue);
       appendModeCell(row, "tcp", workerRTT(item.responseTime));
       appendRowCopyButton(row, resultKey(item));
+      rowFragment.appendChild(row);
     }
+    if (cardFragment.childNodes.length) resultCards.appendChild(cardFragment);
+    if (rowFragment.childNodes.length) resultBody.appendChild(rowFragment);
   }
   if (summary.serviceError) addLog(`Worker 服务错误：${summary.serviceError}`);
   if (summary.provider) {
@@ -2805,9 +2815,11 @@ function renderSummary(summary: ScanSummary) {
     updateResultActions();
     return;
   }
+  const cardFragment = document.createDocumentFragment();
+  const rowFragment = document.createDocumentFragment();
   for (const item of items) {
-    if (resultView === "cards") { renderCDNCard(item); continue; }
-    const row = resultBody.insertRow();
+    if (resultView === "cards") { renderCDNCard(item, cardFragment); continue; }
+    const row = document.createElement("tr");
     attachResultRow(row, item);
     const endpoint = formatEndpoint(item);
     const locationText = [item.country, item.region, item.city, item.dataCenter].filter(Boolean).join(" / ") || "未知";
@@ -2844,7 +2856,10 @@ function renderSummary(summary: ScanSummary) {
       }
     }
     appendRowCopyButton(row, resultKey(item));
+    rowFragment.appendChild(row);
   }
+  if (cardFragment.childNodes.length) resultCards.appendChild(cardFragment);
+  if (rowFragment.childNodes.length) resultBody.appendChild(rowFragment);
   updateResultActions();
   scheduleResponsiveColumnVisibility();
 }
@@ -3591,6 +3606,44 @@ window.addEventListener("resize", () => {
   }, 180);
 });
 
+const THEME_PRESETS: Array<{ seed: string; name: string }> = [
+  { seed: "#3A76A8", name: "海盐" },
+  { seed: "#4A7FA8", name: "雾蓝" },
+  { seed: "#3D7A62", name: "松石" },
+  { seed: "#9E664D", name: "陶茶" },
+  { seed: "#2563EB", name: "海蓝" },
+  { seed: "#059669", name: "翡翠" },
+  { seed: "#7C3AED", name: "紫罗兰" },
+  { seed: "#E11D48", name: "玫红" },
+  { seed: "#D97706", name: "琥珀" },
+  { seed: "#0891B2", name: "青蓝" },
+  { seed: "#475569", name: "石墨" },
+  { seed: "#C81E2B", name: "中国红" },
+];
+const THEME_ACCENT_STORAGE_KEY = "cfbestip.accent.v2.hex";
+
+function renderAllAccentSwatches(): HTMLButtonElement[] {
+  const buttons: HTMLButtonElement[] = [];
+  document.querySelectorAll<HTMLElement>(".accent-swatch-grid").forEach(grid => {
+    clearChildren(grid);
+    for (const preset of THEME_PRESETS) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "accent-swatch";
+      btn.dataset.seed = preset.seed;
+      btn.title = `${preset.name} · ${preset.seed}`;
+      const chip = document.createElement("span");
+      chip.style.backgroundColor = preset.seed;
+      const label = document.createElement("small");
+      label.textContent = preset.name;
+      btn.append(chip, label);
+      grid.appendChild(btn);
+      buttons.push(btn);
+    }
+  });
+  return buttons;
+}
+
 function normalizeThemeHex(val: string, fallback = "#3A76A8"): string {
   const normalized = val.trim().replace(/^#/, "");
   return /^[0-9a-fA-F]{6}$/.test(normalized) ? `#${normalized.toUpperCase()}` : fallback;
@@ -3600,11 +3653,16 @@ function rgbToHex(rgb: [number, number, number]): string {
   return `#${rgb.map(v => Math.max(0, Math.min(255, v)).toString(16).padStart(2, "0")).join("").toUpperCase()}`;
 }
 
-function hexToHsl(hex: string): { h: number; s: number; l: number } {
+function hexToRgb(hex: string): [number, number, number] {
   const val = normalizeThemeHex(hex).slice(1);
-  const r = parseInt(val.slice(0, 2), 16) / 255;
-  const g = parseInt(val.slice(2, 4), 16) / 255;
-  const b = parseInt(val.slice(4, 6), 16) / 255;
+  return [parseInt(val.slice(0, 2), 16), parseInt(val.slice(2, 4), 16), parseInt(val.slice(4, 6), 16)];
+}
+
+function hexToHsl(hex: string): { h: number; s: number; l: number } {
+  const rgb = hexToRgb(hex);
+  const r = rgb[0] / 255;
+  const g = rgb[1] / 255;
+  const b = rgb[2] / 255;
   const max = Math.max(r, g, b);
   const min = Math.min(r, g, b);
   const delta = max - min;
@@ -3636,11 +3694,45 @@ function hslToRgb(h: number, s: number, l: number): [number, number, number] {
   else if (hue < 240) rgb = [0, x, c];
   else if (hue < 300) rgb = [x, 0, c];
   else rgb = [c, 0, x];
-  return [
-    Math.round((rgb[0] + m) * 255),
-    Math.round((rgb[1] + m) * 255),
-    Math.round((rgb[2] + m) * 255),
-  ];
+  return [Math.round((rgb[0] + m) * 255), Math.round((rgb[1] + m) * 255), Math.round((rgb[2] + m) * 255)];
+}
+
+// 真正的 HSV 色彩空间转换：与背景渐变方框 (0..100% Saturation x 0..100% Value) 1:1 匹配
+function hexToHsv(hex: string): { h: number; s: number; v: number } {
+  const rgb = hexToRgb(hex);
+  const r = rgb[0] / 255;
+  const g = rgb[1] / 255;
+  const b = rgb[2] / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const delta = max - min;
+  let h = 0;
+  if (delta !== 0) {
+    if (max === r) h = ((g - b) / delta) % 6;
+    else if (max === g) h = (b - r) / delta + 2;
+    else h = (r - g) / delta + 4;
+    h *= 60;
+    if (h < 0) h += 360;
+  }
+  const s = max === 0 ? 0 : delta / max;
+  return { h, s, v: max };
+}
+
+function hsvToRgb(h: number, s: number, v: number): [number, number, number] {
+  const hue = ((h % 360) + 360) % 360;
+  const sat = Math.max(0, Math.min(1, s));
+  const val = Math.max(0, Math.min(1, v));
+  const c = val * sat;
+  const x = c * (1 - Math.abs((hue / 60) % 2 - 1));
+  const m = val - c;
+  let rgb: [number, number, number];
+  if (hue < 60) rgb = [c, x, 0];
+  else if (hue < 120) rgb = [x, c, 0];
+  else if (hue < 180) rgb = [0, c, x];
+  else if (hue < 240) rgb = [0, x, c];
+  else if (hue < 300) rgb = [x, 0, c];
+  else rgb = [c, 0, x];
+  return [Math.round((rgb[0] + m) * 255), Math.round((rgb[1] + m) * 255), Math.round((rgb[2] + m) * 255)];
 }
 
 function relativeLuminance(rgb: [number, number, number]): number {
@@ -3657,21 +3749,20 @@ function contrastRatio(a: number, b: number): number {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
-// Unified tonal generator:
-// 1. Surfaces stay calm & atmospheric (dark mode chroma <= 5%, light <= 3%).
-// 2. --accent (readable text/icon/indicator) is separated from --accent-btn (button fill).
-// 3. Standard/medium/dark seeds (including dark greens) always adjust button lightness
-//    for >= 4.5:1 WCAG AA white text; only genuine high-value pastels (L >= 0.76) use dark ink.
-function createThemeRoles(seedHex: string, isDark: boolean): { vars: Record<string, string>; bgHex: string } {
+function createThemeRoles(seedHex: string, isDark: boolean, explicitHue?: number): { vars: Record<string, string>; bgHex: string } {
   const seed = hexToHsl(seedHex);
-  const hue = seed.s < 0.05 ? 215 : seed.h;
+  const isNeutral = seed.s < 0.04;
+  const hue = isNeutral ? (explicitHue !== undefined ? explicitHue : 215) : seed.h;
   const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
   const hsl = (s: number, l: number) => `hsl(${hue.toFixed(1)}, ${(s * 100).toFixed(1)}%, ${(l * 100).toFixed(1)}%)`;
   const hsla = (s: number, l: number, a: number) => `hsla(${hue.toFixed(1)}, ${(s * 100).toFixed(1)}%, ${(l * 100).toFixed(1)}%, ${a})`;
 
-  const surfaceS = isDark
-    ? clamp(seed.s * 0.065, 0.012, 0.050)
-    : clamp(seed.s * 0.038, 0.004, 0.030);
+  // 让桌面/移动表面色温真实但温和地响应主题色，同时限制深色上限避免过浓
+  const surfaceS = isNeutral
+    ? (isDark ? 0.012 : 0.005)
+    : isDark
+      ? clamp(seed.s * 0.075, 0.014, 0.056)
+      : clamp(seed.s * 0.052, 0.008, 0.042);
 
   const bgRgb = hslToRgb(hue, surfaceS * 0.65, isDark ? 0.088 : 0.960);
   const bgHex = rgbToHex(bgRgb);
@@ -3710,10 +3801,9 @@ function createThemeRoles(seedHex: string, isDark: boolean): { vars: Record<stri
     muted: hsl(Math.min(surfaceS * 1.1, 0.045), 0.430),
   };
 
-  // Foreground Accent (--accent): readable text, icons & indicators against --panel
   const panelLum = relativeLuminance(hslToRgb(hue, surfaceS * (isDark ? 0.80 : 0.35), isDark ? 0.126 : 0.994));
-  const textS = isDark ? clamp(seed.s * 0.74, 0.28, 0.76) : clamp(seed.s * 0.84, 0.24, 0.82);
-  let textL = isDark ? clamp(seed.l * 0.45 + 0.42, 0.62, 0.78) : clamp(seed.l * 0.68, 0.28, 0.44);
+  const textS = isNeutral ? 0.12 : (isDark ? clamp(seed.s * 0.82, 0.28, 0.82) : clamp(seed.s * 0.88, 0.26, 0.86));
+  let textL = isDark ? clamp(seed.l * 0.42 + 0.44, 0.62, 0.78) : clamp(seed.l * 0.72, 0.28, 0.44);
   for (let i = 0; i < 36; i++) {
     const lum = relativeLuminance(hslToRgb(hue, textS, textL));
     if (contrastRatio(lum, panelLum) >= 4.6) break;
@@ -3722,25 +3812,23 @@ function createThemeRoles(seedHex: string, isDark: boolean): { vars: Record<stri
   const accentRgb = hslToRgb(hue, textS, textL);
   const accentRgbText = accentRgb.join(", ");
 
-  // Solid Button Accent (--accent-btn) & Contrast Ink (--accent-contrast)
-  const isTruePastel = seed.l >= 0.76 && seed.s >= 0.18;
+  const trackS = isNeutral ? 0.16 : clamp(seed.s * 0.80, 0.30, 0.82);
+  const trackL = isDark ? clamp(seed.l * 0.40 + 0.24, 0.42, 0.54) : clamp(seed.l * 0.56, 0.34, 0.46);
+
+  const isTruePastel = seed.l >= 0.78 && seed.s >= 0.18;
   let btnS: number;
   let btnL: number;
   let accentContrast: string;
   let btnBorder: string;
 
-  // Toggle / Checkbox 轨道始终保持中高饱和度，避免浅粉背景下黑点突兀
-  const trackS = clamp(seed.s * 0.78, 0.30, 0.80);
-  const trackL = isDark ? clamp(seed.l * 0.40 + 0.24, 0.42, 0.54) : clamp(seed.l * 0.55, 0.34, 0.46);
-
   if (isTruePastel) {
-    btnS = clamp(seed.s * 0.78, 0.32, 0.78);
-    btnL = isDark ? clamp(seed.l, 0.74, 0.84) : clamp(seed.l * 0.88, 0.74, 0.80);
-    accentContrast = rgbToHex(hslToRgb(hue, clamp(seed.s * 0.45, 0.16, 0.45), 0.17));
+    btnS = clamp(seed.s * 0.80, 0.34, 0.80);
+    btnL = isDark ? clamp(seed.l, 0.75, 0.84) : clamp(seed.l * 0.88, 0.74, 0.80);
+    accentContrast = rgbToHex(hslToRgb(hue, clamp(seed.s * 0.45, 0.18, 0.45), 0.17));
     btnBorder = `rgba(${accentRgbText}, ${isDark ? 0.32 : 0.30})`;
   } else {
-    btnS = clamp(seed.s * 0.86, 0.24, 0.85);
-    btnL = isDark ? clamp(seed.l * 0.78 + 0.05, 0.32, 0.44) : clamp(seed.l * 0.82, 0.30, 0.44);
+    btnS = isNeutral ? 0.18 : clamp(seed.s * 0.88, 0.26, 0.86);
+    btnL = isDark ? clamp(seed.l * 0.76 + 0.06, 0.32, 0.44) : clamp(seed.l * 0.84, 0.28, 0.44);
     for (let i = 0; i < 36; i++) {
       const lum = relativeLuminance(hslToRgb(hue, btnS, btnL));
       if (contrastRatio(1.0, lum) >= 4.55) break;
@@ -3754,35 +3842,20 @@ function createThemeRoles(seedHex: string, isDark: boolean): { vars: Record<stri
   const accentSoft = `rgba(${accentRgbText}, ${isDark ? 0.15 : 0.10})`;
   const accentBorder = `rgba(${accentRgbText}, ${isDark ? 0.32 : 0.26})`;
   const accentGlow = `rgba(${accentRgbText}, ${isDark ? 0.10 : 0.07})`;
-  const ambientGlow = `rgba(${accentRgbText}, ${isDark ? 0.055 : 0.040})`;
+  const ambientGlow = `rgba(${accentRgbText}, ${isDark ? 0.055 : 0.042})`;
 
   const vars: Record<string, string> = {
-    "--bg": surface.bg,
-    "--panel": surface.panel,
-    "--panel2": surface.panel2,
-    "--surface-page": surface.bg,
-    "--surface-card": surface.panel,
-    "--surface-inset": surface.inset,
-    "--surface-toolbar": surface.toolbar,
-    "--surface-stage": surface.stage,
-    "--surface-hover": surface.hover,
-    "--surface-selected": surface.selected,
-    "--surface-header": surface.chrome,
-    "--surface-chrome": surface.chrome,
-    "--surface-titlebar": surface.chrome,
-    "--surface-sidebar": surface.sidebar,
-    "--surface-rail": surface.sidebar,
-    "--surface-dock": surface.dock,
-    "--surface-floating": surface.floating,
-    "--surface-modal": surface.floating,
-    "--line": surface.line,
-    "--ink": surface.ink,
-    "--text": surface.ink,
-    "--muted": surface.muted,
-    "--text-secondary": surface.muted,
+    "--bg": surface.bg, "--panel": surface.panel, "--panel2": surface.panel2,
+    "--surface-page": surface.bg, "--surface-card": surface.panel, "--surface-inset": surface.inset,
+    "--surface-toolbar": surface.toolbar, "--surface-stage": surface.stage, "--surface-hover": surface.hover,
+    "--surface-selected": surface.selected, "--surface-header": surface.chrome, "--surface-chrome": surface.chrome,
+    "--surface-titlebar": surface.chrome, "--surface-sidebar": surface.sidebar, "--surface-rail": surface.sidebar,
+    "--surface-dock": surface.dock, "--surface-floating": surface.floating, "--surface-modal": surface.floating,
+    "--line": surface.line, "--ink": surface.ink, "--text": surface.ink, "--muted": surface.muted, "--text-secondary": surface.muted,
     "--accent-seed": seedHex,
     "--accent": hsl(textS, textL),
     "--accent-hover": hsl(textS, clamp(textL + (isDark ? 0.05 : -0.05), 0.16, 0.88)),
+    "--accent-track": hsl(trackS, trackL),
     "--accent-btn": hsl(btnS, btnL),
     "--accent-btn-hover": hsl(btnS, btnHoverL),
     "--accent-btn-border": btnBorder,
@@ -3791,11 +3864,10 @@ function createThemeRoles(seedHex: string, isDark: boolean): { vars: Record<stri
     "--accent-contrast": accentContrast,
     "--accent-rgb": accentRgbText,
     "--accent-glow": accentGlow,
-    "--accent-track": hsl(trackS, trackL),
     "--ambient-glow": ambientGlow,
-    "--status-running": isDark ? "#7CB0FF" : "#2563EB",
-    "--status-running-soft": isDark ? "rgba(124,176,255,.15)" : "rgba(37,99,235,.10)",
-    "--status-running-border": isDark ? "rgba(124,176,255,.30)" : "rgba(37,99,235,.24)",
+    "--status-running": hsl(textS, textL),
+    "--status-running-soft": accentSoft,
+    "--status-running-border": accentBorder,
     "--success": isDark ? "#79CFA0" : "#24724E",
     "--warning": isDark ? "#E8BE74" : "#9A6318",
     "--danger": isDark ? "#F28F96" : "#B43C44",
@@ -3805,12 +3877,8 @@ function createThemeRoles(seedHex: string, isDark: boolean): { vars: Record<stri
     "--success-border": isDark ? "rgba(121,207,160,.30)" : "rgba(36,114,78,.24)",
     "--warning-border": isDark ? "rgba(232,190,116,.30)" : "rgba(154,99,24,.24)",
     "--danger-border": isDark ? "rgba(242,143,150,.30)" : "rgba(180,60,68,.24)",
-    "--control-bg": surface.inset,
-    "--control-bg-hover": surface.hover,
-    "--control-bg-selected": accentSoft,
-    "--control-border": surface.line,
-    "--control-text": surface.ink,
-    "--control-muted": surface.muted,
+    "--control-bg": surface.inset, "--control-bg-hover": surface.hover, "--control-bg-selected": accentSoft,
+    "--control-border": surface.line, "--control-text": surface.ink, "--control-muted": surface.muted,
     "--shadow-soft": isDark ? "rgba(0,0,0,.34)" : "rgba(20,28,38,.07)",
   };
   return { vars, bgHex };
@@ -3825,8 +3893,9 @@ type AccentPickerDOMCache = {
   hexes: HTMLInputElement[];
 };
 
+const builtSwatches = renderAllAccentSwatches();
 const pickerCache: AccentPickerDOMCache = {
-  swatches: Array.from(document.querySelectorAll<HTMLButtonElement>(".accent-swatch[data-seed]")),
+  swatches: builtSwatches,
   currents: Array.from(document.querySelectorAll<HTMLElement>(".accent-picker-current")),
   values: Array.from(document.querySelectorAll<HTMLElement>(".accent-picker-value")),
   spectra: Array.from(document.querySelectorAll<HTMLElement>(".accent-spectrum")).map(el => ({
@@ -3838,15 +3907,23 @@ const pickerCache: AccentPickerDOMCache = {
 };
 
 let themeSeed = "#3A76A8";
+let pickerHue = hexToHsv(themeSeed).h;
+let pickerHsvS = hexToHsv(themeSeed).s;
+let pickerHsvV = hexToHsv(themeSeed).v;
 let pendingSeedHex: string | null = null;
 let seedFrameId = 0;
 
+function syncHsvStateFromHex(hex: string) {
+  const hsv = hexToHsv(hex);
+  // 若滑到纯黑/白/灰边界（饱和度极低），保留用户当前的色相环位置，不再突变回 0° 红色
+  if (hsv.s > 0.02 && hsv.v > 0.02) pickerHue = hsv.h;
+  pickerHsvS = hsv.s;
+  pickerHsvV = hsv.v;
+}
+
 function updateSeedControls(hex: string) {
   for (const button of pickerCache.swatches) {
-    const val = normalizeThemeHex(button.dataset.seed || "#3A76A8");
-    button.setAttribute("aria-pressed", String(val === hex));
-    const swatch = button.querySelector<HTMLElement>("span");
-    if (swatch) swatch.style.backgroundColor = val;
+    button.setAttribute("aria-pressed", String(normalizeThemeHex(button.dataset.seed || "") === hex));
   }
   for (const current of pickerCache.currents) {
     current.style.backgroundColor = hex;
@@ -3856,27 +3933,27 @@ function updateSeedControls(hex: string) {
     valEl.textContent = hex;
     valEl.style.setProperty("--swatch-color", hex);
   }
-  const hsl = hexToHsl(hex);
   for (const item of pickerCache.spectra) {
-    item.el.style.backgroundImage = `linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, hsl(${hsl.h}, 100%, 50%))`;
+    item.el.style.backgroundImage = `linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, hsl(${Math.round(pickerHue)}, 100%, 50%))`;
     if (item.marker) {
-      item.marker.style.left = `${hsl.s * 100}%`;
-      item.marker.style.top = `${(1 - hsl.l) * 100}%`;
+      item.marker.style.left = `${pickerHsvS * 100}%`;
+      item.marker.style.top = `${(1 - pickerHsvV) * 100}%`;
     }
     item.el.setAttribute("aria-valuetext", hex);
   }
-  for (const input of pickerCache.hues) input.value = String(Math.round(hsl.h));
+  for (const input of pickerCache.hues) input.value = String(Math.round(pickerHue));
   for (const input of pickerCache.hexes) {
     if (input.value.toUpperCase() !== hex) input.value = hex;
   }
 }
 
-function applyThemeSeedImmediate(val: string, persist = true) {
+function applyThemeSeedImmediate(val: string, persist = true, preserveHue = false) {
   themeSeed = normalizeThemeHex(val, themeSeed);
+  if (!preserveHue) syncHsvStateFromHex(themeSeed);
   const root = document.documentElement;
   root.dataset.accent = "seed";
   root.dataset.accentSeed = themeSeed.slice(1).toLowerCase();
-  const result = createThemeRoles(themeSeed, effectiveTheme === "dark");
+  const result = createThemeRoles(themeSeed, effectiveTheme === "dark", preserveHue ? pickerHue : undefined);
   const keys = Object.keys(result.vars);
   for (let i = 0; i < keys.length; i++) {
     root.style.setProperty(keys[i], result.vars[keys[i]]);
@@ -3884,22 +3961,16 @@ function applyThemeSeedImmediate(val: string, persist = true) {
   updateSeedControls(themeSeed);
   updateThemeMetaColor(result.bgHex);
   if (persist) {
-    try {
-      localStorage.setItem("cfbestip.accent.hex", themeSeed);
-      localStorage.setItem("cfbestip.accent", themeSeed);
-    } catch { /* ignore */ }
+    try { localStorage.setItem(THEME_ACCENT_STORAGE_KEY, themeSeed); } catch { /* ignore */ }
     if (settingsReady) scheduleSettingsSave();
   }
 }
 
-function applyThemeSeed(val: string, persist = true) {
+function applyThemeSeed(val: string, persist = true, preserveHue = false) {
   if (persist) {
-    if (seedFrameId) {
-      window.cancelAnimationFrame(seedFrameId);
-      seedFrameId = 0;
-    }
+    if (seedFrameId) { window.cancelAnimationFrame(seedFrameId); seedFrameId = 0; }
     pendingSeedHex = null;
-    applyThemeSeedImmediate(val, true);
+    applyThemeSeedImmediate(val, true, preserveHue);
     return;
   }
   pendingSeedHex = normalizeThemeHex(val, themeSeed);
@@ -3909,42 +3980,29 @@ function applyThemeSeed(val: string, persist = true) {
     if (pendingSeedHex) {
       const target = pendingSeedHex;
       pendingSeedHex = null;
-      applyThemeSeedImmediate(target, false);
+      applyThemeSeedImmediate(target, false, true);
     }
   });
-}
-
-function applyHSLColor(h: number, s: number, l: number, persist = true) {
-  applyThemeSeed(rgbToHex(hslToRgb(h, s, l)), persist);
 }
 
 function setSpectrumFromPointer(spectrum: HTMLElement, clientX: number, clientY: number) {
   const rect = spectrum.getBoundingClientRect();
   if (!rect.width || !rect.height) return;
-  const h = hexToHsl(themeSeed).h;
-  const saturation = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-  const lightness = 1 - Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
-  applyHSLColor(h, saturation, lightness, false);
+  pickerHsvS = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+  pickerHsvV = 1 - Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
+  applyThemeSeed(rgbToHex(hsvToRgb(pickerHue, pickerHsvS, pickerHsvV)), false, true);
 }
 
-const legacyAccentSeeds: Record<string, string> = {
-  mist: "#526F86", sage: "#536F67", clay: "#846654",
-  blue: "#4969C8", violet: "#7252B8", teal: "#167B78",
-  rose: "#A84F6D", amber: "#95631F", graphite: "#58677A",
-};
 try {
-  const savedHex = localStorage.getItem("cfbestip.accent.hex");
-  const savedAccent = localStorage.getItem("cfbestip.accent");
-  if (savedHex && /^#?[0-9a-fA-F]{6}$/.test(savedHex.trim())) themeSeed = normalizeThemeHex(savedHex);
-  else if (savedAccent && /^#?[0-9a-fA-F]{6}$/.test(savedAccent.trim())) themeSeed = normalizeThemeHex(savedAccent);
-  else if (savedAccent && legacyAccentSeeds[savedAccent]) themeSeed = legacyAccentSeeds[savedAccent];
+  const savedHexV2 = localStorage.getItem(THEME_ACCENT_STORAGE_KEY);
+  if (savedHexV2 && /^#?[0-9a-fA-F]{6}$/.test(savedHexV2.trim())) {
+    themeSeed = normalizeThemeHex(savedHexV2);
+  }
 } catch { /* ignore */ }
-refreshSeededTheme = () => applyThemeSeedImmediate(themeSeed, false);
-applyThemeSeedImmediate(themeSeed, false);
-try {
-  localStorage.setItem("cfbestip.accent.hex", themeSeed);
-  localStorage.setItem("cfbestip.accent", themeSeed);
-} catch { /* ignore */ }
+syncHsvStateFromHex(themeSeed);
+refreshSeededTheme = () => applyThemeSeedImmediate(themeSeed, false, true);
+applyThemeSeedImmediate(themeSeed, false, false);
+try { localStorage.setItem(THEME_ACCENT_STORAGE_KEY, themeSeed); } catch { /* ignore */ }
 
 type AccentPickerBinding = {
   picker: HTMLElement;
@@ -4040,9 +4098,6 @@ function openAccentPicker(binding: AccentPickerBinding) {
   binding.trigger.setAttribute("aria-expanded", "true");
   document.body.appendChild(binding.panel);
   positionAccentPanel(binding);
-  if (typeof window.requestAnimationFrame === "function") {
-    window.requestAnimationFrame(() => positionAccentPanel(binding));
-  }
 }
 
 document.querySelectorAll<HTMLElement>(".accent-picker").forEach(picker => {
@@ -4060,7 +4115,7 @@ document.querySelectorAll<HTMLElement>(".accent-picker").forEach(picker => {
   trigger.addEventListener("click", () => openAccentPicker(binding));
   panel.querySelectorAll<HTMLButtonElement>(".accent-swatch[data-seed]").forEach(button => {
     button.addEventListener("click", () => {
-      applyThemeSeed(button.dataset.seed || "#FFD8BB", true);
+      applyThemeSeed(button.dataset.seed || "#3A76A8", true, false);
       closeAccentPicker();
     });
   });
@@ -4071,7 +4126,7 @@ document.querySelectorAll<HTMLElement>(".accent-picker").forEach(picker => {
     const stopDragging = () => {
       if (!dragging) return;
       dragging = false;
-      applyThemeSeed(pendingSeedHex || themeSeed, true);
+      applyThemeSeed(pendingSeedHex || themeSeed, true, true);
     };
 
     if (typeof window.PointerEvent !== "undefined") {
@@ -4114,30 +4169,29 @@ document.querySelectorAll<HTMLElement>(".accent-picker").forEach(picker => {
     spectrum.addEventListener("keydown", event => {
       if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].indexOf(event.key) < 0) return;
       event.preventDefault();
-      const hsl = hexToHsl(themeSeed);
       const step = event.shiftKey ? 0.1 : 0.025;
-      const sat = Math.max(0, Math.min(1, hsl.s + (event.key === "ArrowRight" ? step : event.key === "ArrowLeft" ? -step : 0)));
-      const light = Math.max(0, Math.min(1, hsl.l + (event.key === "ArrowUp" ? step : event.key === "ArrowDown" ? -step : 0)));
-      applyHSLColor(hsl.h, sat, light, true);
+      pickerHsvS = Math.max(0, Math.min(1, pickerHsvS + (event.key === "ArrowRight" ? step : event.key === "ArrowLeft" ? -step : 0)));
+      pickerHsvV = Math.max(0, Math.min(1, pickerHsvV + (event.key === "ArrowUp" ? step : event.key === "ArrowDown" ? -step : 0)));
+      applyThemeSeed(rgbToHex(hsvToRgb(pickerHue, pickerHsvS, pickerHsvV)), true, true);
     });
   }
 
   const hueInput = panel.querySelector<HTMLInputElement>(".accent-hue");
   if (hueInput) {
     hueInput.addEventListener("input", () => {
-      const hsl = hexToHsl(themeSeed);
-      applyHSLColor(Number(hueInput.value), hsl.s, hsl.l, false);
+      pickerHue = Number(hueInput.value);
+      applyThemeSeed(rgbToHex(hsvToRgb(pickerHue, pickerHsvS, pickerHsvV)), false, true);
     });
-    hueInput.addEventListener("change", () => applyThemeSeed(pendingSeedHex || themeSeed, true));
+    hueInput.addEventListener("change", () => applyThemeSeed(pendingSeedHex || themeSeed, true, true));
   }
   const hexInput = panel.querySelector<HTMLInputElement>(".accent-hex");
   if (hexInput) {
     hexInput.addEventListener("input", () => {
-      if (/^#?[0-9a-fA-F]{6}$/.test(hexInput.value.trim())) applyThemeSeed(hexInput.value, false);
+      if (/^#?[0-9a-fA-F]{6}$/.test(hexInput.value.trim())) applyThemeSeed(hexInput.value, false, false);
     });
     hexInput.addEventListener("change", () => {
       hexInput.value = normalizeThemeHex(hexInput.value, themeSeed);
-      applyThemeSeed(hexInput.value, true);
+      applyThemeSeed(hexInput.value, true, false);
     });
   }
 });
@@ -4574,9 +4628,11 @@ function renderMihomoSummary(summary: MihomoSummary) {
     const empty = document.createElement("p"); empty.className = "result-cards-empty"; empty.textContent = emptyMsg;
     resultCards.appendChild(empty);
   }
+  const cardFragment = document.createDocumentFragment();
+  const rowFragment = document.createDocumentFragment();
   for (const item of items) {
-    if (resultView === "cards") { renderMihomoCard(item); continue; }
-    const row = resultBody.insertRow();
+    if (resultView === "cards") { renderMihomoCard(item, cardFragment); continue; }
+    const row = document.createElement("tr");
     attachResultRow(row, item);
     const nameLabel = document.createElement("span");
     nameLabel.textContent = item.name || `${item.server}:${item.port}`;
@@ -4601,7 +4657,7 @@ function renderMihomoSummary(summary: MihomoSummary) {
     const openAITagTone = openAITag === "GPT⁺" ? "success" : openAITag === "GPT" ? "partial" : openAITag === "GPT ×" ? "failed" : "unknown";
     const openAITagTitle = `ChatGPT 地区判断：${openAITag}；Cookie：${mihomoCheckText(item, "openai_cookies")}；客户端地区信号：${mihomoCheckText(item, "openai_ios")}`;
     appendModeCell(row, "chatgpt", mihomoResultChip(openAITag, openAITagTone, openAITagTitle), openAITagTitle);
-    const platformTags = mihomoServiceTags(item).filter(tag => tag.text.indexOf("CF ") !== 0 && tag.text.indexOf("GPT") !== 0 && tag.text !== "普通出口 IP" && tag.text !== "出口有变化" && tag.text !== "出口未变化");
+    const platformTags = mihomoServiceTags(item).filter(tag => tag.text.indexOf("Cloudflare") !== 0 && tag.text.indexOf("ChatGPT") !== 0);
     const platformContainer = document.createElement("div");
     platformContainer.className = "mihomo-list-tags";
     for (const tag of platformTags) {
@@ -4615,10 +4671,15 @@ function renderMihomoSummary(summary: MihomoSummary) {
     const exitType = !item.cfExitIPKnown ? "网段未知" : item.cfExitIPOfficial ? "CF 官方网段" : "非 CF 官方网段";
     appendModeCell(row, "exit", [item.cfExitIP, item.cfLocation, item.cfColo, item.cfExitIP ? exitType : ""].filter(Boolean).join(" / ") || "—");
     appendModeCell(row, "latency", item.latencyMs > 0 ? `${item.latencyMs} ms` : "—");
-    appendModeCell(row, "speed", item.speedMBps ? `${item.speedMBps.toFixed(2)} MB/s` : "未测速");
+    const speedCellText = item.speedMBps ? `${item.speedMBps.toFixed(2)} MB/s`
+      : (item.checks && item.checks.speed && item.checks.speed.status !== "not_tested" ? "测速失败" : "未测速");
+    appendModeCell(row, "speed", speedCellText, mihomoCheckText(item, "speed", speedCellText));
     appendRowCopyButton(row, resultKey(item));
     if (item.error) row.title = item.error;
+    rowFragment.appendChild(row);
   }
+  if (cardFragment.childNodes.length) resultCards.appendChild(cardFragment);
+  if (rowFragment.childNodes.length) resultBody.appendChild(rowFragment);
   updateResultActions();
   scheduleResponsiveColumnVisibility();
   void candidateTransportFailures;
