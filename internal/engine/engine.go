@@ -35,6 +35,8 @@ type Options struct {
 	SpeedLimit             float64
 	SpeedTestURL           string
 	SNIDomain              string
+	HTTPHost               string
+	ProbePath              string
 	TCPAttempts            int
 	SpeedTestRounds        int
 	EnableTLS              bool
@@ -174,12 +176,8 @@ func Run(ctx context.Context, opts Options, writer io.Writer, onProgress func(Pr
 	if config.SpeedTestRounds == 0 {
 		config.SpeedTestRounds = DefaultOptions().SpeedTestRounds
 	}
-	if config.SNIDomain != "" {
-		domain, err := normalizeSNIDomain(config.SNIDomain)
-		if err != nil {
-			return Summary{}, err
-		}
-		config.SNIDomain = domain
+	if err := normalizeCustomProbeOptions(&config); err != nil {
+		return Summary{}, err
 	}
 	if writer == nil {
 		writer = io.Discard
@@ -543,12 +541,8 @@ func validateFlags() error {
 	if config.SpeedTestRounds < 1 || config.SpeedTestRounds > 5 {
 		return errors.New("-speed-rounds 必须在 1-5 之间")
 	}
-	if config.SNIDomain != "" {
-		domain, err := normalizeSNIDomain(config.SNIDomain)
-		if err != nil {
-			return err
-		}
-		config.SNIDomain = domain
+	if err := normalizeCustomProbeOptions(&config); err != nil {
+		return err
 	}
 	return nil
 }

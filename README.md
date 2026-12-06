@@ -20,6 +20,8 @@ CloudflareBestIP 是一个使用 Go 编写的 Cloudflare IP 优选与代理检�
 - 并发检测 TCP 连通性、TLS / HTTP 响应、延迟和下载速度。
 - 显示 Cloudflare 官方 IP 网段归属、机房位置、国家地区、ASN、ISP / Company 和网络类型等信息。
 - 支持国家筛选、延迟和速度门槛、并发控制及结果数量限制。
+- 可设置自有域名作为 TLS SNI；默认 HTTP Host 与 SNI 相同，探测路径为 `/`。EdgeTunnel 节点的 `host` 或 `path` 不同时，可在高级选项中分别填写 HTTP Host 和传输路径。
+- 自定义域名探测会直连候选 IP:端口，并检查 Cloudflare 响应。带 `CF-Ray` 的根路径 404 代表请求已到达 Cloudflare 边缘，不代表 EdgeTunnel 应用路径可用；需要验证具体隧道路径时，应填写订阅节点中的 `path`。
 - 可复制或导出 `IP:端口#备注`，也可下载包含完整检测数据的 CSV。
 
 ### Worker ProxyIP 筛选

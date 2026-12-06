@@ -12629,3 +12629,1217 @@ html[data-theme][data-accent][data-accent-seed] #workspaceGrid[data-task-mode="m
   .mobile-update-dialog { padding: 20px; border-radius: 19px; }
   .mobile-update-notes { max-height: 30vh; }
 }
+
+
+/* --------------------------------------------------------------------------
+   Targeted UI fixes for the current markup.
+   Desktop layout above remains the original stylesheet; mobile overrides are
+   restricted to the mobile runtime so resizing a desktop window cannot turn
+   it into the phone layout.
+   -------------------------------------------------------------------------- */
+
+/* Section headings added to the configuration form must be styled on desktop
+   as well as mobile. */
+.settings-section-heading {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+  margin: 1px 0 0;
+}
+.settings-section-heading strong {
+  color: var(--ink);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.settings-section-heading span {
+  color: var(--muted);
+  font-size: 8px;
+  line-height: 1.4;
+}
+.settings-section-heading-spaced { margin-top: 3px; }
+
+/* The log button now has a text span and a separate unread badge. The old
+   generic `.dock-log-button span` rule was intended for the badge only. */
+.dock-log-button { position: relative; gap: 7px; }
+.dock-log-button .dock-log-label {
+  display: inline-flex;
+  min-width: 0;
+  min-height: 0;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: 1;
+  box-shadow: none;
+}
+.dock-log-button > svg {
+  display: block;
+  width: 15px;
+  height: 15px;
+  flex: 0 0 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* The play glyph changed from a text character to inline SVG. */
+.button-primary .button-play {
+  display: block;
+  width: 14px;
+  height: 14px;
+  flex: 0 0 14px;
+  fill: currentColor;
+  stroke: none;
+}
+.button-primary .button-label {
+  min-width: 0;
+  white-space: nowrap;
+}
+
+@media (max-width: 760px) {
+  /* The top bar stays pinned; page content reserves its height in normal flow. */
+  html.is-mobile .app-shell {
+    padding-top: 54px;
+    padding-top: calc(54px + env(safe-area-inset-top, 0px));
+    padding-bottom: 96px;
+    padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  }
+  html.is-mobile .topbar {
+    position: fixed;
+    top: 0;
+    right: 0;
+    left: 0;
+    z-index: 120;
+    height: 54px;
+    height: calc(54px + env(safe-area-inset-top, 0px));
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-right: 13px;
+    padding-left: 13px;
+    border: 0;
+    background: rgba(244, 243, 237, .91);
+    box-shadow: 0 4px 16px rgba(44, 55, 46, .055);
+    -webkit-backdrop-filter: blur(18px) saturate(1.12);
+    backdrop-filter: blur(18px) saturate(1.12);
+  }
+  html.is-mobile[data-effective-theme="dark"] .topbar {
+    background: rgba(31, 39, 35, .92);
+    box-shadow: 0 4px 18px rgba(0, 0, 0, .20);
+  }
+
+  /* Primary navigation: only the switch itself has a glass surface. The
+     toolbar wrapper must stay transparent (no second white parent sheet). */
+  html.is-mobile .task-mode-toolbar {
+    position: -webkit-sticky;
+    position: sticky;
+    top: 54px;
+    top: calc(54px + env(safe-area-inset-top, 0px));
+    z-index: 110;
+    display: flex;
+    width: 100%;
+    min-height: 48px;
+    align-items: center;
+    justify-content: center;
+    margin: 0 0 7px;
+    padding: 5px 13px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  html.is-mobile .task-mode-toolbar > .rail-bottom,
+  html.is-mobile .task-mode-toolbar > .rail-brand,
+  html.is-mobile .task-mode-toolbar > .mode-description { display: none !important; }
+
+  html.is-mobile .task-mode-switch {
+    display: grid;
+    width: 100%;
+    max-width: 460px;
+    min-width: 0;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 3px;
+    margin: 0 auto;
+    padding: 3px;
+    border: 1px solid rgba(111, 129, 117, .15);
+    border-radius: 16px;
+    background: rgba(230, 234, 227, .72);
+    box-shadow: 0 5px 16px rgba(49, 62, 51, .075), inset 0 1px 0 rgba(255,255,255,.58);
+    -webkit-backdrop-filter: blur(18px) saturate(1.12);
+    backdrop-filter: blur(18px) saturate(1.12);
+  }
+  html.is-mobile[data-effective-theme="dark"] .task-mode-switch {
+    border-color: rgba(214, 226, 216, .09);
+    background: rgba(45, 55, 49, .82);
+    box-shadow: 0 5px 18px rgba(0,0,0,.18), inset 0 1px 0 rgba(255,255,255,.04);
+  }
+  html.is-mobile .task-mode-switch button {
+    display: inline-flex;
+    min-width: 0;
+    min-height: 36px;
+    height: 36px;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding: 0 4px;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 10.5px;
+    font-weight: 650;
+    line-height: 1;
+    white-space: nowrap;
+    box-shadow: none;
+    transition: background-color .16s ease, color .16s ease, box-shadow .16s ease, transform .14s ease;
+  }
+  html.is-mobile .task-mode-switch .mode-icon {
+    display: block;
+    width: 14px;
+    height: 14px;
+    min-width: 14px;
+    flex: 0 0 14px;
+  }
+  html.is-mobile .task-mode-switch button.active,
+  html.is-mobile .task-mode-switch button[aria-pressed="true"] {
+    color: var(--blue);
+    background: var(--panel);
+    box-shadow: 0 1px 5px rgba(36, 49, 40, .09), inset 0 1px 0 rgba(255,255,255,.65);
+  }
+  html.is-mobile[data-effective-theme="dark"] .task-mode-switch button.active,
+  html.is-mobile[data-effective-theme="dark"] .task-mode-switch button[aria-pressed="true"] {
+    color: #b1c9ba;
+    background: #35423a;
+    box-shadow: 0 1px 5px rgba(0,0,0,.20), inset 0 1px 0 rgba(255,255,255,.045);
+  }
+  html.is-mobile .task-mode-switch button:active:not(:disabled) { transform: scale(.975); }
+
+  /* Secondary navigation remains visible and distinct: a light tab row with
+     a selected surface, not another large enclosing capsule. */
+  html.is-mobile .mobile-tabs {
+    position: -webkit-sticky;
+    position: sticky;
+    top: 104px;
+    top: calc(104px + env(safe-area-inset-top, 0px));
+    z-index: 105;
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    margin: 0 0 10px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  html.is-mobile .mobile-tabs button {
+    display: inline-flex;
+    min-width: 0;
+    min-height: 36px;
+    height: 36px;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 11px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 620;
+    line-height: 1;
+    white-space: nowrap;
+    box-shadow: none;
+    transition: background-color .16s ease, color .16s ease, transform .14s ease;
+  }
+  html.is-mobile .mobile-tabs button svg {
+    display: block;
+    width: 14px;
+    height: 14px;
+    flex: 0 0 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  html.is-mobile .mobile-tabs button.active,
+  html.is-mobile .mobile-tabs button[aria-selected="true"] {
+    color: var(--blue);
+    background: rgba(120, 148, 125, .13);
+    box-shadow: inset 0 0 0 1px rgba(120, 148, 125, .10);
+  }
+  html.is-mobile[data-effective-theme="dark"] .mobile-tabs button.active,
+  html.is-mobile[data-effective-theme="dark"] .mobile-tabs button[aria-selected="true"] {
+    color: #b1c9ba;
+    background: rgba(151, 186, 163, .13);
+    box-shadow: inset 0 0 0 1px rgba(151, 186, 163, .08);
+  }
+  html.is-mobile .mobile-tabs button:active { transform: scale(.985); }
+
+  html.is-mobile .workspace-grid,
+  html.is-mobile #configurationPanel,
+  html.is-mobile #resultsWorkspace { scroll-margin-top: 150px; scroll-margin-top: calc(150px + env(safe-area-inset-top, 0px)); }
+
+  /* Slightly denser action dock: compact side actions, a clear primary action,
+     and no 49px oversized buttons. Keep the original semantic button fills. */
+  html.is-mobile .action-dock {
+    right: 9px;
+    bottom: 7px;
+    bottom: calc(7px + env(safe-area-inset-bottom, 0px));
+    left: 9px;
+    padding: 8px 9px 9px;
+    border: 1px solid rgba(111, 129, 117, .14);
+    border-radius: 15px;
+    background: rgba(248, 249, 245, .94);
+    box-shadow: 0 7px 22px rgba(36, 48, 39, .13);
+    -webkit-backdrop-filter: blur(18px) saturate(1.12);
+    backdrop-filter: blur(18px) saturate(1.12);
+  }
+  html.is-mobile[data-effective-theme="dark"] .action-dock {
+    border-color: rgba(213, 227, 216, .10);
+    background: rgba(35, 43, 38, .96);
+    box-shadow: 0 8px 24px rgba(0,0,0,.25);
+  }
+  html.is-mobile .dock-status {
+    gap: 7px;
+    margin: 0 1px 6px;
+  }
+  html.is-mobile .dock-status-copy { min-width: 78px; gap: 2px; }
+  html.is-mobile .dock-status-copy strong { font-size: 10px; }
+  html.is-mobile .dock-status-copy small { font-size: 8px; }
+  html.is-mobile .dock-progress { min-width: 0; }
+  html.is-mobile .dock-actions {
+    display: grid;
+    grid-template-columns: 54px minmax(0, 1fr) 58px;
+    gap: 6px;
+    align-items: stretch;
+  }
+  html.is-mobile .dock-actions .button {
+    display: inline-flex;
+    width: 100%;
+    min-width: 0;
+    min-height: 37px;
+    height: 37px;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    margin: 0;
+    padding: 0 6px;
+    border-radius: 10px;
+    font-size: 10px;
+    line-height: 1;
+    white-space: nowrap;
+  }
+  html.is-mobile .dock-log-button {
+    border: 1px solid var(--line);
+    background: var(--panel2);
+    color: var(--muted);
+  }
+  html.is-mobile .dock-log-button > svg { width: 13px; height: 13px; flex-basis: 13px; }
+  html.is-mobile .dock-log-button .dock-log-label { font-size: 10px; }
+  html.is-mobile .dock-log-button #logUnreadBadge {
+    position: absolute;
+    top: -5px;
+    right: -4px;
+    min-width: 15px;
+    min-height: 15px;
+    padding: 1px 4px;
+    font-size: 8px;
+  }
+  html.is-mobile .dock-actions .button-primary {
+    min-width: 0;
+    padding: 0 8px;
+  }
+  html.is-mobile .dock-actions .button-primary .button-play {
+    width: 13px;
+    height: 13px;
+    flex-basis: 13px;
+  }
+  html.is-mobile .dock-actions .button-stop {
+    min-width: 0;
+    padding: 0 5px;
+    white-space: nowrap;
+  }
+  html.is-mobile .dock-actions .button-stop > span { white-space: nowrap; }
+  html.is-mobile .dock-actions .button:disabled { opacity: .48; }
+  html.is-mobile .dock-actions .button-stop:disabled[aria-busy="true"] { opacity: .78; }
+
+  html.is-mobile .log-drawer-backdrop { z-index: 200; }
+  html.is-mobile .toast-stack { z-index: 150; }
+}
+
+@media (max-width: 390px) {
+  html.is-mobile .dock-actions { grid-template-columns: 50px minmax(0, 1fr) 54px; gap: 5px; }
+  html.is-mobile .dock-actions .button { padding-right: 4px; padding-left: 4px; font-size: 9.5px; }
+  html.is-mobile .task-mode-switch button { gap: 4px; font-size: 10px; }
+  html.is-mobile .task-mode-switch .mode-icon { width: 13px; height: 13px; min-width: 13px; flex-basis: 13px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.is-mobile .task-mode-switch button,
+  html.is-mobile .mobile-tabs button,
+  html.is-mobile .action-dock,
+  html.is-mobile .dock-actions .button {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+
+/* Focused desktop/mobile refinement. These rules intentionally avoid changing
+   the desktop shell, dock width, action-dock geometry, or card layout. */
+@media (min-width: 1001px) {
+  html.is-desktop .task-mode-switch button {
+    width: 42px;
+    min-width: 42px;
+    margin-right: auto;
+    margin-left: auto;
+    padding-right: 1px;
+    padding-left: 1px;
+    border-radius: 11px !important;
+    transition: background-color .16s ease, color .16s ease, box-shadow .16s ease;
+  }
+  html.is-desktop .task-mode-switch button:hover:not(:disabled) {
+    background: var(--surface-hover, rgba(127, 145, 132, .10)) !important;
+    color: var(--ink) !important;
+  }
+  html.is-desktop .task-mode-switch button.active,
+  html.is-desktop .task-mode-toolbar[data-mode] .task-mode-switch button.active {
+    background: var(--accent-soft, rgba(82, 111, 134, .10)) !important;
+    color: var(--accent, #526f86) !important;
+    box-shadow: inset 0 0 0 1px var(--accent-border, rgba(82, 111, 134, .18)) !important;
+  }
+  /* Replace the edge-hugging rail with a self-contained selected surface. */
+  html.is-desktop .task-mode-switch button.active::before,
+  html.is-desktop .task-mode-switch button.active::after {
+    display: none !important;
+    content: none !important;
+  }
+  html.is-desktop input:not([type="checkbox"]):not([type="radio"]),
+  html.is-desktop textarea,
+  html.is-desktop select,
+  html.is-desktop .accent-hex {
+    -webkit-user-select: text !important;
+    user-select: text !important;
+  }
+  html.is-desktop input::selection,
+  html.is-desktop textarea::selection,
+  html.is-desktop select::selection,
+  html.is-desktop .accent-hex::selection,
+  html.is-desktop .log-box::selection {
+    color: var(--accent-contrast, #fff) !important;
+    background: var(--accent, #526f86) !important;
+  }
+}
+
+/* SNI routing options: compact, opt-in, and visually subordinate to the main SNI field. */
+.sni-routing-details {
+  margin-top: 7px;
+  padding-top: 7px;
+  border-top: 1px solid var(--line);
+}
+.sni-routing-details > summary {
+  display: flex;
+  min-height: 28px;
+  align-items: center;
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 620;
+  cursor: pointer;
+  list-style: none;
+}
+.sni-routing-details > summary::-webkit-details-marker { display: none; }
+.sni-routing-details > summary::after {
+  content: "+";
+  margin-left: auto;
+  color: var(--accent);
+  font-size: 14px;
+  line-height: 1;
+}
+.sni-routing-details[open] > summary::after { content: "−"; }
+.sni-routing-grid { margin-top: 7px; }
+.sni-routing-grid .field-group input { min-width: 0; }
+
+@media (max-width: 760px) {
+  html.is-mobile .sni-routing-details {
+    margin-top: 9px;
+    padding-top: 8px;
+  }
+  html.is-mobile .sni-routing-details > summary { min-height: 34px; font-size: 10px; }
+}
+
+/* Mobile result tools: three intentional rows instead of squeezing unrelated
+   selectors and export buttons into the same grid. */
+@media (max-width: 760px) {
+  html.is-mobile #resultTools {
+    display: block !important;
+    width: 100%;
+    min-width: 0;
+  }
+  html.is-mobile #resultToolbarMain {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+  }
+  html.is-mobile #resultToolbarMain .result-toolbar-group {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    align-items: center;
+    justify-self: stretch;
+    gap: 7px;
+  }
+  html.is-mobile #resultToolbarMain .result-toolbar-group-view {
+    justify-content: flex-start;
+    min-height: 34px;
+  }
+  html.is-mobile #resultToolbarMain .result-view-switch {
+    display: inline-flex !important;
+    flex: 0 0 auto;
+    min-height: 32px;
+    padding: 2px !important;
+    border: 1px solid var(--line);
+    border-radius: 10px !important;
+    background: var(--panel2);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.35);
+  }
+  html.is-mobile #resultToolbarMain .result-view-switch button {
+    min-width: 48px;
+    min-height: 28px !important;
+    height: 28px !important;
+    padding: 0 9px !important;
+    border: 0;
+    border-radius: 8px !important;
+    background: transparent;
+    color: var(--muted);
+    font-size: 10px !important;
+  }
+  html.is-mobile #resultToolbarMain .result-view-switch button[aria-pressed="true"] {
+    background: var(--panel);
+    color: var(--accent);
+    box-shadow: 0 1px 4px rgba(20, 30, 24, .10);
+  }
+  html.is-mobile #resultToolbarMain .result-column-settings {
+    margin-left: 0 !important;
+  }
+  html.is-mobile #resultToolbarMain .result-toolbar-group-filter {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(94px, .85fr);
+    gap: 7px;
+    align-items: stretch;
+  }
+  html.is-mobile #resultToolbarMain .mobile-sort-tools {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    min-height: 35px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  html.is-mobile #resultToolbarMain .mobile-sort-tools .custom-select,
+  html.is-mobile #resultToolbarMain .custom-select-resultFilter {
+    width: 100%;
+    min-width: 0;
+    min-height: 35px;
+    margin: 0;
+  }
+  html.is-mobile #resultToolbarMain .mobile-sort-tools .custom-select-trigger,
+  html.is-mobile #resultToolbarMain .custom-select-resultFilter .custom-select-trigger {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    min-height: 35px;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 9px;
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    background: var(--panel);
+    color: var(--ink);
+    box-shadow: 0 2px 7px rgba(24, 36, 28, .045);
+    font-size: 10px;
+  }
+  html.is-mobile #resultToolbarMain .mobile-sort-tools .custom-select-value,
+  html.is-mobile #resultToolbarMain .custom-select-resultFilter .custom-select-value {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  html.is-mobile #resultToolbarMain .result-toolbar-group-actions {
+    display: grid;
+    grid-template-columns: 34px repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    align-items: stretch;
+    justify-content: stretch;
+    width: 100%;
+  }
+  html.is-mobile #resultToolbarMain .result-country-filter {
+    display: block;
+    width: 34px;
+    min-width: 34px;
+    margin: 0;
+  }
+  html.is-mobile #resultToolbarMain .result-country-filter > summary {
+    display: flex;
+    width: 34px !important;
+    min-width: 34px !important;
+    height: 34px !important;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--line) !important;
+    border-radius: 11px !important;
+    background: var(--panel) !important;
+    color: var(--muted) !important;
+    box-shadow: 0 2px 7px rgba(24, 36, 28, .045);
+  }
+  html.is-mobile #resultToolbarMain .result-toolbar-group-actions > button {
+    display: inline-flex;
+    width: 100%;
+    min-width: 0;
+    min-height: 34px;
+    height: 34px;
+    align-items: center;
+    justify-content: center;
+    margin: 0;
+    padding: 0 4px;
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    background: var(--panel);
+    color: var(--ink);
+    box-shadow: 0 2px 7px rgba(24, 36, 28, .045);
+    font-size: 9px;
+    line-height: 1;
+    white-space: nowrap;
+  }
+  html.is-mobile #resultToolbarMain .result-toolbar-group-actions > button:disabled { opacity: .42; }
+  html.is-mobile #resultToolbarMain .result-toolbar-group-actions #resultSelectionRow {
+    grid-column: 1 / -1;
+    width: 100%;
+    min-width: 0;
+    justify-content: flex-start;
+  }
+  html.is-mobile #resultToolbarActions .selection-tools {
+    display: flex;
+    width: 100%;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  html.is-mobile #resultToolbarActions .selection-tools > span { flex: 1 0 100%; }
+  html.is-mobile #resultToolbarActions .selection-tools button {
+    min-height: 31px;
+    padding: 0 9px;
+    border: 1px solid var(--line) !important;
+    border-radius: 9px !important;
+    background: var(--panel) !important;
+    color: var(--ink) !important;
+    font-size: 9px;
+  }
+  html.is-mobile .result-card-header { gap: 7px; }
+  html.is-mobile .result-card-copy {
+    width: 32px;
+    min-width: 32px;
+    height: 32px;
+    min-height: 32px;
+    flex: 0 0 32px;
+    border-radius: 10px;
+  }
+  html.is-mobile .result-card-copy svg { width: 15px; height: 15px; }
+}
+
+/* Desktop active mode is indicated by a soft button surface, not a rail stripe.
+   The rail remains exactly 48px wide. */
+@media (min-width: 1001px) {
+  html.is-desktop .workspace-shell { grid-template-columns: 48px minmax(0, 1fr); }
+  html.is-desktop .task-mode-toolbar,
+  html.is-desktop .task-mode-toolbar#taskModeToolbar { width: 48px; min-width: 48px; }
+}
+
+/* Compact, consistent SVG and button sizing for the mobile action dock. */
+@media (max-width: 760px) {
+  html.is-mobile .dock-actions {
+    grid-template-columns: 48px minmax(0, 1fr) 52px;
+    gap: 5px;
+  }
+  html.is-mobile .dock-actions .button {
+    min-height: 35px;
+    height: 35px;
+    gap: 4px;
+    padding-right: 4px;
+    padding-left: 4px;
+    border-radius: 10px;
+    font-size: 9.5px;
+  }
+  html.is-mobile .dock-log-button > svg,
+  html.is-mobile .dock-actions .button-primary .button-play,
+  html.is-mobile .dock-actions .button-stop-icon {
+    display: block;
+    width: 12px;
+    height: 12px;
+    min-width: 12px;
+    flex: 0 0 12px;
+  }
+  html.is-mobile .dock-log-button > svg,
+  html.is-mobile .dock-actions .button-stop-icon {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.9;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  html.is-mobile .dock-actions .button-primary .button-play { fill: currentColor; stroke: none; }
+  html.is-mobile .dock-actions .button-stop-icon rect { fill: currentColor; stroke: none; }
+  html.is-mobile .dock-actions .button-stop { gap: 3px; }
+  html.is-mobile .dock-actions .button-stop > span { font-size: 9.5px; }
+}
+
+@media (max-width: 390px) {
+  html.is-mobile .dock-actions { grid-template-columns: 45px minmax(0, 1fr) 49px; gap: 4px; }
+  html.is-mobile .dock-actions .button { font-size: 9px; }
+  html.is-mobile .dock-actions .button-stop > span { font-size: 9px; }
+}
+
+/* Inline stop icon must remain sized in both desktop and mobile docks. */
+.button-stop .button-stop-icon {
+  display: block;
+  width: 13px;
+  height: 13px;
+  min-width: 13px;
+  flex: 0 0 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.button-stop .button-stop-icon rect { fill: currentColor; stroke: none; }
+
+@media (max-width: 760px) {
+  html.is-mobile #resultToolbarActions [hidden],
+  html.is-mobile #resultToolbarMain .result-toolbar-group-actions [hidden] {
+    display: none !important;
+  }
+  html.is-mobile #resultToolbarMain .result-toolbar-group-actions #copyMihomoEndpoints:not([hidden]) {
+    grid-column: 2 / -1;
+    font-size: 8.5px;
+  }
+}
+
+/* Final navigation overrides: outrank the legacy accent selectors while
+   keeping the desktop rail geometry and the mobile-only surface treatment. */
+@media (min-width: 1001px) {
+  html.is-desktop[data-theme][data-accent][data-accent-seed] .task-mode-switch button.active,
+  html.is-desktop[data-theme][data-accent][data-accent-seed] .task-mode-toolbar[data-mode] .task-mode-switch button.active {
+    color: var(--accent) !important;
+    background: var(--accent-soft) !important;
+    border-color: var(--accent-border) !important;
+    border-radius: 11px !important;
+    box-shadow: inset 0 0 0 1px var(--accent-border), 0 1px 4px var(--shadow-soft) !important;
+  }
+  html.is-desktop[data-theme][data-accent][data-accent-seed] .task-mode-switch button.active::before,
+  html.is-desktop[data-theme][data-accent][data-accent-seed] .task-mode-switch button.active::after {
+    display: none !important;
+    content: none !important;
+  }
+}
+
+/* On phones, the mode switch owns the glass surface. Its wrapper and the
+   secondary tab row stay transparent, so the two navigation levels read
+   differently rather than becoming nested white cards. */
+@media (max-width: 760px) {
+  html.is-mobile[data-theme][data-accent][data-accent-seed] .task-mode-toolbar {
+    background: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+  }
+  html.is-mobile[data-theme][data-accent][data-accent-seed] .task-mode-switch {
+    border: 1px solid var(--line) !important;
+    border-radius: 17px !important;
+    background: var(--surface-toolbar) !important;
+    box-shadow: 0 5px 17px var(--shadow-soft), inset 0 1px 0 rgba(255,255,255,.58) !important;
+    -webkit-backdrop-filter: blur(18px) saturate(1.14);
+    backdrop-filter: blur(18px) saturate(1.14);
+  }
+  html.is-mobile[data-theme][data-accent][data-accent-seed] .task-mode-switch button.active,
+  html.is-mobile[data-theme][data-accent][data-accent-seed] .task-mode-switch button[aria-pressed="true"] {
+    color: var(--accent) !important;
+    background: var(--surface-selected) !important;
+    border-color: var(--accent-border) !important;
+    border-radius: 13px !important;
+    box-shadow: inset 0 0 0 1px var(--accent-border), 0 2px 6px var(--shadow-soft) !important;
+  }
+  html.is-mobile[data-theme][data-accent][data-accent-seed] .task-mode-switch button.active::before,
+  html.is-mobile[data-theme][data-accent][data-accent-seed] .task-mode-switch button.active::after,
+  html.is-mobile[data-theme][data-accent][data-accent-seed] .task-mode-switch button[aria-pressed="true"]::before,
+  html.is-mobile[data-theme][data-accent][data-accent-seed] .task-mode-switch button[aria-pressed="true"]::after {
+    display: none !important;
+    content: none !important;
+  }
+  html.is-mobile[data-theme][data-accent][data-accent-seed] .mobile-tabs {
+    background: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+  }
+  html.is-mobile[data-theme][data-accent][data-accent-seed] .mobile-tabs button.active,
+  html.is-mobile[data-theme][data-accent][data-accent-seed] .mobile-tabs button[aria-selected="true"] {
+    color: var(--accent) !important;
+    background: var(--surface-selected) !important;
+    border: 1px solid var(--accent-border) !important;
+    border-radius: 13px !important;
+    box-shadow: 0 2px 7px var(--shadow-soft) !important;
+  }
+
+  /* Compact but readable: side actions keep enough width for icon + label. */
+  html.is-mobile .dock-actions {
+    grid-template-columns: 56px minmax(0, 1fr) 56px !important;
+    gap: 5px !important;
+  }
+  html.is-mobile .dock-actions .button {
+    min-height: 34px !important;
+    height: 34px !important;
+    border-radius: 10px !important;
+  }
+  html.is-mobile .dock-log-button { gap: 4px !important; }
+  html.is-mobile .dock-log-button .dock-log-label { font-size: 9.5px !important; }
+  html.is-mobile .dock-actions .button-stop { gap: 3px !important; }
+  html.is-mobile .dock-actions .button-stop > span { font-size: 9px !important; }
+
+  /* Mihomo exposes four export actions. Keep them in a predictable 2x2
+     layout instead of letting the extra endpoint action create an orphan. */
+  html.is-mobile #workspaceGrid[data-task-mode="mihomo"] #resultToolbarMain .result-toolbar-group-actions {
+    grid-template-columns: 34px repeat(2, minmax(0, 1fr)) !important;
+  }
+  html.is-mobile #workspaceGrid[data-task-mode="mihomo"] #resultCountryFilter {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  html.is-mobile #workspaceGrid[data-task-mode="mihomo"] #copyResults {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  html.is-mobile #workspaceGrid[data-task-mode="mihomo"] #copyMihomoEndpoints {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  html.is-mobile #workspaceGrid[data-task-mode="mihomo"] #downloadTxt {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  html.is-mobile #workspaceGrid[data-task-mode="mihomo"] #downloadCsv {
+    grid-column: 3;
+    grid-row: 2;
+  }
+}
+
+@media (max-width: 390px) {
+  html.is-mobile .dock-actions {
+    grid-template-columns: 53px minmax(0, 1fr) 53px !important;
+  }
+}
+
+/* Text selection in form controls must remain obvious on every desktop theme. */
+html.is-desktop[data-accent] input::selection,
+html.is-desktop[data-accent] textarea::selection,
+html.is-desktop[data-accent] select::selection,
+html.is-desktop[data-accent] .accent-hex::selection,
+html.is-desktop[data-accent] .log-box::selection {
+  color: var(--accent-contrast, #fff) !important;
+  background: var(--accent, #526f86) !important;
+  text-shadow: none !important;
+}
+
+@media (max-width: 760px) {
+  /* The sort and filter are native <select> controls, not custom-select
+     wrappers. Reset legacy grid-column assignments before laying them out. */
+  html.is-mobile #resultToolbarMain .result-toolbar-group-filter #mobileSortTools,
+  html.is-mobile #resultToolbarMain .result-toolbar-group-filter #resultFilter {
+    grid-column: auto !important;
+    grid-row: auto !important;
+    width: 100%;
+    min-width: 0;
+    min-height: 35px;
+    height: 35px;
+    margin: 0;
+  }
+  html.is-mobile #resultToolbarMain .result-toolbar-group-filter #mobileSortTools {
+    display: flex;
+    flex: 1 1 0;
+  }
+  html.is-mobile #resultToolbarMain .result-toolbar-group-filter #mobileSortTools select,
+  html.is-mobile #resultToolbarMain .result-toolbar-group-filter #resultFilter {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    height: 35px;
+    min-height: 35px;
+    padding: 0 28px 0 10px;
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    outline: 0;
+    background-color: var(--panel);
+    background-image:
+      linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+      linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+    background-position:
+      calc(100% - 13px) 15px,
+      calc(100% - 8px) 15px;
+    background-size: 5px 5px, 5px 5px;
+    background-repeat: no-repeat;
+    color: var(--ink);
+    box-shadow: 0 2px 7px var(--shadow-soft);
+    font-size: 10px;
+    line-height: 1;
+    -webkit-appearance: none;
+    appearance: none;
+  }
+  html.is-mobile #resultToolbarMain .result-toolbar-group-filter #mobileSortTools select:focus,
+  html.is-mobile #resultToolbarMain .result-toolbar-group-filter #resultFilter:focus {
+    border-color: var(--accent-border);
+    box-shadow: 0 0 0 2px var(--accent-soft), 0 2px 7px var(--shadow-soft);
+  }
+}
+
+@media (max-width: 760px) {
+  /* Mobile rendering is always card-based, so do not expose the list toggle
+     that setResultView intentionally ignores below the desktop breakpoint. */
+  html.is-mobile #resultToolbarMain .result-view-switch {
+    display: none !important;
+  }
+  html.is-mobile #resultToolbarMain .result-column-settings {
+    display: block !important;
+    margin-left: 0 !important;
+  }
+  html.is-mobile #resultToolbarMain .result-column-settings > summary {
+    display: flex;
+    width: 34px;
+    min-width: 34px;
+    height: 34px;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    background: var(--panel);
+    color: var(--muted);
+    box-shadow: 0 2px 7px var(--shadow-soft);
+  }
+  html.is-mobile #resultToolbarMain .result-column-settings > summary svg {
+    width: 16px;
+    height: 16px;
+  }
+  /* The legacy Mihomo rule spans this action across columns 2–4 with
+     !important; override it so it cannot overlap the YAML copy action. */
+  html.is-mobile #workspaceGrid[data-task-mode="mihomo"] #resultToolbarMain .result-toolbar-group-actions #copyMihomoEndpoints:not([hidden]) {
+    grid-column: 3 !important;
+    grid-row: 1 !important;
+  }
+}
+
+/* Mobile result toolbar: put the column menu beside sort/filter controls.
+   Export actions occupy their own row so the controls remain easy to scan. */
+@media (max-width: 760px) {
+  html.is-mobile #resultToolbarMain {
+    display: grid !important;
+    grid-template-columns: 34px minmax(0, 1.2fr) minmax(78px, .8fr) !important;
+    grid-auto-rows: minmax(35px, auto);
+    align-items: center;
+    gap: 7px;
+  }
+  html.is-mobile #resultToolbarMain .result-toolbar-group-view {
+    grid-column: 1;
+    grid-row: 1;
+    display: flex;
+    width: 34px;
+    min-height: 35px;
+    justify-content: flex-start;
+  }
+  html.is-mobile #resultToolbarMain .result-toolbar-group-view .result-view-switch {
+    display: none !important;
+  }
+  html.is-mobile #resultToolbarMain .result-column-settings {
+    display: block !important;
+    width: 34px !important;
+    min-width: 34px !important;
+    flex: 0 0 34px !important;
+    margin: 0 !important;
+  }
+  html.is-mobile #resultToolbarMain .result-toolbar-group-filter {
+    grid-column: 2 / -1;
+    grid-row: 1;
+    display: grid !important;
+    grid-template-columns: minmax(0, 1.35fr) minmax(78px, .8fr);
+    width: 100%;
+    min-width: 0;
+    gap: 7px;
+  }
+  html.is-mobile #resultToolbarMain .result-toolbar-group-filter #mobileSortTools {
+    grid-column: 1 !important;
+    grid-row: 1 !important;
+    width: 100%;
+    min-width: 0;
+  }
+  html.is-mobile #resultToolbarMain .result-toolbar-group-filter #resultFilter {
+    grid-column: 2 !important;
+    grid-row: 1 !important;
+    width: 100%;
+    min-width: 0;
+  }
+  html.is-mobile #resultToolbarMain .result-toolbar-group-actions {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    display: grid;
+    grid-template-columns: 34px repeat(3, minmax(0, 1fr));
+    align-items: stretch;
+    gap: 6px;
+  }
+}
+
+@media (max-width: 360px) {
+  html.is-mobile #resultToolbarMain {
+    grid-template-columns: 32px minmax(0, 1.15fr) minmax(72px, .8fr) !important;
+    gap: 6px;
+  }
+  html.is-mobile #resultToolbarMain .result-toolbar-group-view,
+  html.is-mobile #resultToolbarMain .result-column-settings,
+  html.is-mobile #resultToolbarMain .result-column-settings > summary {
+    width: 32px !important;
+    min-width: 32px !important;
+    flex-basis: 32px !important;
+  }
+}
+
+/* Desktop mode dock: remove the visible outline and use a restrained glass lift.
+   Keep this treatment desktop-only; mobile navigation owns a separate surface. */
+@media (min-width: 1001px) {
+  html.is-desktop[data-theme][data-accent][data-accent-seed] .task-mode-switch button.active,
+  html.is-desktop[data-theme][data-accent][data-accent-seed] .task-mode-toolbar[data-mode] .task-mode-switch button.active {
+    border: 1px solid transparent !important;
+    border-color: transparent !important;
+    background:
+      linear-gradient(145deg, rgba(255,255,255,.34), rgba(255,255,255,0) 72%),
+      var(--accent-soft) !important;
+    box-shadow:
+      0 4px 12px rgba(42,55,67,.065),
+      0 1px 2px rgba(42,55,67,.045),
+      inset 0 1px 0 rgba(255,255,255,.58),
+      inset 0 -1px 0 rgba(64,81,94,.025) !important;
+  }
+}
+
+@media (min-width: 1001px) and (prefers-color-scheme: dark) {
+  html.is-desktop[data-theme="system"][data-accent][data-accent-seed] .task-mode-switch button.active,
+  html.is-desktop[data-theme="system"][data-accent][data-accent-seed] .task-mode-toolbar[data-mode] .task-mode-switch button.active {
+    background:
+      linear-gradient(145deg, rgba(255,255,255,.075), rgba(255,255,255,0) 72%),
+      var(--accent-soft) !important;
+    box-shadow:
+      0 4px 14px rgba(0,0,0,.22),
+      0 1px 3px rgba(0,0,0,.16),
+      inset 0 1px 0 rgba(255,255,255,.09),
+      inset 0 -1px 0 rgba(0,0,0,.12) !important;
+  }
+}
+
+@media (min-width: 1001px) {
+  html.is-desktop[data-theme="dark"][data-accent][data-accent-seed] .task-mode-switch button.active,
+  html.is-desktop[data-theme="dark"][data-accent][data-accent-seed] .task-mode-toolbar[data-mode] .task-mode-switch button.active {
+    background:
+      linear-gradient(145deg, rgba(255,255,255,.075), rgba(255,255,255,0) 72%),
+      var(--accent-soft) !important;
+    box-shadow:
+      0 4px 14px rgba(0,0,0,.22),
+      0 1px 3px rgba(0,0,0,.16),
+      inset 0 1px 0 rgba(255,255,255,.09),
+      inset 0 -1px 0 rgba(0,0,0,.12) !important;
+  }
+}
+
+/* Final desktop balance: center the 38px mode buttons inside the fixed 48px rail,
+   and fit the default CDN form within the standard 1160×780 window. */
+@media (min-width: 1001px) and (min-height: 700px) {
+  html.is-desktop .workspace-grid {
+    grid-template-columns: minmax(350px, .72fr) minmax(0, 1.28fr) !important;
+  }
+
+  html.is-desktop .task-mode-switch {
+    width: 38px !important;
+    max-width: 38px !important;
+    align-items: center !important;
+  }
+
+  html.is-desktop .task-mode-switch button,
+  html.is-desktop .task-mode-switch button[data-mode] {
+    width: 38px !important;
+    min-width: 38px !important;
+    max-width: 38px !important;
+    flex: 0 0 38px !important;
+    align-self: center !important;
+    margin-right: 0 !important;
+    margin-left: 0 !important;
+  }
+
+  html.is-desktop #scanForm {
+    gap: 6px !important;
+  }
+
+  html.is-desktop #scanForm > .field-group > label {
+    margin-bottom: 3px !important;
+  }
+
+  html.is-desktop #scanForm > .field-group > .field-hint {
+    margin-top: 3px !important;
+    line-height: 1.3;
+  }
+
+  html.is-desktop #directIP {
+    height: 40px !important;
+    min-height: 40px !important;
+  }
+
+  html.is-desktop .source-custom-details {
+    margin-top: 5px !important;
+    padding-top: 4px !important;
+  }
+
+  html.is-desktop .sni-field-group > .field-hint {
+    margin-top: 3px !important;
+    font-size: 7.5px !important;
+    line-height: 1.3 !important;
+  }
+
+  html.is-desktop .sni-routing-details {
+    margin-top: 4px !important;
+    padding-top: 4px !important;
+  }
+
+  html.is-desktop .settings-section-heading-spaced {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 8px;
+    margin-top: 0 !important;
+    margin-bottom: -3px;
+  }
+
+  html.is-desktop .settings-section-heading-spaced > span {
+    display: none !important;
+  }
+
+  html.is-desktop[data-theme][data-accent][data-accent-seed] #scanForm .quick-settings {
+    gap: 6px 8px !important;
+    padding: 6px !important;
+  }
+
+  html.is-desktop #scanForm .quick-settings .field-group > label {
+    min-height: 0 !important;
+    margin-bottom: 2px !important;
+    line-height: 1.25 !important;
+  }
+
+  html.is-desktop #scanForm .quick-settings input[type="number"] {
+    height: 27px !important;
+    min-height: 27px !important;
+  }
+
+  html.is-desktop #scanForm .quick-settings .field-hint {
+    margin-top: 2px !important;
+    line-height: 1.25 !important;
+  }
+
+  html.is-desktop[data-theme][data-accent][data-accent-seed] .toggle-row {
+    min-height: 34px;
+    gap: 6px 10px !important;
+    padding: 3px 7px !important;
+  }
+
+  html.is-desktop[data-theme][data-accent][data-accent-seed] .toggle {
+    min-height: 26px;
+    padding: 1px 3px;
+  }
+
+  html.is-desktop .advanced-settings {
+    margin-top: 1px !important;
+    padding-top: 4px !important;
+  }
+
+  html.is-desktop .advanced-settings summary {
+    min-height: 27px !important;
+    padding: 2px 8px !important;
+    line-height: 1.35 !important;
+  }
+}
+
+
+/* Desktop dock: indicate selection through icon and label color only. */
+@media (min-width: 1001px) {
+  html.is-desktop[data-theme][data-accent][data-accent-seed] .task-mode-switch button.active,
+  html.is-desktop[data-theme][data-accent][data-accent-seed] .task-mode-switch button[aria-pressed="true"],
+  html.is-desktop[data-theme][data-accent][data-accent-seed] .task-mode-toolbar[data-mode] .task-mode-switch button.active {
+    position: relative;
+    border: 0 !important;
+    border-color: transparent !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    color: var(--accent, #6f9cba) !important;
+  }
+
+  html.is-desktop[data-theme][data-accent][data-accent-seed] .task-mode-switch button.active .mode-icon,
+  html.is-desktop[data-theme][data-accent][data-accent-seed] .task-mode-switch button[aria-pressed="true"] .mode-icon {
+    color: var(--accent, #6f9cba) !important;
+    stroke: currentColor !important;
+  }
+
+  html.is-desktop[data-theme][data-accent][data-accent-seed] .task-mode-switch button.active::before,
+  html.is-desktop[data-theme][data-accent][data-accent-seed] .task-mode-switch button[aria-pressed="true"]::before,
+  html.is-desktop[data-theme][data-accent][data-accent-seed] .task-mode-switch button.active::after,
+  html.is-desktop[data-theme][data-accent][data-accent-seed] .task-mode-switch button[aria-pressed="true"]::after {
+    display: none !important;
+    content: none !important;
+  }
+
+  html.is-desktop .task-mode-switch button:hover:not(:disabled):not(.active):not([aria-pressed="true"]) {
+    background: rgba(127, 145, 132, .075) !important;
+    box-shadow: none !important;
+  }
+}
+
+/* Keep the CDN quick settings compact while preserving the three-column grid. */
+@media (min-width: 1001px) and (min-height: 700px) {
+  html.is-desktop .workspace-grid {
+    grid-template-columns: minmax(330px, .64fr) minmax(0, 1.36fr) !important;
+  }
+
+  html.is-desktop #scanForm .quick-settings {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+
+  html.is-desktop #scanForm .quick-settings .field-group > label {
+    white-space: nowrap;
+    font-size: 8.5px !important;
+    letter-spacing: -.015em;
+  }
+
+  html.is-desktop #scanForm .quick-settings input[type="number"] {
+    width: 100%;
+    min-width: 0;
+    padding-right: 6px;
+    padding-left: 7px;
+  }
+}

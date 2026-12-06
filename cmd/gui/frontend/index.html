@@ -101,8 +101,8 @@
       <div class="workspace-shell">
         <section class="task-mode-toolbar" id="taskModeToolbar" aria-label="全局检测模式">
           <div class="task-mode-switch" role="group" aria-label="检测模式">
-            <button type="button" class="active" data-mode="cdn" data-label="CDN IP 测速" aria-label="CDN IP 测速"
-              aria-pressed="true">
+            <button type="button" class="active" data-mode="cdn" data-label="CDN IP 测速" aria-keyshortcuts="Alt+1" aria-label="CDN IP 测速" title="切换到 CDN IP 测速"
+              aria-pressed="true" tabindex="0">
               <svg class="mode-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M4.5 17.5a8.5 8.5 0 1 1 15 0" />
@@ -112,8 +112,8 @@
               </svg>
               <span>CDN</span>
             </button>
-            <button type="button" data-mode="proxyip" data-label="ProxyIP 检测" aria-label="ProxyIP 检测"
-              aria-pressed="false">
+            <button type="button" data-mode="proxyip" data-label="ProxyIP 检测" aria-keyshortcuts="Alt+2" aria-label="ProxyIP 检测" title="切换到 ProxyIP 检测"
+              aria-pressed="false" tabindex="-1">
               <svg class="mode-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M12 3 19 6v5c0 4.5-3 7.5-7 10-4-2.5-7-5.5-7-10V6z" />
@@ -121,7 +121,7 @@
               </svg>
               <span>ProxyIP</span>
             </button>
-            <button type="button" data-mode="mihomo" data-label="Mihomo 实测" aria-label="Mihomo 实测" aria-pressed="false">
+            <button type="button" data-mode="mihomo" data-label="Mihomo 实测" aria-keyshortcuts="Alt+3" aria-label="Mihomo 实测" title="切换到 Mihomo 实测" aria-pressed="false" tabindex="-1">
               <svg class="mode-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="5" cy="6" r="2" />
@@ -182,13 +182,22 @@
           </div>
         </section>
         <div class="workspace-content">
-          <nav class="mobile-tabs" id="mobileTabs" aria-label="工作区视图">
-            <button type="button" class="active" data-tab="config">配置</button>
-            <button type="button" data-tab="results">检测结果</button>
+          <nav class="mobile-tabs" id="mobileTabs" role="tablist" aria-label="工作区视图">
+            <button type="button" id="mobileTabConfig" class="active" data-tab="config" role="tab"
+              aria-selected="true" aria-controls="configurationPanel" tabindex="0">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M7 4v6M4 17h16M15 14v6" /></svg>
+              <span>配置</span>
+            </button>
+            <button type="button" id="mobileTabResults" data-tab="results" role="tab"
+              aria-selected="false" aria-controls="resultsWorkspace" tabindex="-1">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3" /><path d="M8 9h8M8 13h8M8 17h5" /></svg>
+              <span>检测结果</span>
+            </button>
           </nav>
 
           <div class="workspace-grid" id="workspaceGrid" data-mobile-tab="config">
-            <section class="panel configuration-panel" id="configurationPanel">
+            <section class="panel configuration-panel" id="configurationPanel" role="tabpanel" tabindex="0"
+              aria-labelledby="mobileTabConfig" aria-hidden="false">
               <section class="proxyip-config" id="proxyipConfig" hidden>
                 <div class="proxyip-intro worker-only"><strong>Worker 网络筛选</strong>
                   <p>只需探针地址；Token 非必需。留空候选时自动读取内置候选库，检测由 Cloudflare Worker 节点发起，不依赖本机网络出口。</p>
@@ -307,13 +316,30 @@
                     placeholder="1.1.1.1:443, 1.0.0.1 或每行一个 IP"></textarea>
                 </div>
 
-                <div class="field-group">
-                  <label for="sniDomain">自有域名 SNI / Host <em>常用配置</em></label>
+                <div class="field-group sni-field-group">
+                  <label for="sniDomain">自有域名 SNI <em>可选</em></label>
                   <input id="sniDomain" name="sniDomain" type="text" spellcheck="false" placeholder="cdn.example.com" />
-                  <p class="field-hint">填写已接入 Cloudflare 代理的域名；TLS 开启时同时作为 SNI 和 HTTP Host，探测域名根路径并校验 CF-Ray。留空则使用
-                    Cloudflare 官方 trace 地址。</p>
+                  <p class="field-hint">启用 TLS 时，此域名作为 EdgeTunnel 节点的 serverName。默认 HTTP Host 与 SNI 相同、探测路径为 /；若订阅单独配置了 host 或 path，请在高级项填写。带 CF-Ray 的 404 表示已到达 Cloudflare 边缘，不代表隧道应用路径可用。</p>
+                  <details class="sni-routing-details">
+                    <summary>高级：HTTP Host / 传输路径覆盖</summary>
+                    <div class="field-grid two sni-routing-grid">
+                      <div class="field-group">
+                        <label for="httpHost">HTTP Host <small>可选</small></label>
+                        <input id="httpHost" name="httpHost" type="text" spellcheck="false" placeholder="留空时与 SNI 相同" />
+                      </div>
+                      <div class="field-group">
+                        <label for="probePath">探测路径 <small>可选</small></label>
+                        <input id="probePath" name="probePath" type="text" spellcheck="false" placeholder="/ 或 EdgeTunnel 的 path" />
+                      </div>
+                    </div>
+                    <p class="field-hint">按 EdgeTunnel 订阅节点的 host 和 path 填写。扫描会直连候选 IP:端口，TLS SNI 始终使用上面的域名；HTTP Host 与请求路径可单独指定。</p>
+                  </details>
                 </div>
 
+                <div class="settings-section-heading settings-section-heading-spaced">
+                  <strong>检测参数</strong>
+                  <span>常用参数保持简洁，其余选项收纳在高级设置中</span>
+                </div>
                 <div class="quick-settings">
                   <div class="field-group"><label for="port">默认端口</label><input id="port" name="port" type="number"
                       min="1" max="65535" /></div>
@@ -381,7 +407,8 @@
               </form>
             </section>
 
-            <div class="activity-workspace">
+            <div class="activity-workspace" id="resultsWorkspace" role="tabpanel" tabindex="0"
+              aria-labelledby="mobileTabResults" aria-hidden="true">
               <section class="metrics" aria-label="测速统计">
                 <article class="metric-card"><span id="metricTotalLabel">检测地址</span><strong
                     id="metricTotal">—</strong><small id="metricTotalHint">候选 IP</small></article>
@@ -520,7 +547,7 @@
       </section>
     </div>
 
-    <div class="log-drawer-backdrop" id="logDrawerBackdrop" hidden>
+    <div class="log-drawer-backdrop" id="logDrawerBackdrop" hidden aria-hidden="true">
       <aside class="log-drawer" id="logDrawer" role="dialog" aria-modal="true" aria-labelledby="logDrawerTitle">
         <div class="log-drawer-header">
           <div class="log-drawer-title">
@@ -547,16 +574,26 @@
     <div class="toast-stack" id="toastStack" aria-live="polite" aria-relevant="additions"></div>
 
     <footer class="action-dock" id="actionDock">
-      <div class="dock-status"><span class="dock-indicator" id="dockIndicator"></span>
+      <div class="dock-status" role="status" aria-live="polite" aria-atomic="true"><span class="dock-indicator" id="dockIndicator"></span>
         <div class="dock-status-copy"><strong id="dockState">准备就绪</strong><small id="dockDetail">选择地址库并配置参数</small>
         </div>
         <div class="dock-progress"><span id="dockProgress"></span></div><span class="dock-percent"
           id="dockPercent">0%</span>
       </div>
-      <div class="dock-actions"><button class="button dock-log-button" id="openLogButton" type="button"
-          aria-expanded="false">日志 <span id="logUnreadBadge" hidden>0</span></button><button
-          class="button button-primary" id="startButton" type="button"><span class="button-play">▶</span>
-          开始检测</button><button class="button button-stop" id="stopButton" type="button" disabled>停止</button></div>
+      <div class="dock-actions">
+        <button class="button dock-log-button" id="openLogButton" type="button" aria-keyshortcuts="Alt+L" aria-expanded="false" aria-label="打开运行日志">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h9" /></svg>
+          <span class="dock-log-label">日志</span><span id="logUnreadBadge" hidden>0</span>
+        </button>
+        <button class="button button-primary" id="startButton" type="button">
+          <svg class="button-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10-6.5z" /></svg>
+          <span id="startButtonLabel" class="button-label">开始检测</span>
+        </button>
+        <button class="button button-stop" id="stopButton" type="button" disabled aria-busy="false" title="停止检测">
+          <svg class="button-stop-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="2" /></svg>
+          <span>停止</span>
+        </button>
+      </div>
     </footer>
   </div>
   <script type="module" src="/src/main.ts"></script>

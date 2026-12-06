@@ -26,6 +26,8 @@ type ScanOptions struct {
 	LossLimit              float64 `json:"lossLimit"`
 	SpeedTestURL           string  `json:"speedTestURL"`
 	SNIDomain              string  `json:"sniDomain"`
+	HTTPHost               string  `json:"httpHost"`
+	ProbePath              string  `json:"probePath"`
 	TCPAttempts            int     `json:"tcpAttempts"`
 	SpeedTestRounds        int     `json:"speedTestRounds"`
 	MultipleNum            float64 `json:"multipleNum"`
@@ -105,7 +107,7 @@ func (s *ScanService) GetDefaults() ScanOptions {
 		SpeedTestThreads: o.SpeedTestThreads, SpeedLimit: o.SpeedLimit,
 		RequestNum: o.RequestNum, EnableTLS: o.EnableTLS, TCPLimit: o.TCPLimit,
 		HTTPLimit: o.HTTPLimit, LossLimit: o.LossLimit, SpeedTestURL: o.SpeedTestURL,
-		SNIDomain: o.SNIDomain, TCPAttempts: o.TCPAttempts, SpeedTestRounds: o.SpeedTestRounds,
+		SNIDomain: o.SNIDomain, HTTPHost: o.HTTPHost, ProbePath: o.ProbePath, TCPAttempts: o.TCPAttempts, SpeedTestRounds: o.SpeedTestRounds,
 		MultipleNum: o.MultipleNum, CIDRSamples: o.CIDRSamples,
 	}
 }
@@ -186,6 +188,8 @@ func (s *ScanService) run(ctx context.Context, options ScanOptions) {
 	o.LossLimit = options.LossLimit
 	o.SpeedTestURL = options.SpeedTestURL
 	o.SNIDomain = options.SNIDomain
+	o.HTTPHost = options.HTTPHost
+	o.ProbePath = options.ProbePath
 	o.TCPAttempts = options.TCPAttempts
 	o.SpeedTestRounds = options.SpeedTestRounds
 	o.MultipleNum = options.MultipleNum

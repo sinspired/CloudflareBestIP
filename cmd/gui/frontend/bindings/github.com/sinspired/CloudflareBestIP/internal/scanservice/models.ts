@@ -69,6 +69,8 @@ export interface ScanOptions {
     "lossLimit": number;
     "speedTestURL": string;
     "sniDomain": string;
+    "httpHost": string;
+    "probePath": string;
     "tcpAttempts": number;
     "speedTestRounds": number;
     "multipleNum": number;

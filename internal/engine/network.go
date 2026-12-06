@@ -3,6 +3,7 @@ package engine
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -720,7 +721,11 @@ func testTarget(ctx context.Context, job probeJob) (latencyTestResult, bool) {
 	targetURL := protocol + requestURL
 	customDomainProbe := config.SNIDomain != ""
 	if customDomainProbe {
-		targetURL = protocol + config.SNIDomain + "/"
+		probePath := config.ProbePath
+		if probePath == "" {
+			probePath = "/"
+		}
+		targetURL = protocol + config.SNIDomain + probePath
 	}
 	transport := &http.Transport{
 		Proxy: nil,
@@ -731,6 +736,11 @@ func testTarget(ctx context.Context, job probeJob) (latencyTestResult, bool) {
 		TLSHandshakeTimeout:   httpTimeout,
 		ResponseHeaderTimeout: httpTimeout,
 		DisableKeepAlives:     true,
+	}
+	if job.TLS && customDomainProbe {
+		// The request URL keeps the SNI host; req.Host may be overridden below.
+		// This explicitly prevents an HTTP Host override from changing TLS SNI.
+		transport.TLSClientConfig = customProbeTLSConfig(config)
 	}
 	defer transport.CloseIdleConnections()
 
@@ -744,6 +754,9 @@ func testTarget(ctx context.Context, job probeJob) (latencyTestResult, bool) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
 	if err != nil {
 		return latencyTestResult{}, false
+	}
+	if customDomainProbe && config.HTTPHost != "" {
+		req.Host = config.HTTPHost
 	}
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
 
@@ -804,37 +817,111 @@ func normalizeSNIDomain(raw string) (string, error) {
 		return "", nil
 	}
 	if strings.Contains(raw, "://") || strings.ContainsAny(raw, "/?#@\\") {
-		return "", errors.New("自定义 SNI 域名只填写主机名，不要填写协议、路径或端口")
+		return "", errors.New("域名只填写主机名，不要填写协议、路径或端口")
 	}
 	parsed, err := url.Parse("https://" + raw)
 	if err != nil || parsed.Host == "" || parsed.User != nil || parsed.Port() != "" {
-		return "", errors.New("自定义 SNI 域名格式无效")
+		return "", errors.New("域名格式无效")
 	}
 	host := strings.TrimSuffix(strings.ToLower(parsed.Hostname()), ".")
 	if host == "" || len(host) > 253 || net.ParseIP(host) != nil {
-		return "", errors.New("自定义 SNI 必须是有效域名，不能填写 IP 地址")
+		return "", errors.New("必须填写有效域名，不能填写 IP 地址")
 	}
 	for _, label := range strings.Split(host, ".") {
 		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
-			return "", errors.New("自定义 SNI 域名格式无效")
+			return "", errors.New("域名格式无效")
 		}
 		for _, ch := range label {
 			if !((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-') {
-				return "", errors.New("自定义 SNI 仅支持 ASCII 域名；国际化域名请先转换为 Punycode")
+				return "", errors.New("仅支持 ASCII 域名；国际化域名请先转换为 Punycode")
 			}
 		}
 	}
 	return host, nil
 }
 
+func customProbeTLSConfig(opts Options) *tls.Config {
+	if opts.SNIDomain == "" {
+		return nil
+	}
+	return &tls.Config{
+		ServerName: opts.SNIDomain,
+		MinVersion: tls.VersionTLS12,
+	}
+}
+
+func normalizeCustomProbeOptions(opts *Options) error {
+	if opts == nil {
+		return errors.New("自定义域名探测配置为空")
+	}
+	domain, err := normalizeSNIDomain(opts.SNIDomain)
+	if err != nil {
+		return fmt.Errorf("SNI 无效: %w", err)
+	}
+	opts.SNIDomain = domain
+	if domain != "" && !opts.EnableTLS {
+		return errors.New("填写自有域名 SNI 时必须启用 TLS 检测")
+	}
+
+	host := strings.TrimSpace(opts.HTTPHost)
+	probePath := strings.TrimSpace(opts.ProbePath)
+	if domain == "" {
+		if host != "" || probePath != "" {
+			return errors.New("HTTP Host 和探测路径覆盖需要先填写自有域名 SNI")
+		}
+		return nil
+	}
+	if host != "" {
+		host, err = normalizeSNIDomain(host)
+		if err != nil {
+			return fmt.Errorf("HTTP Host 无效: %w", err)
+		}
+	}
+	opts.HTTPHost = host
+	if probePath == "" {
+		opts.ProbePath = "/"
+		return nil
+	}
+	path, err := normalizeProbePath(probePath)
+	if err != nil {
+		return err
+	}
+	opts.ProbePath = path
+	return nil
+}
+
+func normalizeProbePath(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "/", nil
+	}
+	if !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") || strings.ContainsAny(raw, "\\#\r\n\t ") {
+		return "", errors.New("探测路径必须以单个 / 开头，不能包含主机名、空格、反斜杠或片段标记")
+	}
+	parsed, err := url.ParseRequestURI(raw)
+	if err != nil || parsed.IsAbs() || parsed.Host != "" || parsed.Fragment != "" || parsed.Path == "" || !strings.HasPrefix(parsed.Path, "/") {
+		return "", errors.New("探测路径格式无效，请填写 /path 或 /path?key=value")
+	}
+	return parsed.RequestURI(), nil
+}
+
 func isValidCustomDomainResponse(resp *http.Response, body []byte) bool {
-	if resp == nil || resp.Header.Get("CF-Ray") == "" {
+	if resp == nil || strings.TrimSpace(resp.Header.Get("CF-Ray")) == "" {
 		return false
 	}
-	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusBadRequest {
+	// A live Cloudflare edge may correctly return 404 at the origin root when
+	// the tunnel only serves a configured transport path. CF-Ray confirms that
+	// the request reached the Cloudflare proxy; 403 and 5xx remain failures.
+	if resp.StatusCode < http.StatusOK || (resp.StatusCode >= http.StatusBadRequest && resp.StatusCode != http.StatusNotFound) {
 		return false
 	}
-	return !strings.Contains(strings.ToLower(string(body)), "error code: 1034")
+	lowerBody := strings.ToLower(string(body))
+	for _, code := range []string{"1000", "1001", "1002", "1016", "1020", "1034", "1101", "1102"} {
+		if strings.Contains(lowerBody, "error code: "+code) {
+			return false
+		}
+	}
+	return true
 }
 
 func extractColoFromCFRay(ray string) string {

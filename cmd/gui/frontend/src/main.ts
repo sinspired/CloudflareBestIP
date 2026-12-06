@@ -105,7 +105,7 @@ type ScanSummary = {
 type ScanOptions = {
   inputFile: string; directIP: string; port: number; maxThreads: number; speedTestThreads: number;
   speedLimit: number; requestNum: number; enableTLS: boolean; tcpLimit: number; httpLimit: number;
-  lossLimit: number; speedTestURL: string; sniDomain: string; tcpAttempts: number; speedTestRounds: number;
+  lossLimit: number; speedTestURL: string; sniDomain: string; httpHost: string; probePath: string; tcpAttempts: number; speedTestRounds: number;
   multipleNum: number; countries: string; excludedCountries: string; cidrSamples: number; maxCandidates: number;
   downloadTestAll: boolean; ipInfoAPIKey: string; ipInfoAPIKeyProxyCheck: string; ipInfoAPIKeyIPLocate: string; ipInfoAPIKeyIPData: string;
   workerEndpoint?: string; workerToken?: string; workerProvider?: "auto" | "cmliu" | "toicf"; proxyIPCandidates?: string; subscriptionInput?: string; proxyIPLibrary?: string; taskMode?: "cdn" | "proxyip" | "mihomo"; mihomoMediaCheck?: boolean; mihomoSpeedTest?: boolean; mihomoMode: "original" | "proxyip" | "server"; mihomoConcurrency: number; statusBarTheme?: "light" | "dark";
@@ -127,6 +127,7 @@ type MihomoSummary = { mode?: MihomoMode; stopped: boolean; total: number; succe
 
 const form = document.querySelector<HTMLFormElement>("#scanForm")!;
 const startButton = document.querySelector<HTMLButtonElement>("#startButton")!;
+const startButtonLabel = document.querySelector<HTMLElement>("#startButtonLabel")!;
 const stopButton = document.querySelector<HTMLButtonElement>("#stopButton")!;
 const runState = document.querySelector<HTMLElement>("#runState")!;
 const logBox = document.querySelector<HTMLElement>("#logBox")!;
@@ -151,6 +152,7 @@ const inputFile = document.querySelector<HTMLInputElement>("#inputFile")!;
 const sourceDescription = document.querySelector<HTMLElement>("#sourceDescription")!;
 let libraries: IPLibraryInfo[] = [];
 let running = false;
+let starting = false;
 let stopping = false;
 let taskMode: "cdn" | "proxyip" | "mihomo" = "cdn";
 let mihomoMode: MihomoMode = "original";
@@ -164,7 +166,9 @@ let lastSummary: ScanSummary | null = null;
 const logHistory: string[] = [];
 const maxLogHistory = 10000;
 const maxRenderedLogLines = 1200;
-const logTokenPattern = /(?<ipv4>(?<![\w.])(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}(?::\d{1,5})?(?![\w.]))|(?<ipv6>(?<![0-9a-f:])(?:(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}|(?:[0-9a-f]{1,4}:){1,7}:(?:[0-9a-f]{1,4}:?){0,7}|::(?:[0-9a-f]{1,4}:?){1,7})(?![0-9a-f:]))|(?<file>(?<![\w.-])(?:[A-Za-z]:[\\/])?(?:[\w.-]+[\\/])*[\w.-]+\.(?:csv|txt|json|yaml|yml|log|zip|zst|exe|dll|conf|toml|dat|db|pem|crt|key|md|html|xml|bin|tar|gz|bak|ini|cfg|go|js|ts|css|ps1|sh)(?![\w.-]))|(?<number>(?<![\w.])\d+(?:,\d{3})*(?:\.\d+)?(?:\s*(?:%|ms|s|MB\/s|GB\/s|GB|MB|KB))?(?![\w]))/gi;
+// No named groups or lookbehind: both require newer RegExp engines than many Android WebViews.
+// Each alternative captures its leading boundary separately so it can remain plain text.
+const logTokenPattern = /(^|[^\w.])((?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}(?::\d{1,5})?)(?![\w.])|(^|[^0-9a-f:])((?:(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}|(?:[0-9a-f]{1,4}:){1,7}:(?:[0-9a-f]{1,4}:?){0,7}|::(?:[0-9a-f]{1,4}:?){1,7}))(?![0-9a-f:])|(^|[^\w.-])((?:[A-Za-z]:[\\/])?(?:[\w.-]+[\\/])*[\w.-]+\.(?:csv|txt|json|yaml|yml|log|zip|zst|exe|dll|conf|toml|dat|db|pem|crt|key|md|html|xml|bin|tar|gz|bak|ini|cfg|go|js|ts|css|ps1|sh))(?![\w.-])|(^|[^\w.])(\d+(?:,\d{3})*(?:\.\d+)?(?:\s*(?:%|ms|s|MB\/s|GB\/s|GB|MB|KB))?)(?![\w])/gi;
 let logHistoryStart = 0;
 let pendingLogLines: string[] = [];
 let logRenderFrame = 0;
@@ -381,7 +385,7 @@ const fallbackOptions: ScanOptions = {
   inputFile: "all", directIP: "", port: 443, maxThreads: 200,
   speedTestThreads: 1, speedLimit: 1, requestNum: 6, enableTLS: true,
   tcpLimit: 2000, httpLimit: 9999, lossLimit: 0.5,
-  speedTestURL: "speed.cloudflare.com/__down?bytes=200000000", sniDomain: "", tcpAttempts: 4, speedTestRounds: 1,
+  speedTestURL: "speed.cloudflare.com/__down?bytes=200000000", sniDomain: "", httpHost: "", probePath: "", tcpAttempts: 4, speedTestRounds: 1,
   multipleNum: 1, countries: "", excludedCountries: "", cidrSamples: 64, maxCandidates: 5000,
   downloadTestAll: false, ipInfoAPIKey: "", ipInfoAPIKeyProxyCheck: "", ipInfoAPIKeyIPLocate: "", ipInfoAPIKeyIPData: "",
   mihomoMode: "original", mihomoConcurrency: 8,
@@ -392,56 +396,141 @@ const value = (id: string) => byId<HTMLInputElement>(id).value;
 const setValue = (id: string, v: string | number) => { byId<HTMLInputElement>(id).value = String(v); };
 const checked = (id: string) => byId<HTMLInputElement>(id).checked;
 
+function isCompactWorkspace() {
+  // Only the mobile app hides the inactive panel. A narrow desktop Wails
+  // window may stack panels, but both remain part of the desktop workspace.
+  return isMobileRuntime && window.matchMedia("(max-width: 760px)").matches;
+}
+
 function updateModeToolbar() {
   document.querySelectorAll<HTMLButtonElement>(".task-mode-switch button").forEach(button => {
     const selected = button.dataset.mode === taskMode;
+    const shortcut = button.dataset.mode === "proxyip" ? "Alt+2" : button.dataset.mode === "mihomo" ? "Alt+3" : "Alt+1";
+    button.classList.toggle("active", selected);
     button.disabled = running;
+    button.tabIndex = selected ? 0 : -1;
     button.setAttribute("aria-pressed", String(selected));
+    button.setAttribute("aria-keyshortcuts", shortcut);
     const label = button.dataset.label || button.textContent?.trim() || "该模式";
     button.setAttribute("aria-label", label);
-    button.title = running ? "检测期间不能切换模式" : `切换到${label}`;
+    button.title = running ? "检测期间不能切换模式" : `切换到${label} · ${shortcut}`;
   });
   byId<HTMLElement>("taskModeToolbar").dataset.mode = taskMode;
 }
 
-function setRunning(next: boolean) {
+function setMobileTab(tab: "config" | "results", moveFocus = false) {
+  workspaceGrid.dataset.mobileTab = tab;
+  const selectedConfig = tab === "config";
+  const compactView = isCompactWorkspace();
+  document.querySelectorAll<HTMLButtonElement>("#mobileTabs [data-tab]").forEach(button => {
+    const selected = button.dataset.tab === tab;
+    button.classList.toggle("active", selected);
+    button.setAttribute("aria-selected", String(selected));
+    button.tabIndex = selected ? 0 : -1;
+    if (selected && moveFocus) button.focus();
+  });
+  byId<HTMLElement>("configurationPanel").setAttribute("aria-hidden", String(compactView && !selectedConfig));
+  byId<HTMLElement>("resultsWorkspace").setAttribute("aria-hidden", String(compactView && selectedConfig));
+}
+
+function focusMobileControl(id: string) {
+  setMobileTab("config");
+  const control = byId<HTMLElement>(id);
+  const parentDetails = control.closest("details");
+  if (parentDetails) parentDetails.open = true;
+  window.requestAnimationFrame(() => {
+    control.focus();
+    try {
+      control.scrollIntoView({ behavior: "smooth", block: "center" });
+    } catch {
+      control.scrollIntoView(false);
+    }
+  });
+}
+
+function firstInvalidCDNOption(): { id: string; label: string; reason: string } | null {
+  const rules: Array<{ id: string; label: string; min: number; max?: number; integer?: boolean; exclusiveMin?: boolean }> = [
+    { id: "port", label: "默认端口", min: 1, max: 65535, integer: true },
+    { id: "maxThreads", label: "延迟并发", min: 1, integer: true },
+    { id: "speedTestThreads", label: "测速并发", min: 0, integer: true },
+    { id: "speedLimit", label: "最低速度", min: 0 },
+    { id: "requestNum", label: "优选数量", min: 1, integer: true },
+    { id: "maxCandidates", label: "候选 IP 总数上限", min: 0, integer: true },
+    { id: "tcpAttempts", label: "TCP 采样次数", min: 1, max: 10, integer: true },
+    { id: "speedTestRounds", label: "下载测速轮数", min: 1, max: 5, integer: true },
+    { id: "tcpLimit", label: "TCP 延迟上限", min: 0 },
+    { id: "httpLimit", label: "HTTP 延迟上限", min: 0 },
+    { id: "lossLimit", label: "TCP 丢包率上限", min: 0, max: 1 },
+    { id: "multipleNum", label: "测速补偿系数", min: 0.01 },
+    { id: "cidrSamples", label: "CIDR 随机抽样数", min: 1, max: 100000, integer: true },
+  ];
+  for (const rule of rules) {
+    const raw = value(rule.id).trim();
+    const blankMeansZero = rule.min === 0 && !rule.exclusiveMin;
+    const number = raw === "" && blankMeansZero ? 0 : Number(raw);
+    if ((!raw && !blankMeansZero) || !Number.isFinite(number)) {
+      return { id: rule.id, label: rule.label, reason: "必须填写有效数字" };
+    }
+    if ((rule.exclusiveMin ? number <= rule.min : number < rule.min) || (rule.max !== undefined && number > rule.max)) {
+      const range = rule.max === undefined ? `${rule.exclusiveMin ? "大于" : "不小于"} ${rule.min}` : `${rule.min}–${rule.max}`;
+      return { id: rule.id, label: rule.label, reason: `取值范围为 ${range}` };
+    }
+    if (rule.integer && !Number.isSafeInteger(number)) {
+      return { id: rule.id, label: rule.label, reason: "必须是整数" };
+    }
+  }
+  return null;
+}
+
+function setRunning(next: boolean, preparing = false) {
   running = next;
+  starting = next && preparing;
   if (!next) stopping = false;
   startButton.disabled = next;
-  stopButton.disabled = !next || stopping;
-  stopButton.textContent = stopping ? "正在停止…" : "停止";
+  startButton.setAttribute("aria-busy", String(starting));
+  stopButton.disabled = !next || starting || stopping;
+  stopButton.setAttribute("aria-busy", String(stopping));
+  stopButton.dataset.stopping = String(stopping);
+  stopButton.title = starting ? "检测任务正在准备，启动后可停止" : stopping ? "正在停止并整理已完成结果" : "停止检测";
+  stopButton.setAttribute("aria-label", starting ? "检测任务正在准备" : stopping ? "正在停止检测" : "停止检测");
   document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTMLButtonElement>(
     "#configurationPanel input, #configurationPanel textarea, #configurationPanel select, #configurationPanel button",
   ).forEach(control => { control.disabled = next; });
   const completed = !next && (taskMode === "cdn" ? lastSummary !== null : taskMode === "proxyip" ? lastProxyIPSummary !== null : lastMihomoSummary !== null);
   const stoppedResult = taskMode === "cdn" ? Boolean(lastSummary?.stopped) : taskMode === "proxyip" ? Boolean(lastProxyIPSummary?.stopped) : Boolean(lastMihomoSummary?.stopped);
   const finalStopped = completed && stoppedResult;
-  runState.textContent = stopping ? "正在停止" : next ? "运行中" : completed ? (finalStopped ? "已停止" : "已完成") : "待命";
-  runState.classList.toggle("running", next && !stopping);
+  runState.textContent = starting ? "准备中" : stopping ? "正在停止" : next ? "运行中" : completed ? (finalStopped ? "已停止" : "已完成") : "待命";
+  runState.classList.toggle("preparing", starting);
+  runState.classList.toggle("running", next && !starting && !stopping);
   runState.classList.toggle("stopping", stopping);
   runState.classList.toggle("completed", completed && !finalStopped);
   runState.classList.toggle("stopped", finalStopped);
-  byId<HTMLElement>("dockState").textContent = stopping ? "正在整理结果" : next ? (taskMode === "proxyip" ? "Worker ProxyIP 检测中" : taskMode === "mihomo" ? "Mihomo 真实代理检测中" : "CDN IP 测速中") : completed ? (finalStopped ? "已停止 · 结果已保留" : "检测完成") : "准备就绪";
+  byId<HTMLElement>("dockState").textContent = starting ? "正在准备任务" : stopping ? "正在整理结果" : next ? (taskMode === "proxyip" ? "Worker ProxyIP 检测中" : taskMode === "mihomo" ? "Mihomo 真实代理检测中" : "CDN IP 测速中") : completed ? (finalStopped ? "已停止 · 结果已保留" : "检测完成") : "准备就绪";
   const elapsed = taskMode === "cdn" ? lastSummary?.elapsedSeconds : taskMode === "proxyip" ? lastProxyIPSummary?.elapsedSeconds : lastMihomoSummary?.elapsedSeconds;
   const count = taskMode === "cdn" ? (lastSummary?.results.length || 0) : taskMode === "proxyip" ? (lastProxyIPSummary?.results?.length || 0) : (lastMihomoSummary?.results?.length || 0);
-  byId<HTMLElement>("dockDetail").textContent = stopping ? "停止后保留已完成的检测结果" : next ? (taskMode === "proxyip" ? "正在 Cloudflare Worker 网络中检测候选" : taskMode === "mihomo" ? "正在通过 Mihomo 节点访问 Cloudflare / OpenAI / 媒体平台" : "正在执行连接检测与测速") : completed ? `${count} 条检测结果 · ${(elapsed || 0).toFixed(1)} 秒` : "配置参数后开始检测";
-  byId<HTMLElement>("dockIndicator").classList.toggle("running", next && !stopping);
+  byId<HTMLElement>("dockDetail").textContent = starting ? "正在保存配置并连接检测引擎" : stopping ? "停止后保留已完成的检测结果" : next ? (taskMode === "proxyip" ? "正在 Cloudflare Worker 网络中检测候选" : taskMode === "mihomo" ? "正在通过 Mihomo 节点访问 Cloudflare / OpenAI / 媒体平台" : "正在执行连接检测与测速") : completed ? `${count} 条检测结果 · ${(elapsed || 0).toFixed(1)} 秒` : "配置参数后开始检测";
+  byId<HTMLElement>("dockIndicator").classList.toggle("preparing", starting);
+  byId<HTMLElement>("dockIndicator").classList.toggle("running", next && !starting && !stopping);
   byId<HTMLElement>("dockIndicator").classList.toggle("stopping", stopping);
   updateModeToolbar();
 }
 
-function activateResultsView(scrollToResults = false) {
-  workspaceGrid.dataset.mobileTab = "results";
-  document.querySelectorAll<HTMLButtonElement>("#mobileTabs button").forEach(button => {
-    button.classList.toggle("active", button.dataset.tab === "results");
+function scrollWorkspaceIntoView(tab: "config" | "results") {
+  if (!isCompactWorkspace()) return;
+  window.requestAnimationFrame(() => {
+    const target = byId<HTMLElement>(tab === "config" ? "configurationPanel" : "resultsWorkspace");
+    const tabsBottom = byId<HTMLElement>("mobileTabs").getBoundingClientRect().bottom;
+    const scrollTop = window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0;
+    const top = target.getBoundingClientRect().top + scrollTop - tabsBottom - 8;
+    const reduceMotion = typeof window.matchMedia === "function"
+      && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    window.scrollTo({ top: Math.max(0, top), behavior: reduceMotion ? "auto" : "smooth" });
   });
+}
 
-  if (scrollToResults && window.matchMedia("(max-width: 760px)").matches) {
-    window.requestAnimationFrame(() => {
-      const top = resultSection.getBoundingClientRect().top + window.scrollY - 10;
-      window.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
-    });
-  }
+function activateResultsView(scrollToResults = false) {
+  setMobileTab("results");
+  if (scrollToResults) scrollWorkspaceIntoView("results");
 }
 
 type UnreadLogLevel = "normal" | "warning" | "error";
@@ -912,14 +1001,16 @@ function appendFormattedLogText(line: HTMLElement, message: string) {
   let cursor = 0;
   let match: RegExpExecArray | null;
   while ((match = logTokenPattern.exec(message)) !== null) {
-    if (match.index > cursor) line.appendChild(document.createTextNode(message.slice(cursor, match.index)));
     const token = document.createElement("span");
-    const groups = match.groups;
-    const kind = groups?.ipv4 || groups?.ipv6 ? "ip" : groups?.file ? "file" : "number";
+    const prefix = match[1] || match[3] || match[5] || match[7] || "";
+    const value = match[2] || match[4] || match[6] || match[8] || "";
+    const tokenStart = match.index + prefix.length;
+    if (tokenStart > cursor) line.appendChild(document.createTextNode(message.slice(cursor, tokenStart)));
+    const kind = match[2] || match[4] ? "ip" : match[6] ? "file" : "number";
     token.className = `log-token log-token-${kind}`;
-    token.textContent = match[0];
+    token.textContent = value;
     line.appendChild(token);
-    cursor = logTokenPattern.lastIndex;
+    cursor = match.index + match[0].length;
   }
   if (cursor < message.length) line.appendChild(document.createTextNode(message.slice(cursor)));
 }
@@ -1003,7 +1094,12 @@ function updateUnreadLogUI() {
   logUnreadBadge.title = hasUnread ? `${unreadLogCount.toLocaleString()} 条新日志 · ${levelLabels[unreadLogLevel]}` : "";
   logUnreadBadge.setAttribute("aria-label", hasUnread ? `${unreadLogCount.toLocaleString()} 条新日志，${levelLabels[unreadLogLevel]}` : "");
   logUnreadLabel.textContent = hasUnread ? `${unreadLogCount.toLocaleString()} 条新日志` : "没有新日志";
-  openLogButton.setAttribute("aria-expanded", String(!logDrawerBackdrop.hidden));
+  const isOpen = !logDrawerBackdrop.hidden;
+  openLogButton.setAttribute("aria-expanded", String(isOpen));
+  const logButtonLabel = isOpen ? "关闭运行日志" : "打开运行日志";
+  openLogButton.setAttribute("aria-label", logButtonLabel);
+  openLogButton.title = `${logButtonLabel} · Alt+L`;
+  logDrawerBackdrop.setAttribute("aria-hidden", String(!isOpen));
 }
 
 function classifyUnreadLogLevel(message: string): UnreadLogLevel {
@@ -1042,21 +1138,32 @@ function flushUnreadLogUI() {
   updateUnreadLogUI();
 }
 
+function setLogDrawerOpen(open: boolean) {
+  logDrawerBackdrop.hidden = !open;
+  logDrawerBackdrop.classList.toggle("open", open);
+  logDrawerBackdrop.setAttribute("aria-hidden", String(!open));
+  openLogButton.setAttribute("aria-expanded", String(open));
+  const logButtonLabel = open ? "关闭运行日志" : "打开运行日志";
+  openLogButton.setAttribute("aria-label", logButtonLabel);
+  openLogButton.title = `${logButtonLabel} · Alt+L`;
+}
+
 function openLogDrawer() {
-  logDrawerBackdrop.hidden = false;
-  logDrawerBackdrop.classList.add("open");
+  if (!logDrawerBackdrop.hidden) return;
+  setLogDrawerOpen(true);
   renderLogHistory(true);
   unreadLogCount = 0;
   unreadLogLevel = "normal";
   flushUnreadLogUI();
-  window.requestAnimationFrame(() => closeLogDrawerButton.focus());
+  // Avoid forcing a touch focus ring on Android WebView.
+  if (!isMobileRuntime) window.requestAnimationFrame(() => closeLogDrawerButton.focus());
 }
 
 function closeLogDrawer() {
-  logDrawerBackdrop.classList.remove("open");
-  logDrawerBackdrop.hidden = true;
+  if (logDrawerBackdrop.hidden) return;
+  setLogDrawerOpen(false);
   flushUnreadLogUI();
-  openLogButton.focus();
+  if (!isMobileRuntime) openLogButton.focus();
 }
 
 function resetRunLogs() {
@@ -1085,7 +1192,7 @@ function toastKind(message: string): "error" | "success" | "warning" | null {
   // Individual library downloads, IP failures and progress messages remain in
   // the full log. Toasts are reserved for actionable task-level outcomes.
   if (/^(启动失败：|Worker 任务启动失败：|Mihomo 任务启动失败：|Worker 服务错误：|错误：|前端异常：|异步异常：|事件监听初始化失败：)/.test(message)) return "error";
-  if (/^(请填写|请先填写|端口、并发|检测服务地址无效)/.test(message)) return "warning";
+  if (/^(请填写|请先填写|检测参数无效：|节点并发数无效：|端口、并发|检测服务地址无效)/.test(message)) return "warning";
   if (/^(已停止：|Worker 检测已停止：|Mihomo 实测已停止：)/.test(message)) return "warning";
   if (/^(完成：|Worker 检测完成：|Mihomo 实测完成：)/.test(message)) return "success";
   return null;
@@ -1225,7 +1332,17 @@ function allCountriesForMode(mode: ResultMode): string[] {
     : mode === "proxyip"
       ? (lastProxyIPSummary?.results || [])
       : (lastMihomoSummary?.results || []);
-  return Array.from(new Set(items.flatMap(item => countryValuesForResult(mode, item)))).sort((a, b) => a.localeCompare(b, "zh-CN", { numeric: true }));
+
+  // Array.prototype.flatMap is ES2019, but is missing from older Android
+  // System WebView builds. Keep this path compatible with older engines.
+  const countries = new Set<string>();
+  for (const item of items) {
+    const values = countryValuesForResult(mode, item);
+    for (const country of values) {
+      if (country) countries.add(country);
+    }
+  }
+  return Array.from(countries).sort((a, b) => a.localeCompare(b, "zh-CN", { numeric: true }));
 }
 function renderCountryFilterMenu() {
   const details = byId<HTMLDetailsElement>("resultCountryFilter");
@@ -1293,12 +1410,17 @@ function renderCountryFilterMenu() {
 
 // Close the country picker when the user clicks/taps outside it; keep interactions
 // inside the popup (including checkbox changes and search) untouched.
-document.addEventListener("pointerdown", event => {
+const closeCountryFilterOutside = (event: Event) => {
   const details = byId<HTMLDetailsElement>("resultCountryFilter");
   if (details.open && event.target instanceof Node && !details.contains(event.target)) {
     details.open = false;
   }
-}, true);
+};
+document.addEventListener("pointerdown", closeCountryFilterOutside, true);
+if (typeof window.PointerEvent === "undefined") {
+  document.addEventListener("mousedown", closeCountryFilterOutside, true);
+  document.addEventListener("touchstart", closeCountryFilterOutside, true);
+}
 document.addEventListener("keydown", event => {
   if (event.key === "Escape") byId<HTMLDetailsElement>("resultCountryFilter").open = false;
 });
@@ -1735,13 +1857,18 @@ resultColumnSettings.addEventListener("toggle", () => {
     restoreResultColumnMenu();
   }
 });
-document.addEventListener("pointerdown", event => {
+const closeResultColumnMenuOutside = (event: Event) => {
   if (!resultColumnSettings.open) return;
   const target = event.target;
   if (target instanceof Node && !resultColumnSettings.contains(target) && !resultColumnMenu.contains(target)) {
     closeResultColumnMenu();
   }
-});
+};
+document.addEventListener("pointerdown", closeResultColumnMenuOutside);
+if (typeof window.PointerEvent === "undefined") {
+  document.addEventListener("mousedown", closeResultColumnMenuOutside);
+  document.addEventListener("touchstart", closeResultColumnMenuOutside);
+}
 document.addEventListener("keydown", event => {
   if (event.key === "Escape" && resultColumnSettings.open) closeResultColumnMenu();
 });
@@ -2810,7 +2937,7 @@ async function downloadResults(kind: "txt" | "csv") {
 function readOptions(): ScanOptions {
   return {
     inputFile: value("inputFile").trim(), directIP: value("directIP").trim(),
-    sniDomain: value("sniDomain").trim(), tcpAttempts: Number(value("tcpAttempts")), speedTestRounds: Number(value("speedTestRounds")),
+    sniDomain: value("sniDomain").trim(), httpHost: value("httpHost").trim(), probePath: value("probePath").trim(), tcpAttempts: Number(value("tcpAttempts")), speedTestRounds: Number(value("speedTestRounds")),
     port: Number(value("port")), maxThreads: Number(value("maxThreads")),
     speedTestThreads: Number(value("speedTestThreads")), speedLimit: Number(value("speedLimit")),
     requestNum: Number(value("requestNum")), enableTLS: checked("enableTLS"),
@@ -2898,13 +3025,28 @@ async function loadLibraries() {
     proxyipLibrarySelect.addEventListener("change", scheduleSettingsSave);
     selectSource(inputFile.value || fallbackOptions.inputFile);
   } catch (error) {
+    libraries = [];
+    byId<HTMLElement>("libraryCount").textContent = "加载失败";
+    clearChildren(librarySelect);
+
+    const failed = document.createElement("option");
+    failed.value = "__unavailable";
+    failed.disabled = true;
+    failed.textContent = "内置 IP 库读取失败";
+    librarySelect.appendChild(failed);
+
+    const local = document.createElement("option");
+    local.value = "__local";
+    local.textContent = "本地文件 / 自定义 URL";
+    librarySelect.appendChild(local);
+
     addLog(`读取内置 IP 库清单失败：${String(error)}`);
     selectSource(inputFile.value || fallbackOptions.inputFile);
   }
 }
 
 function applyDefaults(defaults: ScanOptions) {
-  for (const key of ["port", "maxThreads", "speedTestThreads", "speedLimit", "requestNum", "sniDomain", "tcpAttempts", "speedTestRounds", "tcpLimit", "httpLimit", "lossLimit", "speedTestURL", "multipleNum", "cidrSamples", "maxCandidates", "countries", "excludedCountries", "ipInfoAPIKey", "ipInfoAPIKeyProxyCheck", "ipInfoAPIKeyIPLocate", "ipInfoAPIKeyIPData"] as const) {
+  for (const key of ["port", "maxThreads", "speedTestThreads", "speedLimit", "requestNum", "sniDomain", "httpHost", "probePath", "tcpAttempts", "speedTestRounds", "tcpLimit", "httpLimit", "lossLimit", "speedTestURL", "multipleNum", "cidrSamples", "maxCandidates", "countries", "excludedCountries", "ipInfoAPIKey", "ipInfoAPIKeyProxyCheck", "ipInfoAPIKeyIPLocate", "ipInfoAPIKeyIPData"] as const) {
     setValue(key, defaults[key] ?? fallbackOptions[key]);
   }
   selectSource(defaults.inputFile || fallbackOptions.inputFile);
@@ -2978,10 +3120,13 @@ async function startScan() {
   const options = readOptions();
   if (!options.directIP && !options.inputFile) {
     addLog("请填写 IP 文件路径，或输入需要直接检测的 IP。");
+    focusMobileControl("librarySelect");
     return;
   }
-  if (options.port < 1 || options.port > 65535 || options.maxThreads < 1 || options.requestNum < 1 || options.speedTestThreads < 0 || !Number.isSafeInteger(options.maxCandidates) || options.maxCandidates < 0 || options.tcpAttempts < 1 || options.tcpAttempts > 10 || options.speedTestRounds < 1 || options.speedTestRounds > 5) {
-    addLog("端口、并发、候选上限（0 表示不限制）、TCP 采样次数或下载测速轮数参数无效。");
+  const invalidOption = firstInvalidCDNOption();
+  if (invalidOption) {
+    addLog(`检测参数无效：${invalidOption.label}${invalidOption.reason}。`);
+    focusMobileControl(invalidOption.id);
     return;
   }
   lastSummary = null;
@@ -2999,15 +3144,18 @@ async function startScan() {
   byId<HTMLElement>("metricOutput").textContent = "正在运行";
   byId<HTMLElement>("dockProgress").style.width = "0%";
   byId<HTMLElement>("dockPercent").textContent = "0%";
-  setRunning(true);
-  addLog("正在向 Go 引擎提交测速任务...");
+  setRunning(true, true);
+  activateResultsView(true);
+  addLog("正在准备测速任务...");
   try {
     await saveAppSettings();
+    setRunning(true);
     await ScanService.Start(options as Parameters<typeof ScanService.Start>[0]);
     addLog("Go 引擎已接收任务，正在准备 IP 列表。");
-    activateResultsView();
   } catch (error) {
     setRunning(false);
+    setMobileTab("config");
+    scrollWorkspaceIntoView("config");
     addLog(`启动失败：${String(error)}`);
   }
 }
@@ -3017,6 +3165,7 @@ async function startProxyIPScan() {
   const endpointValue = value("workerEndpoint").trim();
   if (workerPresetSelect.value === "custom" && !endpointValue) {
     addLog("请填写自建 Worker 根地址，或切换回上游公开探针。");
+    focusMobileControl("workerEndpoint");
     return;
   }
   const endpoint = endpointValue || defaultProxyIPWorkerEndpoint;
@@ -3027,7 +3176,11 @@ async function startProxyIPScan() {
   try {
     endpointURL = new URL(endpoint);
     if (endpointURL.protocol !== "https:" && endpointURL.protocol !== "http:") throw new Error("URL 协议必须为 HTTP(S)");
-  } catch (error) { addLog(`检测服务地址无效：${String(error)}`); return; }
+  } catch (error) {
+    addLog(`检测服务地址无效：${String(error)}`);
+    focusMobileControl("workerEndpoint");
+    return;
+  }
   const detectedProvider = provider === "auto"
     ? (endpointURL.pathname.replace(/\/+$/, "").endsWith("/probe") || endpointURL.searchParams.has("candidate") || endpointURL.searchParams.has("candidates") ? "ToiCF" : "CMLiu")
     : provider === "toicf" ? "ToiCF" : "CMLiu";
@@ -3042,15 +3195,18 @@ async function startProxyIPScan() {
   byId<HTMLElement>("metricOutput").textContent = "Worker 任务准备中";
   byId<HTMLElement>("dockProgress").style.width = "0%";
   byId<HTMLElement>("dockPercent").textContent = "0%";
-  setRunning(true);
-  addLog(`Worker API 协议：${detectedProvider}。${input === "@default" ? "正在读取默认候选并提交检测…" : "正在提交检测…"}`);
+  setRunning(true, true);
+  activateResultsView(true);
+  addLog(`Worker API 协议：${detectedProvider}。${input === "@default" ? "正在准备默认候选并提交检测…" : "正在准备候选并提交检测…"}`);
   try {
     await saveAppSettings();
+    setRunning(true);
     await ScanService.CheckProxyIPInput(`@start|${JSON.stringify({ endpoint, token, provider, input })}`);
     byId<HTMLElement>("proxyipStatus").textContent = "Worker 检测任务已启动。可使用底部停止按钮取消。";
-    activateResultsView();
   } catch (error) {
     setRunning(false);
+    setMobileTab("config");
+    scrollWorkspaceIntoView("config");
     addLog(`Worker 任务启动失败：${String(error)}`);
   }
 }
@@ -3058,9 +3214,20 @@ async function startProxyIPScan() {
 async function startMihomoScan() {
   if (running) return;
   const subscription = subscriptionInput.value.trim();
-  if (!subscription) { addLog("请先填写订阅 URL、节点 URI、Base64 或 Mihomo YAML。"); return; }
+  if (!subscription) {
+    addLog("请先填写订阅 URL、节点 URI、Base64 或 Mihomo YAML。");
+    focusMobileControl("subscriptionInput");
+    return;
+  }
   if (mihomoMode !== "original" && !byId<HTMLTextAreaElement>("proxyipInput").value.trim()) {
     addLog(mihomoMode === "proxyip" ? "Worker ProxyIP 注入模式需要先导入或填写反代候选地址。" : "Server 替换模式需要先导入或填写 Server 候选地址。");
+    focusMobileControl("proxyipInput");
+    return;
+  }
+  const mihomoConcurrency = Number(value("mihomoConcurrency"));
+  if (!Number.isSafeInteger(mihomoConcurrency) || mihomoConcurrency < 1 || mihomoConcurrency > 16) {
+    addLog("节点并发数无效：请输入 1–16 之间的整数。");
+    focusMobileControl("mihomoConcurrency");
     return;
   }
   lastMihomoSummary = null;
@@ -3074,7 +3241,8 @@ async function startMihomoScan() {
   byId<HTMLElement>("metricTime").textContent = "—";
   byId<HTMLElement>("metricOutput").textContent = "Mihomo 代理任务准备中";
   byId<HTMLElement>("dockProgress").style.width = "0%"; byId<HTMLElement>("dockPercent").textContent = "0%";
-  setRunning(true);
+  setRunning(true, true);
+  activateResultsView(true);
   addLog(mihomoMode === "proxyip"
     ? "正在解析 EdgeTunnel 订阅并生成 Worker ProxyIP 注入组合…"
     : mihomoMode === "server"
@@ -3084,10 +3252,12 @@ async function startMihomoScan() {
     const options = collectAppSettings();
     options.taskMode = "mihomo";
     await saveAppSettings();
+    setRunning(true);
     await ScanService.Start(options as Parameters<typeof ScanService.Start>[0]);
-    activateResultsView();
   } catch (error) {
     setRunning(false);
+    setMobileTab("config");
+    scrollWorkspaceIntoView("config");
     addLog(`Mihomo 任务启动失败：${String(error)}`);
   }
 }
@@ -3141,12 +3311,17 @@ function setMihomoMode(mode: MihomoMode, save = true) {
 }
 function setTaskMode(mode: "cdn" | "proxyip" | "mihomo") {
   if (running) return;
+  const modeChanged = taskMode !== mode;
   taskMode = mode;
+  if (modeChanged && isCompactWorkspace()) {
+    setMobileTab("config");
+    scrollWorkspaceIntoView("config");
+  }
   const panel = byId<HTMLElement>("configurationPanel");
   panel.dataset.taskMode = mode;
   byId<HTMLFormElement>("scanForm").hidden = mode !== "cdn";
   byId<HTMLElement>("proxyipConfig").hidden = mode === "cdn";
-  document.querySelectorAll<HTMLButtonElement>(".task-mode-switch button").forEach(button => button.classList.toggle("active", button.dataset.mode === mode));
+  updateModeToolbar();
   document.querySelectorAll<HTMLElement>(".worker-only").forEach(element => { element.hidden = mode !== "proxyip"; });
   byId<HTMLElement>("mihomoSettings").hidden = mode !== "mihomo";
   byId<HTMLElement>("proxyipStatus").textContent = mode === "mihomo"
@@ -3169,7 +3344,7 @@ function setTaskMode(mode: "cdn" | "proxyip" | "mihomo") {
     setResultSkeleton(true, running ? "loading" : "idle");
     byId<HTMLElement>("resultCount").textContent = "等待检测结果";
   }
-  startButton.innerHTML = `<span class="button-play">▶</span> ${mode === "proxyip" ? "开始筛选" : mode === "mihomo" ? "开始代理实测" : "开始测速"}`;
+  startButtonLabel.textContent = mode === "proxyip" ? "开始筛选" : mode === "mihomo" ? "开始代理实测" : "开始测速";
   byId<HTMLElement>("dockDetail").textContent = mode === "proxyip" ? "公共探针或自建 Worker · 默认候选可直接开始" : mode === "mihomo" ? (mihomoMode === "proxyip" ? "Worker ProxyIP 回退入口 · Cloudflare CDN 连通性实测" : mihomoMode === "server" ? "客户端 Server 地址替换 · Mihomo 并发实测" : "订阅原始节点 · 并发实测") : "配置参数后开始测速";
   updateModeToolbar();
 }
@@ -3676,15 +3851,53 @@ document.querySelectorAll<HTMLElement>(".accent-picker").forEach(picker => {
   const spectrum = panel.querySelector<HTMLElement>(".accent-spectrum");
   if (spectrum) {
     let dragging = false;
-    spectrum.addEventListener("pointerdown", event => {
-      dragging = true;
-      spectrum.setPointerCapture?.(event.pointerId);
-      setSpectrumFromPointer(spectrum, event.clientX, event.clientY);
-    });
-    spectrum.addEventListener("pointermove", event => { if (dragging) setSpectrumFromPointer(spectrum, event.clientX, event.clientY); });
-    const stop = () => { dragging = false; };
-    spectrum.addEventListener("pointerup", () => { stop(); applyThemeSeed(themeSeed, true); });
-    spectrum.addEventListener("pointercancel", () => { stop(); applyThemeSeed(themeSeed, true); });
+    const updateSpectrum = (clientX: number, clientY: number) => {
+      setSpectrumFromPointer(spectrum, clientX, clientY);
+    };
+    const stopDragging = () => {
+      if (!dragging) return;
+      dragging = false;
+      applyThemeSeed(themeSeed, true);
+    };
+
+    if (typeof window.PointerEvent !== "undefined") {
+      spectrum.addEventListener("pointerdown", event => {
+        dragging = true;
+        if (typeof spectrum.setPointerCapture === "function") spectrum.setPointerCapture(event.pointerId);
+        updateSpectrum(event.clientX, event.clientY);
+      });
+      spectrum.addEventListener("pointermove", event => {
+        if (dragging) updateSpectrum(event.clientX, event.clientY);
+      });
+      spectrum.addEventListener("pointerup", stopDragging);
+      spectrum.addEventListener("pointercancel", stopDragging);
+    } else {
+      // Older Android WebViews may not implement Pointer Events.
+      spectrum.addEventListener("mousedown", event => {
+        dragging = true;
+        updateSpectrum(event.clientX, event.clientY);
+      });
+      window.addEventListener("mousemove", event => {
+        if (dragging) updateSpectrum(event.clientX, event.clientY);
+      });
+      window.addEventListener("mouseup", stopDragging);
+      spectrum.addEventListener("touchstart", event => {
+        const touch = event.touches[0];
+        if (!touch) return;
+        event.preventDefault();
+        dragging = true;
+        updateSpectrum(touch.clientX, touch.clientY);
+      }, { passive: false });
+      spectrum.addEventListener("touchmove", event => {
+        const touch = event.touches[0];
+        if (!dragging || !touch) return;
+        event.preventDefault();
+        updateSpectrum(touch.clientX, touch.clientY);
+      }, { passive: false });
+      spectrum.addEventListener("touchend", stopDragging);
+      spectrum.addEventListener("touchcancel", stopDragging);
+    }
+
     spectrum.addEventListener("keydown", event => {
       if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) return;
       event.preventDefault();
@@ -3711,12 +3924,17 @@ document.querySelectorAll<HTMLElement>(".accent-picker").forEach(picker => {
   });
 });
 
-document.addEventListener("pointerdown", event => {
+const closeAccentPickerOutside = (event: Event) => {
   if (!activeAccentPicker) return;
   const target = event.target as Node | null;
   if (target && (activeAccentPicker.panel.contains(target) || activeAccentPicker.picker.contains(target))) return;
   closeAccentPicker();
-});
+};
+document.addEventListener("pointerdown", closeAccentPickerOutside);
+if (typeof window.PointerEvent === "undefined") {
+  document.addEventListener("mousedown", closeAccentPickerOutside);
+  document.addEventListener("touchstart", closeAccentPickerOutside);
+}
 document.addEventListener("keydown", event => {
   if (event.key === "Escape") closeAccentPicker(true);
 });
@@ -3742,9 +3960,69 @@ if (window.visualViewport) {
   });
 }
 
-document.querySelectorAll<HTMLButtonElement>(".task-mode-switch button").forEach(button => {
-  button.addEventListener("click", () => { const mode = button.dataset.mode === "proxyip" ? "proxyip" : button.dataset.mode === "mihomo" ? "mihomo" : "cdn"; setTaskMode(mode); scheduleSettingsSave(); });
+const taskModeButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(".task-mode-switch button"));
+taskModeButtons.forEach(button => {
+  button.addEventListener("click", () => {
+    const mode = button.dataset.mode === "proxyip" ? "proxyip" : button.dataset.mode === "mihomo" ? "mihomo" : "cdn";
+    setTaskMode(mode);
+    scheduleSettingsSave();
+  });
+  button.addEventListener("keydown", event => {
+    const currentIndex = taskModeButtons.indexOf(button);
+    let nextIndex = currentIndex;
+    if (event.key === "ArrowRight" || event.key === "ArrowDown") nextIndex = (currentIndex + 1) % taskModeButtons.length;
+    else if (event.key === "ArrowLeft" || event.key === "ArrowUp") nextIndex = (currentIndex - 1 + taskModeButtons.length) % taskModeButtons.length;
+    else if (event.key === "Home") nextIndex = 0;
+    else if (event.key === "End") nextIndex = taskModeButtons.length - 1;
+    else return;
+    event.preventDefault();
+    const nextButton = taskModeButtons[nextIndex];
+    if (nextButton.disabled) return;
+    nextButton.focus();
+    nextButton.click();
+  });
 });
+
+// Desktop shortcuts: Alt+1/2/3 switches detection modes; Alt+L toggles logs.
+// Ignore editable controls so number shortcuts never interfere with form entry.
+window.addEventListener("keydown", event => {
+  if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.repeat) return;
+  const target = event.target as HTMLElement | null;
+  if (target?.closest("input, textarea, select, [contenteditable='true'], [role='textbox']")) return;
+
+  const key = event.key.toLowerCase();
+  if (key === "l") {
+    event.preventDefault();
+    if (logDrawerBackdrop.hidden) openLogDrawer();
+    else closeLogDrawer();
+    return;
+  }
+
+  const mode = key === "1" ? "cdn" : key === "2" ? "proxyip" : key === "3" ? "mihomo" : null;
+  if (!mode) return;
+  event.preventDefault();
+  const button = taskModeButtons.find(item => item.dataset.mode === mode);
+  if (!button || button.disabled) return;
+  if (taskMode !== mode) {
+    setTaskMode(mode);
+    scheduleSettingsSave();
+  }
+  button.focus();
+});
+
+// Restore a focus indicator only for keyboard-driven navigation. Pointer taps
+// should not leave a decorative outline around the last clicked control.
+document.addEventListener("keydown", event => {
+  if (event.key === "Tab" || event.key.startsWith("Arrow") || event.altKey) {
+    document.documentElement.classList.add("is-keyboard-navigation");
+  }
+}, true);
+const clearKeyboardNavigation = () => {
+  document.documentElement.classList.remove("is-keyboard-navigation");
+};
+document.addEventListener("pointerdown", clearKeyboardNavigation, true);
+document.addEventListener("mousedown", clearKeyboardNavigation, true);
+document.addEventListener("touchstart", clearKeyboardNavigation, { capture: true, passive: true });
 
 librarySelect.addEventListener("change", () => {
   const selected = librarySelect.value;
@@ -3919,9 +4197,7 @@ resultCards.addEventListener("keydown", event => {
   event.preventDefault();
   selectResultRow(card, null, false);
 });
-function beginMobileLongPressSelection(event: PointerEvent, selector: string) {
-  if (event.pointerType !== "touch") return;
-  const origin = event.target as HTMLElement;
+function startMobileLongPressSelection(origin: HTMLElement, selector: string) {
   if (origin.closest("button, a, input, select, textarea")) return;
   const target = origin.closest<HTMLElement>(selector);
   if (!target) return;
@@ -3932,12 +4208,28 @@ function beginMobileLongPressSelection(event: PointerEvent, selector: string) {
     suppressNextResultClick = true;
   }, 480);
 }
+function beginMobileLongPressSelection(event: PointerEvent, selector: string) {
+  if (event.pointerType !== "touch") return;
+  startMobileLongPressSelection(event.target as HTMLElement, selector);
+}
+function beginMobileTouchLongPressSelection(event: TouchEvent, selector: string) {
+  startMobileLongPressSelection(event.target as HTMLElement, selector);
+}
 
-resultBody.addEventListener("pointerdown", event => beginMobileLongPressSelection(event, "tr[data-result-key]"));
-resultCards.addEventListener("pointerdown", event => beginMobileLongPressSelection(event, "[data-result-key]"));
-for (const eventName of ["pointerup", "pointercancel", "pointermove", "pointerleave"]) {
-  resultBody.addEventListener(eventName, () => window.clearTimeout(longPressTimer));
-  resultCards.addEventListener(eventName, () => window.clearTimeout(longPressTimer));
+if (typeof window.PointerEvent !== "undefined") {
+  resultBody.addEventListener("pointerdown", event => beginMobileLongPressSelection(event, "tr[data-result-key]"));
+  resultCards.addEventListener("pointerdown", event => beginMobileLongPressSelection(event, "[data-result-key]"));
+  for (const eventName of ["pointerup", "pointercancel", "pointermove", "pointerleave"]) {
+    resultBody.addEventListener(eventName, () => window.clearTimeout(longPressTimer));
+    resultCards.addEventListener(eventName, () => window.clearTimeout(longPressTimer));
+  }
+} else {
+  resultBody.addEventListener("touchstart", event => beginMobileTouchLongPressSelection(event, "tr[data-result-key]"), { passive: true });
+  resultCards.addEventListener("touchstart", event => beginMobileTouchLongPressSelection(event, "[data-result-key]"), { passive: true });
+  for (const eventName of ["touchend", "touchcancel", "touchmove", "touchleave"]) {
+    resultBody.addEventListener(eventName, () => window.clearTimeout(longPressTimer));
+    resultCards.addEventListener(eventName, () => window.clearTimeout(longPressTimer));
+  }
 }
 resultBody.addEventListener("keydown", event => {
   if (event.key !== "Enter" && event.key !== " ") return;
@@ -3983,13 +4275,42 @@ window.addEventListener("keydown", event => {
   if (event.key === "Escape" && !logDrawerBackdrop.hidden) closeLogDrawer();
 });
 
-document.querySelectorAll<HTMLButtonElement>("#mobileTabs button").forEach(button => {
+const mobileTabButtons = Array.from(document.querySelectorAll<HTMLButtonElement>("#mobileTabs [data-tab]"));
+mobileTabButtons.forEach(button => {
   button.addEventListener("click", () => {
-    const tab = button.dataset.tab || "config";
-    workspaceGrid.dataset.mobileTab = tab;
-    document.querySelectorAll<HTMLButtonElement>("#mobileTabs button").forEach(item => item.classList.toggle("active", item === button));
+    const tab = button.dataset.tab === "results" ? "results" : "config";
+    setMobileTab(tab);
+    scrollWorkspaceIntoView(tab);
+  });
+  button.addEventListener("keydown", event => {
+    const currentIndex = mobileTabButtons.indexOf(button);
+    let nextIndex = currentIndex;
+    if (event.key === "ArrowRight" || event.key === "ArrowDown") nextIndex = (currentIndex + 1) % mobileTabButtons.length;
+    else if (event.key === "ArrowLeft" || event.key === "ArrowUp") nextIndex = (currentIndex - 1 + mobileTabButtons.length) % mobileTabButtons.length;
+    else if (event.key === "Home") nextIndex = 0;
+    else if (event.key === "End") nextIndex = mobileTabButtons.length - 1;
+    else return;
+    event.preventDefault();
+    const nextButton = mobileTabButtons[nextIndex];
+    const tab = nextButton.dataset.tab === "results" ? "results" : "config";
+    setMobileTab(tab, true);
+    scrollWorkspaceIntoView(tab);
   });
 });
+setMobileTab("config");
+const mobileTabsElement = byId<HTMLElement>("mobileTabs");
+const updateMobileNavigationDensity = () => {
+  const scrollTop = Math.max(0, window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0);
+  mobileTabsElement.classList.toggle("is-compact", scrollTop > 72);
+  document.documentElement.classList.toggle("has-page-scroll", scrollTop > 10);
+};
+window.addEventListener("scroll", updateMobileNavigationDensity, { passive: true });
+window.addEventListener("resize", () => {
+  const activeTab = workspaceGrid.dataset.mobileTab === "results" ? "results" : "config";
+  setMobileTab(activeTab);
+  updateMobileNavigationDensity();
+});
+updateMobileNavigationDensity();
 
 function renderMihomoSummary(summary: MihomoSummary) {
   setResultSkeleton(false);
@@ -4096,9 +4417,9 @@ mobileUpdateDownload?.addEventListener("click", () => {
   mobileUpdateDownload.disabled = true;
   ScanService.OpenInBrowser(update.downloadURL).then(() => {
     closeMobileUpdate();
-  }).catch(error => {
+    if (mobileUpdateDownload) mobileUpdateDownload.disabled = false;
+  }, error => {
     addLog(`打开 APK 下载链接失败：${String(error)}`);
-  }).finally(() => {
     if (mobileUpdateDownload) mobileUpdateDownload.disabled = false;
   });
 });
@@ -4329,7 +4650,12 @@ setResultSkeleton(true, "idle");
 setValue("workerEndpoint", defaultProxyIPWorkerEndpoint);
 byId<HTMLSelectElement>("workerProvider").value = "auto";
 void (async () => {
-  await loadAppSettings();
-  await loadLibraries();
+  // These bridge calls are independent. Start both so a slow settings request
+  // cannot leave the built-in IP library selector stuck on its loading option.
+  await Promise.all([loadAppSettings(), loadLibraries()]);
+  const preferredLibrary = savedProxyIPLibrary || "default";
+  proxyipLibrarySelect.value = preferredLibrary === "default" || preferredLibrary === "__scan_current__" || preferredLibrary === "all" || preferredLibrary === "edgetunnel-example"
+    ? preferredLibrary
+    : (libraries.some(item => item.id === preferredLibrary) ? preferredLibrary : "default");
   await saveAppSettings();
 })();
