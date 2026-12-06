@@ -13823,7 +13823,7 @@ html.is-desktop[data-accent] .log-box::selection {
 /* Keep the CDN quick settings compact while preserving the three-column grid. */
 @media (min-width: 1001px) and (min-height: 700px) {
   html.is-desktop .workspace-grid {
-    grid-template-columns: minmax(330px, .64fr) minmax(0, 1.36fr) !important;
+    grid-template-columns: minmax(300px, .58fr) minmax(0, 1.42fr) !important;
   }
 
   html.is-desktop #scanForm .quick-settings {
@@ -13843,3 +13843,201 @@ html.is-desktop[data-accent] .log-box::selection {
     padding-left: 7px;
   }
 }
+
+/* Mobile action dock: a restrained floating glass panel with progress on its top edge.
+   All rules are mobile-scoped; desktop dock geometry and colors remain untouched. */
+@media (max-width: 760px) {
+  html.is-mobile .action-dock {
+    position: fixed !important;
+    right: 9px !important;
+    right: max(9px, env(safe-area-inset-right, 0px)) !important;
+    bottom: 7px !important;
+    bottom: calc(7px + env(safe-area-inset-bottom, 0px)) !important;
+    left: 9px !important;
+    left: max(9px, env(safe-area-inset-left, 0px)) !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    justify-content: flex-start !important;
+    gap: 7px !important;
+    padding: 10px 10px 9px !important;
+    overflow: hidden;
+    border: 1px solid rgba(111, 129, 117, .15) !important;
+    border-radius: 18px !important;
+    background: rgba(248, 249, 245, .88) !important;
+    box-shadow: 0 9px 28px rgba(36, 48, 39, .14), inset 0 1px 0 rgba(255,255,255,.66) !important;
+    -webkit-backdrop-filter: blur(22px) saturate(1.3) !important;
+    backdrop-filter: blur(22px) saturate(1.3) !important;
+  }
+
+  html.is-mobile[data-effective-theme="dark"] .action-dock {
+    border-color: rgba(213, 227, 216, .10) !important;
+    background: rgba(32, 39, 35, .90) !important;
+    box-shadow: 0 10px 28px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.055) !important;
+  }
+
+  html.is-mobile .dock-status {
+    display: flex !important;
+    min-width: 0;
+    min-height: 14px;
+    align-items: center;
+    gap: 7px !important;
+    margin: 0 2px !important;
+  }
+
+  html.is-mobile .dock-indicator {
+    width: 6px;
+    height: 6px;
+    flex: 0 0 6px;
+    box-shadow: 0 0 0 3px rgba(120, 148, 125, .11);
+  }
+
+  html.is-mobile .dock-indicator.running {
+    box-shadow: 0 0 0 3px rgba(108, 149, 115, .13);
+  }
+
+  html.is-mobile .dock-status-copy {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: none !important;
+    gap: 0 !important;
+  }
+
+  html.is-mobile .dock-status-copy strong {
+    display: block;
+    overflow: hidden;
+    color: var(--ink) !important;
+    font-size: 9.5px !important;
+    font-weight: 650;
+    line-height: 1.25;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  html.is-mobile .dock-status-copy small {
+    display: none !important;
+  }
+
+  /* #dockProgress keeps its existing inline width updates from main.ts. */
+  html.is-mobile .dock-progress {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    width: auto;
+    height: 2px;
+    min-width: 0;
+    flex: none;
+    overflow: hidden;
+    border-radius: 0;
+    background: var(--line) !important;
+  }
+
+  html.is-mobile .dock-progress span {
+    height: 100%;
+    border-radius: 0 2px 2px 0;
+    background: var(--accent, #6f9cba) !important;
+    box-shadow: 0 0 7px var(--accent-soft);
+    transition: width .18s ease;
+  }
+
+  html.is-mobile .dock-percent {
+    min-width: 27px;
+    color: var(--muted) !important;
+    font-size: 9px;
+    font-weight: 650;
+    line-height: 1;
+    text-align: right;
+  }
+
+  html.is-mobile .dock-actions {
+    display: grid !important;
+    grid-template-columns: 48px minmax(0, 1fr) 50px !important;
+    align-items: stretch;
+    gap: 6px !important;
+    margin: 0;
+  }
+
+  html.is-mobile .dock-actions .button {
+    display: inline-flex;
+    width: 100%;
+    min-width: 0 !important;
+    min-height: 32px !important;
+    height: 32px !important;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    margin: 0;
+    padding: 0 4px !important;
+    border-radius: 10px !important;
+    font-size: 9.5px !important;
+    font-weight: 620;
+    line-height: 1;
+    white-space: nowrap;
+    box-shadow: none;
+  }
+
+  html.is-mobile .dock-log-button {
+    position: relative;
+    border: 1px solid var(--line) !important;
+    background: var(--panel2) !important;
+    color: var(--muted) !important;
+  }
+
+  html.is-mobile .dock-log-button > svg,
+  html.is-mobile .dock-actions .button-primary .button-play,
+  html.is-mobile .dock-actions .button-stop-icon {
+    width: 12px;
+    height: 12px;
+    min-width: 12px;
+    flex: 0 0 12px;
+  }
+
+  html.is-mobile .dock-log-button .dock-log-label,
+  html.is-mobile .dock-actions .button-stop > span {
+    font-size: 9px !important;
+  }
+
+  html.is-mobile .dock-log-button #logUnreadBadge {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    min-width: 14px;
+    min-height: 14px;
+    padding: 1px 3px;
+    font-size: 7.5px;
+  }
+
+  html.is-mobile .dock-actions .button-primary {
+    border: 1px solid transparent !important;
+    background: var(--accent, #6f9cba) !important;
+    color: var(--accent-contrast, #fff) !important;
+    box-shadow: 0 2px 8px var(--shadow-soft) !important;
+  }
+
+  html.is-mobile .dock-actions .button-primary:active:not(:disabled) {
+    transform: scale(.985);
+  }
+
+  html.is-mobile .dock-actions .button-stop {
+    border: 1px solid var(--line) !important;
+    background: var(--panel2) !important;
+    color: var(--muted) !important;
+  }
+
+  html.is-mobile .dock-actions .button:disabled {
+    opacity: .46;
+  }
+}
+
+@media (max-width: 390px) {
+  html.is-mobile .dock-actions {
+    grid-template-columns: 45px minmax(0, 1fr) 47px !important;
+    gap: 5px !important;
+  }
+
+  html.is-mobile .dock-actions .button {
+    font-size: 9px !important;
+  }
+}
+
