@@ -896,6 +896,95 @@ function enhanceCustomSelect(select: HTMLSelectElement) {
   syncCustomSelect(state);
 }
 
+function enhanceNumberInput(input: HTMLInputElement) {
+  if (input.dataset.numberStepper === "true") return;
+  const parent = input.parentNode;
+  if (!parent) return;
+
+  const field = input.closest<HTMLElement>(".field-group");
+  const label = field?.querySelector<HTMLLabelElement>("label")?.textContent?.trim() || input.id || "数值";
+  const wrapper = document.createElement("div");
+  wrapper.className = "number-input-control";
+  wrapper.setAttribute("role", "group");
+  wrapper.setAttribute("aria-label", `${label}调整`);
+
+  const stepper = document.createElement("span");
+  stepper.className = "number-input-stepper";
+
+  const decrease = document.createElement("button");
+  decrease.type = "button";
+  decrease.className = "number-step-button number-step-down";
+  decrease.textContent = "−";
+  decrease.setAttribute("aria-label", `${label}减小`);
+  decrease.title = `${label}减小`;
+
+  const increase = document.createElement("button");
+  increase.type = "button";
+  increase.className = "number-step-button number-step-up";
+  increase.textContent = "+";
+  increase.setAttribute("aria-label", `${label}增大`);
+  increase.title = `${label}增大`;
+
+  stepper.append(increase, decrease);
+  parent.insertBefore(wrapper, input);
+  wrapper.append(input, stepper);
+  input.dataset.numberStepper = "true";
+
+  const decimalPlaces = (value: number) => {
+    const text = String(value).toLowerCase();
+    if (text.includes("e-")) return Math.min(8, Number(text.split("e-")[1]) || 0);
+    const fraction = text.split(".")[1];
+    return fraction ? Math.min(8, fraction.length) : 0;
+  };
+
+  const readBound = (value: string) => value.trim() === "" ? Number.NaN : Number(value);
+  const readStep = () => {
+    if (input.step === "any") return 0.1;
+    const step = Number(input.step || "1");
+    return Number.isFinite(step) && step > 0 ? step : 1;
+  };
+
+  const syncButtons = () => {
+    const min = readBound(input.min);
+    const max = readBound(input.max);
+    const value = input.value.trim() === "" ? (Number.isFinite(min) ? min : 0) : Number(input.value);
+    const locked = input.disabled || input.readOnly || !Number.isFinite(value);
+    decrease.disabled = locked || (Number.isFinite(min) && value <= min);
+    increase.disabled = locked || (Number.isFinite(max) && value >= max);
+  };
+
+  const changeValue = (direction: -1 | 1) => {
+    if (input.disabled || input.readOnly) return;
+    const min = readBound(input.min);
+    const max = readBound(input.max);
+    const base = Number.isFinite(min) ? min : 0;
+    const current = input.value.trim() === "" ? base : Number(input.value);
+    if (!Number.isFinite(current)) return;
+
+    const step = readStep();
+    const offset = (current - base) / step;
+    const nextStep = direction > 0
+      ? Math.floor(offset + 1e-9) + 1
+      : Math.ceil(offset - 1e-9) - 1;
+    let next = base + nextStep * step;
+    if (Number.isFinite(min)) next = Math.max(min, next);
+    if (Number.isFinite(max)) next = Math.min(max, next);
+
+    const precision = Math.min(8, Math.max(decimalPlaces(step), decimalPlaces(base), decimalPlaces(next)));
+    input.value = String(Number(next.toFixed(precision)));
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    syncButtons();
+  };
+
+  decrease.addEventListener("click", () => changeValue(-1));
+  increase.addEventListener("click", () => changeValue(1));
+  input.addEventListener("input", syncButtons);
+  input.addEventListener("change", syncButtons);
+  syncButtons();
+}
+
+for (const input of Array.from(document.querySelectorAll<HTMLInputElement>('input[type="number"]'))) enhanceNumberInput(input);
 for (const select of Array.from(document.querySelectorAll<HTMLSelectElement>("select"))) enhanceCustomSelect(select);
 
 document.addEventListener("touchstart", () => {

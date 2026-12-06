@@ -14041,3 +14041,193 @@ html.is-desktop[data-accent] .log-box::selection {
   }
 }
 
+
+/* Configuration mode parity: all three modes use the same theme hierarchy. */
+html[data-theme][data-accent][data-accent-seed] #proxyipConfig,
+html[data-theme][data-accent][data-accent-seed] #mihomoSettings {
+  color: var(--ink) !important;
+}
+html[data-theme][data-accent][data-accent-seed] #proxyipConfig .field-group > label,
+html[data-theme][data-accent][data-accent-seed] #mihomoSettings .field-group > label {
+  color: var(--ink) !important;
+}
+html[data-theme][data-accent][data-accent-seed] #proxyipConfig .field-group > label em,
+html[data-theme][data-accent][data-accent-seed] #proxyipConfig .field-group > label small,
+html[data-theme][data-accent][data-accent-seed] #mihomoSettings .field-group > label em,
+html[data-theme][data-accent][data-accent-seed] #mihomoSettings .field-group > label small,
+html[data-theme][data-accent][data-accent-seed] #proxyipConfig .field-hint,
+html[data-theme][data-accent][data-accent-seed] #mihomoSettings .field-hint,
+html[data-theme][data-accent][data-accent-seed] #proxyipConfig .mihomo-options label {
+  color: var(--muted) !important;
+}
+html[data-theme][data-accent][data-accent-seed] #proxyipConfig a,
+html[data-theme][data-accent][data-accent-seed] #mihomoSettings a {
+  color: var(--accent) !important;
+  text-decoration-color: var(--accent-border);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  transition: color .15s ease, text-decoration-color .15s ease;
+}
+html[data-theme][data-accent][data-accent-seed] #proxyipConfig a:hover,
+html[data-theme][data-accent][data-accent-seed] #mihomoSettings a:hover {
+  color: var(--accent-hover) !important;
+  text-decoration-color: currentColor;
+}
+html[data-theme][data-accent][data-accent-seed] #proxyipConfig a:focus-visible,
+html[data-theme][data-accent][data-accent-seed] #mihomoSettings a:focus-visible {
+  border-radius: 2px;
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}
+html[data-theme][data-accent][data-accent-seed] #proxyipConfig .proxyip-intro,
+html[data-theme][data-accent][data-accent-seed] #proxyipConfig .worker-advanced,
+html[data-theme][data-accent][data-accent-seed] #mihomoSettings {
+  border-color: var(--line) !important;
+  background: var(--surface-stage) !important;
+  background-image: none !important;
+  color: var(--ink) !important;
+  box-shadow: none !important;
+}
+html[data-theme][data-accent][data-accent-seed] #proxyipConfig .proxyip-intro {
+  border-color: var(--accent-border) !important;
+}
+html[data-theme][data-accent][data-accent-seed] #proxyipConfig .proxyip-intro strong,
+html[data-theme][data-accent][data-accent-seed] #proxyipConfig .worker-advanced > summary,
+html[data-theme][data-accent][data-accent-seed] #mihomoSettings .mihomo-mode-options strong {
+  color: var(--ink) !important;
+}
+html[data-theme][data-accent][data-accent-seed] #proxyipConfig .proxyip-intro p,
+html[data-theme][data-accent][data-accent-seed] #mihomoSettings .mihomo-mode-options small {
+  color: var(--muted) !important;
+}
+html[data-theme][data-accent][data-accent-seed] #proxyipConfig .proxyip-output {
+  border-color: var(--line) !important;
+  background: var(--surface-inset) !important;
+  color: var(--ink) !important;
+}
+html[data-theme][data-accent][data-accent-seed] #mihomoSettings .mihomo-mode-options label {
+  border-color: var(--line) !important;
+  background: var(--panel) !important;
+  color: var(--ink) !important;
+  box-shadow: none !important;
+}
+html[data-theme][data-accent][data-accent-seed] #mihomoSettings .mihomo-mode-options label:hover,
+html[data-theme][data-accent][data-accent-seed] #mihomoSettings .mihomo-mode-options label:focus-within {
+  border-color: var(--accent-border) !important;
+  background: var(--accent-soft) !important;
+}
+html[data-theme][data-accent][data-accent-seed] #proxyipConfig input[type="checkbox"],
+html[data-theme][data-accent][data-accent-seed] #proxyipConfig input[type="radio"],
+html[data-theme][data-accent][data-accent-seed] #mihomoSettings input[type="checkbox"],
+html[data-theme][data-accent][data-accent-seed] #mihomoSettings input[type="radio"] {
+  accent-color: var(--accent) !important;
+}
+
+/* In light mode, the advanced disclosure has a clear theme-colored leading edge. */
+html[data-theme][data-accent][data-accent-seed][data-effective-theme="light"] #scanForm > .advanced-settings {
+  border-left: 3px solid var(--accent) !important;
+  background: var(--surface-stage) !important;
+}
+html[data-theme][data-accent][data-accent-seed] #scanForm > .advanced-settings > summary {
+  color: var(--ink) !important;
+  font-weight: 700 !important;
+}
+html[data-theme][data-accent][data-accent-seed] #scanForm > .advanced-settings > summary > span {
+  color: var(--muted) !important;
+  font-weight: 450 !important;
+}
+
+/* Replace Chromium's native number spinner with compact themed step controls. */
+#scanForm .number-input-control,
+#proxyipConfig .number-input-control,
+#mihomoSettings .number-input-control {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+#mihomoSettings .mihomo-concurrency-field .number-input-control {
+  max-width: 160px;
+}
+#scanForm .number-input-control > input[type="number"],
+#proxyipConfig .number-input-control > input[type="number"],
+#mihomoSettings .number-input-control > input[type="number"] {
+  width: 100%;
+  min-width: 0 !important;
+  padding-right: 31px !important;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+#scanForm .number-input-control > input[type="number"]::-webkit-inner-spin-button,
+#scanForm .number-input-control > input[type="number"]::-webkit-outer-spin-button,
+#proxyipConfig .number-input-control > input[type="number"]::-webkit-inner-spin-button,
+#proxyipConfig .number-input-control > input[type="number"]::-webkit-outer-spin-button,
+#mihomoSettings .number-input-control > input[type="number"]::-webkit-inner-spin-button,
+#mihomoSettings .number-input-control > input[type="number"]::-webkit-outer-spin-button {
+  margin: 0;
+  -webkit-appearance: none;
+}
+.number-input-stepper {
+  position: absolute;
+  top: 3px;
+  right: 4px;
+  bottom: 3px;
+  display: grid;
+  width: 19px;
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface-stage);
+}
+.number-step-button {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 650;
+  line-height: 1;
+  cursor: pointer;
+  transition: color .14s ease, background-color .14s ease;
+}
+.number-step-button + .number-step-button {
+  border-top: 1px solid var(--line);
+}
+.number-step-button:hover:not(:disabled),
+.number-step-button:active:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.number-step-button:focus-visible {
+  position: relative;
+  z-index: 1;
+  outline: 1px solid var(--accent);
+  outline-offset: -2px;
+}
+.number-step-button:disabled {
+  color: var(--muted);
+  opacity: .28;
+  cursor: default;
+}
+@media (max-width: 760px) {
+  #scanForm .number-input-control > input[type="number"],
+  #proxyipConfig .number-input-control > input[type="number"],
+  #mihomoSettings .number-input-control > input[type="number"] {
+    padding-right: 33px !important;
+  }
+  .number-input-stepper {
+    top: 5px;
+    right: 4px;
+    bottom: 5px;
+    width: 21px;
+  }
+  .number-step-button { font-size: 11px; }
+}
