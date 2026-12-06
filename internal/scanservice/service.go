@@ -1,3 +1,4 @@
+// internal/scanservice/service.go
 package scanservice
 
 import (
@@ -64,6 +65,8 @@ type ScanOptions struct {
 	TaskMode               string  `json:"taskMode"`
 	MihomoMediaCheck       bool    `json:"mihomoMediaCheck"`
 	MihomoSpeedTest        bool    `json:"mihomoSpeedTest"`
+	MihomoSpeedTestURL     string  `json:"mihomoSpeedTestURL"`
+	MihomoSpeedConcurrency int     `json:"mihomoSpeedConcurrency"`
 	MihomoMode             string  `json:"mihomoMode"`
 	MihomoConcurrency      int     `json:"mihomoConcurrency"`
 	StatusBarTheme         string  `json:"statusBarTheme"`
@@ -136,8 +139,6 @@ func New(appProvider func() *application.App) *ScanService {
 	return &ScanService{appProvider: appProvider}
 }
 
-// OpenInBrowser opens an external HTTPS URL using the native mobile browser API.
-// It is exposed to the frontend for links that Android WebView cannot open itself.
 func (s *ScanService) OpenInBrowser(rawURL string) error {
 	parsed, err := url.ParseRequestURI(rawURL)
 	if err != nil || parsed.Scheme != "https" || parsed.Host != "github.com" {
@@ -156,9 +157,6 @@ func (s *ScanService) emit(event string, data any) {
 	}
 }
 
-// CopyToClipboard writes text through Wails' native clipboard manager.
-// It returns the actual platform result instead of treating a successful
-// bridge invocation as proof that the clipboard was updated.
 func (s *ScanService) CopyToClipboard(text string) bool {
 	if text == "" {
 		s.emit("scan:log", ScanLog{Message: "[复制调试] 拒绝复制空内容。"})
@@ -181,8 +179,6 @@ func (s *ScanService) CopyToClipboard(text string) bool {
 		}
 	}
 
-	// The global application lookup is a defensive fallback for calls made
-	// before the service provider has been attached to the active App.
 	fallback := application.Get()
 	if fallback != nil && fallback != current {
 		if fallback.Clipboard == nil {
@@ -226,10 +222,7 @@ func (s *ScanService) ChooseInputFile() (string, error) {
 		PromptForSingleSelection()
 }
 
-// SaveResults opens the native save dialog and writes an exported result file.
 func (s *ScanService) SaveResults(content, filename, format string) (string, error) {
-	// Settings are application data, not an export. Save them without opening
-	// the native file dialog and before requiring a desktop window.
 	if format == "settings" {
 		var settings ScanOptions
 		if err := json.Unmarshal([]byte(content), &settings); err != nil {
@@ -269,7 +262,6 @@ func (s *ScanService) SaveResults(content, filename, format string) (string, err
 		if err != nil {
 			return "", fmt.Errorf("生成分享内容失败: %w", err)
 		}
-		// Mobile.Share shares text content; it does not attach the private file itself.
 		application.Mobile.Share(string(payload))
 		return path, nil
 	}
@@ -355,6 +347,15 @@ func (s *ScanService) loadSettings() (ScanOptions, error) {
 	if defaults.MihomoMode != "proxyip" && defaults.MihomoMode != "server" {
 		defaults.MihomoMode = "original"
 	}
+	if strings.TrimSpace(defaults.MihomoSpeedTestURL) == "" {
+		defaults.MihomoSpeedTestURL = defaultMihomoSpeedTestURL
+	}
+	if defaults.MihomoSpeedConcurrency <= 0 {
+		defaults.MihomoSpeedConcurrency = defaultMihomoSpeedConcurrency
+	}
+	if defaults.MihomoSpeedConcurrency > maxMihomoSpeedConcurrency {
+		defaults.MihomoSpeedConcurrency = maxMihomoSpeedConcurrency
+	}
 	if defaults.MihomoConcurrency <= 0 {
 		defaults.MihomoConcurrency = defaultMihomoConcurrency
 	}
@@ -392,6 +393,15 @@ func (s *ScanService) saveSettings(settings ScanOptions) error {
 	}
 	if settings.MihomoMode != "proxyip" && settings.MihomoMode != "server" {
 		settings.MihomoMode = "original"
+	}
+	if strings.TrimSpace(settings.MihomoSpeedTestURL) == "" {
+		settings.MihomoSpeedTestURL = defaultMihomoSpeedTestURL
+	}
+	if settings.MihomoSpeedConcurrency <= 0 {
+		settings.MihomoSpeedConcurrency = defaultMihomoSpeedConcurrency
+	}
+	if settings.MihomoSpeedConcurrency > maxMihomoSpeedConcurrency {
+		settings.MihomoSpeedConcurrency = maxMihomoSpeedConcurrency
 	}
 	if settings.MihomoConcurrency <= 0 {
 		settings.MihomoConcurrency = defaultMihomoConcurrency
@@ -450,15 +460,12 @@ func (s *ScanService) saveSettings(settings ScanOptions) error {
 	return nil
 }
 
-// applyMobileStatusBar keeps native system-bar colors and icon contrast in sync
-// with the effective frontend theme. Mobile.SetStatusBar is a no-op on desktop.
-// Android uses style to control status-bar icon contrast and color for its background.
 func mobileStatusBarPayload(theme string) string {
 	style := "dark"
-	color := "#f4f3ed"
+	color := "#f4f6f8"
 	if theme == "dark" {
 		style = "light"
-		color = "#111713"
+		color = "#14171b"
 	}
 	payload, _ := json.Marshal(struct {
 		Style  string `json:"style"`
@@ -499,7 +506,8 @@ func (s *ScanService) defaultScanOptions() ScanOptions {
 		SNIDomain: o.SNIDomain, HTTPHost: o.HTTPHost, ProbePath: o.ProbePath, TCPAttempts: o.TCPAttempts, SpeedTestRounds: o.SpeedTestRounds,
 		MultipleNum: o.MultipleNum, CIDRSamples: o.CIDRSamples, MaxCandidates: o.MaxCandidates,
 		WorkerEndpoint: defaultProxyIPWorkerEndpoint, WorkerProvider: "auto", ProxyIPLibrary: "default", TaskMode: "cdn",
-		MihomoMediaCheck: true, MihomoMode: "original", MihomoConcurrency: defaultMihomoConcurrency, StatusBarTheme: "light",
+		MihomoMediaCheck: true, MihomoMode: "original", MihomoConcurrency: defaultMihomoConcurrency,
+		MihomoSpeedTestURL: defaultMihomoSpeedTestURL, MihomoSpeedConcurrency: defaultMihomoSpeedConcurrency, StatusBarTheme: "light",
 	}
 }
 
@@ -577,8 +585,6 @@ func (s *ScanService) run(ctx context.Context, options ScanOptions) {
 	}
 
 	o := engine.DefaultOptions()
-	// StoragePath is empty on desktop and points to the app-private writable
-	// directory on Android/iOS. The engine keeps CLI/desktop relative paths intact.
 	o.DataDir = application.Mobile.StoragePath()
 	o.DirectIP = options.DirectIP
 	if options.InputFile != "" {
@@ -690,7 +696,6 @@ func toScanSummary(summary engine.Summary) ScanSummary {
 	return result
 }
 
-// SubscriptionNodeInfo is the credential-free node metadata exposed to the UI.
 type SubscriptionNodeInfo struct {
 	Name    string `json:"name"`
 	Scheme  string `json:"scheme"`
@@ -709,7 +714,6 @@ type SubscriptionInfo struct {
 	Nodes     []SubscriptionNodeInfo `json:"nodes"`
 }
 
-// InspectSubscription parses URI and Mihomo YAML subscriptions for the GUI.
 func (s *ScanService) InspectSubscription(input string) (SubscriptionInfo, error) {
 	data, source, _, err := fetchMihomoSubscription(context.Background(), input)
 	if err != nil {
@@ -718,7 +722,6 @@ func (s *ScanService) InspectSubscription(input string) (SubscriptionInfo, error
 	return inspectMihomoSubscription(data, source)
 }
 
-// ProxyIPCandidateInfo is a normalized candidate returned by the existing IP library parser.
 type ProxyIPCandidateInfo struct {
 	Source    string `json:"source"`
 	Candidate string `json:"candidate"`
@@ -736,7 +739,6 @@ type ProxyIPTaskSummary struct {
 	ServiceError   string                        `json:"serviceError,omitempty"`
 }
 
-// getProxyIPCandidates reuses the existing IP library parser without probing.
 func (s *ScanService) getProxyIPCandidates(input string) ([]ProxyIPCandidateInfo, error) {
 	if !strings.HasPrefix(input, "@library|") {
 		return nil, errors.New("候选库导入参数无效")
@@ -764,15 +766,10 @@ func (s *ScanService) getProxyIPCandidates(input string) ([]ProxyIPCandidateInfo
 	return items, nil
 }
 
-// getDefaultProxyIPCandidates provides a zero-configuration baseline. It
-// combines small samples from the most relevant existing proxy libraries;
-// Worker-side probing remains the only validity check.
 func (s *ScanService) getDefaultProxyIPCandidates() ([]ProxyIPCandidateInfo, error) {
 	libraries := []string{"ip_ProxyIPDB.txt", "ip_BestProxy.txt"}
 	seen := make(map[string]struct{})
 	items := make([]ProxyIPCandidateInfo, 0, 201)
-	// EdgeTunnel's upstream README documents this as its example default
-	// PROXYIP value. It is a community candidate, not a guaranteed live host.
 	const edgeTunnelExample = "proxyip.cmliussss.net:443"
 	seen[edgeTunnelExample] = struct{}{}
 	items = append(items, ProxyIPCandidateInfo{Source: "EdgeTunnel 文档示例", Candidate: edgeTunnelExample})
@@ -802,8 +799,6 @@ func (s *ScanService) getDefaultProxyIPCandidates() ([]ProxyIPCandidateInfo, err
 	return items, nil
 }
 
-// startProxyIPCheck runs the authoritative ProxyIP workflow asynchronously.
-// Candidate DNS and TCP/TLS/HTTP checks execute inside the configured Worker.
 func (s *ScanService) startProxyIPCheck(endpoint, token, provider, input string) error {
 	endpoint = strings.TrimSpace(endpoint)
 	if endpoint == "" {
@@ -836,9 +831,6 @@ func (s *ScanService) startProxyIPCheck(endpoint, token, provider, input string)
 	return nil
 }
 
-// CheckProxyIPInput is kept as the stable Wails binding entry point. It now
-// only imports candidates from existing libraries or starts the Worker task;
-// it never performs a local ProxyIP TCP/TLS probe.
 func (s *ScanService) CheckProxyIPInput(input string) ([]ProxyIPCheckItem, error) {
 	if strings.HasPrefix(input, "@settings|") {
 		var settings ScanOptions
@@ -1029,11 +1021,8 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 		return
 	}
 
-	batchSize := 12 // CMLiu /check accepts up to 12 candidates per request.
+	batchSize := 12
 	if checker.APIProvider() == edgetunnel.ProxyCheckProviderToiCF {
-		// ToiCF batches contain 3 candidates and checkToiCFMany runs at most
-		// 3 Worker requests concurrently. Nine per service round fills that
-		// bounded pool without leaving a fourth batch waiting for another wave.
 		batchSize = 9
 	}
 	for start := 0; start < len(candidates); start += batchSize {
@@ -1046,9 +1035,6 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 		for index := range results {
 			edgetunnel.ClassifyProxyIPResult(&results[index])
 		}
-		// ToiCF may successfully answer the HTTP API while its deployed Worker
-		// runtime cannot execute cloudflare:sockets. Such a result is not a
-		// candidate failure and must not terminate the remaining batches.
 		summary.Results = append(summary.Results, results...)
 		for _, result := range results {
 			if result.RuntimeError != "" {

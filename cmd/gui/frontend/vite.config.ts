@@ -11,7 +11,7 @@ export default defineConfig({
   plugins: [wails("./bindings")],
   build: {
     // Preserve the project's ES2019 syntax baseline; runtime APIs need explicit fallbacks.
-    target: ["es2019", "chrome120"],
+    target: ["es2019", "chrome70"],
     // Keep the existing Android WebView CSS compatibility baseline.
     cssTarget: "chrome64",
   },

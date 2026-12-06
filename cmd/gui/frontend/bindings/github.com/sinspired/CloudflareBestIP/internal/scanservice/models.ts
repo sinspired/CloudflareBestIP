@@ -92,6 +92,7 @@ export interface ScanOptions {
     "taskMode": string;
     "mihomoMediaCheck": boolean;
     "mihomoSpeedTest": boolean;
+    "mihomoSpeedConcurrency": number;
     "mihomoMode": string;
     "mihomoConcurrency": number;
     "statusBarTheme": string;

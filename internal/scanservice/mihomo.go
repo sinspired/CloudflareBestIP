@@ -1,3 +1,4 @@
+// internal/scanservice/mihomo.go
 package scanservice
 
 import (
@@ -25,11 +26,14 @@ import (
 )
 
 const (
-	mihomoMaxSubscriptionBytes = 8 << 20
-	mihomoMaxTasks             = 1000
-	defaultMihomoConcurrency   = 8
-	maxMihomoConcurrency       = 16
-	mihomoTargetConcurrency    = 32
+	mihomoMaxSubscriptionBytes    = 8 << 20
+	mihomoMaxTasks                = 1000
+	defaultMihomoConcurrency      = 24
+	maxMihomoConcurrency          = 1000
+	defaultMihomoSpeedConcurrency = 2
+	maxMihomoSpeedConcurrency     = 1000
+	mihomoTargetConcurrency       = 1000
+	defaultMihomoSpeedTestURL     = "https://cachefly.cachefly.net/50mb.test"
 )
 
 type MihomoTargetCheck struct {
@@ -132,8 +136,6 @@ func mustSubscriptionHost(rawURL string) string {
 	return u.Hostname()
 }
 
-// Keep the old helper name for unit tests and callers; URL validation and
-// proxy prefixing are centralized in the local lightweight package.
 var builtInGitHubProxyGroup = append([]string(nil), githubproxy.BuiltInGroup...)
 
 func githubProxyDownloadURL(originURL, proxyPrefix string) (string, bool) {
@@ -446,6 +448,13 @@ func normalizeMihomoConcurrency(value int) int {
 	return min(value, maxMihomoConcurrency)
 }
 
+func normalizeMihomoSpeedConcurrency(value int) int {
+	if value <= 0 {
+		return defaultMihomoSpeedConcurrency
+	}
+	return min(value, maxMihomoSpeedConcurrency)
+}
+
 func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 	started := time.Now()
 	summary := MihomoSummary{Mode: options.MihomoMode, Results: make([]MihomoResult, 0)}
@@ -524,6 +533,8 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 		}
 	}
 	concurrency := normalizeMihomoConcurrency(options.MihomoConcurrency)
+	speedConcurrency := normalizeMihomoSpeedConcurrency(options.MihomoSpeedConcurrency)
+	speedLimit := make(chan struct{}, speedConcurrency)
 	tasks, notes, err := buildMihomoTasks(data, source, candidates, mihomoMode)
 	for _, note := range notes {
 		s.emit("scan:log", ScanLog{Message: note})
@@ -541,7 +552,8 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 			summary.CandidateTotal++
 		}
 	}
-	speedTestURL := configureMihomoRuntime(options.SpeedTestURL, options.MihomoSpeedTest)
+	speedURLInput := mihomoFirstNonEmpty(options.MihomoSpeedTestURL, options.SpeedTestURL)
+	speedTestURL := configureMihomoRuntime(speedURLInput, options.MihomoSpeedTest)
 	summary.Results = make([]MihomoResult, len(tasks))
 	modeLabel := "原订阅节点"
 	candidateLabel := "候选替换"
@@ -550,12 +562,15 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 	} else if mihomoMode == "server" {
 		modeLabel, candidateLabel = "Server 替换组合 + 原节点基准", "Server 候选"
 	}
-	s.emit("scan:log", ScanLog{Message: fmt.Sprintf("Mihomo：%s；解析 %d 个任务（%s %d 个，原节点基准 %d 个），节点并发数 %d，目标请求并发上限 %d", modeLabel, len(tasks), candidateLabel, summary.CandidateTotal, summary.BaselineTotal, concurrency, mihomoTargetConcurrency)})
+	s.emit("scan:log", ScanLog{Message: fmt.Sprintf("Mihomo：%s；解析 %d 个任务（%s %d 个，原节点基准 %d 个），测活并发 %d，下载测速并发 %d", modeLabel, len(tasks), candidateLabel, summary.CandidateTotal, summary.BaselineTotal, concurrency, speedConcurrency)})
+	if options.MihomoSpeedTest && speedTestURL != "" {
+		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("Mihomo 下载测速目标：%s", speedTestURL)})
+	}
 	s.emit("scan:progress", ScanProgress{Phase: "mihomo", Done: 0, Total: len(tasks), Message: "已解析代理节点，准备并发实测"})
 	if mihomoMode == "proxyip" {
 		s.emit("scan:log", ScanLog{Message: "Worker ProxyIP 只接受非 Cloudflare 官方 CDN 网段的公网反代地址。它写入 EdgeTunnel Path 的 proxyip 参数，改变 Worker 访问 Cloudflare CDN 失败时的回退出口；节点 Server、端口、UUID、SNI、Host 和传输参数保持不变。"})
 	} else if mihomoMode == "server" {
-		s.emit("scan:log", ScanLog{Message: "正在替换客户端连接 EdgeTunnel 的 Server 地址；候选带端口时使用候选端口，不带端口时保留节点原端口。TLS SNI、WebSocket Host、Path、UUID 和传输参数保持不变。允许使用 Cloudflare 官方 CDN IP 或非 CF 反代地址。注意：替换 Server 只改变客户端入口，不会配置 Worker 访问 Cloudflare CDN 的出口 ProxyIP；若 Worker 直连 CDN 失败，仍需单独设置 Worker ProxyIP。"})
+		s.emit("scan:log", ScanLog{Message: "正在替换客户端连接 EdgeTunnel 的 Server 地址；候选带端口时使用候选端口，不带端口时保留节点原端口。TLS SNI、WebSocket Host、Path、UUID 和传输参数保持不变。"})
 	}
 
 	targetLimit := make(chan struct{}, mihomoTargetConcurrency)
@@ -572,12 +587,10 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 				if ctx.Err() != nil {
 					return
 				}
-				result := runMihomoTask(ctx, tasks[index], options.MihomoMediaCheck, options.MihomoSpeedTest, speedTestURL, targetLimit)
+				result := runMihomoTask(ctx, tasks[index], options.MihomoMediaCheck, options.MihomoSpeedTest, speedTestURL, targetLimit, speedLimit)
 				summary.Results[index] = result
 				passed := result.Success
 				if mihomoMode == "proxyip" {
-					// Worker ProxyIP is specifically a Cloudflare CDN fallback. A
-					// successful connection to Google or another service is not a pass.
 					passed = result.Cloudflare
 				}
 				resultMu.Lock()
@@ -623,13 +636,13 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 						s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[Cloudflare CDN 可达] %s | %s | Trace IP=%s | 地区=%s | 机房=%s | %d ms", label, openAITag, result.CFExitIP, result.CFLocation, result.CFColo, result.LatencyMS)})
 					} else if !result.CloudflareChecked {
 						detail := mihomoFirstNonEmpty(result.Error, result.Checks["transport"].Detail, "没有收到 Cloudflare HTTP 响应")
-						s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[ProxyIP 候选未完成验证] %s | %s | %s | 不是候选可用性结论", label, openAITag, detail)})
+						s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[ProxyIP 候选未完成验证] %s | %s | %s", label, openAITag, detail)})
 					} else {
 						detail := mihomoFirstNonEmpty(result.Checks["cloudflare"].Detail, result.Checks["cloudflare"].Value, result.Error, "Cloudflare Trace 未通过")
-						s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[Cloudflare CDN 未通过] %s | %s | %s | 代理链路=%s", label, openAITag, detail, mihomoLogStatus(result.Checks["transport"]))})
+						s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[Cloudflare CDN 未通过] %s | %s | %s", label, openAITag, detail)})
 					}
 				} else if result.Success {
-					s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[代理链路已建立] %s | OpenAI Web=%s | Google=%s | YouTube=%s | Netflix=%s | Disney+=%s | Gemini=%s | TikTok=%s | %d ms", label, mihomoLogStatus(result.Checks["openai_web"]), mihomoLogStatus(result.Checks["google"]), mihomoLogStatus(result.Checks["youtube"]), mihomoLogStatus(result.Checks["netflix"]), mihomoLogStatusWithDetail(result.Checks["disney"]), mihomoLogStatus(result.Checks["gemini"]), mihomoLogStatus(result.Checks["tiktok"]), result.LatencyMS)})
+					s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[代理链路已建立] %s | OpenAI=%s | Google=%s | YouTube=%s | Netflix=%s | Disney+=%s | Gemini=%s | TikTok=%s | %d ms", label, mihomoLogStatus(result.Checks["openai_web"]), mihomoLogStatus(result.Checks["google"]), mihomoLogStatus(result.Checks["youtube"]), mihomoLogStatus(result.Checks["netflix"]), mihomoLogStatusWithDetail(result.Checks["disney"]), mihomoLogStatus(result.Checks["gemini"]), mihomoLogStatus(result.Checks["tiktok"]), result.LatencyMS)})
 				} else {
 					s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[代理链路未建立] %s | %s", label, mihomoFirstNonEmpty(result.Error, "代理连接未建立"))})
 				}
@@ -876,7 +889,7 @@ func errorString(err error) string {
 	return err.Error()
 }
 
-func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest bool, speedURL string, targetLimit chan struct{}) (result MihomoResult) {
+func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest bool, speedURL string, targetLimit, speedLimit chan struct{}) (result MihomoResult) {
 	result.Name = task.name
 	result.ProxyIP = task.proxyIP
 	result.ServerCandidate = task.serverCandidate
@@ -941,13 +954,14 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 	var geminiStatus mihomocheck.GeminiStatus
 	checkGoogle := mediaCheck || task.serverConnectivity
 	var wg sync.WaitGroup
-	launch := func(index int, check func() string) {
+	launchWithLimit := func(index int, limit chan struct{}, check func() string) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			targetErrors[index] = runMihomoTarget(ctx, targetLimit, check)
+			targetErrors[index] = runMihomoTarget(ctx, limit, check)
 		}()
 	}
+	launch := func(index int, check func() string) { launchWithLimit(index, targetLimit, check) }
 
 	launch(13, func() string {
 		cloudflareRan = true
@@ -1052,13 +1066,13 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 		})
 	}
 	if speedTest {
-		launch(12, func() string {
-			speed, err := mihomocheck.CheckSpeed(client.Client, speedURL, 20<<20)
+		launchWithLimit(12, speedLimit, func() string {
+			speedMBpsVal, err := measureMihomoSpeed(ctx, client.Client.Transport, speedURL, 20<<20, 10*time.Second)
 			speedErr = err
 			if err != nil {
 				return "测速: " + err.Error()
 			}
-			speedMBps = speed / 1024
+			speedMBps = speedMBpsVal
 			return ""
 		})
 	}
@@ -1688,4 +1702,68 @@ func checkChatGPTHome(client *http.Client) (bool, string, string, string, error)
 		return false, exitIP, loc, colo, errors.New("页面触发 Cloudflare 人机验证")
 	}
 	return true, exitIP, loc, colo, nil
+}
+
+func measureMihomoSpeed(ctx context.Context, transport http.RoundTripper, speedURL string, maxBytes int64, sampleWindow time.Duration) (float64, error) {
+	if transport == nil {
+		return 0, errors.New("代理 Transport 不可用")
+	}
+	if maxBytes <= 0 {
+		maxBytes = 20 << 20
+	}
+	if sampleWindow <= 0 {
+		sampleWindow = 10 * time.Second
+	}
+	// 首包握手/重定向最多等 15 秒；收到响应头后再单独开启 10 秒下载采样窗口
+	reqCtx, cancel := context.WithTimeout(ctx, 15*time.Second+sampleWindow)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, speedURL, nil)
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36")
+	req.Header.Set("Accept", "*/*")
+	req.Header.Set("Accept-Encoding", "identity")
+
+	speedClient := &http.Client{Transport: transport}
+	resp, err := speedClient.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		return 0, fmt.Errorf("测速地址返回 HTTP %d", resp.StatusCode)
+	}
+
+	stopSample := time.AfterFunc(sampleWindow, cancel)
+	defer stopSample.Stop()
+
+	buf := make([]byte, 32*1024)
+	var totalBytes int64
+	started := time.Now()
+
+	for totalBytes < maxBytes {
+		n, readErr := resp.Body.Read(buf)
+		if n > 0 {
+			totalBytes += int64(n)
+		}
+		if readErr != nil {
+			if errors.Is(readErr, io.EOF) {
+				break
+			}
+			// 10 秒采样窗口到了或流提前结束，只要读到 >= 64KB 就算有效测速结果
+			if ctx.Err() == nil && totalBytes >= 64*1024 && time.Since(started) >= 300*time.Millisecond {
+				break
+			}
+			return 0, readErr
+		}
+	}
+
+	elapsed := time.Since(started)
+	if totalBytes < 64*1024 || elapsed <= 0 {
+		return 0, fmt.Errorf("有效测速数据不足（仅读取 %d 字节）", totalBytes)
+	}
+	return float64(totalBytes) / (1024 * 1024) / elapsed.Seconds(), nil
 }
