@@ -7,15 +7,11 @@ import type { Events } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import type * as appupdate$0 from "../../../../sinspired/CloudflareBestIP/internal/appupdate/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
 import type * as scanservice$0 from "../../../../sinspired/CloudflareBestIP/internal/scanservice/models.js";
 
 declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
-            "app:update-available": appupdate$0.MobileInfo;
             "proxyip:complete": scanservice$0.ProxyIPTaskSummary;
             "scan:complete": scanservice$0.ScanSummary;
             "scan:error": scanservice$0.ScanError;

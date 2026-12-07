@@ -399,10 +399,14 @@ const mihomoSpeedURLInput = byId<HTMLInputElement>("mihomoSpeedTestURL");
 
 function syncMihomoSpeedTargetUI() {
   const speedEnabled = checked("mihomoSpeedTest");
-  byId<HTMLElement>("mihomoSpeedTargetGroup").hidden = !speedEnabled;
+  const customURL = mihomoSpeedPreset.value === "custom";
+  const speedToggle = byId<HTMLInputElement>("mihomoSpeedTest");
+  speedToggle.setAttribute("aria-expanded", String(speedEnabled));
+  byId<HTMLElement>("mihomoSpeedSettings").hidden = !speedEnabled;
+  byId<HTMLElement>("mihomoSpeedCustomField").hidden = !customURL;
   byId<HTMLInputElement>("mihomoSpeedConcurrency").disabled = running || !speedEnabled;
   mihomoSpeedPreset.disabled = running || !speedEnabled;
-  mihomoSpeedURLInput.disabled = running || !speedEnabled;
+  mihomoSpeedURLInput.disabled = running || !speedEnabled || !customURL;
 }
 
 function syncMihomoSpeedPresetFromURL(raw: string) {
@@ -414,18 +418,27 @@ function syncMihomoSpeedPresetFromURL(raw: string) {
   ];
   mihomoSpeedPreset.value = presets.indexOf(u) >= 0 ? u : "custom";
   mihomoSpeedURLInput.value = u;
+  syncMihomoSpeedTargetUI();
 }
 
 mihomoSpeedPreset.addEventListener("change", () => {
   if (mihomoSpeedPreset.value !== "custom") {
     mihomoSpeedURLInput.value = mihomoSpeedPreset.value;
   } else {
-    mihomoSpeedURLInput.focus();
+    const presets = [
+      "https://cachefly.cachefly.net/50mb.test",
+      "https://speed.cloudflare.com/__down?bytes=50000000",
+      "https://proof.ovh.net/files/10Mb.dat",
+    ];
+    if (presets.indexOf(mihomoSpeedURLInput.value) >= 0) mihomoSpeedURLInput.value = "";
   }
+  syncMihomoSpeedTargetUI();
   scheduleSettingsSave();
+  if (mihomoSpeedPreset.value === "custom") mihomoSpeedURLInput.focus();
 });
 mihomoSpeedURLInput.addEventListener("input", () => {
-  syncMihomoSpeedPresetFromURL(mihomoSpeedURLInput.value);
+  mihomoSpeedPreset.value = "custom";
+  syncMihomoSpeedTargetUI();
   scheduleSettingsSave();
 });
 byId<HTMLInputElement>("mihomoSpeedTest").addEventListener("change", () => {
@@ -3448,34 +3461,21 @@ function setMihomoMode(mode: MihomoMode, save = true) {
   const label = byId<HTMLElement>("mihomoCandidateLabel");
   const labelText = label.firstChild;
   if (labelText && labelText.nodeType === Node.TEXT_NODE) {
-    labelText.textContent = taskMode === "mihomo" && mode === "server" ? "客户端 Server 入口候选地址 " : taskMode === "mihomo" ? "Worker ProxyIP 出口候选地址 " : "候选地址 ";
+    labelText.textContent = taskMode === "mihomo" && mode === "server" ? "Server 地址 " : taskMode === "mihomo" ? "ProxyIP 回退地址 " : "候选地址 ";
   }
   const required = byId<HTMLElement>("mihomoCandidateRequired");
   required.textContent = taskMode === "mihomo" && mode !== "original" ? "必填" : "可选 · 留空使用默认候选";
   const input = byId<HTMLTextAreaElement>("proxyipInput");
-  input.placeholder = taskMode === "mihomo" && mode === "server"
-    ? "每行一个 Server 地址：Cloudflare CDN IP、反代 IP、域名或 host:port"
-    : taskMode === "mihomo"
-      ? "每行一个 Worker ProxyIP：非 Cloudflare 官方 CDN 的公网反代 IP、域名或 host:port"
-      : "每行一个 IP:端口、[IPv6]:端口或域名；留空使用内置候选组合";
-
-  const hint = mode === "original"
-    ? "直接使用订阅原始 Server 检测，不修改节点参数；候选地址不会参与本次检测。"
-    : mode === "proxyip"
-      ? "Worker ProxyIP 是 Worker 访问 Cloudflare CDN 失败时使用的出口回退入口。候选写入 EdgeTunnel Path 的 proxyip 参数，不修改节点 Server、端口、UUID、SNI、Host 或传输参数；只接受公网、非 Cloudflare 官方 CDN 的反代地址。"
-      : "Server 是客户端连接 EdgeTunnel Worker 的入口地址。可使用 Cloudflare 官方 CDN IP 或非 CF 反代 IP；候选带端口时替换原端口，不带端口时保留原端口。Server 模式会始终额外检测 Google 的 gstatic 与 www 双端点 HTTP 204。";
-  byId<HTMLElement>("mihomoModeHint").textContent = hint;
+  input.placeholder = taskMode === "mihomo"
+    ? "每行一个 IP、域名或 host:port"
+    : "每行一个 IP:端口、[IPv6]:端口或域名；留空使用内置候选组合";
 
   if (taskMode === "mihomo") {
     byId<HTMLElement>("mihomoCandidateHint").textContent = mode === "server"
-      ? "Server 候选：允许 Cloudflare 官方 CDN IP 和非 CF 反代入口。可写 host 或 host:port；不带端口沿用订阅原端口。"
-      : "Worker ProxyIP 候选：只接受公网、非 Cloudflare 官方 CDN 网段的反代 IP / 域名。";
-    byId<HTMLElement>("proxyipStatus").textContent = mode === "server"
-      ? "Server 替换模式已启用；将为每个候选建立独立实测，并与原节点基准比较。"
-      : "检测条件：注入后访问 Cloudflare Trace 并取得有效出口 IP。";
-    byId<HTMLElement>("proxyipLibraryStatus").textContent = mode === "server"
-      ? "Server 候选允许 Cloudflare 官方 CDN IP 和非 CF 反代入口。"
-      : "ProxyIP 候选是 Worker 访问 Cloudflare CDN 的下游反代；导入时自动排除 Cloudflare 官方 CDN 网段。";
+      ? "可使用 CF CDN IP 或非 CF 反代；不带端口时沿用原端口。"
+      : "仅支持 EdgeTunnel 的 VLESS、Trojan、Shadowsocks；候选须为非 CF 公网反代。";
+    byId<HTMLElement>("proxyipStatus").textContent = "";
+    byId<HTMLElement>("proxyipLibraryStatus").textContent = "";
     byId<HTMLElement>("dockDetail").textContent = mode === "proxyip" ? "Worker ProxyIP 回退入口 · Cloudflare CDN 连通性实测" : mode === "server" ? "客户端 Server 地址替换 · Mihomo 并发实测" : "订阅原始节点 · 并发实测";
     updateModeToolbar();
   }
@@ -4890,14 +4890,10 @@ loadProxyIPLibraryButton.addEventListener("click", async () => {
     const merged = Array.from(new Set(proxyipInput.value.split(/[\s,;]+/).filter(Boolean).concat(candidates)));
     proxyipInput.value = merged.join("\n");
     scheduleSettingsSave();
-    const modeHint = taskMode === "mihomo" && mihomoMode === "proxyip"
-      ? "当前 Worker ProxyIP 模式会排除 Cloudflare 官方 CDN 网段，仅保留公网非 CF 反代候选。"
-      : taskMode === "mihomo" && mihomoMode === "server"
-        ? "当前 Server 模式允许 Cloudflare 官方 CDN IP 和非 CF 反代入口。"
-        : "候选将在开始检测时按当前任务模式验证。";
+    const modeHint = taskMode === "mihomo" ? "" : "候选将在开始检测时按当前任务模式验证。";
     proxyipLibraryStatus.textContent = source === "edgetunnel-example"
-      ? `已填入 EdgeTunnel README 示例 ${edgeTunnelExampleProxyIP}。${modeHint}`
-      : `已导入 ${candidates.length} 个候选；去重后共 ${merged.length} 个。${modeHint}`;
+      ? `已填入 EdgeTunnel 示例 ${edgeTunnelExampleProxyIP}${modeHint ? `。${modeHint}` : "。"}`
+      : `已导入 ${candidates.length} 个；去重后 ${merged.length} 个${modeHint ? `。${modeHint}` : "。"}`;
   } catch (error) {
     proxyipLibraryStatus.textContent = `读取失败：${String(error)}。请先下载/扫描该地址库，或确认文件路径有效。`;
   } finally {
@@ -4914,12 +4910,8 @@ importScanResultsButton.addEventListener("click", () => {
   const merged = Array.from(new Set(proxyipInput.value.split(/[\s,;]+/).filter(Boolean).concat(candidates)));
   proxyipInput.value = merged.join("\n");
   scheduleSettingsSave();
-  const modeHint = taskMode === "mihomo" && mihomoMode === "proxyip"
-    ? "Worker ProxyIP 模式会自动排除 Cloudflare 官方 CDN 网段。"
-    : taskMode === "mihomo" && mihomoMode === "server"
-      ? "Server 模式允许 Cloudflare 官方 CDN IP 和非 CF 反代入口。"
-      : "候选将在开始检测时按当前模式验证。";
-  proxyipLibraryStatus.textContent = `已从本次测速结果导入 ${candidates.length} 个候选；去重后共 ${merged.length} 个。${modeHint}`;
+  const modeHint = taskMode === "mihomo" ? "" : "候选将在开始检测时按当前模式验证。";
+  proxyipLibraryStatus.textContent = `已导入 ${candidates.length} 个测速结果；去重后 ${merged.length} 个${modeHint ? `。${modeHint}` : "。"}`;
 });
 
 inspectSubscriptionButton.addEventListener("click", async () => {

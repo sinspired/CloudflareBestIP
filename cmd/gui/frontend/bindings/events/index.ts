@@ -9,11 +9,6 @@ import type {} from "../github.com/wailsapp/wails/v3/internal/eventdata.js";
 import "../github.com/wailsapp/wails/v3/internal/eventcreate.js";
 
 /**
- * Name of the custom event "app:update-available".
- */
-export const AppUpdateAvailable = "app:update-available";
-
-/**
  * Name of the custom event "proxyip:complete".
  */
 export const ProxyipComplete = "proxyip:complete";

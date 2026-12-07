@@ -308,20 +308,26 @@ html.is-keyboard-navigation [tabindex]:focus { outline: 2px solid var(--accent);
 .proxyip-output { margin: 0; padding: 8px 9px; max-height: 105px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-inset); color: var(--muted); font: 8.5px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
 
 .configuration-panel[data-task-mode="mihomo"] .mihomo-settings { display: block; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
-.configuration-panel[data-task-mode="mihomo"] .mihomo-settings > * + * { margin-top: 8px; }
+.configuration-panel[data-task-mode="mihomo"] .mihomo-settings > * + * { margin-top: 6px; }
 #subscriptionInput { min-height: 110px; height: 110px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 10px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; -webkit-user-select: text; user-select: text; }
-.mihomo-mode-options { display: grid; grid-template-columns: minmax(0, 1fr); grid-gap: 6px; gap: 6px; }
-.mihomo-mode-options label { display: flex; align-items: center; gap: 8px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface-stage); cursor: pointer; }
-.mihomo-mode-options label:hover { border-color: var(--accent-border); background: var(--surface-hover); }
-.mihomo-mode-options input[type="radio"] { flex: 0 0 14px; width: 14px; height: 14px; margin: 0; accent-color: var(--accent-track); }
+.mihomo-mode-options { display: grid; grid-template-columns: minmax(0, 1fr); grid-gap: 5px; gap: 5px; }
+.mihomo-mode-options label { display: flex; align-items: flex-start; gap: 8px; padding: 3px 0; border: 0; border-radius: 0; background: transparent; cursor: pointer; }
+.mihomo-mode-options input[type="radio"] { flex: 0 0 14px; width: 14px; height: 14px; margin: 2px 0 0; accent-color: var(--accent-track); }
 .mihomo-mode-options span { display: grid; grid-gap: 2px; gap: 2px; min-width: 0; }
 .mihomo-mode-options strong { color: var(--ink); font-size: 10px; font-weight: 680; }
 .mihomo-mode-options small { color: var(--muted); font-size: 8.5px; line-height: 1.35; }
+.mihomo-concurrency-grid { align-items: start; }
+.mihomo-concurrency-grid .field-group { min-width: 0; }
 .mihomo-concurrency-field .number-input-control, .mihomo-speed-concurrency-field .number-input-control { max-width: 148px; }
-.mihomo-speed-target-field { display: flex; flex-direction: column; gap: 5px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-stage); }
 .mihomo-options { display: grid; grid-gap: 6px; gap: 6px; }
-.mihomo-options label { display: flex; align-items: center; gap: 8px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-stage); color: var(--ink); font-size: 9.5px; line-height: 1.35; cursor: pointer; }
-.mihomo-options input[type="checkbox"] { flex: 0 0 14px; width: 14px; height: 14px; margin: 0; accent-color: var(--accent-track); }
+.mihomo-toggle-row { align-items: flex-start; }
+.mihomo-speed-option { display: flex; flex: 1 1 190px; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+.mihomo-speed-settings { width: 100%; max-width: 320px; margin-top: 1px; }
+.mihomo-speed-settings .field-group { min-width: 0; }
+.mihomo-speed-settings .field-group + .field-group { margin-top: 6px; }
+.mihomo-speed-custom-field:not([hidden]) { display: flex; flex-direction: column; gap: 5px; margin-top: 7px; }
+.configuration-panel[data-task-mode="mihomo"] #proxyipStatus { display: none; }
+.configuration-panel[data-task-mode="mihomo"] #proxyipLibraryStatus:empty { display: none; }
 
 /* Buttons */
 .button {
@@ -796,10 +802,16 @@ html.is-keyboard-navigation [tabindex]:focus { outline: 2px solid var(--accent);
   html.is-mobile #scanForm > .advanced-settings,
   html.is-mobile #proxyipConfig > .field-group,
   html.is-mobile #proxyipConfig > .worker-advanced,
-  html.is-mobile #mihomoSettings > .field-group,
-  html.is-mobile #mihomoSettings > .mihomo-options {
+  html.is-mobile #mihomoSettings > .field-group {
     padding: 12px 13px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-card); box-shadow: 0 2px 8px var(--shadow-soft);
   }
+  html.is-mobile .mihomo-options { gap: 9px; }
+  html.is-mobile #mihomoSettings > .mihomo-concurrency-grid {
+    padding: 12px 13px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-card); box-shadow: 0 2px 8px var(--shadow-soft);
+  }
+  html.is-mobile .mihomo-concurrency-grid { gap: 10px; }
+  html.is-mobile .mihomo-speed-settings { max-width: none; margin-top: 2px; }
+  html.is-mobile .mihomo-speed-settings .field-group + .field-group { margin-top: 7px; }
   html.is-mobile #scanForm > .advanced-settings { border-left: 3px solid var(--accent); }
   html.is-mobile .advanced-grid { background: transparent; border: 0; padding: 8px 0 2px; }
   html.is-mobile .field-group > label { font-size: 11.5px; margin-bottom: 6px; }
@@ -962,8 +974,8 @@ html.is-keyboard-navigation [tabindex]:focus { outline: 2px solid var(--accent);
 .no-flex-gap .settings-section-heading > * + * { margin-left: 7px; }
 .no-flex-gap .toggle-row > * { margin-right: 12px; }
 .no-flex-gap .toggle > * + * { margin-left: 7px; }
-.no-flex-gap .mihomo-mode-options label > * + *, .no-flex-gap .mihomo-options label > * + * { margin-left: 8px; }
-.no-flex-gap .mihomo-speed-target-field > * + * { margin-top: 5px; }
+.no-flex-gap .mihomo-mode-options label > * + * { margin-left: 8px; }
+.no-flex-gap .mihomo-speed-custom-field > * + * { margin-top: 5px; }
 .no-flex-gap .proxyip-actions > * + * { margin-left: 7px; }
 .no-flex-gap .button > * + * { margin-left: 6px; }
 .no-flex-gap .activity-workspace > * + * { margin-top: 10px; }
