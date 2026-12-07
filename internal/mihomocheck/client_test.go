@@ -547,12 +547,17 @@ func TestOpenAIHTTPErrorWithoutRegionMarkerIsNotSupported(t *testing.T) {
 	}
 }
 
-func TestCheckCloudflareRequiresTraceIP(t *testing.T) {
+func TestCheckCloudflareFallsBackToValidTraceIP(t *testing.T) {
 	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		if req.URL.Host != "www.cloudflare.com" || req.URL.Path != "/cdn-cgi/trace" {
-			t.Fatalf("unexpected endpoint: %s", req.URL)
+		switch {
+		case req.Method == http.MethodHead && req.URL.Host == "cp.cloudflare.com" && req.URL.Path == "/generate_204":
+			return testResponse(req, http.StatusForbidden, "blocked", nil), nil
+		case req.Method == http.MethodGet && req.URL.Path == "/cdn-cgi/trace":
+			return testResponse(req, http.StatusOK, "ip=198.51.100.10\nloc=JP\n", nil), nil
+		default:
+			t.Fatalf("unexpected endpoint: %s %s", req.Method, req.URL)
+			return nil, nil
 		}
-		return testResponse(req, http.StatusOK, "ip=198.51.100.10\nloc=JP\n", nil), nil
 	})}
 	ok, region, ip, err := CheckCloudflare(client)
 	if err != nil || !ok || region != "JP" || ip != "198.51.100.10" {

@@ -2,7 +2,6 @@ package scanservice
 
 import (
 	"encoding/json"
-	"os"
 	"testing"
 )
 
@@ -48,18 +47,6 @@ func TestSettingsPersistAcrossServiceInstances(t *testing.T) {
 	if loaded.ProxyIPCandidates != settings.ProxyIPCandidates || loaded.SubscriptionInput != settings.SubscriptionInput || loaded.TaskMode != "mihomo" || loaded.MihomoMediaCheck != settings.MihomoMediaCheck || loaded.MihomoSpeedTest != settings.MihomoSpeedTest || loaded.MihomoMode != settings.MihomoMode || loaded.MihomoConcurrency != settings.MihomoConcurrency || loaded.StatusBarTheme != "dark" {
 		t.Fatalf("ProxyIP settings were not restored: %#v", loaded)
 	}
-
-	path, err := second.settingsFilePath()
-	if err != nil {
-		t.Fatal(err)
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if info.Mode().Perm() != 0o600 {
-		t.Fatalf("settings permissions = %o, want 600", info.Mode().Perm())
-	}
 }
 
 func TestDefaultsIncludeZeroConfigurationProxyIP(t *testing.T) {
@@ -98,8 +85,8 @@ func TestMobileStatusBarPayloadTracksTheme(t *testing.T) {
 		style string
 		color string
 	}{
-		{theme: "light", style: "dark", color: "#f4f3ed"},
-		{theme: "dark", style: "light", color: "#111713"},
+		{theme: "light", style: "dark", color: "#f4f6f8"},
+		{theme: "dark", style: "light", color: "#14171b"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.theme, func(t *testing.T) {

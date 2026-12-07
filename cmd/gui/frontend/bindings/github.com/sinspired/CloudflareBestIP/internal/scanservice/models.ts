@@ -92,6 +92,7 @@ export interface ScanOptions {
     "taskMode": string;
     "mihomoMediaCheck": boolean;
     "mihomoSpeedTest": boolean;
+    "mihomoSpeedTestURL": string;
     "mihomoSpeedConcurrency": number;
     "mihomoMode": string;
     "mihomoConcurrency": number;
@@ -151,9 +152,6 @@ export interface SubscriptionInfo {
     "nodes": SubscriptionNodeInfo[] | null;
 }
 
-/**
- * SubscriptionNodeInfo is the credential-free node metadata exposed to the UI.
- */
 export interface SubscriptionNodeInfo {
     "name": string;
     "scheme": string;

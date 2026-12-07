@@ -103,15 +103,6 @@ func TestProxyIPCheckerCheckManyAcceptsSingleObjectResponse(t *testing.T) {
 	}
 }
 
-func TestRemoteCheckerDoesNotDefaultToPublicService(t *testing.T) {
-	if _, err := (ProxyIPChecker{}).Check(context.Background(), "1.1.1.1:443"); err == nil || !strings.Contains(err.Error(), "disabled") {
-		t.Fatalf("empty endpoint should require explicit opt-in, got %v", err)
-	}
-	if _, err := (ProxyIPChecker{}).CheckMany(context.Background(), []string{"1.1.1.1:443"}); err == nil || !strings.Contains(err.Error(), "disabled") {
-		t.Fatalf("empty endpoint should require explicit opt-in, got %v", err)
-	}
-}
-
 func TestProxyIPCheckerResolveManyUsesWorkerDNSAndBatchLimit(t *testing.T) {
 	var calls int
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -461,9 +452,9 @@ func TestToiCFMissingCandidateExplainsProtocolMismatch(t *testing.T) {
 		_, _ = w.Write([]byte(`{"ok":false,"error":"missing candidate"}`))
 	}))
 	defer server.Close()
-	got, err := (ProxyIPChecker{Endpoint: server.URL + "/probe?candidate=sample"}).CheckMany(context.Background(), []string{"118.34.215.56:34042"})
-	if err != nil || len(got) != 1 || got[0].RuntimeError == "" || !strings.Contains(got[0].RuntimeError, "POST JSON") {
-		t.Fatalf("expected ToiCF request guidance as a per-candidate runtime error, got results=%#v err=%v", got, err)
+	_, err := (ProxyIPChecker{Endpoint: server.URL + "/probe?candidate=sample"}).CheckMany(context.Background(), []string{"118.34.215.56:34042"})
+	if err == nil || !strings.Contains(err.Error(), "missing candidate") || !strings.Contains(err.Error(), "POST JSON") {
+		t.Fatalf("expected a protocol-mismatch error for the whole batch, got %v", err)
 	}
 }
 

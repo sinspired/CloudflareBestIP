@@ -130,12 +130,24 @@ func TestBuildMihomoTasksProxyIPModeInjectsPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tasks[0].proxyIP != "8.8.8.8:443" {
-		t.Fatalf("ProxyIP 候选未记录: %#v", tasks[0])
+	if len(tasks) != 2 {
+		t.Fatalf("ProxyIP 模式应生成原节点基准和候选任务，实际 %d 个: %#v", len(tasks), tasks)
 	}
-	opts, ok := tasks[0].mapping["xhttp-opts"].(map[string]any)
+	if !tasks[0].baseline || tasks[0].proxyIP != "" {
+		t.Fatalf("第一个任务应为不注入候选的原节点基准: %#v", tasks[0])
+	}
+	baselineOpts, ok := tasks[0].mapping["xhttp-opts"].(map[string]any)
+	if !ok || baselineOpts["path"] != "/upload" {
+		t.Fatalf("原节点基准的 XHTTP Path 不应被修改: %#v", tasks[0].mapping)
+	}
+
+	candidate := tasks[1]
+	if candidate.baseline || candidate.proxyIP != "8.8.8.8:443" {
+		t.Fatalf("ProxyIP 候选未正确记录: %#v", candidate)
+	}
+	opts, ok := candidate.mapping["xhttp-opts"].(map[string]any)
 	if !ok || !strings.Contains(mihomoMapString(opts, "path"), "/proxyip=8.8.8.8:443") {
-		t.Fatalf("ProxyIP Path 未注入到 XHTTP 配置: %#v", tasks[0].mapping)
+		t.Fatalf("ProxyIP Path 未注入到 XHTTP 配置: %#v", candidate.mapping)
 	}
 }
 

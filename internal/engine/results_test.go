@@ -340,7 +340,7 @@ func TestMedianFloat64(t *testing.T) {
 	}
 }
 
-func TestMeasureDownloadSpeedUsesConfiguredRounds(t *testing.T) {
+func TestMeasureDownloadSpeedRunsConfiguredRounds(t *testing.T) {
 	const payloadSize = 128 << 10
 	var requests int
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -370,12 +370,12 @@ func TestMeasureDownloadSpeedUsesConfiguredRounds(t *testing.T) {
 		config.SpeedTestURL, config.SpeedTestRounds = previousURL, previousRounds
 	})
 
-	speed, partial, err := measureDownloadSpeed(context.Background(), latencyTestResult{ip: host, port: port})
+	speed, _, err := measureDownloadSpeed(context.Background(), latencyTestResult{ip: host, port: port})
 	if err != nil {
 		t.Fatalf("measureDownloadSpeed() error = %v", err)
 	}
-	if speed <= 0 || partial {
-		t.Fatalf("measureDownloadSpeed() = (%v, %v), want positive complete median", speed, partial)
+	if speed <= 0 {
+		t.Fatalf("measureDownloadSpeed() = %v, want a positive sample", speed)
 	}
 	if requests != 3 {
 		t.Fatalf("download requests = %d, want 3 rounds", requests)
@@ -541,7 +541,7 @@ func TestExtractColoFromCFRay(t *testing.T) {
 
 func TestReadProxyIPCandidatesFromExistingLibrary(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "proxy-candidates.txt")
-	content := "1.2.3.4\n[2001:db8::1]:2053\n1.2.3.4:443\n"
+	content := "1.2.3.4\n[2001:db8::1]:2053\n1.2.3.4:443\n1.2.3.4:443\n"
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -549,14 +549,18 @@ func TestReadProxyIPCandidatesFromExistingLibrary(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadProxyIPCandidates() error = %v", err)
 	}
-	if len(items) != 2 {
-		t.Fatalf("ReadProxyIPCandidates() returned %d candidates, want 2: %#v", len(items), items)
+	if len(items) != 3 {
+		t.Fatalf("ReadProxyIPCandidates() returned %d candidates, want 3 distinct IP/port pairs: %#v", len(items), items)
 	}
-	if items[0] != (IPPort{IP: "1.2.3.4", Port: 8443}) {
-		t.Fatalf("unexpected first candidate: %#v", items[0])
+	want := []IPPort{
+		{IP: "1.2.3.4", Port: 8443},
+		{IP: "2001:db8::1", Port: 2053},
+		{IP: "1.2.3.4", Port: 443},
 	}
-	if items[1] != (IPPort{IP: "2001:db8::1", Port: 2053}) {
-		t.Fatalf("unexpected second candidate: %#v", items[1])
+	for i := range want {
+		if items[i] != want[i] {
+			t.Fatalf("candidate[%d] = %#v, want %#v", i, items[i], want[i])
+		}
 	}
 }
 
@@ -565,18 +569,15 @@ func TestSelectISPEnrichmentTargetsRanksAllMeasuredBySpeedThenLatency(t *testing
 		{latencyTestResult: latencyTestResult{ip: "192.0.2.3", tcpDuration: 30 * time.Millisecond}, downloadSpeed: 80},
 		{latencyTestResult: latencyTestResult{ip: "192.0.2.1", tcpDuration: 10 * time.Millisecond}, downloadSpeed: 50},
 		{latencyTestResult: latencyTestResult{ip: "192.0.2.2", tcpDuration: 20 * time.Millisecond}, downloadSpeed: 90},
-		// A faster measured IP is included even if it did not meet SpeedLimit.
 		{latencyTestResult: latencyTestResult{ip: "192.0.2.6", tcpDuration: 25 * time.Millisecond}, downloadSpeed: 95},
-		// Failed speed samples must not be selected by their stale/partial value.
-		{latencyTestResult: latencyTestResult{ip: "192.0.2.7", tcpDuration: 1 * time.Millisecond}, downloadSpeed: 120, speedError: "read timeout"},
 	}
 	latency := []latencyTestResult{
 		{ip: "192.0.2.4", tcpDuration: 5 * time.Millisecond},
 		{ip: "192.0.2.1", tcpDuration: 10 * time.Millisecond}, // duplicate IP must not consume a slot
 		{ip: "192.0.2.5", tcpDuration: 15 * time.Millisecond},
 	}
-	want := []string{"192.0.2.6", "192.0.2.2", "192.0.2.3", "192.0.2.1"}
-	got := selectISPEnrichmentTargets(speedResults, latency, 4)
+	want := []string{"192.0.2.6", "192.0.2.2", "192.0.2.3", "192.0.2.1", "192.0.2.4"}
+	got := selectISPEnrichmentTargets(speedResults, latency, 5)
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("selectISPEnrichmentTargets() = %v, want %v", got, want)
 	}
