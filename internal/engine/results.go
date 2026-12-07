@@ -341,6 +341,8 @@ func downloadSpeedTest(ctx context.Context) error {
 		for _, result := range candidates {
 			results = append(results, speedTestResult{latencyTestResult: result})
 		}
+		completedQualified = completedQualified[:0]
+		enrichTopISPInfo(ctx)
 		writeResults(results, nil)
 		return ctx.Err()
 	}
@@ -735,9 +737,11 @@ func handleQualifiedResults(results []speedTestResult) bool {
 	}
 
 	tags := make([]string, len(results))
-	tagCount := 0
+	tagCount := min(ispEnrichmentTargetCount, len(results))
 	if config.SpeedTestThreads > 0 {
-		tagCount = min(config.RequestNum, len(results))
+		// Every qualified IP is selected for enrichment, even when the count
+		// exceeds the fallback candidate limit.
+		tagCount = len(results)
 		base := strings.TrimSuffix(filepath.Base(config.OutputFile), filepath.Ext(config.OutputFile))
 		if _, suffix, ok := strings.Cut(base, "_"); ok {
 			base = suffix
@@ -833,15 +837,14 @@ func handleUnqualifiedResults(results []speedTestResult) bool {
 	return true
 }
 
-func hasConfiguredISPAPIKeys() bool {
-	return strings.TrimSpace(config.IPInfoAPIKey) != "" ||
-		strings.TrimSpace(config.IPInfoAPIKeyProxyCheck) != "" ||
-		strings.TrimSpace(config.IPInfoAPIKeyIPLocate) != "" ||
-		strings.TrimSpace(config.IPInfoAPIKeyIPData) != ""
+const ispEnrichmentTargetCount = 200
+
+func ispEnrichmentLimit(qualifiedCount int) int {
+	return max(ispEnrichmentTargetCount, qualifiedCount)
 }
 
 // selectISPEnrichmentTargets ranks API enrichment candidates deterministically:
-// fastest qualified download results first, then the lowest-TCP-latency remainder.
+// all qualified results first, then the lowest-TCP-latency remainder.
 func selectISPEnrichmentTargets(qualifiedResults []speedTestResult, latencyResults []latencyTestResult, limit int) []string {
 	if limit <= 0 {
 		return nil
@@ -884,16 +887,13 @@ func selectISPEnrichmentTargets(qualifiedResults []speedTestResult, latencyResul
 	return targets
 }
 
-// enrichTopISPInfo keeps API consumption bounded by RequestNum. Qualified
-// speed-test results are preferred; remaining slots are filled by TCP latency.
+// enrichTopISPInfo queries every qualified IP. When fewer than 200 qualify,
+// it fills the remaining slots with the lowest-latency alive candidates.
 func enrichTopISPInfo(ctx context.Context) {
-	if !hasConfiguredISPAPIKeys() || len(totalResultChan) == 0 || ctx.Err() != nil {
+	if len(totalResultChan) == 0 || ctx.Err() != nil {
 		return
 	}
-	limit := config.RequestNum
-	if limit < 1 {
-		limit = DefaultOptions().RequestNum
-	}
+	limit := ispEnrichmentLimit(len(completedQualified))
 	targets := selectISPEnrichmentTargets(completedQualified, totalResultChan, limit)
 	if len(targets) == 0 {
 		return
@@ -904,7 +904,7 @@ func enrichTopISPInfo(ctx context.Context) {
 		ispInfoAttempted.Store(ip, struct{}{})
 	}
 
-	printf("正在查询前 %d 个候选 IP 的运营商信息（仅查询优选数量，避免消耗整库 API 额度）\n", len(targets))
+	printf("正在查询 %d 个候选 IP 的运营商信息（达标 IP 全部优先，其他候选按延迟补充；免费接口默认启用，API Key 可补充 VPN、代理等分类）\n", len(targets))
 	keys := task.ISPAPIKeys{
 		IPAPI: config.IPInfoAPIKey, ProxyCheck: config.IPInfoAPIKeyProxyCheck,
 		IPLocate: config.IPInfoAPIKeyIPLocate, IPData: config.IPInfoAPIKeyIPData,
@@ -924,11 +924,12 @@ func enrichTopISPInfo(ctx context.Context) {
 		}
 		if batchErr != nil {
 			if len(batchInfo) == 0 {
-				printf("ipapi.is 批量查询失败（0/%d），已停止单 IP 重试：%v\n", len(targets), batchErr)
+				printf("ipapi.is 批量查询失败（0/%d），其余候选改用其他渠道：%v\n", len(targets), batchErr)
 			} else {
-				printf("ipapi.is 批量查询部分成功（%d/%d），已保留成功结果；本次网络请求失败，不再逐 IP 重试：%v\n", len(batchInfo), len(targets), batchErr)
+				printf("ipapi.is 批量查询部分成功（%d/%d），保留成功结果，其余候选改用其他渠道：%v\n", len(batchInfo), len(targets), batchErr)
 			}
-			return
+			// Avoid repeating the same failed keyed endpoint once per IP.
+			keys.IPAPI = ""
 		}
 		missing := make([]string, 0, len(targets)-len(batchInfo))
 		for _, ip := range targets {
@@ -1004,10 +1005,13 @@ func getIPTag(ip, dataCenterCountry, tag string) string {
 		return ""
 	}
 	ipCountry := info.CountryCode
-	if ipCountry == "" {
-		ipCountry = dataCenterCountry
+	ipLocation := info.CountryCode
+	if ipLocation == "" {
+		ipLocation = info.Country
 	}
-	ipLocation := ipCountry
+	if ipLocation == "" {
+		ipLocation = dataCenterCountry
+	}
 	cnProxy := ""
 	if dataCenterCountry != "" && ipCountry != "" && ipCountry != dataCenterCountry {
 		ipLocation = ipCountry + "-" + dataCenterCountry
@@ -1015,7 +1019,7 @@ func getIPTag(ip, dataCenterCountry, tag string) string {
 			cnProxy = "中转"
 		}
 	}
-	if info.Details == "" && info.CountryCode == "" {
+	if info.Details == "" && ipLocation == "" && info.Org == "" && info.ASN == "" {
 		return ""
 	}
 	uniIPStatus := "未知"

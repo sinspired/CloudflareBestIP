@@ -219,7 +219,7 @@ html.is-keyboard-navigation [tabindex]:focus { outline: 2px solid var(--accent);
 .configuration-panel { display: flex; flex-direction: column; padding: 4px 4px 4px 0; overflow: hidden; }
 .configuration-panel > #scanForm,
 .configuration-panel > #proxyipConfig {
-  flex: 1 1 0; width: 100%; min-width: 0; min-height: 0; margin: 0; padding: 7px 8px 7px 12px;
+  flex: 1 1 0; width: 100%; min-width: 0; min-height: 0; margin: 0; padding: 7px 4px 7px 12px;
   overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; display: block;
 }
 .configuration-panel > #scanForm > * + *,

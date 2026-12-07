@@ -51,7 +51,7 @@ function setupWindowControls() {
         button.setAttribute("aria-label", maximised ? "还原" : "最大化");
         button.title = maximised ? "还原" : "最大化";
         button.innerHTML = maximised
-          ? '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 2.5h6.5a1 1 0 0 1 1 1V10"/><rect x="2.5" y="5.5" width="9" height="8" rx="1"/></svg>'
+          ? '<svg viewBox="0 0 1024 1024" aria-hidden="true"><path d="M682.666667 227.541333A113.792 113.792 0 0 1 796.458667 341.333333v568.874667A113.792 113.792 0 0 1 682.666667 1024H113.792A113.792 113.792 0 0 1 0 910.208V341.333333a113.792 113.792 0 0 1 113.792-113.792H682.666667zM682.666667 341.333333H113.792v568.874667H682.666667V341.333333z m227.541333-341.333333A113.792 113.792 0 0 1 1024 113.792V682.666667a113.792 113.792 0 0 1-113.792 113.792v-682.666667h-682.666667A113.792 113.792 0 0 1 341.333333 0h568.874667z" fill="currentColor" stroke="none"/></svg>'
           : '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx=".8"/></svg>';
       });
     } catch {

@@ -196,11 +196,6 @@ func Run(ctx context.Context, opts Options, writer io.Writer, onProgress func(Pr
 	unqualifiedOutputCreated = false
 	emitProgress(Progress{Phase: "prepare", Message: "正在准备测速任务"})
 	err := run()
-	if ctx.Err() == nil && config.SpeedTestThreads == 0 {
-		// Without a download-test phase there is no earlier point to prefetch
-		// ISP metadata. Speed-test runs enrich before CSV export instead.
-		enrichTopISPInfo(ctx)
-	}
 	stopped := errors.Is(err, context.Canceled)
 	outputFile := ""
 	if outputCreated {

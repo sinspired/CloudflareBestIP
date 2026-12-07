@@ -129,7 +129,7 @@ CLI 默认输出 `result.csv`。ASN / ISP 信息可使用 `-api`、`-proxycheck-
 | CleanIP     | 电信、联通、移动等社区候选聚合                             | [CleanIP](https://cleanip.io/cf-best-ip)                                              |
 | Cloudflare  | 官方 IPv4 / IPv6 地址段                                    | [IPv4](https://www.cloudflare.com/ips-v4) · [IPv6](https://www.cloudflare.com/ips-v6) |
 
-Cloudflare 机房代码和位置数据参考 [LufsX 的 Cloudflare 数据中心 IATA 列表](https://github.com/LufsX/Cloudflare-Data-Center-IATA-Code-list)，并以 Cloudflare 的 [Locations 数据](https://speed.cloudflare.com/locations) 作为来源之一。IP 的 ASN、ISP 和网络类型信息可由 [ipapi.is](https://ipapi.is/)、[proxycheck.io](https://proxycheck.io/)、[iplocate.io](https://iplocate.io/) 和 [ipdata.co](https://ipdata.co/) 等服务提供；实际使用情况取决于服务额度、网络环境和所配置的 API Key。
+Cloudflare 机房代码和位置数据参考 [LufsX 的 Cloudflare 数据中心 IATA 列表](https://github.com/LufsX/Cloudflare-Data-Center-IATA-Code-list)，并以 Cloudflare 的 [Locations 数据](https://speed.cloudflare.com/locations) 作为来源之一。IP 的 ASN、ISP 和网络类型信息默认通过无需 API Key 的 [IP Info](https://ip-info.com/docs) 与 [NoToolkit IP→ASN](https://api.notoolkit.com/try/ip) 查询，并以 [SeeIP](https://seeip.org/) 和 [ipapi.is 匿名接口](https://ipapi.is/free-tier.html) 补充；配置 API Key 后，还可使用 [ipapi.is](https://ipapi.is/)、[proxycheck.io](https://proxycheck.io/)、[iplocate.io](https://iplocate.io/) 和 [ipdata.co](https://ipdata.co/) 获取更完整的 VPN、代理及机房分类。免费数据的覆盖范围以各服务实际返回字段为准。
 
 ## 从源码构建
 

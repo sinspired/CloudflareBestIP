@@ -416,8 +416,7 @@
                         autocomplete="off" /></div>
                     <div class="field-group"><label for="ipInfoAPIKeyIPData">ipdata.co API Key <em>可选</em></label><input
                         id="ipInfoAPIKeyIPData" name="ipInfoAPIKeyIPData" type="password" autocomplete="off" /></div>
-                    <p class="field-hint full">配置 Key 后启用对应渠道。优先使用完整分类结果，失败或额度耗尽时尝试其他渠道。IP 信息最多查询“优选数量”对应的候选 IP，避免整库消耗
-                      API 额度；测速模式保留原有 ipapi.is 匿名回退。</p>
+                    <p class="field-hint full">无需 Key 也会查询候选 IP：IP Info 提供地区和基础网络类型，NoToolkit 补充 ASN 及注册国家；SeeIP、ipapi.is 匿名接口作为补充。免费数据不提供完整的 VPN、代理风险识别，配置 API Key 可获取更详细的分类。全部达标 IP 均会查询；达标不足 200 个时，按 TCP 延迟优先补充至 200 个候选。未开启下载测速时，查询延迟排名前 200 个候选。</p>
                   </div>
                 </details>
               </form>

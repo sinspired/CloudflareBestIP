@@ -327,3 +327,228 @@ func TestClassifyISPUsesIPAPIAddressFlags(t *testing.T) {
 		})
 	}
 }
+
+func TestParseIPAPIIsAnonymousCurrentShape(t *testing.T) {
+	body := []byte(`{"ip":"8.8.8.8","hostname":"dns.google","is_bogon":false,"company":"Google LLC","asn":"AS15169 Google LLC","city":"Mountain View","region":"California","country":"United States","lat":37.38605,"lon":-122.08385,"timezone":"America/Los_Angeles","docs":"https://ipapi.is/free-tier.html?ref=api"}`)
+	info, err := parseIPAPIIsInfo("8.8.8.8", body)
+	if err != nil {
+		t.Fatalf("parseIPAPIIsInfo() error = %v", err)
+	}
+	if info.Country != "United States" || info.Org != "Google LLC" || info.ASN != "AS15169" || info.Type != "unknown" {
+		t.Fatalf("unexpected anonymous ipapi result: %#v", info)
+	}
+}
+
+func TestParseSeeIPInfo(t *testing.T) {
+	body := []byte(`{"ip":"8.8.8.8","country_code":"US","country":"United States","region":"California","city":"Mountain View","organization":"AS15169 Google LLC"}`)
+	info, err := parseSeeIPInfo("8.8.8.8", body)
+	if err != nil {
+		t.Fatalf("parseSeeIPInfo() error = %v", err)
+	}
+	if info.IP != "8.8.8.8" || info.CountryCode != "US" || info.Country != "United States" || info.ASN != "AS15169" || info.Org != "Google LLC" || info.Type != "unknown" {
+		t.Fatalf("unexpected SeeIP result: %#v", info)
+	}
+}
+
+func TestParseSeeIPInfoRejectsMismatchedIP(t *testing.T) {
+	body := []byte(`{"ip":"1.1.1.1","country_code":"AU","organization":"AS13335 Cloudflare"}`)
+	if _, err := parseSeeIPInfo("8.8.8.8", body); err == nil || !strings.Contains(err.Error(), "不一致") {
+		t.Fatalf("expected mismatched IP error, got %v", err)
+	}
+}
+
+func TestFetchSeeIPInfoUsesTargetIPPath(t *testing.T) {
+	client := &http.Client{Transport: testRoundTripper(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Host != "api.seeip.org" || req.URL.Path != "/geoip/2001:db8::1" {
+			t.Fatalf("request URL = %s, want https://api.seeip.org/geoip/2001:db8::1", req.URL)
+		}
+		body := `{"ip":"2001:db8::1","country_code":"JP","country":"Japan","organization":"AS64500 Example ISP"}`
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+	})}
+	info, err := fetchSeeIPInfoWithClients(context.Background(), "2001:db8::1", []*http.Client{client})
+	if err != nil {
+		t.Fatalf("fetchSeeIPInfoWithClients() error = %v", err)
+	}
+	if info.CountryCode != "JP" || info.ASN != "AS64500" || info.Org != "Example ISP" {
+		t.Fatalf("unexpected SeeIP lookup: %#v", info)
+	}
+}
+
+func TestParseSeeIPInfoUsesNumericASNField(t *testing.T) {
+	body := []byte(`{"ip":"208.67.222.222","continent_code":"NA","country":"United States","country_code":"US","region":"Missouri","city":"Wright City","timezone":"America/Chicago","asn":36692,"organization":"OPENDNS"}`)
+	info, err := parseSeeIPInfo("208.67.222.222", body)
+	if err != nil {
+		t.Fatalf("parseSeeIPInfo() error = %v", err)
+	}
+	if info.CountryCode != "US" || info.Country != "United States" || info.ASN != "AS36692" || info.Org != "OPENDNS" {
+		t.Fatalf("SeeIP numeric ASN data was not mapped: %#v", info)
+	}
+	if info.Type != "unknown" || info.NativeKnown {
+		t.Fatalf("SeeIP must not invent network type or ASN country: %#v", info)
+	}
+}
+
+func TestParseIPInfoResponseMapsFreeNetworkFields(t *testing.T) {
+	body := []byte(`{"ip":"8.8.8.8","city":"Mountain View","region":"California","country":"US","country_name":"United States","asn":15169,"as_name":"Google LLC","isp":"Google LLC","org":"Level 3","connection_type":"Corporate","user_type":"hosting","is_anycast":true}`)
+	info, err := parseIPInfoResponse("8.8.8.8", body)
+	if err != nil {
+		t.Fatalf("parseIPInfoResponse() error = %v", err)
+	}
+	if info.CountryCode != "US" || info.Country != "United States" || info.ASN != "AS15169" || info.Org != "Google LLC" {
+		t.Fatalf("IP Info location/network metadata was not mapped: %#v", info)
+	}
+	if info.Type != "hosting" || info.Details != "机房" {
+		t.Fatalf("user_type=hosting should win over is_anycast: %#v", info)
+	}
+	if info.IsDualISP {
+		t.Fatalf("IP Info user_type must not be treated as two independent ISP signals: %#v", info)
+	}
+	if info.NativeKnown {
+		t.Fatalf("IP Info has no ASN country field; native status must remain unknown: %#v", info)
+	}
+}
+
+func TestParseIPInfoResponseUsesAnycastWhenNetworkTypeIsMissing(t *testing.T) {
+	body := []byte(`{"ip":"8.8.8.8","country":"US","country_name":"United States","asn":15169,"as_name":"Google LLC","is_anycast":true}`)
+	info, err := parseIPInfoResponse("8.8.8.8", body)
+	if err != nil {
+		t.Fatalf("parseIPInfoResponse() error = %v", err)
+	}
+	if info.Type != "anycast" || info.Details != "任播网络" {
+		t.Fatalf("is_anycast should be retained when user_type is absent: %#v", info)
+	}
+	if info.NativeKnown {
+		t.Fatalf("is_anycast must not be mistaken for native/broadcast status: %#v", info)
+	}
+}
+
+func TestParseIPInfoType(t *testing.T) {
+	tests := []struct {
+		userType, connectionType string
+		wantType, wantASNType    string
+		wantMobile               bool
+	}{
+		{userType: "residential", wantType: "residential"},
+		{userType: "cellular", wantMobile: true},
+		{userType: "business", wantType: "business", wantASNType: "business"},
+		{userType: "hosting", wantType: "hosting", wantASNType: "hosting"},
+		{connectionType: "Corporate", wantType: "business", wantASNType: "business"},
+		{connectionType: "Cable/DSL", wantType: "residential"},
+		{connectionType: "Cellular", wantMobile: true},
+		{userType: "unknown", connectionType: "unknown"},
+	}
+	for _, tt := range tests {
+		companyType, asnType, mobile := parseIPInfoType(tt.userType, tt.connectionType)
+		if companyType != tt.wantType || asnType != tt.wantASNType || mobile != tt.wantMobile {
+			t.Errorf("parseIPInfoType(%q, %q) = (%q, %q, %v), want (%q, %q, %v)", tt.userType, tt.connectionType, companyType, asnType, mobile, tt.wantType, tt.wantASNType, tt.wantMobile)
+		}
+	}
+}
+
+func TestFetchIPInfoUsesTargetIPQuery(t *testing.T) {
+	client := &http.Client{Transport: testRoundTripper(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Host != "ip-info.com" || req.URL.Path != "/json" || req.URL.Query().Get("ip") != "2001:4860:4860::8888" {
+			t.Fatalf("request URL = %s, want IP Info query for target IPv6", req.URL)
+		}
+		if req.URL.Query().Has("key") || req.URL.Query().Has("api_key") {
+			t.Fatalf("free IP Info request unexpectedly contains an API key: %s", req.URL)
+		}
+		body := `{"ip":"2001:4860:4860::8888","country":"US","country_name":"United States","asn":15169,"isp":"Google LLC","user_type":"hosting"}`
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+	})}
+	info, err := fetchIPInfoWithClients(context.Background(), "2001:4860:4860::8888", []*http.Client{client})
+	if err != nil {
+		t.Fatalf("fetchIPInfoWithClients() error = %v", err)
+	}
+	if info.Type != "hosting" || info.ASN != "AS15169" {
+		t.Fatalf("unexpected IP Info result: %#v", info)
+	}
+}
+
+func TestParseNoToolkitIPInfo(t *testing.T) {
+	body := []byte(`{"query":"8.8.8.8","prefix":"8.8.8.0/24","asn":15169,"asn_name":"GOOGLE","org_name":"Google LLC","country":"US","rir":"ARIN"}`)
+	info, err := parseNoToolkitIPInfo("8.8.8.8", body)
+	if err != nil {
+		t.Fatalf("parseNoToolkitIPInfo() error = %v", err)
+	}
+	if info.IP != "8.8.8.8" || info.ASN != "AS15169" || info.Org != "Google LLC" || info.ASNCountryCode != "US" {
+		t.Fatalf("unexpected NoToolkit result: %#v", info)
+	}
+	if info.CountryCode != "" || info.NativeKnown {
+		t.Fatalf("ASN registrant country must not be treated as IP geolocation: %#v", info)
+	}
+}
+
+func TestFetchNoToolkitIPInfoUsesTargetIPv6Path(t *testing.T) {
+	client := &http.Client{Transport: testRoundTripper(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Host != "api.notoolkit.com" || req.URL.Path != "/v1/ip/2001:4860:4860::8888" {
+			t.Fatalf("request URL = %s, want NoToolkit target IPv6 path", req.URL)
+		}
+		if req.URL.Query().Has("key") || req.URL.Query().Has("apikey") {
+			t.Fatalf("NoToolkit request unexpectedly contains an API key: %s", req.URL)
+		}
+		body := `{"query":"2001:4860:4860::8888","asn":15169,"asn_name":"GOOGLE","org_name":"Google LLC","country":"US"}`
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+	})}
+	info, err := fetchNoToolkitIPInfoWithClients(context.Background(), "2001:4860:4860::8888", []*http.Client{client})
+	if err != nil {
+		t.Fatalf("fetchNoToolkitIPInfoWithClients() error = %v", err)
+	}
+	if info.ASN != "AS15169" || info.ASNCountryCode != "US" {
+		t.Fatalf("unexpected NoToolkit lookup: %#v", info)
+	}
+}
+
+func TestMergeISPInfoCombinesLocationAndASNRegistrationCountry(t *testing.T) {
+	asn := classifyISP("NoToolkit", ispSignals{
+		IP: "8.8.8.8", ASN: "AS15169", ASNCC: "US", Org: "Google LLC",
+	})
+	geo, err := parseIPInfoResponse("8.8.8.8", []byte(`{"ip":"8.8.8.8","country":"US","country_name":"United States","asn":15169,"isp":"Google LLC","user_type":"hosting"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := mergeISPInfo(geo, asn)
+	if !got.NativeKnown || !got.IsNative {
+		t.Fatalf("matching location and ASN countries should be native: %#v", got)
+	}
+	if got.Type != "hosting" || got.CountryCode != "US" || got.ASNCountryCode != "US" || got.Source != "ip-info.com + NoToolkit" {
+		t.Fatalf("free provider data was not combined correctly: %#v", got)
+	}
+}
+
+func TestMergeISPInfoDoesNotMixDifferentASNs(t *testing.T) {
+	asn := classifyISP("NoToolkit", ispSignals{
+		IP: "8.8.8.8", ASN: "AS15169", ASNCC: "US", Org: "Google LLC",
+	})
+	geo, err := parseIPInfoResponse("8.8.8.8", []byte(`{"ip":"8.8.8.8","country":"JP","country_name":"Japan","asn":64500,"isp":"Example ISP","user_type":"residential"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := mergeISPInfo(asn, geo)
+	if got.ASN != "AS64500" || got.Org != "Example ISP" || got.Type != "residential" {
+		t.Fatalf("mismatched provider records should prefer the classified record: %#v", got)
+	}
+	if got.NativeKnown || got.ASNCountryCode != "" {
+		t.Fatalf("different ASNs must not be used for native-country comparison: %#v", got)
+	}
+}
+
+func TestMergeISPInfoKeepsClassifiedRecordWhenASNDisagrees(t *testing.T) {
+	geo, err := parseIPInfoResponse("8.8.8.8", []byte(`{"ip":"8.8.8.8","country":"US","country_name":"United States","asn":15169,"isp":"Google LLC","user_type":"hosting"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	asn := classifyISP("NoToolkit", ispSignals{
+		IP: "8.8.8.8", ASN: "AS64500", ASNCC: "JP", Org: "Different Network",
+	})
+
+	got := mergeISPInfo(geo, asn)
+	if got.Type != "hosting" || got.ASN != "AS15169" || got.CountryCode != "US" {
+		t.Fatalf("ASN enrichment must not replace a concrete network classification: %#v", got)
+	}
+	if got.NativeKnown || got.ASNCountryCode != "" {
+		t.Fatalf("mismatched ASN country must not be merged: %#v", got)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -593,6 +594,67 @@ func TestSelectISPEnrichmentTargetsUsesLatencyWhenSpeedTestDisabled(t *testing.T
 	got := selectISPEnrichmentTargets(nil, latency, 2)
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("selectISPEnrichmentTargets() = %v, want %v", got, want)
+	}
+}
+
+func TestISPEnrichmentQueriesAllQualifiedAndFillsTo200(t *testing.T) {
+	if got := ispEnrichmentLimit(31); got != 200 {
+		t.Fatalf("ispEnrichmentLimit(31) = %d, want 200", got)
+	}
+	if got := ispEnrichmentLimit(217); got != 217 {
+		t.Fatalf("ispEnrichmentLimit(217) = %d, want 217", got)
+	}
+
+	latency := make([]latencyTestResult, 240)
+	for i := range latency {
+		latency[i] = latencyTestResult{
+			ip:          fmt.Sprintf("198.18.0.%d", i+1),
+			tcpDuration: time.Duration(i+1) * time.Millisecond,
+		}
+	}
+
+	qualified := make([]speedTestResult, 31)
+	for i := range qualified {
+		qualified[i] = speedTestResult{
+			latencyTestResult: latencyTestResult{
+				ip:          fmt.Sprintf("203.0.113.%d", i+1),
+				tcpDuration: time.Duration(i+1) * time.Millisecond,
+			},
+			downloadSpeed: float64(len(qualified) - i),
+		}
+	}
+
+	limit := ispEnrichmentLimit(len(qualified))
+	got := selectISPEnrichmentTargets(qualified, latency, limit)
+	if len(got) != ispEnrichmentTargetCount {
+		t.Fatalf("selected %d candidates, want %d", len(got), ispEnrichmentTargetCount)
+	}
+	for _, result := range qualified {
+		found := false
+		for _, ip := range got {
+			if ip == result.ip {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("qualified IP %s was not selected", result.ip)
+		}
+	}
+	if got[len(qualified)] != latency[0].ip {
+		t.Fatalf("first fallback candidate = %q, want lowest-latency IP %q", got[len(qualified)], latency[0].ip)
+	}
+}
+
+func TestISPEnrichmentLimitExceeds200WhenQualifiedCountDoes(t *testing.T) {
+	qualified := make([]speedTestResult, ispEnrichmentTargetCount+17)
+	for i := range qualified {
+		qualified[i].latencyTestResult.ip = fmt.Sprintf("198.19.0.%d", i+1)
+	}
+	limit := ispEnrichmentLimit(len(qualified))
+	got := selectISPEnrichmentTargets(qualified, nil, limit)
+	if len(got) != len(qualified) {
+		t.Fatalf("selected %d qualified IPs, want all %d", len(got), len(qualified))
 	}
 }
 

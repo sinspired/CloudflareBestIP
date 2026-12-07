@@ -31,16 +31,18 @@ type ISPAPIKeys struct {
 
 // ISPInfo is a provider-independent classification of an IP address.
 type ISPInfo struct {
-	IP          string `json:"ip"`
-	Type        string `json:"type"`
-	Details     string `json:"details"`
-	IsNative    bool   `json:"isNative"`
-	NativeKnown bool   `json:"nativeKnown"`
-	IsDualISP   bool   `json:"isDualISP"`
-	Source      string `json:"source"`
-	CountryCode string `json:"countryCode"`
-	Org         string `json:"org,omitempty"`
-	ASN         string `json:"asn,omitempty"`
+	IP             string `json:"ip"`
+	Type           string `json:"type"`
+	Details        string `json:"details"`
+	IsNative       bool   `json:"isNative"`
+	NativeKnown    bool   `json:"nativeKnown"`
+	IsDualISP      bool   `json:"isDualISP"`
+	Source         string `json:"source"`
+	CountryCode    string `json:"countryCode"`
+	Country        string `json:"country,omitempty"`
+	Org            string `json:"org,omitempty"`
+	ASN            string `json:"asn,omitempty"`
+	ASNCountryCode string `json:"-"`
 }
 
 type ispSignals struct {
@@ -55,6 +57,7 @@ type ispSignals struct {
 	IsSatellite  bool
 	IsAnycast    bool
 	LocationCC   string
+	Country      string
 	ASNCC        string
 	Org          string
 	ASN          string
@@ -68,7 +71,7 @@ const (
 	ispAPIMaxResponse    = 1 << 20
 )
 
-// api.ipapi.is is reachable in desktop browsers but may stall in Go when the
+// IP metadata APIs may be reachable in desktop browsers but stall in Go when the
 // browser and Go process select different proxy or HTTP protocol paths. Try the
 // Windows system proxy over HTTP/2 and HTTP/1.1, then environment proxy settings,
 // and finally a direct HTTP/1.1 connection. Each route is bounded by
@@ -115,6 +118,8 @@ func ispAPIUserAgent() string {
 func classifyISP(source string, in ispSignals) *ISPInfo {
 	info := &ISPInfo{IP: in.IP, Source: source}
 	info.CountryCode = strings.ToUpper(strings.TrimSpace(in.LocationCC))
+	info.ASNCountryCode = strings.ToUpper(strings.TrimSpace(in.ASNCC))
+	info.Country = strings.TrimSpace(in.Country)
 	info.Org = strings.TrimSpace(in.Org)
 	info.ASN = normalizeASN(in.ASN)
 	// Native/broadcast is a separate country-consistency signal. It remains
@@ -147,8 +152,6 @@ func classifyISP(source string, in ispSignals) *ISPInfo {
 		info.Type, info.Details = "mobile", "移动"
 	case in.IsSatellite:
 		info.Type, info.Details = "satellite", "卫星网络"
-	case in.IsAnycast:
-		info.Type, info.Details = "anycast", "任播网络"
 	case in.IsDatacenter:
 		info.Type, info.Details = "hosting", "机房"
 	case companyType == "government" || asnType == "government":
@@ -161,12 +164,16 @@ func classifyISP(source string, in ispSignals) *ISPInfo {
 		info.Type, info.Details = "education", "教育"
 	case companyType == "business" || asnType == "business":
 		info.Type, info.Details = "business", "商宽"
+	case companyType == "residential" || asnType == "residential":
+		info.Type, info.Details = "residential", "住宅"
 	case companyType == "hosting" && asnType == "isp":
 		info.Type, info.Details = "residential", "住宅拨号"
 	case info.IsDualISP:
 		info.Type, info.Details = "residential", "住宅"
 	case companyType == "hosting" || asnType == "hosting":
 		info.Type, info.Details = "hosting", "机房"
+	case in.IsAnycast:
+		info.Type, info.Details = "anycast", "任播网络"
 	default:
 		info.Type, info.Details = "unknown", "未知"
 	}
@@ -315,6 +322,7 @@ type ipapiIsResponse struct {
 	IsAnycast    bool            `json:"is_anycast"`
 	Company      json.RawMessage `json:"company"`
 	ASN          json.RawMessage `json:"asn"`
+	Country      string          `json:"country"`
 	Location     struct {
 		CountryCode string `json:"country_code"`
 	} `json:"location"`
@@ -390,8 +398,8 @@ func parseIPAPIIsInfo(ip string, body []byte) (*ISPInfo, error) {
 		IsMobile: data.IsMobile, IsDatacenter: data.IsDatacenter,
 		IsProxy: data.IsProxy, IsVPN: data.IsVPN, IsTor: data.IsTor,
 		IsSatellite: data.IsSatellite, IsAnycast: data.IsAnycast,
-		LocationCC: data.Location.CountryCode,
-		ASNCC:      asnCountry, Org: firstNonEmpty(companyName, asnOrg), ASN: asn,
+		LocationCC: data.Location.CountryCode, Country: data.Country,
+		ASNCC: asnCountry, Org: firstNonEmpty(companyName, asnOrg), ASN: asn,
 	}), nil
 }
 
@@ -410,6 +418,183 @@ func fetchIPAPIIs(ctx context.Context, ip, key string) (*ISPInfo, error) {
 		return nil, fmt.Errorf("ipapi.is 请求失败: %w", err)
 	}
 	return parseIPAPIIsInfo(ip, body)
+}
+
+type seeIPGeoResponse struct {
+	IP           string          `json:"ip"`
+	CountryCode  string          `json:"country_code"`
+	Country      string          `json:"country"`
+	Organization string          `json:"organization"`
+	ASN          json.RawMessage `json:"asn"`
+}
+
+func parseSeeIPInfo(ip string, body []byte) (*ISPInfo, error) {
+	var data seeIPGeoResponse
+	if err := json.Unmarshal(body, &data); err != nil {
+		return nil, fmt.Errorf("seeip.org: 解析响应失败: %w", err)
+	}
+	responseIP, targetIP := net.ParseIP(data.IP), net.ParseIP(ip)
+	if data.IP != "" && responseIP != nil && targetIP != nil && !responseIP.Equal(targetIP) {
+		return nil, fmt.Errorf("seeip.org: 响应 IP 与查询目标不一致")
+	}
+	if data.IP == "" && data.CountryCode == "" && data.Country == "" && data.Organization == "" && (len(data.ASN) == 0 || string(data.ASN) == "null") {
+		return nil, errors.New("seeip.org: 响应中没有可用的 IP 信息")
+	}
+	organizationASN, org := splitASNOrganization(data.Organization)
+	asn := firstNonEmpty(rawJSONNumber(data.ASN), organizationASN)
+	return classifyISP("seeip.org", ispSignals{
+		IP: firstNonEmpty(data.IP, ip), LocationCC: data.CountryCode,
+		Country: data.Country, Org: firstNonEmpty(org, data.Organization), ASN: asn,
+	}), nil
+}
+
+func splitASNOrganization(value string) (asn, organization string) {
+	value = strings.TrimSpace(value)
+	parts := strings.Fields(value)
+	if len(parts) > 0 {
+		if asn = normalizeASN(parts[0]); asn != "" {
+			return asn, strings.TrimSpace(strings.TrimPrefix(value, parts[0]))
+		}
+	}
+	return "", value
+}
+
+func fetchSeeIPInfo(ctx context.Context, ip string) (*ISPInfo, error) {
+	return fetchSeeIPInfoWithClients(ctx, ip, ispAPIHTTPClients)
+}
+
+func fetchSeeIPInfoWithClients(ctx context.Context, ip string, clients []*http.Client) (*ISPInfo, error) {
+	u := &url.URL{Scheme: "https", Host: "api.seeip.org", Path: "/geoip/" + ip}
+	body, err := apiGetWithClients(ctx, u.String(), clients)
+	if err != nil {
+		return nil, fmt.Errorf("seeip.org 请求失败: %w", err)
+	}
+	return parseSeeIPInfo(ip, body)
+}
+
+type noToolkitIPResponse struct {
+	Query   string          `json:"query"`
+	ASN     json.RawMessage `json:"asn"`
+	ASNName string          `json:"asn_name"`
+	OrgName string          `json:"org_name"`
+	Country string          `json:"country"`
+	Error   string          `json:"error"`
+}
+
+func parseNoToolkitIPInfo(ip string, body []byte) (*ISPInfo, error) {
+	var data noToolkitIPResponse
+	if err := json.Unmarshal(body, &data); err != nil {
+		return nil, fmt.Errorf("NoToolkit: 解析响应失败: %w", err)
+	}
+	if data.Error != "" {
+		return nil, fmt.Errorf("NoToolkit: %s", data.Error)
+	}
+	if data.Query != "" && data.Query != ip {
+		responseIP, targetIP := net.ParseIP(data.Query), net.ParseIP(ip)
+		if responseIP == nil || targetIP == nil || !responseIP.Equal(targetIP) {
+			return nil, errors.New("NoToolkit: 响应 IP 与查询目标不一致")
+		}
+	}
+	asn := rawJSONNumber(data.ASN)
+	if asn == "" {
+		return nil, errors.New("NoToolkit: 响应中没有 ASN 信息")
+	}
+	return classifyISP("NoToolkit", ispSignals{
+		IP: firstNonEmpty(data.Query, ip), ASN: asn, ASNCC: data.Country,
+		Org: firstNonEmpty(data.OrgName, data.ASNName),
+	}), nil
+}
+
+func fetchNoToolkitIPInfo(ctx context.Context, ip string) (*ISPInfo, error) {
+	return fetchNoToolkitIPInfoWithClients(ctx, ip, ispAPIHTTPClients)
+}
+
+func fetchNoToolkitIPInfoWithClients(ctx context.Context, ip string, clients []*http.Client) (*ISPInfo, error) {
+	u := &url.URL{Scheme: "https", Host: "api.notoolkit.com", Path: "/v1/ip/" + ip}
+	body, err := apiGetWithClients(ctx, u.String(), clients)
+	if err != nil {
+		return nil, fmt.Errorf("NoToolkit 请求失败: %w", err)
+	}
+	return parseNoToolkitIPInfo(ip, body)
+}
+
+type ipInfoResponse struct {
+	IP             string          `json:"ip"`
+	CountryCode    string          `json:"country"`
+	Country        string          `json:"country_name"`
+	ASN            json.RawMessage `json:"asn"`
+	ASName         string          `json:"as_name"`
+	ISP            string          `json:"isp"`
+	Org            string          `json:"org"`
+	ConnectionType string          `json:"connection_type"`
+	UserType       string          `json:"user_type"`
+	IsAnycast      bool            `json:"is_anycast"`
+}
+
+func parseIPInfoType(userType, connectionType string) (companyType, asnType string, mobile bool) {
+	switch strings.ToLower(strings.TrimSpace(userType)) {
+	case "residential":
+		return "residential", "", false
+	case "cellular", "mobile":
+		return "", "", true
+	case "business":
+		return "business", "business", false
+	case "hosting", "datacenter":
+		return "hosting", "hosting", false
+	case "education", "government", "banking", "military":
+		typ := strings.ToLower(strings.TrimSpace(userType))
+		return typ, typ, false
+	}
+
+	switch strings.ToLower(strings.TrimSpace(connectionType)) {
+	case "cellular":
+		return "", "", true
+	case "corporate":
+		return "business", "business", false
+	case "cable/dsl", "dialup":
+		return "residential", "", false
+	default:
+		return "", "", false
+	}
+}
+
+func parseIPInfoResponse(ip string, body []byte) (*ISPInfo, error) {
+	var data ipInfoResponse
+	if err := json.Unmarshal(body, &data); err != nil {
+		return nil, fmt.Errorf("ip-info.com: 解析响应失败: %w", err)
+	}
+	if data.IP != "" && data.IP != ip {
+		responseIP, targetIP := net.ParseIP(data.IP), net.ParseIP(ip)
+		if responseIP == nil || targetIP == nil || !responseIP.Equal(targetIP) {
+			return nil, errors.New("ip-info.com: 响应 IP 与查询目标不一致")
+		}
+	}
+	companyType, asnType, isMobile := parseIPInfoType(data.UserType, data.ConnectionType)
+	if data.IP == "" && data.CountryCode == "" && data.Country == "" && (len(data.ASN) == 0 || string(data.ASN) == "null") && data.ISP == "" && data.ASName == "" && data.Org == "" {
+		return nil, errors.New("ip-info.com: 响应中没有可用的 IP 信息")
+	}
+	return classifyISP("ip-info.com", ispSignals{
+		IP: firstNonEmpty(data.IP, ip), CompanyType: companyType, ASNType: asnType,
+		IsMobile: isMobile, IsAnycast: data.IsAnycast,
+		LocationCC: data.CountryCode, Country: data.Country,
+		Org: firstNonEmpty(data.ISP, data.ASName, data.Org), ASN: rawJSONNumber(data.ASN),
+	}), nil
+}
+
+func fetchIPInfo(ctx context.Context, ip string) (*ISPInfo, error) {
+	return fetchIPInfoWithClients(ctx, ip, ispAPIHTTPClients)
+}
+
+func fetchIPInfoWithClients(ctx context.Context, ip string, clients []*http.Client) (*ISPInfo, error) {
+	u := &url.URL{Scheme: "https", Host: "ip-info.com", Path: "/json"}
+	q := u.Query()
+	q.Set("ip", ip)
+	u.RawQuery = q.Encode()
+	body, err := apiGetWithClients(ctx, u.String(), clients)
+	if err != nil {
+		return nil, fmt.Errorf("ip-info.com 请求失败: %w", err)
+	}
+	return parseIPInfoResponse(ip, body)
 }
 
 // GetIPAPIIsBatchContext uses ipapi.is's keyed bulk endpoint. The provider
@@ -682,20 +867,20 @@ func parseProxyCheckResponse(ip string, body []byte) (*ISPInfo, error) {
 	return classifyISP("proxycheck.io", in), nil
 }
 
-// GetISPInfo preserves the historical ipapi.is lookup when no API key is configured.
+// GetISPInfo queries configured providers and falls back to free GeoIP APIs.
 func GetISPInfo(ip string, keys ISPAPIKeys) (*ISPInfo, error) {
 	return GetISPInfoContext(context.Background(), ip, keys)
 }
 
-// GetISPInfoContext queries enabled providers in a rotating order. It returns the
-// first concrete classification and retains country-only data as a fallback.
+// GetISPInfoContext tries configured providers first, then no-key GeoIP providers.
+// It enriches the first concrete classification with matching ASN metadata when available.
 func GetISPInfoContext(parent context.Context, ip string, keys ISPAPIKeys) (*ISPInfo, error) {
 	type provider struct {
 		name  string
 		fetch func(context.Context) (*ISPInfo, error)
 	}
 	primary := make([]provider, 0, 4)
-	fallback := make([]provider, 0, 1)
+	fallback := make([]provider, 0, 4)
 	for _, key := range splitAPIKeys(keys.IPAPI) {
 		apiKey := key
 		primary = append(primary, provider{name: "ipapi.is", fetch: func(ctx context.Context) (*ISPInfo, error) {
@@ -711,15 +896,20 @@ func GetISPInfoContext(parent context.Context, ip string, keys ISPAPIKeys) (*ISP
 	if key := strings.TrimSpace(keys.ProxyCheck); key != "" {
 		primary = append(primary, provider{name: "proxycheck.io", fetch: func(ctx context.Context) (*ISPInfo, error) { return fetchProxyCheck(ctx, ip, key) }})
 	}
-	if len(splitAPIKeys(keys.IPAPI)) == 0 {
-		// Preserve the historical anonymous ipapi.is call as a last-resort provider.
-		fallback = append(fallback, provider{name: "ipapi.is", fetch: func(ctx context.Context) (*ISPInfo, error) {
+	fallback = append(fallback,
+		provider{name: "ip-info.com", fetch: func(ctx context.Context) (*ISPInfo, error) {
+			return fetchIPInfo(ctx, ip)
+		}},
+		provider{name: "NoToolkit", fetch: func(ctx context.Context) (*ISPInfo, error) {
+			return fetchNoToolkitIPInfo(ctx, ip)
+		}},
+		provider{name: "seeip.org", fetch: func(ctx context.Context) (*ISPInfo, error) {
+			return fetchSeeIPInfo(ctx, ip)
+		}},
+		provider{name: "ipapi.is 匿名接口", fetch: func(ctx context.Context) (*ISPInfo, error) {
 			return fetchIPAPIIs(ctx, ip, "")
-		}})
-	}
-	if len(primary) == 0 && len(fallback) == 0 {
-		return nil, nil
-	}
+		}},
+	)
 	if parent == nil {
 		parent = context.Background()
 	}
@@ -742,10 +932,11 @@ func GetISPInfoContext(parent context.Context, ip string, keys ISPAPIKeys) (*ISP
 			return nil
 		}
 		if info.Details != "" && info.Type != "unknown" {
-			return info
+			bestPartial = mergeISPInfo(bestPartial, info)
+			return bestPartial
 		}
-		if info.CountryCode != "" && bestPartial == nil {
-			bestPartial = info
+		if hasISPMetadata(info) {
+			bestPartial = mergeISPInfo(bestPartial, info)
 		}
 		return nil
 	}
@@ -759,8 +950,14 @@ func GetISPInfoContext(parent context.Context, ip string, keys ISPAPIKeys) (*ISP
 		}
 	}
 	for _, p := range fallback {
-		if info := try(p); info != nil {
+		if info := try(p); info != nil && info.NativeKnown {
 			return info, nil
+		}
+		// IP Info supplies the usable network classification first. Always give
+		// NoToolkit one chance to add the ASN registrant country before stopping.
+		if p.name == "NoToolkit" && bestPartial != nil && (bestPartial.NativeKnown ||
+			(bestPartial.Type != "unknown" && bestPartial.CountryCode != "" && bestPartial.Org != "" && bestPartial.ASN != "")) {
+			break
 		}
 	}
 	if bestPartial != nil {
@@ -770,6 +967,72 @@ func GetISPInfoContext(parent context.Context, ip string, keys ISPAPIKeys) (*ISP
 		return nil, errors.Join(providerErrors...)
 	}
 	return nil, nil
+}
+
+func hasISPMetadata(info *ISPInfo) bool {
+	return info != nil && (info.CountryCode != "" || info.Country != "" || info.Org != "" || info.ASN != "" || info.ASNCountryCode != "")
+}
+
+func mergeISPInfo(current, next *ISPInfo) *ISPInfo {
+	if current == nil {
+		return next
+	}
+	if next == nil {
+		return current
+	}
+	// Do not combine network classification and ASN registration data when
+	// providers disagree about the announcing ASN.
+	if current.ASN != "" && next.ASN != "" && normalizeASN(current.ASN) != normalizeASN(next.ASN) {
+		if current.Type != "" && current.Type != "unknown" {
+			return current
+		}
+		if next.Type != "" && next.Type != "unknown" {
+			return next
+		}
+		if current.CountryCode != "" {
+			return current
+		}
+		return next
+	}
+	merged := *current
+	if merged.IP == "" {
+		merged.IP = next.IP
+	}
+	if merged.CountryCode == "" {
+		merged.CountryCode = next.CountryCode
+	}
+	if merged.Country == "" {
+		merged.Country = next.Country
+	}
+	if merged.Org == "" {
+		merged.Org = next.Org
+	}
+	if merged.ASN == "" {
+		merged.ASN = next.ASN
+	}
+	if merged.Type == "" || merged.Type == "unknown" {
+		if next.Type != "" && next.Type != "unknown" {
+			merged.Type, merged.Details = next.Type, next.Details
+		}
+	}
+	if merged.Source != "" && next.Source != "" && merged.Source != next.Source {
+		merged.Source += " + " + next.Source
+	} else if merged.Source == "" {
+		merged.Source = next.Source
+	}
+
+	// The location country and ASN registrant country describe different
+	// things; compare them only after the ASN match above.
+	if merged.ASNCountryCode == "" {
+		merged.ASNCountryCode = next.ASNCountryCode
+	}
+	if merged.CountryCode != "" && merged.ASNCountryCode != "" {
+		merged.NativeKnown = true
+		merged.IsNative = strings.EqualFold(merged.CountryCode, merged.ASNCountryCode)
+	} else if !merged.NativeKnown && next.NativeKnown {
+		merged.NativeKnown, merged.IsNative = true, next.IsNative
+	}
+	return &merged
 }
 
 func splitAPIKeys(value string) []string {
