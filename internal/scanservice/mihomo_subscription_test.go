@@ -122,6 +122,9 @@ func TestBuildMihomoTasksOriginalModeDoesNotInjectCandidates(t *testing.T) {
 	if tasks[0].proxyIP != "" {
 		t.Fatalf("原订阅模式不应附带 ProxyIP: %#v", tasks[0])
 	}
+	if tasks[0].shareURI != testEdgeTunnelXHTTPURI {
+		t.Fatalf("原订阅 URI 必须原样保留：got %q", tasks[0].shareURI)
+	}
 	opts, ok := tasks[0].mapping["xhttp-opts"].(map[string]any)
 	if !ok || opts["path"] != "/upload" {
 		t.Fatalf("原始 XHTTP Path 未保留: %#v", tasks[0].mapping)
@@ -139,6 +142,9 @@ func TestBuildMihomoTasksProxyIPModeInjectsPath(t *testing.T) {
 	if !tasks[0].baseline || tasks[0].proxyIP != "" {
 		t.Fatalf("第一个任务应为不注入候选的原节点基准: %#v", tasks[0])
 	}
+	if tasks[0].shareURI != testEdgeTunnelXHTTPURI {
+		t.Fatalf("原节点基准必须保留原始 URI：got %q", tasks[0].shareURI)
+	}
 	baselineOpts, ok := tasks[0].mapping["xhttp-opts"].(map[string]any)
 	if !ok || baselineOpts["path"] != "/upload" {
 		t.Fatalf("原节点基准的 XHTTP Path 不应被修改: %#v", tasks[0].mapping)
@@ -147,6 +153,9 @@ func TestBuildMihomoTasksProxyIPModeInjectsPath(t *testing.T) {
 	candidate := tasks[1]
 	if candidate.baseline || candidate.proxyIP != "8.8.8.8:443" {
 		t.Fatalf("ProxyIP 候选未正确记录: %#v", candidate)
+	}
+	if candidate.shareURI == "" || candidate.shareURI == testEdgeTunnelXHTTPURI || !strings.Contains(candidate.shareURI, "proxyip=8.8.8.8:443") {
+		t.Fatalf("ProxyIP 候选必须保留替换后的 URI：got %q", candidate.shareURI)
 	}
 	opts, ok := candidate.mapping["xhttp-opts"].(map[string]any)
 	if !ok || !strings.Contains(mihomoMapString(opts, "path"), "/proxyip=8.8.8.8:443") {

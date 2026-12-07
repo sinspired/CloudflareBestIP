@@ -223,7 +223,7 @@
                       id="workerToken" type="password" autocomplete="off" placeholder="自建 Worker 启用鉴权时填写" /></div>
                 </details>
                 <section class="mihomo-settings" id="mihomoSettings" hidden>
-                  <div class="field-group"><div class="subscription-field-heading"><label for="subscriptionInput">Mihomo 订阅 / 节点配置</label><button class="subscription-view-toggle" id="subscriptionViewToggle" type="button" aria-label="切换到卡片模式" title="切换到卡片模式"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg></button></div><div class="subscription-input-stage" id="subscriptionInputStage"><textarea
+                  <div class="field-group"><div class="subscription-field-heading"><label class="subscription-field-title" for="subscriptionInput">Mihomo 订阅 / 节点配置</label><button class="subscription-view-toggle" id="subscriptionViewToggle" type="button" aria-label="切换到卡片模式" title="切换到卡片模式"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg></button></div><div class="subscription-input-stage" id="subscriptionInputStage"><textarea
                       id="subscriptionInput" rows="6" wrap="soft" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off"
                       placeholder="粘贴一个或多个订阅链接、VLESS / VMess / Trojan / SS / Hysteria2 节点，或 Mihomo YAML"></textarea></div>
                     <div class="subscription-parse-actions"><span class="field-hint" id="subscriptionParseStatus">可输入代理节点或订阅链接；解析后可通过末尾的 + 继续添加。</span><div class="subscription-parse-buttons"><button class="button button-secondary" id="inspectSubscription" type="button">解析订阅</button></div></div>
@@ -478,15 +478,22 @@
                             </details>
                           </div>
                           <div class="result-toolbar-group result-toolbar-group-actions" id="resultToolbarActions">
-                            <button id="copyResults" type="button" aria-label="复制 TXT" title="复制 TXT" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg><span>复制 TXT</span></button>
-                            <button id="copyMihomoEndpoints" type="button" title="仅复制入口 IP:端口，不含节点协议参数" aria-label="复制入口 IP:端口" disabled hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg><span>复制入口</span></button>
-                            <button id="downloadTxt" type="button" aria-label="下载 TXT" title="下载 TXT" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 17v3h16v-3"/></svg><span>TXT</span></button>
-                            <button id="downloadCsv" type="button" aria-label="下载 CSV" title="下载 CSV" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16M15 10v10"/></svg><span>CSV</span></button>
+                            <details class="result-export-menu" id="resultExportMenu">
+                              <summary aria-label="复制与下载" title="复制与下载"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span>导出</span><svg class="result-export-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></summary>
+                              <div class="result-export-menu-panel">
+                                <button id="copyResults" type="button" aria-label="复制 TXT" title="复制 TXT" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg><span>复制 TXT</span></button>
+                                <button id="copyMihomoURIs" type="button" title="复制为 vless://、vmess:// 等客户端分享链接" aria-label="复制 URI" disabled hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l2-2a5 5 0 0 0-7.07-7.07l-1.15 1.15"/><path d="M14 11a5 5 0 0 0-7.07 0l-2 2a5 5 0 0 0 7.07 7.07l1.15-1.15"/></svg><span>复制 URI</span></button>
+                                <button id="copyMihomoEndpoints" type="button" title="仅复制入口 IP:端口，不含节点协议参数" aria-label="复制入口 IP:端口" disabled hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg><span>复制入口</span></button>
+                                <button id="downloadTxt" type="button" aria-label="下载 TXT" title="下载 TXT" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 17v3h16v-3"/></svg><span>TXT</span></button>
+                                <button id="downloadCsv" type="button" aria-label="下载 CSV" title="下载 CSV" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16M15 10v10"/></svg><span>CSV</span></button>
+                              </div>
+                            </details>
                             <div class="result-selection-row" id="resultSelectionRow" hidden>
                               <span class="selection-tools" id="selectionTools" hidden>
                                 <span id="selectionCount">已选 0 项</span>
                                 <button id="selectAllResults" type="button">全选</button>
-                                <button id="copySelectedResults" type="button">复制选中</button>
+                                <button id="copySelectedResults" type="button">复制选中 YAML</button>
+                                <button id="copySelectedURIs" type="button" hidden>复制选中 URI</button>
                                 <button id="clearResultSelection" type="button">取消</button>
                               </span>
                             </div>

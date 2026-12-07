@@ -119,7 +119,7 @@ type SubscriptionNode = { name: string; scheme: string; server: string; port: nu
 type SubscriptionInfo = { nodeCount: number; nodes: SubscriptionNode[] };
 type MihomoMode = "original" | "proxyip" | "server";
 type MihomoTargetCheck = { status: string; value?: string; detail?: string };
-type MihomoResult = { name: string; protocol: string; server: string; port: number; proxyIP?: string; serverCandidate?: string; serverOverride?: boolean; baseline?: boolean; sourceID?: string; proxyIPExitComparison?: string; transportStatus?: string; checks?: Record<string, MihomoTargetCheck>; cloudflare: boolean; cloudflareChecked?: boolean; cloudflareStatusCode?: number; cfExitIPKnown?: boolean; cfExitIPOfficial?: boolean; google?: boolean; cfLocation?: string; cfColo?: string; cfExitIP?: string; chatGPT: boolean; chatGPTSession?: boolean; openAIWeb: boolean; openAIAPI?: boolean; openAIClient: boolean; youtube?: string; youtubeFallback?: boolean; googleCountry?: string; netflix: boolean; netflixStatus?: number; disney: boolean; disneyKnown?: boolean; disneySoon?: boolean; disneyBanned?: boolean; disneyRegion?: string; disneyStage?: string; disneyReason?: string; proxyConfigYAML?: string; gemini?: string; geminiFallback?: boolean; tiktok?: string; speedMBps?: number; latencyMs: number; success: boolean; error?: string };
+type MihomoResult = { name: string; protocol: string; server: string; port: number; proxyIP?: string; serverCandidate?: string; serverOverride?: boolean; baseline?: boolean; sourceID?: string; proxyIPExitComparison?: string; transportStatus?: string; checks?: Record<string, MihomoTargetCheck>; cloudflare: boolean; cloudflareChecked?: boolean; cloudflareStatusCode?: number; cfExitIPKnown?: boolean; cfExitIPOfficial?: boolean; google?: boolean; cfLocation?: string; cfColo?: string; cfExitIP?: string; chatGPT: boolean; chatGPTSession?: boolean; openAIWeb: boolean; openAIAPI?: boolean; openAIClient: boolean; youtube?: string; youtubeFallback?: boolean; googleCountry?: string; netflix: boolean; netflixStatus?: number; disney: boolean; disneyKnown?: boolean; disneySoon?: boolean; disneyBanned?: boolean; disneyRegion?: string; disneyStage?: string; disneyReason?: string; proxyConfigYAML?: string; shareURI?: string; gemini?: string; geminiFallback?: boolean; tiktok?: string; speedMBps?: number; latencyMs: number; success: boolean; error?: string };
 type MihomoSummary = { mode?: MihomoMode; stopped: boolean; total: number; success: number; candidateTotal?: number; candidateSuccess?: number; candidateRejected?: number; candidateUntested?: number; candidateTransportFailures?: number; baselineTotal?: number; baselineSuccess?: number; transportFailures?: number; elapsedSeconds: number; results: MihomoResult[]; serviceError?: string };
 
 const form = document.querySelector<HTMLFormElement>("#scanForm")!;
@@ -2176,8 +2176,25 @@ function updateSelectionUI() {
   byId<HTMLElement>("resultToolbarActions").dataset.selectionActive = String(count > 0);
   tools.hidden = count === 0;
   byId<HTMLElement>("resultSelectionRow").hidden = count === 0;
+  const exportMenu = byId<HTMLDetailsElement>("resultExportMenu");
+  exportMenu.hidden = count > 0;
+  if (count > 0) exportMenu.open = false;
   byId<HTMLElement>("selectionCount").textContent = `已选 ${count} 项`;
   byId<HTMLButtonElement>("copySelectedResults").disabled = count === 0;
+  if (taskMode === "mihomo") {
+    setActionButtonLabel(byId<HTMLButtonElement>("copyResults"), "复制 YAML");
+    setActionButtonLabel(byId<HTMLButtonElement>("copyMihomoURIs"), "复制 URI");
+    byId<HTMLButtonElement>("copySelectedResults").textContent = "复制选中 YAML";
+  }
+  const selectedURIButton = byId<HTMLButtonElement>("copySelectedURIs");
+  selectedURIButton.hidden = taskMode !== "mihomo";
+  // URI 按钮不依赖 shareURI 是否已生成；无法转换时由复制处理函数给出具体提示。
+  selectedURIButton.disabled = count === 0;
+  const mainURIButton = byId<HTMLButtonElement>("copyMihomoURIs");
+  if (mainURIButton) {
+    mainURIButton.hidden = taskMode !== "mihomo";
+    mainURIButton.disabled = taskMode !== "mihomo" || filteredMihomoResults().length === 0;
+  }
   resultBody.querySelectorAll<HTMLTableRowElement>("tr[data-result-key]").forEach(row => {
     const selected = selectedResultKeys.has(row.dataset.resultKey || "");
     row.classList.toggle("result-selected", selected);
@@ -2242,6 +2259,13 @@ function updateResultActions() {
       ? filteredProxyIPResults().some(item => item.success)
       : filteredMihomoResults().some(mihomoCandidatePasses);
   byId<HTMLButtonElement>("copyResults").disabled = !hasExportable;
+  const copyURIButton = byId<HTMLButtonElement>("copyMihomoURIs");
+  if (copyURIButton) {
+    copyURIButton.hidden = taskMode !== "mihomo";
+    // 不用 shareURI 字段决定按钮状态：后端未返回 URI 时也允许点击，
+    // 由 copyMihomoURIs 显示不支持协议或没有可转换节点的原因。
+    copyURIButton.disabled = taskMode !== "mihomo" || filteredMihomoResults().length === 0;
+  }
   byId<HTMLButtonElement>("downloadTxt").disabled = !hasExportable;
   byId<HTMLButtonElement>("downloadCsv").disabled = !hasRows;
   const endpointButton = byId<HTMLButtonElement>("copyMihomoEndpoints");
@@ -2631,6 +2655,7 @@ function renderMihomoCard(item: MihomoResult, container: ParentNode = resultCard
   const copyStrip = document.createElement("div");
   copyStrip.className = "result-card-copy-strip";
   copyStrip.appendChild(createCardCopyButton("复制 YAML", () => mihomoNodeConfigText(item)));
+  copyStrip.appendChild(createCardCopyButton("复制 URI", () => item.shareURI || ""));
   copyStrip.appendChild(createCardCopyButton("复制入口", () => mihomoCandidateText(item)));
   copyStrip.appendChild(createCardCopyButton("复制摘要", () => mihomoShareSummaryText(item)));
   card.card.appendChild(copyStrip);
@@ -2720,7 +2745,7 @@ function setResultMode(mode: "cdn" | "proxyip" | "mihomo", resetFilter = true) {
   setActionButtonLabel(byId<HTMLButtonElement>("copyResults"), isProxy ? "复制 IP" : isMihomo ? "复制 YAML" : "复制 TXT");
   byId<HTMLButtonElement>("copyMihomoEndpoints").hidden = !isMihomo;
   setActionButtonLabel(byId<HTMLButtonElement>("downloadTxt"), isProxy ? "TXT" : isMihomo ? "YAML" : "TXT");
-  byId<HTMLButtonElement>("copySelectedResults").textContent = isMihomo ? "复制所选 YAML" : "复制选中";
+  byId<HTMLButtonElement>("copySelectedResults").textContent = isMihomo ? "复制选中 YAML" : "复制选中";
   byId<HTMLElement>("workspaceGrid").dataset.taskMode = mode;
   renderCountryFilterMenu();
   updateResultActions();
@@ -3055,19 +3080,52 @@ async function copyMihomoEndpoints() {
   else addToast("复制入口地址失败", "warning");
 }
 
+async function copyMihomoURIs(items: MihomoResult[], label = "节点 URI") {
+  // URI 导出不受检测结果、国家筛选或“仅合格节点”筛选影响。
+  // 原始 URI 由后端透传，前端不重新解析或序列化。
+  const supported = items.map(item => (item.shareURI || "").trim()).filter(Boolean);
+  if (!supported.length) {
+    const message = `URI 复制失败：收到 ${items.length} 个检测结果，但其中 0 个包含 shareURI。请检查后端任务构建及结果回传；详情见日志。`;
+    addLog(message);
+    addToast(message, "warning");
+    return;
+  }
+  const content = supported.join("\n");
+  if (await copyText(content)) {
+    const message = `已复制 ${supported.length} 个 ${label}`;
+    addLog(message);
+    addToast(message, "success");
+  } else {
+    addLog(`复制 ${label} 失败：剪贴板写入不可用。`);
+    addToast("复制 URI 失败", "warning");
+  }
+}
+
+function selectedMihomoResults(): MihomoResult[] {
+  // 不走 filteredMihomoResults：结果筛选只影响显示，不应影响 URI 导出。
+  const items = lastMihomoSummary?.results || [];
+  if (!selectedResultKeys.size) return items;
+  const keys = new Set(selectedResultKeys);
+  return items.filter(item => keys.has(resultKey(item)));
+}
+
 async function copyResults() {
+  const selected = selectedResultKeys.size > 0;
+  const cdnItems = sortedResults(filteredResults()).filter(item => !selected || selectedResultKeys.has(resultKey(item)));
+  const proxyItems = filteredProxyIPResults().filter(item => item.success && (!selected || selectedResultKeys.has(resultKey(item))));
+  const mihomoItems = filteredMihomoResults().filter(item => mihomoCandidatePasses(item) && (!selected || selectedResultKeys.has(resultKey(item))));
   const content = taskMode === "cdn"
-    ? edgeTunnelText(sortedResults(filteredResults()))
+    ? edgeTunnelText(cdnItems)
     : taskMode === "proxyip"
-      ? filteredProxyIPResults().filter(item => item.success).map(item => item.candidate).join("\n")
-      : mihomoNodeConfigsYaml(filteredMihomoResults().filter(mihomoCandidatePasses));
+      ? proxyItems.map(item => item.candidate).join("\n")
+      : mihomoNodeConfigsYaml(mihomoItems);
   if (!content) { addToast(taskMode === "mihomo" ? "没有可导出的完整节点 YAML" : "没有可复制的结果", "warning"); return; }
   const copied = await copyText(content);
   const button = byId<HTMLButtonElement>("copyResults");
   const original = getActionButtonLabel(button) || "复制 TXT";
   setActionButtonLabel(button, copied ? "已复制" : "失败");
   window.setTimeout(() => { setActionButtonLabel(button, original); }, 1400);
-  if (copied) addToast(taskMode === "mihomo" ? "已复制可用节点 YAML" : "已复制检测结果", "success");
+  if (copied) addToast(taskMode === "mihomo" ? `已复制 ${mihomoItems.length} 个${selected ? "选中" : "可用"}节点 YAML` : "已复制检测结果", "success");
   else addLog("复制检测结果失败：剪贴板写入不可用。");
 }
 
@@ -3483,7 +3541,13 @@ async function startMihomoScan() {
     const options = collectAppSettings();
     options.taskMode = "mihomo";
     if (subscriptionNodes.length && subscriptionParsedInput === subscriptionInput.value.trim()) {
-      options.subscriptionInput = `proxies:\n${subscriptionNodes.map(node => node.configYAML.split("\n").map(line => `  ${line}`).join("\n")).join("\n")}`;
+      // 原始分享 URI 必须直接交给后端：前端先前把所有已识别节点统一
+      // 序列化成 Mihomo YAML，导致原始 vless://、trojan://、ss:// 丢失，
+      // 后端自然无法在结果中保留 shareURI。URI 输入由后端直接解析并原样保存。
+      const hasRawProxyURI = /(?:vless|trojan|ss):\/\//i.test(subscription);
+      if (!hasRawProxyURI) {
+        options.subscriptionInput = `proxies:\n${subscriptionNodes.map(node => node.configYAML.split("\n").map(line => `  ${line}`).join("\n")).join("\n")}`;
+      }
     }
     await saveAppSettings();
     setRunning(true);
@@ -4584,6 +4648,11 @@ byId<HTMLButtonElement>("clearResultSelection").addEventListener("click", () => 
   selectedResultKeys.clear(); selectionAnchorKey = ""; mobileSelectionMode = false; updateSelectionUI();
 });
 byId<HTMLButtonElement>("copySelectedResults").addEventListener("click", () => { void copySelectedResults(); });
+byId<HTMLButtonElement>("copySelectedURIs").addEventListener("click", () => {
+  const keys = new Set(selectedResultKeys);
+  const items = lastMihomoSummary?.results || [];
+  void copyMihomoURIs(items.filter(item => keys.has(resultKey(item))), "选中节点 URI");
+});
 
 window.addEventListener("keydown", event => {
   const target = event.target as HTMLElement | null;
@@ -4598,6 +4667,7 @@ window.addEventListener("keydown", event => {
   if (event.key === "Escape" && selectedResultKeys.size) { selectedResultKeys.clear(); selectionAnchorKey = ""; mobileSelectionMode = false; updateSelectionUI(); }
 });
 byId<HTMLButtonElement>("copyResults").addEventListener("click", () => { void copyResults(); });
+byId<HTMLButtonElement>("copyMihomoURIs").addEventListener("click", () => { void copyMihomoURIs(selectedMihomoResults(), selectedResultKeys.size ? "选中节点 URI" : "节点 URI"); });
 byId<HTMLButtonElement>("copyMihomoEndpoints").addEventListener("click", () => { void copyMihomoEndpoints(); });
 byId<HTMLButtonElement>("downloadTxt").addEventListener("click", () => { void downloadResults("txt"); });
 byId<HTMLButtonElement>("downloadCsv").addEventListener("click", () => { void downloadResults("csv"); });

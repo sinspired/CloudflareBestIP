@@ -3,6 +3,8 @@ package scanservice
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -82,6 +84,7 @@ type MihomoResult struct {
 	DisneyStage           string                       `json:"disneyStage,omitempty"`
 	DisneyReason          string                       `json:"disneyReason,omitempty"`
 	ProxyConfigYAML       string                       `json:"proxyConfigYAML,omitempty"`
+	ShareURI              string                       `json:"shareURI,omitempty"`
 	Gemini                string                       `json:"gemini,omitempty"`
 	GeminiFallback        bool                         `json:"geminiFallback,omitempty"`
 	TikTok                string                       `json:"tiktok,omitempty"`
@@ -111,6 +114,7 @@ type MihomoSummary struct {
 
 type mihomoTask struct {
 	mapping            map[string]any
+	shareURI           string
 	name               string
 	sourceID           string
 	proxyIP            string
@@ -231,15 +235,22 @@ func buildMihomoTasks(data []byte, source string, candidates []string, mode stri
 	}
 	if decodeErr == nil && len(nodes) > 0 {
 		if mode == "original" {
-			mappings, err := mihomocheck.ParseSubscriptionData([]byte(decoded), source)
-			if err != nil {
-				mappings, err = mihomocheck.ParseSubscriptionData(data, source)
+			// URI 输入已经是客户端可导入格式。逐条解析用于检测，同时保留
+			// 原始 URI，复制时不再经过 YAML -> URI 的二次序列化。
+			for _, node := range nodes {
+				mappings, err := mihomocheck.ParseSubscriptionData([]byte(node.URI), source)
+				if err != nil || len(mappings) == 0 {
+					if err != nil {
+						notes = append(notes, fmt.Sprintf("跳过 %s：URI 解析失败：%v", node.Name, err))
+					}
+					continue
+				}
+				mapping := mappings[0]
+				name := mihomoFirstNonEmpty(node.Name, mihomoMapString(mapping, "name"), node.Server)
+				tasks = append(tasks, mihomoTask{mapping: mapping, name: name, shareURI: node.URI})
 			}
-			if err != nil {
-				return nil, notes, err
-			}
-			for _, mapping := range mappings {
-				tasks = append(tasks, mihomoTask{mapping: mapping, name: mihomoMapString(mapping, "name")})
+			if len(tasks) == 0 {
+				return nil, notes, errors.New("没有解析到可检测的 URI 节点")
 			}
 			return limitMihomoTasks(tasks, &notes), notes, nil
 		}
@@ -254,6 +265,7 @@ func buildMihomoTasks(data []byte, source string, candidates []string, mode stri
 				baseline["name"] = baselineName
 				tasks = append(tasks, mihomoTask{
 					mapping: baseline, name: baselineName, sourceID: strconv.Itoa(nodeIndex), baseline: true,
+					shareURI:       node.URI,
 					cloudflareOnly: mode == "proxyip", serverConnectivity: mode == "server",
 				})
 			} else {
@@ -295,11 +307,11 @@ func buildMihomoTasks(data []byte, source string, candidates []string, mode stri
 				mapping := mappings[0]
 				if mode == "proxyip" {
 					mapping["name"] = fmt.Sprintf("%s | Worker ProxyIP %s", name, candidate)
-					tasks = append(tasks, mihomoTask{mapping: mapping, name: mihomoMapString(mapping, "name"), sourceID: strconv.Itoa(nodeIndex), proxyIP: candidate, cloudflareOnly: true})
+					tasks = append(tasks, mihomoTask{mapping: mapping, name: mihomoMapString(mapping, "name"), sourceID: strconv.Itoa(nodeIndex), shareURI: updated, proxyIP: candidate, cloudflareOnly: true})
 				} else {
 					mapping["name"] = fmt.Sprintf("%s | Server %s", name, candidate)
 					tasks = append(tasks, mihomoTask{
-						mapping: mapping, name: mihomoMapString(mapping, "name"), sourceID: strconv.Itoa(nodeIndex),
+						mapping: mapping, name: mihomoMapString(mapping, "name"), sourceID: strconv.Itoa(nodeIndex), shareURI: updated,
 						serverCandidate: candidate, serverOverride: true, serverConnectivity: true,
 					})
 				}
@@ -331,8 +343,16 @@ func buildMihomoTasks(data []byte, source string, candidates []string, mode stri
 		return nil, notes, fmt.Errorf("Mihomo 订阅解析失败: %w", parseErr)
 	}
 	if mode == "original" {
-		for _, mapping := range mappings {
-			tasks = append(tasks, mihomoTask{mapping: mapping, name: mihomoMapString(mapping, "name")})
+		// 某些 URI 输入可能未走 EdgeTunnel 专用解析分支，但仍能被
+		// Mihomo 转换器识别。此时必须从原始输入按节点顺序恢复 URI，
+		// 不能只依赖 mihomoShareURI 重新序列化（会丢失原始参数和编码）。
+		rawURIs := extractMihomoRawURIs(data)
+		for i, mapping := range mappings {
+			shareURI := ""
+			if i < len(rawURIs) {
+				shareURI = rawURIs[i]
+			}
+			tasks = append(tasks, mihomoTask{mapping: mapping, name: mihomoMapString(mapping, "name"), shareURI: shareURI})
 		}
 		return limitMihomoTasks(tasks, &notes), notes, nil
 	}
@@ -369,6 +389,28 @@ func buildMihomoTasks(data []byte, source string, candidates []string, mode stri
 		return nil, notes, errors.New("订阅中没有可替换 Server 的有效节点")
 	}
 	return tasks, notes, nil
+}
+
+// extractMihomoRawURIs returns supported share links exactly as entered. It is
+// intentionally independent of the Mihomo converter so URI spelling, query
+// ordering, escaping and fragments are not reconstructed from YAML mappings.
+func extractMihomoRawURIs(data []byte) []string {
+	text := strings.TrimSpace(strings.TrimPrefix(string(data), "\uFEFF"))
+	if decoded, err := edgetunnel.DecodeSubscription(data); err == nil {
+		text = decoded
+	}
+	var uris []string
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(line), "\r"))
+		lower := strings.ToLower(line)
+		if !strings.HasPrefix(lower, "vless://") && !strings.HasPrefix(lower, "trojan://") && !strings.HasPrefix(lower, "ss://") {
+			continue
+		}
+		if parsed, err := url.Parse(line); err == nil && parsed.Hostname() != "" {
+			uris = append(uris, line)
+		}
+	}
+	return uris
 }
 
 func limitMihomoTasks(tasks []mihomoTask, notes *[]string) []mihomoTask {
@@ -548,6 +590,15 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 		return
 	}
 	summary.Total = len(tasks)
+	if mihomoMode == "original" {
+		uriCount := 0
+		for _, task := range tasks {
+			if strings.TrimSpace(task.shareURI) != "" {
+				uriCount++
+			}
+		}
+		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("URI 导出数据：已保留 %d/%d 个原始分享链接", uriCount, len(tasks))})
+	}
 	for _, task := range tasks {
 		if task.baseline {
 			summary.BaselineTotal++
@@ -892,6 +943,147 @@ func errorString(err error) string {
 	return err.Error()
 }
 
+// mihomoShareURI converts the effective (already rewritten/injected) proxy
+// mapping to a client-importable URI. Unsupported protocols return empty.
+func mihomoShareURI(m map[string]any) string {
+	get := func(key string) string { return fmt.Sprint(m[key]) }
+	proto, server, port := strings.ToLower(get("type")), get("server"), get("port")
+	if server == "" || port == "" || server == "<nil>" || port == "<nil>" {
+		return ""
+	}
+	name := get("name")
+	if name == "<nil>" {
+		name = ""
+	}
+	q := url.Values{}
+	add := func(key, value string) {
+		if value != "" && value != "<nil>" {
+			q.Set(key, value)
+		}
+	}
+	network := get("network")
+	if network == "<nil>" {
+		network = ""
+	}
+	tlsMap, _ := m["tls"].(map[string]any)
+	tlsEnabled, _ := m["tls"].(bool)
+	addTLS := func() {
+		if tlsEnabled || tlsMap != nil {
+			add("security", "tls")
+		}
+		add("sni", fmt.Sprint(m["servername"]))
+		add("fp", fmt.Sprint(m["client-fingerprint"]))
+		if tlsMap != nil {
+			add("sni", fmt.Sprint(tlsMap["servername"]))
+			add("fp", fmt.Sprint(tlsMap["client-fingerprint"]))
+		}
+		reality, _ := m["reality-opts"].(map[string]any)
+		if tlsMap != nil {
+			if nested, ok := tlsMap["reality-opts"].(map[string]any); ok {
+				reality = nested
+			}
+		}
+		if reality != nil {
+			add("security", "reality")
+			add("pbk", fmt.Sprint(reality["public-key"]))
+			add("sid", fmt.Sprint(reality["short-id"]))
+		}
+		var alpn []any
+		if tlsMap != nil {
+			alpn, _ = tlsMap["alpn"].([]any)
+		}
+		if alpn == nil {
+			alpn, _ = m["alpn"].([]any)
+		}
+		if len(alpn) > 0 {
+			vals := make([]string, 0, len(alpn))
+			for _, v := range alpn {
+				vals = append(vals, fmt.Sprint(v))
+			}
+			add("alpn", strings.Join(vals, ","))
+		}
+	}
+	switch proto {
+	case "vless", "trojan":
+		user := get("uuid")
+		if proto == "trojan" {
+			user = get("password")
+		}
+		if user == "" || user == "<nil>" {
+			return ""
+		}
+		add("type", network)
+		switch network {
+		case "ws":
+			if ws, ok := m["ws-opts"].(map[string]any); ok {
+				add("path", fmt.Sprint(ws["path"]))
+				if h, ok := ws["headers"].(map[string]any); ok {
+					add("host", fmt.Sprint(h["Host"]))
+				}
+			}
+		case "grpc":
+			if g, ok := m["grpc-opts"].(map[string]any); ok {
+				add("serviceName", fmt.Sprint(g["grpc-service-name"]))
+			}
+		case "httpupgrade":
+			if h, ok := m["http-upgrade-opts"].(map[string]any); ok {
+				add("path", fmt.Sprint(h["path"]))
+				if hs, ok := h["headers"].(map[string]any); ok {
+					add("host", fmt.Sprint(hs["Host"]))
+				}
+			}
+		case "xhttp":
+			if x, ok := m["xhttp-opts"].(map[string]any); ok {
+				add("path", fmt.Sprint(x["path"]))
+				if h, ok := x["headers"].(map[string]any); ok {
+					add("host", fmt.Sprint(h["Host"]))
+				}
+			}
+		}
+		addTLS()
+		add("flow", get("flow"))
+		if proto == "vless" {
+			add("encryption", get("encryption"))
+		}
+		fragment := url.PathEscape(name)
+		return proto + "://" + url.User(user).String() + "@" + net.JoinHostPort(server, port) + "?" + q.Encode() + "#" + fragment
+	case "ss":
+		method, password := get("cipher"), get("password")
+		if method == "" || password == "" {
+			return ""
+		}
+		userinfo := base64.RawURLEncoding.EncodeToString([]byte(method + ":" + password))
+		return "ss://" + userinfo + "@" + net.JoinHostPort(server, port) + "#" + url.PathEscape(name)
+	case "vmess":
+		obj := map[string]string{"v": "2", "ps": name, "add": server, "port": port, "id": get("uuid"), "aid": get("alterId"), "scy": get("cipher"), "net": network, "tls": "", "host": "", "path": "", "sni": ""}
+		if obj["scy"] == "<nil>" || obj["scy"] == "" {
+			obj["scy"] = "auto"
+		}
+		if obj["aid"] == "<nil>" {
+			obj["aid"] = "0"
+		}
+		if network == "ws" {
+			if w, ok := m["ws-opts"].(map[string]any); ok {
+				obj["path"] = fmt.Sprint(w["path"])
+				if h, ok := w["headers"].(map[string]any); ok {
+					obj["host"] = fmt.Sprint(h["Host"])
+				}
+			}
+		}
+		if tlsEnabled || tlsMap != nil {
+			obj["tls"] = "tls"
+		}
+		obj["sni"] = fmt.Sprint(m["servername"])
+		if tlsMap != nil {
+			obj["sni"] = fmt.Sprint(tlsMap["servername"])
+		}
+		b, _ := json.Marshal(obj)
+		return "vmess://" + base64.StdEncoding.EncodeToString(b)
+	default:
+		return ""
+	}
+}
+
 func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest bool, speedURL string, targetLimit, speedLimit chan struct{}) (result MihomoResult) {
 	result.Name = task.name
 	result.ProxyIP = task.proxyIP
@@ -904,6 +1096,10 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 	result.Port = mihomoMapPort(task.mapping["port"])
 	result.Checks = make(map[string]MihomoTargetCheck)
 	result.ProxyConfigYAML = marshalMihomoProxyConfig(task.mapping)
+	result.ShareURI = task.shareURI
+	if result.ShareURI == "" {
+		result.ShareURI = mihomoShareURI(task.mapping)
+	}
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			result.Success = false
