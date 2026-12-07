@@ -3388,6 +3388,33 @@ async function startProxyIPScan() {
   }
 }
 
+async function loadSelectedMihomoCandidates(): Promise<string[]> {
+  const selected = proxyipLibrarySelect.value || savedProxyIPLibrary || "default";
+  let source = selected;
+  if (source === "__scan_current__") source = byId<HTMLInputElement>("inputFile").value.trim() || librarySelect.value;
+  if (source === "__scan_current__") source = librarySelect.value;
+  if (/^https?:\/\//i.test(source)) source = "last";
+  if (source === "last" && (!lastSummary?.results?.length)) {
+    throw new Error("当前自定义地址库尚无测速结果，请先下载/扫描该地址库");
+  }
+  const port = Number(byId<HTMLInputElement>("port").value) || 443;
+  let candidates: string[];
+  if (source === "edgetunnel-example") {
+    candidates = [edgeTunnelExampleProxyIP];
+  } else if (source === "last") {
+    candidates = (lastSummary?.results || []).map(item => `${item.ip.includes(":") ? `[${item.ip}]` : item.ip}:${item.port}`);
+  } else {
+    const input = source === "default" ? "@default" : `@library|${port}|${source}`;
+    candidates = (await ScanService.CheckProxyIPInput(input) as ProxyIPCheckItem[]).map(item => item.candidate).filter(Boolean);
+  }
+  candidates = Array.from(new Set(candidates.map(item => item.trim()).filter(Boolean)));
+  if (!candidates.length) throw new Error("所选地址库没有可用候选地址");
+  byId<HTMLTextAreaElement>("proxyipInput").value = candidates.join("\n");
+  byId<HTMLElement>("proxyipLibraryStatus").textContent = `已自动使用「${proxyipLibrarySelect.selectedOptions[0]?.textContent || selected}」：${candidates.length} 个候选地址`;
+  scheduleSettingsSave();
+  return candidates;
+}
+
 async function startMihomoScan() {
   if (running) return;
   const subscription = subscriptionInput.value.trim();
@@ -3396,10 +3423,15 @@ async function startMihomoScan() {
     focusMobileControl("subscriptionInput");
     return;
   }
+  // 空白候选框表示使用当前选择的后端地址库；仅在手动输入时覆盖地址库。
   if (mihomoMode !== "original" && !byId<HTMLTextAreaElement>("proxyipInput").value.trim()) {
-    addLog(mihomoMode === "proxyip" ? "Worker ProxyIP 注入模式需要先导入或填写反代候选地址。" : "Server 替换模式需要先导入或填写 Server 候选地址。");
-    focusMobileControl("proxyipInput");
-    return;
+    try {
+      await loadSelectedMihomoCandidates();
+    } catch (error) {
+      addLog(`读取所选候选地址库失败：${String(error)}`);
+      focusMobileControl("proxyipLibrarySelect");
+      return;
+    }
   }
   const mihomoConcurrency = Number(value("mihomoConcurrency"));
   if (!Number.isSafeInteger(mihomoConcurrency) || mihomoConcurrency < 1 || mihomoConcurrency > 1000) {
@@ -3466,7 +3498,7 @@ function setMihomoMode(mode: MihomoMode, save = true) {
     labelText.textContent = taskMode === "mihomo" && mode === "server" ? "Server 地址 " : taskMode === "mihomo" ? "ProxyIP 回退地址 " : "候选地址 ";
   }
   const required = byId<HTMLElement>("mihomoCandidateRequired");
-  required.textContent = taskMode === "mihomo" && mode !== "original" ? "必填" : "可选 · 留空使用默认候选";
+  required.textContent = taskMode === "mihomo" && mode !== "original" ? "可手动填写 · 留空使用所选地址库" : "可选 · 留空使用默认候选";
   const input = byId<HTMLTextAreaElement>("proxyipInput");
   input.placeholder = taskMode === "mihomo"
     ? "每行一个 IP、域名或 host:port"
