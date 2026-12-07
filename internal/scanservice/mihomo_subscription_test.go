@@ -1,0 +1,194 @@
+package scanservice
+
+import (
+	"context"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func TestGitHubProxyDownloadURL(t *testing.T) {
+	tests := []struct {
+		name      string
+		origin    string
+		proxy     string
+		want      string
+		wantProxy bool
+	}{
+		{
+			name:      "raw github is proxied",
+			origin:    "https://raw.githubusercontent.com/user/repo/main/config.yaml",
+			proxy:     "https://ghproxy.example/",
+			want:      "https://ghproxy.example/https://raw.githubusercontent.com/user/repo/main/config.yaml",
+			wantProxy: true,
+		},
+		{
+			name:      "github.com is proxied",
+			origin:    "https://github.com/user/repo/raw/branch/sub.yaml",
+			proxy:     "https://ghproxy.example",
+			want:      "https://ghproxy.example/https://github.com/user/repo/raw/branch/sub.yaml",
+			wantProxy: true,
+		},
+		{
+			name:      "non github provider stays direct",
+			origin:    "https://sub.example.com/profile.yaml",
+			proxy:     "https://ghproxy.example/",
+			want:      "https://sub.example.com/profile.yaml",
+			wantProxy: false,
+		},
+		{
+			name:      "empty proxy stays direct",
+			origin:    "https://raw.githubusercontent.com/user/repo/main/config.yaml",
+			proxy:     "",
+			want:      "https://raw.githubusercontent.com/user/repo/main/config.yaml",
+			wantProxy: false,
+		},
+		{
+			name:      "lookalike host is not github",
+			origin:    "https://github.com.attacker.example/config.yaml",
+			proxy:     "https://ghproxy.example/",
+			want:      "https://github.com.attacker.example/config.yaml",
+			wantProxy: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, usedProxy := githubProxyDownloadURL(tt.origin, tt.proxy)
+			if got != tt.want {
+				t.Fatalf("githubProxyDownloadURL() URL = %q, want %q", got, tt.want)
+			}
+			if usedProxy != tt.wantProxy {
+				t.Fatalf("githubProxyDownloadURL() usedProxy = %v, want %v", usedProxy, tt.wantProxy)
+			}
+		})
+	}
+}
+
+func TestBuiltInGitHubProxyGroup(t *testing.T) {
+	want := []string{
+		"https://gh-proxy.com/",
+		"https://githubdog.com/",
+		"https://axisnow.gh-proxy.org/",
+		"https://q-github.cnxiaobai.com/",
+		"https://gh.wglee.org/",
+		"https://hk.gh-proxy.org/",
+		"https://gh.oevery.me/",
+		"https://cdn.gh-proxy.org/",
+		"https://b.yesican.top/",
+		"https://gh.iinx.top/",
+		"https://ghproxy.gopher.ink/",
+		"https://github.abyss.moe/",
+		"https://git-clone.ccrui.dev/",
+		"https://gh.qsd.onl/",
+		"https://gh.dev.438250.xyz/",
+		"https://github.732086.xyz/",
+		"https://github.180280.xyz/",
+		"https://github.dpik.top/",
+	}
+	if len(builtInGitHubProxyGroup) != len(want) {
+		t.Fatalf("built-in GitHub proxy count = %d, want %d", len(builtInGitHubProxyGroup), len(want))
+	}
+	seen := make(map[string]bool, len(builtInGitHubProxyGroup))
+	for i, proxy := range builtInGitHubProxyGroup {
+		if proxy != want[i] {
+			t.Errorf("built-in proxy[%d] = %q, want %q", i, proxy, want[i])
+		}
+		if !strings.HasPrefix(proxy, "https://") || !strings.HasSuffix(proxy, "/") {
+			t.Errorf("invalid built-in GitHub proxy URL: %q", proxy)
+		}
+		if seen[proxy] {
+			t.Errorf("duplicate built-in GitHub proxy URL: %q", proxy)
+		}
+		seen[proxy] = true
+	}
+}
+
+const testEdgeTunnelXHTTPURI = "vless://123e4567-e89b-12d3-a456-426614174000@edge.example.com:443?encryption=none&security=tls&sni=origin.example.com&type=xhttp&host=cdn.example.com&path=%2Fupload&mode=packet-up#edge-01"
+
+func TestBuildMihomoTasksOriginalModeDoesNotInjectCandidates(t *testing.T) {
+	tasks, _, err := buildMihomoTasks([]byte(testEdgeTunnelXHTTPURI), "inline", []string{"8.8.8.8:443"}, "original")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tasks) != 1 {
+		t.Fatalf("任务数=%d，期望 1", len(tasks))
+	}
+	if tasks[0].proxyIP != "" {
+		t.Fatalf("原订阅模式不应附带 ProxyIP: %#v", tasks[0])
+	}
+	opts, ok := tasks[0].mapping["xhttp-opts"].(map[string]any)
+	if !ok || opts["path"] != "/upload" {
+		t.Fatalf("原始 XHTTP Path 未保留: %#v", tasks[0].mapping)
+	}
+}
+
+func TestBuildMihomoTasksProxyIPModeInjectsPath(t *testing.T) {
+	tasks, _, err := buildMihomoTasks([]byte(testEdgeTunnelXHTTPURI), "inline", []string{"8.8.8.8:443"}, "proxyip")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tasks[0].proxyIP != "8.8.8.8:443" {
+		t.Fatalf("ProxyIP 候选未记录: %#v", tasks[0])
+	}
+	opts, ok := tasks[0].mapping["xhttp-opts"].(map[string]any)
+	if !ok || !strings.Contains(mihomoMapString(opts, "path"), "/proxyip=8.8.8.8:443") {
+		t.Fatalf("ProxyIP Path 未注入到 XHTTP 配置: %#v", tasks[0].mapping)
+	}
+}
+
+func TestBuildMihomoTasksProxyIPRequiresCandidates(t *testing.T) {
+	_, _, err := buildMihomoTasks([]byte(testEdgeTunnelXHTTPURI), "inline", nil, "proxyip")
+	if err == nil || !strings.Contains(err.Error(), "至少一个候选") {
+		t.Fatalf("空候选时应返回明确错误，实际: %v", err)
+	}
+}
+
+func TestNormalizeMihomoConcurrency(t *testing.T) {
+	for input, want := range map[int]int{0: defaultMihomoConcurrency, -1: defaultMihomoConcurrency, 1: 1, 8: 8, 100: 100, 256: 256, 1000: maxMihomoConcurrency} {
+		if got := normalizeMihomoConcurrency(input); got != want {
+			t.Errorf("normalizeMihomoConcurrency(%d)=%d，期望 %d", input, got, want)
+		}
+	}
+}
+
+func TestRunMihomoTargetHonorsConcurrencyLimit(t *testing.T) {
+	limit := make(chan struct{}, 2)
+	var active atomic.Int32
+	var maximum atomic.Int32
+	var wg sync.WaitGroup
+
+	for range 12 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_ = runMihomoTarget(context.Background(), limit, func() string {
+				current := active.Add(1)
+				for previous := maximum.Load(); current > previous; previous = maximum.Load() {
+					if maximum.CompareAndSwap(previous, current) {
+						break
+					}
+				}
+				time.Sleep(5 * time.Millisecond)
+				active.Add(-1)
+				return ""
+			})
+		}()
+	}
+	wg.Wait()
+
+	if got := maximum.Load(); got != 2 {
+		t.Fatalf("目标检测最大并发=%d，期望达到信号量上限 2", got)
+	}
+}
+
+func TestMihomoMapPortAcceptsString(t *testing.T) {
+	if got := mihomoMapPort("443"); got != 443 {
+		t.Fatalf("mihomoMapPort(\"443\")=%d，期望 443", got)
+	}
+	if got := mihomoMapPort("443/tcp"); got != 0 {
+		t.Fatalf("mihomoMapPort 应拒绝非纯数字端口，实际=%d", got)
+	}
+}

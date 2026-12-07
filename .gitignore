@@ -6,7 +6,6 @@
 *.dylib
 *.ini
 
-*test*.*
 *_temp*.*
 *_tmp*.*
 *cache/

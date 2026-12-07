@@ -1,0 +1,612 @@
+package engine
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestCalculateDownloadSpeed(t *testing.T) {
+	tests := []struct {
+		name        string
+		n           int64
+		elapsed     time.Duration
+		readErr     error
+		contextErr  error
+		wantPartial bool
+		wantError   bool
+	}{
+		{name: "complete response", n: 2 << 20, elapsed: 2 * time.Second},
+		{name: "timeout keeps partial sample", n: 1 << 20, elapsed: 2 * time.Second, readErr: context.DeadlineExceeded, contextErr: context.DeadlineExceeded, wantPartial: true},
+		{name: "user cancellation keeps partial sample", n: 512 << 10, elapsed: time.Second, readErr: context.Canceled, contextErr: context.Canceled, wantPartial: true},
+		{name: "unexpected read error preserves diagnostic sample", n: 1 << 20, elapsed: time.Second, readErr: errors.New("connection reset"), wantPartial: true, wantError: true},
+		{name: "no data is rejected", elapsed: time.Second, wantError: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			speed, partial, err := calculateDownloadSpeed(tt.n, tt.elapsed, tt.readErr, tt.contextErr != nil)
+			if (err != nil) != tt.wantError {
+				t.Fatalf("error = %v, wantError %v", err, tt.wantError)
+			}
+			if partial != tt.wantPartial {
+				t.Fatalf("partial = %v, want %v", partial, tt.wantPartial)
+			}
+			if tt.n > 0 && speed <= 0 {
+				t.Fatalf("speed = %v, want positive sample speed", speed)
+			}
+		})
+	}
+}
+
+func TestFormatDownloadSpeed(t *testing.T) {
+	if got := formatDownloadSpeed(0.0001); got != "0.000100" {
+		t.Fatalf("formatDownloadSpeed(0.0001) = %q", got)
+	}
+	if got := formatDownloadSpeed(0.00007); got != "0.000070" {
+		t.Fatalf("formatDownloadSpeed(0.00007) = %q", got)
+	}
+	if got := formatDownloadSpeed(0.12567); got != "0.1257" {
+		t.Fatalf("formatDownloadSpeed(0.12567) = %q", got)
+	}
+	if got := formatDownloadSpeed(12.345); got != "12.35" {
+		t.Fatalf("formatDownloadSpeed(12.345) = %q", got)
+	}
+}
+
+func TestMeasureDownloadSpeedUsesSameOriginFetchHeaders(t *testing.T) {
+	const payloadSize = 1 << 20
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin := "http://" + r.Host
+		if r.Header.Get("Origin") != origin {
+			t.Errorf("Origin = %q, want %q", r.Header.Get("Origin"), origin)
+		}
+		if r.Header.Get("Referer") != origin+"/" {
+			t.Errorf("Referer = %q, want %q", r.Header.Get("Referer"), origin+"/")
+		}
+		if r.Header.Get("Sec-Fetch-Mode") != "cors" || r.Header.Get("Sec-Fetch-Dest") != "empty" {
+			t.Errorf("missing browser fetch metadata headers: %v", r.Header)
+		}
+		w.Header().Set("Content-Length", strconv.Itoa(payloadSize))
+		_, _ = w.Write([]byte(strings.Repeat("x", payloadSize)))
+	}))
+	defer server.Close()
+
+	parsed, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, portText, err := net.SplitHostPort(parsed.Host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := strconv.Atoi(portText)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	previousURL := config.SpeedTestURL
+	config.SpeedTestURL = server.URL + "/__down?bytes=1048576"
+	t.Cleanup(func() { config.SpeedTestURL = previousURL })
+
+	speed, partial, err := measureDownloadSpeed(context.Background(), latencyTestResult{ip: host, port: port})
+	if err != nil {
+		t.Fatalf("measureDownloadSpeed() error = %v", err)
+	}
+	if partial || speed <= 0 {
+		t.Fatalf("measureDownloadSpeed() = (%v, %v), want a complete positive sample", speed, partial)
+	}
+}
+
+func TestResponseStatusErrorIncludesCloudflareRay(t *testing.T) {
+	resp := &http.Response{
+		Status:     "403 Forbidden",
+		StatusCode: http.StatusForbidden,
+		Header:     http.Header{"Cf-Ray": []string{"test-ray-id"}},
+		Body:       io.NopCloser(strings.NewReader("Sorry, you have been blocked. Attention Required! | Cloudflare")),
+	}
+	err := responseStatusError(resp, "测速服务器")
+	if !strings.Contains(err.Error(), "HTTP 403") || !strings.Contains(err.Error(), "test-ray-id") || !strings.Contains(err.Error(), "Cloudflare 安全策略拦截") {
+		t.Fatalf("responseStatusError() = %v, missing status or Cloudflare diagnostics", err)
+	}
+}
+
+func TestIsOfficialCloudflareCIDRLibrary(t *testing.T) {
+	for _, name := range []string{"ip_CFV4_CIDR.txt", "ip_CFV6_CIDR.txt", "/tmp/IP_CFV4_CIDR.TXT"} {
+		if !isOfficialCloudflareCIDRLibrary(name) {
+			t.Errorf("isOfficialCloudflareCIDRLibrary(%q) = false", name)
+		}
+	}
+	for _, name := range []string{"ip_CFv4IPDB.txt", "ip_CFv6IPDB.txt", "custom-cidr.txt"} {
+		if isOfficialCloudflareCIDRLibrary(name) {
+			t.Errorf("isOfficialCloudflareCIDRLibrary(%q) = true, want false", name)
+		}
+	}
+}
+
+func TestParseOfficialCloudflareCIDRHonorsDedicatedCandidateLimit(t *testing.T) {
+	input := strings.NewReader("203.0.113.0/24\n198.51.100.0/24\n192.0.2.0/24\n")
+	targets, err := parseOfficialCloudflareCIDR(input, 443, 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(targets) != 10 {
+		t.Fatalf("got %d candidates, want 10", len(targets))
+	}
+
+	counts := map[string]int{
+		"203.0.113.0/24":  0,
+		"198.51.100.0/24": 0,
+		"192.0.2.0/24":    0,
+	}
+	for _, target := range targets {
+		addr := net.ParseIP(target.IP)
+		if addr == nil {
+			t.Fatalf("invalid sampled IP %q", target.IP)
+		}
+		for cidr := range counts {
+			_, prefix, _ := net.ParseCIDR(cidr)
+			if prefix.Contains(addr) {
+				counts[cidr]++
+				break
+			}
+		}
+	}
+	for cidr, count := range counts {
+		if count == 0 {
+			t.Fatalf("no candidates sampled from %s: %#v", cidr, counts)
+		}
+	}
+	if counts["203.0.113.0/24"] != 4 || counts["198.51.100.0/24"] != 3 || counts["192.0.2.0/24"] != 3 {
+		t.Fatalf("candidate budget was not evenly distributed: %#v", counts)
+	}
+}
+
+func TestParseOfficialCloudflareCIDRSmallBudgetSpreadsAcrossPrefixes(t *testing.T) {
+	input := strings.NewReader("203.0.113.0/24\n198.51.100.0/24\n192.0.2.0/24\n")
+	targets, err := parseOfficialCloudflareCIDR(input, 443, 2, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(targets) != 2 {
+		t.Fatalf("got %d candidates, want 2", len(targets))
+	}
+	if targets[0].IP == targets[1].IP {
+		t.Fatalf("duplicate samples: %#v", targets)
+	}
+	prefixes := map[string]*net.IPNet{}
+	for _, cidr := range []string{"203.0.113.0/24", "198.51.100.0/24", "192.0.2.0/24"} {
+		_, prefix, _ := net.ParseCIDR(cidr)
+		prefixes[cidr] = prefix
+	}
+	sampled := make(map[string]struct{})
+	for _, target := range targets {
+		ip := net.ParseIP(target.IP)
+		for cidr, prefix := range prefixes {
+			if prefix.Contains(ip) {
+				sampled[cidr] = struct{}{}
+				break
+			}
+		}
+	}
+	if len(sampled) != 2 {
+		t.Fatalf("expected samples from two distinct prefixes, got %#v", targets)
+	}
+}
+
+func TestParseOfficialCloudflareCIDRAllModeUsesSmallPerPrefixQuota(t *testing.T) {
+	input := strings.NewReader("203.0.113.0/24\n198.51.100.0/24\n")
+	targets, err := parseOfficialCloudflareCIDR(input, 443, 0, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(targets) != 8 {
+		t.Fatalf("all-mode CIDR expansion generated %d candidates, want 8", len(targets))
+	}
+}
+
+func TestParseCleanIPFormat(t *testing.T) {
+	content := strings.NewReader("172.64.229.172:443#CleanIP优选 | 全网 | 38ms\n104.18.40.99:443#CleanIP优选 | 电信 | 46ms\n[2606:4700:90d7::1]:443#CleanIP优选 | IPv6\n")
+	targets, err := parseIPTargets(content, 443)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(targets) != 3 {
+		t.Fatalf("got %d targets, want 3: %#v", len(targets), targets)
+	}
+	if targets[0] != (IPPort{IP: "172.64.229.172", Port: 443}) {
+		t.Fatalf("first target = %#v", targets[0])
+	}
+	if targets[1] != (IPPort{IP: "104.18.40.99", Port: 443}) {
+		t.Fatalf("second target = %#v", targets[1])
+	}
+	if targets[2].IP != "2606:4700:90d7::1" || targets[2].Port != 443 {
+		t.Fatalf("IPv6 target = %#v", targets[2])
+	}
+}
+
+func TestParseIPTargetsHonorsCandidateLimit(t *testing.T) {
+	content := strings.NewReader("203.0.113.1\n203.0.113.2\n203.0.113.3\n203.0.113.4\n")
+	targets, err := parseIPTargetsLimited(content, 443, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(targets) != 2 || targets[0].IP != "203.0.113.1" || targets[1].IP != "203.0.113.2" {
+		t.Fatalf("parseIPTargetsLimited() = %#v, want the first two unique addresses", targets)
+	}
+}
+
+func TestParseIPTargetsZeroLimitIsUnlimited(t *testing.T) {
+	content := strings.NewReader("203.0.113.1\n203.0.113.2\n203.0.113.3\n203.0.113.4\n")
+	targets, err := parseIPTargetsLimited(content, 443, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(targets) != 4 {
+		t.Fatalf("parseIPTargetsLimited(limit=0) returned %d targets, want all 4", len(targets))
+	}
+}
+
+func TestValidateFlagsAllowsUnlimitedAndLargeCandidateLimits(t *testing.T) {
+	previous := config
+	t.Cleanup(func() { config = previous })
+
+	for _, limit := range []int{0, 500_000_000} {
+		config = DefaultOptions()
+		config.MaxCandidates = limit
+		if err := validateFlags(); err != nil {
+			t.Fatalf("validateFlags() rejected MaxCandidates=%d: %v", limit, err)
+		}
+	}
+
+	config = DefaultOptions()
+	config.MaxCandidates = -1
+	if err := validateFlags(); err == nil {
+		t.Fatal("validateFlags() accepted a negative MaxCandidates")
+	}
+}
+
+func TestParseCIDRHonorsRemainingCandidateLimit(t *testing.T) {
+	previous := config.CIDRSamples
+	config.CIDRSamples = 64
+	t.Cleanup(func() { config.CIDRSamples = previous })
+	targets, err := parseIPTargetsLimited(strings.NewReader("192.0.2.0/24\n"), 443, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(targets) != 3 {
+		t.Fatalf("parseIPTargetsLimited(CIDR) returned %d entries, want 3", len(targets))
+	}
+}
+
+func TestSetBrowserHeadersUsesModernNavigationProfile(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "https://cleanip.io/api/cf-best-ip?format=txt", nil)
+	setBrowserHeaders(req)
+	checks := map[string]string{
+		"Sec-Fetch-Dest":            "document",
+		"Sec-Fetch-Mode":            "navigate",
+		"Sec-Fetch-Site":            "none",
+		"Sec-Fetch-User":            "?1",
+		"Upgrade-Insecure-Requests": "1",
+	}
+	for header, want := range checks {
+		if got := req.Header.Get(header); got != want {
+			t.Errorf("%s = %q, want %q", header, got, want)
+		}
+	}
+	if !strings.Contains(req.Header.Get("User-Agent"), "Chrome/158.0.0.0") {
+		t.Errorf("unexpected User-Agent: %q", req.Header.Get("User-Agent"))
+	}
+	if req.Header.Get("Sec-CH-UA-Platform") == "" || req.Header.Get("Sec-CH-UA") == "" {
+		t.Error("missing client hint headers")
+	}
+}
+
+func TestNewIEProxyClientAttemptsHTTP2(t *testing.T) {
+	client := newIEProxyClient(time.Second)
+	transport, ok := client.Transport.(*http.Transport)
+	if !ok || !transport.ForceAttemptHTTP2 {
+		t.Fatal("metadata HTTP transport must explicitly attempt HTTP/2")
+	}
+}
+
+func TestEmbeddedLocationsDatabaseIsValid(t *testing.T) {
+	locations, err := parseLocations(embeddedLocationsJSON)
+	if err != nil {
+		t.Fatalf("parse embedded locations: %v", err)
+	}
+	if len(locations) < 300 {
+		t.Fatalf("embedded locations has %d records, want at least 300", len(locations))
+	}
+}
+
+func TestMedianFloat64(t *testing.T) {
+	if got := medianFloat64([]float64{9, 1, 5}); got != 5 {
+		t.Fatalf("medianFloat64(odd) = %v, want 5", got)
+	}
+	if got := medianFloat64([]float64{10, 2, 8, 4}); got != 6 {
+		t.Fatalf("medianFloat64(even) = %v, want 6", got)
+	}
+}
+
+func TestMeasureDownloadSpeedUsesConfiguredRounds(t *testing.T) {
+	const payloadSize = 128 << 10
+	var requests int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		w.Header().Set("Content-Length", strconv.Itoa(payloadSize))
+		_, _ = w.Write([]byte(strings.Repeat("z", payloadSize)))
+	}))
+	defer server.Close()
+
+	parsed, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, portText, err := net.SplitHostPort(parsed.Host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := strconv.Atoi(portText)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	previousURL, previousRounds := config.SpeedTestURL, config.SpeedTestRounds
+	config.SpeedTestURL = server.URL + "/download"
+	config.SpeedTestRounds = 3
+	t.Cleanup(func() {
+		config.SpeedTestURL, config.SpeedTestRounds = previousURL, previousRounds
+	})
+
+	speed, partial, err := measureDownloadSpeed(context.Background(), latencyTestResult{ip: host, port: port})
+	if err != nil {
+		t.Fatalf("measureDownloadSpeed() error = %v", err)
+	}
+	if speed <= 0 || partial {
+		t.Fatalf("measureDownloadSpeed() = (%v, %v), want positive complete median", speed, partial)
+	}
+	if requests != 3 {
+		t.Fatalf("download requests = %d, want 3 rounds", requests)
+	}
+}
+
+func TestNormalizeSNIDomain(t *testing.T) {
+	valid := map[string]string{
+		"cdn.example.com":    "cdn.example.com",
+		" CDN.Example.COM. ": "cdn.example.com",
+	}
+	for input, want := range valid {
+		got, err := normalizeSNIDomain(input)
+		if err != nil || got != want {
+			t.Errorf("normalizeSNIDomain(%q) = %q, %v; want %q", input, got, err, want)
+		}
+	}
+	for _, input := range []string{"https://cdn.example.com", "cdn.example.com/path", "cdn.example.com:443", "1.1.1.1", "bad..example.com"} {
+		if _, err := normalizeSNIDomain(input); err == nil {
+			t.Errorf("normalizeSNIDomain(%q) expected error", input)
+		}
+	}
+}
+
+func TestNormalizeProbePath(t *testing.T) {
+	valid := map[string]string{
+		"":                         "/",
+		"/":                        "/",
+		"/ws":                      "/ws",
+		"/edge-tunnel?token=a%2Fb": "/edge-tunnel?token=a%2Fb",
+	}
+	for input, want := range valid {
+		got, err := normalizeProbePath(input)
+		if err != nil || got != want {
+			t.Errorf("normalizeProbePath(%q) = %q, %v; want %q", input, got, err, want)
+		}
+	}
+	for _, input := range []string{"https://example.com/path", "example.com/path", "//example.com/path", "/path#fragment", "/bad\\path", "/path with space"} {
+		if _, err := normalizeProbePath(input); err == nil {
+			t.Errorf("normalizeProbePath(%q) expected error", input)
+		}
+	}
+}
+
+func TestCustomProbeTLSConfigUsesSNIDomain(t *testing.T) {
+	got := customProbeTLSConfig(Options{SNIDomain: "edge.example.com"})
+	if got == nil {
+		t.Fatal("customProbeTLSConfig() = nil, want TLS config")
+	}
+	if got.ServerName != "edge.example.com" {
+		t.Fatalf("TLS ServerName = %q, want edge.example.com", got.ServerName)
+	}
+	if got.MinVersion != tls.VersionTLS12 {
+		t.Fatalf("TLS MinVersion = %v, want TLS 1.2", got.MinVersion)
+	}
+	if got := customProbeTLSConfig(Options{}); got != nil {
+		t.Fatalf("customProbeTLSConfig() without SNI = %#v, want nil", got)
+	}
+}
+
+func TestNormalizeCustomProbeOptions(t *testing.T) {
+	opts := Options{SNIDomain: " CDN.Example.COM. ", HTTPHost: " origin.example.net ", ProbePath: "/ws?ed=2048", EnableTLS: true}
+	if err := normalizeCustomProbeOptions(&opts); err != nil {
+		t.Fatal(err)
+	}
+	if opts.SNIDomain != "cdn.example.com" || opts.HTTPHost != "origin.example.net" || opts.ProbePath != "/ws?ed=2048" {
+		t.Fatalf("normalized custom probe options = %+v", opts)
+	}
+	if err := normalizeCustomProbeOptions(&Options{HTTPHost: "origin.example.net"}); err == nil {
+		t.Fatal("HTTP Host without SNI should be rejected")
+	}
+	if err := normalizeCustomProbeOptions(&Options{SNIDomain: "cdn.example.com", EnableTLS: false}); err == nil {
+		t.Fatal("custom SNI without TLS should be rejected")
+	}
+}
+
+func TestCustomDomainResponseValidation(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		status int
+		body   string
+		ray    string
+		want   bool
+	}{
+		{name: "valid 200 from Cloudflare", status: http.StatusOK, body: "ok", ray: "ray-id-NRT", want: true},
+		{name: "redirect from Cloudflare", status: http.StatusFound, body: "redirect", ray: "ray-id-NRT", want: true},
+		{name: "404 root path unavailable but Cloudflare edge reached", status: http.StatusNotFound, body: "not found", ray: "ray-id-NRT", want: true},
+		{name: "403 blocked", status: http.StatusForbidden, body: "blocked", ray: "ray-id-NRT", want: false},
+		{name: "Cloudflare 5xx", status: http.StatusBadGateway, body: "origin error", ray: "ray-id-NRT", want: false},
+		{name: "error 1034", status: http.StatusBadRequest, body: "Error code: 1034", ray: "ray-id-NRT", want: false},
+		{name: "Cloudflare origin DNS error", status: http.StatusNotFound, body: "Error code: 1016", ray: "ray-id-NRT", want: false},
+		{name: "missing CF-Ray", status: http.StatusOK, body: "ok", ray: "", want: false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			resp := &http.Response{StatusCode: tt.status, Header: http.Header{"Cf-Ray": []string{tt.ray}}, Body: io.NopCloser(strings.NewReader(tt.body))}
+			if got := isValidCustomDomainResponse(resp, []byte(tt.body)); got != tt.want {
+				t.Fatalf("isValidCustomDomainResponse() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestCustomDomainProbeUsesConfiguredHostAndCloudflareRay(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Host != "origin.example.net" {
+			t.Errorf("HTTP Host = %q, want origin.example.net", r.Host)
+		}
+		if r.URL.Path != "/edge-tunnel" || r.URL.Query().Get("token") != "test" {
+			t.Errorf("request URI = %q, want /edge-tunnel?token=test", r.URL.RequestURI())
+		}
+		w.Header().Set("CF-Ray", "test-ray-id-NRT")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte("origin route not found at this path"))
+	}))
+	defer server.Close()
+
+	parsed, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, portText, err := net.SplitHostPort(parsed.Host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := strconv.Atoi(portText)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	previousConfig := config
+	previousLocations, previousCountries, previousExcluded := locationMap, countries, excludedCountries
+	config = DefaultOptions()
+	config.SNIDomain = "scan.example.com"
+	config.HTTPHost = "origin.example.net"
+	config.ProbePath = "/edge-tunnel?token=test"
+	config.TCPAttempts = 1
+	config.LossLimit = 0.5
+	config.TCPLimit = 2000
+	config.HTTPLimit = 4000
+	locationMap, countries, excludedCountries = nil, nil, nil
+	t.Cleanup(func() {
+		config = previousConfig
+		locationMap, countries, excludedCountries = previousLocations, previousCountries, previousExcluded
+	})
+
+	result, ok := testTarget(context.Background(), probeJob{IPPort: IPPort{IP: host, Port: port}, TLS: false})
+	if !ok {
+		t.Fatal("testTarget() rejected a valid custom-domain response")
+	}
+	if result.dataCenter != "NRT" {
+		t.Fatalf("data center = %q, want NRT", result.dataCenter)
+	}
+}
+
+func TestExtractColoFromCFRay(t *testing.T) {
+	if got := extractColoFromCFRay("abc123-NRT"); got != "NRT" {
+		t.Fatalf("extractColoFromCFRay() = %q, want NRT", got)
+	}
+	if got := extractColoFromCFRay("abc123"); got != "" {
+		t.Fatalf("extractColoFromCFRay() without suffix = %q, want empty", got)
+	}
+}
+
+func TestReadProxyIPCandidatesFromExistingLibrary(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "proxy-candidates.txt")
+	content := "1.2.3.4\n[2001:db8::1]:2053\n1.2.3.4:443\n"
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	items, err := ReadProxyIPCandidates(path, 8443, 0)
+	if err != nil {
+		t.Fatalf("ReadProxyIPCandidates() error = %v", err)
+	}
+	if len(items) != 2 {
+		t.Fatalf("ReadProxyIPCandidates() returned %d candidates, want 2: %#v", len(items), items)
+	}
+	if items[0] != (IPPort{IP: "1.2.3.4", Port: 8443}) {
+		t.Fatalf("unexpected first candidate: %#v", items[0])
+	}
+	if items[1] != (IPPort{IP: "2001:db8::1", Port: 2053}) {
+		t.Fatalf("unexpected second candidate: %#v", items[1])
+	}
+}
+
+func TestSelectISPEnrichmentTargetsRanksAllMeasuredBySpeedThenLatency(t *testing.T) {
+	speedResults := []speedTestResult{
+		{latencyTestResult: latencyTestResult{ip: "192.0.2.3", tcpDuration: 30 * time.Millisecond}, downloadSpeed: 80},
+		{latencyTestResult: latencyTestResult{ip: "192.0.2.1", tcpDuration: 10 * time.Millisecond}, downloadSpeed: 50},
+		{latencyTestResult: latencyTestResult{ip: "192.0.2.2", tcpDuration: 20 * time.Millisecond}, downloadSpeed: 90},
+		// A faster measured IP is included even if it did not meet SpeedLimit.
+		{latencyTestResult: latencyTestResult{ip: "192.0.2.6", tcpDuration: 25 * time.Millisecond}, downloadSpeed: 95},
+		// Failed speed samples must not be selected by their stale/partial value.
+		{latencyTestResult: latencyTestResult{ip: "192.0.2.7", tcpDuration: 1 * time.Millisecond}, downloadSpeed: 120, speedError: "read timeout"},
+	}
+	latency := []latencyTestResult{
+		{ip: "192.0.2.4", tcpDuration: 5 * time.Millisecond},
+		{ip: "192.0.2.1", tcpDuration: 10 * time.Millisecond}, // duplicate IP must not consume a slot
+		{ip: "192.0.2.5", tcpDuration: 15 * time.Millisecond},
+	}
+	want := []string{"192.0.2.6", "192.0.2.2", "192.0.2.3", "192.0.2.1"}
+	got := selectISPEnrichmentTargets(speedResults, latency, 4)
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("selectISPEnrichmentTargets() = %v, want %v", got, want)
+	}
+}
+
+func TestSelectISPEnrichmentTargetsUsesLatencyWhenSpeedTestDisabled(t *testing.T) {
+	latency := []latencyTestResult{
+		{ip: "192.0.2.3", tcpDuration: 30 * time.Millisecond},
+		{ip: "192.0.2.1", tcpDuration: 10 * time.Millisecond},
+		{ip: "192.0.2.2", tcpDuration: 20 * time.Millisecond},
+	}
+	want := []string{"192.0.2.1", "192.0.2.2"}
+	got := selectISPEnrichmentTargets(nil, latency, 2)
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("selectISPEnrichmentTargets() = %v, want %v", got, want)
+	}
+}
+
+func TestLocationsJSONSourcesPreferWorkingMirrorBeforeBlockedOrigin(t *testing.T) {
+	sources := locationsJSONSources()
+	if len(sources) != 3 {
+		t.Fatalf("got %d location sources, want 3", len(sources))
+	}
+	if sources[0] != "https://iata.isteed.cc/cloudflare-iata-full.json" {
+		t.Fatalf("first location source = %q", sources[0])
+	}
+	if !strings.HasPrefix(sources[1], "https://raw.githubusercontent.com/") {
+		t.Fatalf("second location source should be GitHub Raw, got %q", sources[1])
+	}
+	if sources[2] != locationsJsonUrl {
+		t.Fatalf("official Cloudflare endpoint should be last, got %q", sources[2])
+	}
+}
