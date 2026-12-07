@@ -250,7 +250,7 @@ func TestCheckDisneyReadsSupportedLocation(t *testing.T) {
 	responses := []string{
 		`{"assertion":"assertion-token"}`,
 		`{"refresh_token":"refresh-token"}`,
-		`{"extensions":{"sdk":{"session":{"inSupportedLocation":true}}}}`,
+		`{"extensions":{"sdk":{"session":{"inSupportedLocation":true,"location":{"countryCode":"US"}}}}}`,
 	}
 	calls := 0
 	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
@@ -260,22 +260,9 @@ func TestCheckDisneyReadsSupportedLocation(t *testing.T) {
 		calls++
 		return testResponse(req, http.StatusOK, responses[calls-1], nil), nil
 	})}
-	ok, known, err := CheckDisney(client)
-	if err != nil || !known || !ok || calls != 3 {
-		t.Fatalf("CheckDisney() = %t, %t, %v; calls=%d", ok, known, err, calls)
-	}
-}
-
-func TestCheckDisneyForbiddenLocation(t *testing.T) {
-	responses := []string{`{"assertion":"assertion-token"}`, `{"error_description":"forbidden-location"}`}
-	calls := 0
-	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		calls++
-		return testResponse(req, http.StatusOK, responses[calls-1], nil), nil
-	})}
-	ok, known, err := CheckDisney(client)
-	if err != nil || !known || ok || calls != 2 {
-		t.Fatalf("CheckDisney() = %t, %t, %v; calls=%d", ok, known, err, calls)
+	status, err := checkDisneyDetailed(client, disneyTestEndpoints())
+	if err != nil || !status.Determined || !status.Supported || status.Region != "US" || calls != 3 {
+		t.Fatalf("checkDisneyDetailed() = %+v, %v; calls=%d", status, err, calls)
 	}
 }
 
@@ -283,16 +270,16 @@ func TestCheckDisneyMissingLocationMarkerIsUnknown(t *testing.T) {
 	responses := []string{
 		`{"assertion":"assertion-token"}`,
 		`{"refresh_token":"refresh-token"}`,
-		`{"extensions":{"sdk":{"session":{}}}}`,
+		`{"extensions":{"sdk":{"session":{"location":{"countryCode":"US"}}}}}`,
 	}
 	calls := 0
 	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		calls++
 		return testResponse(req, http.StatusOK, responses[calls-1], nil), nil
 	})}
-	ok, known, err := CheckDisney(client)
-	if err != nil || known || ok {
-		t.Fatalf("CheckDisney() = %t, %t, %v; want unknown", ok, known, err)
+	status, err := checkDisneyDetailed(client, disneyTestEndpoints())
+	if err != nil || status.Determined || status.Supported {
+		t.Fatalf("checkDisneyDetailed() = %+v, %v; want unknown", status, err)
 	}
 }
 
@@ -300,7 +287,7 @@ func TestCheckDisneyUsesExpectedThreeStepProtocol(t *testing.T) {
 	responses := []string{
 		`{"assertion":"assertion-token"}`,
 		`{"refresh_token":"refresh-token"}`,
-		`{"extensions":{"sdk":{"session":{"inSupportedLocation":true}}}}`,
+		`{"extensions":{"sdk":{"session":{"inSupportedLocation":true,"location":{"countryCode":"US"}}}}}`,
 	}
 	calls := 0
 	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
@@ -378,7 +365,7 @@ func TestCheckDisneyDetailedDistinguishesTokenAndGraphQLResults(t *testing.T) {
 		responses := []string{
 			`{"assertion":"assertion-token"}`,
 			`{"refresh_token":"refresh-token"}`,
-			`{"extensions":{"sdk":{"session":{"inSupportedLocation":false}}}}`,
+			`{"extensions":{"sdk":{"session":{"inSupportedLocation":false,"location":{"countryCode":"US"}}}}}`,
 		}
 		calls := 0
 		client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
@@ -391,10 +378,124 @@ func TestCheckDisneyDetailedDistinguishesTokenAndGraphQLResults(t *testing.T) {
 		status, err := checkDisneyDetailed(client, disneyEndpoints{
 			Devices: "https://disney.test/devices", Token: "https://disney.test/token", GraphQL: "https://disney.test/graphql",
 		})
-		if err != nil || !status.Determined || status.Supported || status.Stage != "graphql" || status.Reason != "GraphQL inSupportedLocation=false" || calls != 3 {
+		if err != nil || !status.Determined || status.Supported || !status.Soon || status.Region != "US" || status.Stage != "graphql" || !strings.Contains(status.Reason, "inSupportedLocation=false") || calls != 3 {
 			t.Fatalf("checkDisneyDetailed() = %+v, %v; calls=%d", status, err, calls)
 		}
 	})
+}
+
+func disneyTestEndpoints() disneyEndpoints {
+	return disneyEndpoints{
+		Devices: "https://disney.test/devices",
+		Token:   "https://disney.test/token",
+		GraphQL: "https://disney.test/graphql",
+	}
+}
+
+func TestCheckDisneyUsesJPRegionOverride(t *testing.T) {
+	calls := 0
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		calls++
+		switch req.URL.Path {
+		case "/devices":
+			return testResponse(req, http.StatusOK, `{"assertion":"assertion-token"}`, nil), nil
+		case "/token":
+			return testResponse(req, http.StatusOK, `{"refresh_token":"refresh-token"}`, nil), nil
+		case "/":
+			return testResponse(req, http.StatusOK, `<script>{"region":"JP"}</script>`, nil), nil
+		case "/graphql":
+			return testResponse(req, http.StatusOK, `{"extensions":{"sdk":{"session":{"inSupportedLocation":false,"location":{"countryCode":"JP"}}}}}`, nil), nil
+		default:
+			t.Fatalf("unexpected Disney request: %s", req.URL)
+			return nil, nil
+		}
+	})}
+	endpoints := disneyTestEndpoints()
+	endpoints.Home = "https://disney.test/"
+	status, err := checkDisneyDetailed(client, endpoints)
+	if err != nil || !status.Determined || !status.Supported || status.Soon || status.Region != "JP" || calls != 4 {
+		t.Fatalf("checkDisneyDetailed() = %+v, %v; calls=%d", status, err, calls)
+	}
+}
+
+func TestCheckDisneyFallsBackToHomepageRegionWhenGraphQLFails(t *testing.T) {
+	calls := 0
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		calls++
+		switch req.URL.Path {
+		case "/devices":
+			return testResponse(req, http.StatusOK, `{"assertion":"assertion-token"}`, nil), nil
+		case "/token":
+			return testResponse(req, http.StatusOK, `{"refresh_token":"refresh-token"}`, nil), nil
+		case "/":
+			if req.Header.Get("Authorization") != "" {
+				t.Fatal("homepage request must not include the API authorization header")
+			}
+			return testResponse(req, http.StatusOK, `<script>{"region":"CA"}</script>`, nil), nil
+		case "/graphql":
+			return testResponse(req, http.StatusForbidden, `graphql endpoint blocked`, nil), nil
+		default:
+			t.Fatalf("unexpected Disney request: %s", req.URL)
+			return nil, nil
+		}
+	})}
+	endpoints := disneyTestEndpoints()
+	endpoints.Home = "https://disney.test/"
+	status, err := checkDisneyDetailed(client, endpoints)
+	if err != nil || !status.Determined || !status.Supported || status.Region != "CA" || status.Stage != "homepage-fallback" || calls != 4 {
+		t.Fatalf("checkDisneyDetailed() = %+v, %v; calls=%d", status, err, calls)
+	}
+}
+
+func TestCheckDisneyDetectsNonJSONHTTP403(t *testing.T) {
+	calls := 0
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		calls++
+		if req.URL.Path == "/devices" {
+			return testResponse(req, http.StatusOK, `{"assertion":"assertion-token"}`, nil), nil
+		}
+		if req.URL.Path == "/token" {
+			return testResponse(req, http.StatusForbidden, `<html>403 error</html>`, nil), nil
+		}
+		t.Fatalf("unexpected Disney request after HTTP 403: %s", req.URL)
+		return nil, nil
+	})}
+	status, err := checkDisneyDetailed(client, disneyTestEndpoints())
+	if err != nil || !status.Determined || status.Supported || !status.Banned || status.Stage != "token" || calls != 2 {
+		t.Fatalf("checkDisneyDetailed() = %+v, %v; calls=%d", status, err, calls)
+	}
+}
+
+func TestCheckDisneyUnavailableHomepageIsNotUnlocked(t *testing.T) {
+	calls := 0
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		calls++
+		switch req.URL.Path {
+		case "/devices":
+			return testResponse(req, http.StatusOK, `{"assertion":"assertion-token"}`, nil), nil
+		case "/token":
+			return testResponse(req, http.StatusOK, `{"refresh_token":"refresh-token"}`, nil), nil
+		case "/":
+			resp := testResponse(req, http.StatusOK, `<html>preview</html>`, nil)
+			finalRequest := *req
+			finalURL := *req.URL
+			finalURL.Path = "/preview/unavailable"
+			finalRequest.URL = &finalURL
+			resp.Request = &finalRequest
+			return resp, nil
+		case "/graphql":
+			return testResponse(req, http.StatusOK, `{"extensions":{"sdk":{"session":{"inSupportedLocation":true,"location":{"countryCode":"US"}}}}}`, nil), nil
+		default:
+			t.Fatalf("unexpected Disney request: %s", req.URL)
+			return nil, nil
+		}
+	})}
+	endpoints := disneyTestEndpoints()
+	endpoints.Home = "https://disney.test/"
+	status, err := checkDisneyDetailed(client, endpoints)
+	if err != nil || !status.Determined || status.Supported || status.Stage != "homepage" || calls != 4 {
+		t.Fatalf("checkDisneyDetailed() = %+v, %v; calls=%d", status, err, calls)
+	}
 }
 
 func TestGeminiCountryFallbackIncludesEU(t *testing.T) {
@@ -415,26 +516,6 @@ func TestParseGoogleCountryVersion(t *testing.T) {
 		if err != nil || got != test.want {
 			t.Errorf("parseGoogleCountryVersion(%q) = %q, %v; want %q", test.body, got, err, test.want)
 		}
-	}
-}
-
-func TestCheckDisneyForbiddenLocationHTTP403(t *testing.T) {
-	responses := []struct {
-		status int
-		body   string
-	}{
-		{http.StatusOK, `{"assertion":"assertion-token"}`},
-		{http.StatusForbidden, `{"error_description":"forbidden-location"}`},
-	}
-	calls := 0
-	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		response := responses[calls]
-		calls++
-		return testResponse(req, response.status, response.body, nil), nil
-	})}
-	ok, known, err := CheckDisney(client)
-	if err != nil || ok || !known || calls != 2 {
-		t.Fatalf("CheckDisney() = %t, %t, %v; calls=%d", ok, known, err, calls)
 	}
 }
 

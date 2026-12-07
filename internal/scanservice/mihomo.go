@@ -76,6 +76,9 @@ type MihomoResult struct {
 	NetflixStatus         int                          `json:"netflixStatus,omitempty"`
 	Disney                bool                         `json:"disney"`
 	DisneyKnown           bool                         `json:"disneyKnown"`
+	DisneySoon            bool                         `json:"disneySoon,omitempty"`
+	DisneyBanned          bool                         `json:"disneyBanned,omitempty"`
+	DisneyRegion          string                       `json:"disneyRegion,omitempty"`
 	DisneyStage           string                       `json:"disneyStage,omitempty"`
 	DisneyReason          string                       `json:"disneyReason,omitempty"`
 	ProxyConfigYAML       string                       `json:"proxyConfigYAML,omitempty"`
@@ -1111,6 +1114,8 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 		}
 		result.Gemini = geminiStatus.Label()
 		result.Disney, result.DisneyKnown = disneyStatus.Supported, disneyStatus.Determined
+		result.DisneySoon, result.DisneyBanned = disneyStatus.Soon, disneyStatus.Banned
+		result.DisneyRegion = disneyStatus.Region
 		result.DisneyStage, result.DisneyReason = disneyStatus.Stage, disneyStatus.Reason
 	}
 
@@ -1266,6 +1271,10 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 			result.Checks["disney"] = makeMihomoTargetCheck(false, "", disneyErr)
 		} else if result.DisneyKnown && result.Disney {
 			result.Checks["disney"] = MihomoTargetCheck{Status: "available", Value: "Disney+ 地区支持", Detail: fmt.Sprintf("%s 阶段：%s", result.DisneyStage, result.DisneyReason)}
+		} else if result.DisneyBanned {
+			result.Checks["disney"] = MihomoTargetCheck{Status: "restricted", Value: "Disney+ IP 被服务端拒绝", Detail: fmt.Sprintf("%s 阶段：%s", result.DisneyStage, result.DisneyReason)}
+		} else if result.DisneySoon {
+			result.Checks["disney"] = MihomoTargetCheck{Status: "restricted", Value: "Disney+ 当前地区尚未正式支持（Soon）", Detail: fmt.Sprintf("%s 阶段：%s", result.DisneyStage, result.DisneyReason)}
 		} else if result.DisneyKnown {
 			result.Checks["disney"] = MihomoTargetCheck{Status: "restricted", Value: "Disney+ 当前出口地区不受支持", Detail: fmt.Sprintf("%s 阶段：%s", result.DisneyStage, result.DisneyReason)}
 		} else {

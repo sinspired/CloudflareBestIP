@@ -2,6 +2,7 @@
 package mihomocheck
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -520,6 +521,9 @@ func CheckNetflix(client *http.Client) (bool, int, error) {
 type DisneyStatus struct {
 	Supported  bool   `json:"supported"`
 	Determined bool   `json:"determined"`
+	Soon       bool   `json:"soon,omitempty"`
+	Banned     bool   `json:"banned,omitempty"`
+	Region     string `json:"region,omitempty"`
 	Stage      string `json:"stage,omitempty"`
 	Reason     string `json:"reason,omitempty"`
 }
@@ -528,13 +532,22 @@ type disneyEndpoints struct {
 	Devices string
 	Token   string
 	GraphQL string
+	Home    string
 }
 
 var defaultDisneyEndpoints = disneyEndpoints{
 	Devices: "https://disney.api.edge.bamgrid.com/devices",
 	Token:   "https://disney.api.edge.bamgrid.com/token",
 	GraphQL: "https://disney.api.edge.bamgrid.com/graph/v1/device/graphql",
+	Home:    "https://www.disneyplus.com/",
 }
+
+var disneyMainPageRegionRE = regexp.MustCompile(`(?i)["']?region["']?\s*:\s*["']([a-z]{2})["']`)
+
+const (
+	disneyAuthorization = "Bearer ZGlzbmV5JmJyb3dzZXImMS4wLjA.Cu56AgSfBTDag5NiRA81oLHkDZfu5L3CKadnefEAY84"
+	disneyUserAgent     = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36"
+)
 
 func CheckDisney(client *http.Client) (supported, determined bool, err error) {
 	status, err := CheckDisneyDetailed(client)
@@ -546,115 +559,261 @@ func CheckDisneyDetailed(client *http.Client) (DisneyStatus, error) {
 }
 
 func checkDisneyDetailed(client *http.Client, endpoints disneyEndpoints) (DisneyStatus, error) {
-	const (
-		assertion      = `{"deviceFamily":"browser","applicationRuntime":"chrome","deviceProfile":"windows","attributes":{}}`
-		cookieTemplate = "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Atoken-exchange&latitude=0&longitude=0&platform=browser&subject_token=%s&subject_token_type=%s"
-		authorization  = "Bearer ZGlzbmV5JmJyb3dzZXImMS4wLjA.Cu56AgSfBTDag5NiRA81oLHkDZfu5L3CKadnefEAY84"
-		userAgent      = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36"
-	)
 	result := DisneyStatus{}
-	newRequest := func(method, endpoint, body string) (*http.Request, error) {
-		req, err := http.NewRequest(method, endpoint, strings.NewReader(body))
-		if err != nil {
-			return nil, err
-		}
-		req.Header.Set("User-Agent", userAgent)
-		req.Header.Set("Authorization", authorization)
-		return req, nil
-	}
-	readJSON := func(req *http.Request) (map[string]any, int, error) {
-		resp, body, err := doRequestLimited(client, req, 64<<10)
-		if err != nil {
-			return nil, 0, err
-		}
-		var data map[string]any
-		if err := json.Unmarshal(body, &data); err != nil {
-			return nil, resp.StatusCode, fmt.Errorf("Disney+ API 返回 HTTP %d，且响应不是可解析的 JSON: %w", resp.StatusCode, err)
-		}
-		return data, resp.StatusCode, nil
-	}
 
 	result.Stage = "devices"
-	req, err := newRequest(http.MethodPost, endpoints.Devices, assertion)
-	if err != nil {
-		return result, err
+	status, _, body, err := disneyDoRequest(
+		client, http.MethodPost, endpoints.Devices,
+		strings.NewReader(`{"deviceFamily":"browser","applicationRuntime":"chrome","deviceProfile":"windows","attributes":{}}`),
+		"application/json", "application/json", true, 64<<10,
+	)
+	if disneyIsBanned(status, body) {
+		return disneyBannedStatus(result, status), nil
 	}
-	req.Header.Set("Content-Type", "application/json")
-	device, statusCode, err := readJSON(req)
 	if err != nil {
 		return result, fmt.Errorf("Disney+ devices 阶段：%w", err)
 	}
-	if statusCode < 200 || statusCode >= 300 {
-		return result, fmt.Errorf("Disney+ devices API 返回 HTTP %d", statusCode)
+	if status < http.StatusOK || status >= http.StatusMultipleChoices {
+		return result, fmt.Errorf("Disney+ devices API 返回 HTTP %d", status)
 	}
-	assertionToken, _ := device["assertion"].(string)
-	if assertionToken == "" {
-		result.Reason = "devices API 未返回 assertion token"
-		return result, nil
+	var device struct {
+		Assertion string `json:"assertion"`
+	}
+	if err := json.Unmarshal(body, &device); err != nil {
+		return result, fmt.Errorf("Disney+ devices 响应解析失败：%w", err)
+	}
+	if device.Assertion == "" {
+		return result, errors.New("Disney+ devices API 未返回 assertion token")
 	}
 
 	result.Stage = "token"
-	tokenBody := strings.Replace(cookieTemplate, "%s", url.QueryEscape(assertionToken), 1)
-	tokenBody = strings.Replace(tokenBody, "%s", url.QueryEscape("urn:bamtech:params:oauth:token-type:device"), 1)
-	req, err = newRequest(http.MethodPost, endpoints.Token, tokenBody)
-	if err != nil {
-		return result, err
+	form := url.Values{}
+	form.Set("grant_type", "urn:ietf:params:oauth:grant-type:token-exchange")
+	form.Set("latitude", "0")
+	form.Set("longitude", "0")
+	form.Set("platform", "browser")
+	form.Set("subject_token", device.Assertion)
+	form.Set("subject_token_type", "urn:bamtech:params:oauth:token-type:device")
+	status, _, body, err = disneyDoRequest(
+		client, http.MethodPost, endpoints.Token,
+		strings.NewReader(form.Encode()),
+		"application/x-www-form-urlencoded", "application/json", true, 64<<10,
+	)
+	if disneyIsBanned(status, body) {
+		return disneyBannedStatus(result, status), nil
 	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	token, statusCode, err := readJSON(req)
 	if err != nil {
 		return result, fmt.Errorf("Disney+ token 阶段：%w", err)
 	}
-	if description, _ := token["error_description"].(string); description == "forbidden-location" {
-		result.Determined = true
-		result.Reason = "Token API 明确返回 forbidden-location"
-		return result, nil
+	if status < http.StatusOK || status >= http.StatusMultipleChoices {
+		return result, fmt.Errorf("Disney+ token API 返回 HTTP %d", status)
 	}
-	if statusCode < 200 || statusCode >= 300 {
-		return result, fmt.Errorf("Disney+ token API 返回 HTTP %d", statusCode)
+	var token struct {
+		RefreshToken string `json:"refresh_token"`
 	}
-	refreshToken, _ := token["refresh_token"].(string)
-	if refreshToken == "" {
-		result.Reason = "Token API 未返回 refresh_token，无法继续地区检查"
-		return result, nil
+	if err := json.Unmarshal(body, &token); err != nil {
+		return result, fmt.Errorf("Disney+ token 响应解析失败：%w", err)
+	}
+	if token.RefreshToken == "" {
+		return result, errors.New("Disney+ token API 未返回 refresh_token")
+	}
+
+	// The homepage is a fallback signal when the GraphQL endpoint is unavailable.
+	// Tests may omit Home to isolate the three API requests.
+	pageRegion := ""
+	unavailable := false
+	var pageErr error
+	if endpoints.Home != "" {
+		result.Stage = "homepage"
+		pageRegion, unavailable, pageErr = disneyCheckMainPage(client, endpoints.Home)
 	}
 
 	result.Stage = "graphql"
-	payload, err := json.Marshal(map[string]any{
-		"query":     "mutation refreshToken($input: RefreshTokenInput!) {refreshToken(refreshToken: $input) {activeSession {sessionId}}}",
-		"variables": map[string]any{"input": map[string]string{"refreshToken": refreshToken}},
-	})
+	payload := struct {
+		Query     string `json:"query"`
+		Variables struct {
+			Input struct {
+				RefreshToken string `json:"refreshToken"`
+			} `json:"input"`
+		} `json:"variables"`
+	}{
+		Query: `mutation refreshToken($input: RefreshTokenInput!) {
+			refreshToken(refreshToken: $input) {
+				activeSession { sessionId }
+			}
+		}`,
+	}
+	payload.Variables.Input.RefreshToken = token.RefreshToken
+	graphqlBody, err := json.Marshal(payload)
 	if err != nil {
-		return result, err
+		return result, fmt.Errorf("Disney+ GraphQL 请求编码失败：%w", err)
 	}
-	req, err = newRequest(http.MethodPost, endpoints.GraphQL, string(payload))
+	status, _, body, err = disneyDoRequest(
+		client, http.MethodPost, endpoints.GraphQL,
+		bytes.NewReader(graphqlBody),
+		"application/json", "application/json", true, 64<<10,
+	)
 	if err != nil {
-		return result, err
+		return disneyFallbackMainPage(result, pageRegion, unavailable, pageErr, fmt.Errorf("Disney+ GraphQL 阶段：%w", err))
 	}
-	req.Header.Set("Content-Type", "application/json")
-	gql, statusCode, err := readJSON(req)
-	if err != nil {
-		return result, fmt.Errorf("Disney+ GraphQL 阶段：%w", err)
+	if status < http.StatusOK || status >= http.StatusMultipleChoices {
+		return disneyFallbackMainPage(result, pageRegion, unavailable, pageErr, fmt.Errorf("Disney+ GraphQL API 返回 HTTP %d", status))
 	}
-	if statusCode < 200 || statusCode >= 300 {
-		return result, fmt.Errorf("Disney+ GraphQL API 返回 HTTP %d", statusCode)
+
+	var graph struct {
+		Extensions struct {
+			SDK struct {
+				Session struct {
+					InSupportedLocation *bool `json:"inSupportedLocation"`
+					Location            struct {
+						CountryCode string `json:"countryCode"`
+					} `json:"location"`
+				} `json:"session"`
+			} `json:"sdk"`
+		} `json:"extensions"`
 	}
-	extensions, _ := gql["extensions"].(map[string]any)
-	sdk, _ := extensions["sdk"].(map[string]any)
-	session, _ := sdk["session"].(map[string]any)
-	value, ok := session["inSupportedLocation"].(bool)
-	if !ok {
-		result.Reason = "GraphQL 响应缺少 extensions.sdk.session.inSupportedLocation"
+	if err := json.Unmarshal(body, &graph); err != nil {
+		return disneyFallbackMainPage(result, pageRegion, unavailable, pageErr, fmt.Errorf("Disney+ GraphQL 响应解析失败：%w", err))
+	}
+
+	session := graph.Extensions.SDK.Session
+	region := strings.ToUpper(strings.TrimSpace(session.Location.CountryCode))
+	if len(region) != 2 {
+		return disneyFallbackMainPage(result, pageRegion, unavailable, pageErr, errors.New("Disney+ GraphQL 响应缺少有效 countryCode"))
+	}
+	result.Region = region
+
+	// Disney+ may report JP as unsupported even though the service is available there.
+	if region == "JP" {
+		result.Supported = true
+		result.Determined = true
+		result.Reason = "日本地区按 Disney+ 实际可用规则判定为支持"
 		return result, nil
 	}
-	result.Supported = value
+	if pageErr != nil {
+		return result, fmt.Errorf("Disney+ homepage check failed: %w", pageErr)
+	}
+	if unavailable {
+		result.Determined = true
+		result.Stage = "homepage"
+		result.Reason = "主页跳转到 preview / unavailable 页面"
+		return result, nil
+	}
+	if session.InSupportedLocation == nil {
+		if endpoints.Home == "" {
+			result.Reason = "GraphQL 响应缺少 inSupportedLocation"
+			return result, nil
+		}
+		return disneyFallbackMainPage(result, pageRegion, unavailable, pageErr, errors.New("Disney+ GraphQL 响应缺少 inSupportedLocation"))
+	}
+
 	result.Determined = true
-	if value {
-		result.Reason = "GraphQL inSupportedLocation=true"
+	result.Supported = *session.InSupportedLocation
+	result.Soon = !result.Supported
+	if result.Supported {
+		result.Reason = fmt.Sprintf("GraphQL inSupportedLocation=true（地区 %s）", region)
 	} else {
-		result.Reason = "GraphQL inSupportedLocation=false"
+		result.Reason = fmt.Sprintf("GraphQL inSupportedLocation=false（地区 %s）", region)
 	}
 	return result, nil
+}
+
+func disneyDoRequest(client *http.Client, method, endpoint string, body io.Reader, contentType, accept string, withAuth bool, maxBody int64) (status int, finalURL string, responseBody []byte, err error) {
+	if client == nil {
+		return 0, "", nil, errors.New("Disney+ HTTP client 为空")
+	}
+	req, err := http.NewRequest(method, endpoint, body)
+	if err != nil {
+		return 0, "", nil, err
+	}
+	req.Header.Set("User-Agent", disneyUserAgent)
+	req.Header.Set("Accept", accept)
+	req.Header.Set("Accept-Language", "en-US,en;q=0.9")
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	if withAuth {
+		req.Header.Set("Authorization", disneyAuthorization)
+	}
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, "", nil, err
+	}
+	defer resp.Body.Close()
+
+	status = resp.StatusCode
+	finalURL = req.URL.String()
+	if resp.Request != nil && resp.Request.URL != nil {
+		finalURL = resp.Request.URL.String()
+	}
+	responseBody, err = io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
+	if err != nil {
+		return status, finalURL, responseBody, fmt.Errorf("读取响应失败：%w", err)
+	}
+	if int64(len(responseBody)) > maxBody {
+		return status, finalURL, responseBody, fmt.Errorf("响应超过 %d 字节", maxBody)
+	}
+	return status, finalURL, responseBody, nil
+}
+
+func disneyIsBanned(status int, body []byte) bool {
+	if status == http.StatusForbidden {
+		return true
+	}
+	text := strings.ToLower(string(body))
+	return strings.Contains(text, "forbidden-location") || strings.Contains(text, "403 error")
+}
+
+func disneyBannedStatus(result DisneyStatus, status int) DisneyStatus {
+	result.Determined = true
+	result.Banned = true
+	if status == http.StatusForbidden {
+		result.Reason = "Disney+ API 返回 HTTP 403，当前出口 IP 被拒绝"
+	} else {
+		result.Reason = "Disney+ API 返回 forbidden-location / 403 error，当前出口 IP 被拒绝"
+	}
+	return result
+}
+
+func disneyCheckMainPage(client *http.Client, endpoint string) (region string, unavailable bool, err error) {
+	status, finalURL, body, err := disneyDoRequest(client, http.MethodGet, endpoint, nil, "", "text/html,application/xhtml+xml", false, 2<<20)
+	finalURL = strings.ToLower(finalURL)
+	unavailable = strings.Contains(finalURL, "preview") || strings.Contains(finalURL, "unavailable")
+	if unavailable {
+		return "", true, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	if status < http.StatusOK || status >= http.StatusMultipleChoices {
+		return "", false, fmt.Errorf("Disney+ homepage 返回 HTTP %d", status)
+	}
+	if match := disneyMainPageRegionRE.FindSubmatch(body); len(match) > 1 {
+		region = strings.ToUpper(string(match[1]))
+	}
+	return region, false, nil
+}
+
+func disneyFallbackMainPage(result DisneyStatus, pageRegion string, unavailable bool, pageErr, cause error) (DisneyStatus, error) {
+	if unavailable {
+		result.Determined = true
+		result.Stage = "homepage"
+		result.Reason = "主页跳转到 preview / unavailable 页面"
+		return result, nil
+	}
+	if pageErr != nil {
+		return result, fmt.Errorf("%w; Disney+ homepage fallback failed: %v", cause, pageErr)
+	}
+	if pageRegion != "" {
+		result.Supported = true
+		result.Determined = true
+		result.Region = pageRegion
+		result.Stage = "homepage-fallback"
+		result.Reason = fmt.Sprintf("GraphQL 检测失败，使用主页地区 %s 回退判定", pageRegion)
+		return result, nil
+	}
+	return result, cause
 }
 
 type GeminiAccess uint8

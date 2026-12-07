@@ -118,7 +118,7 @@ type ProxyIPTaskSummary = { provider?: string; stopped: boolean; total: number; 
 type SubscriptionInfo = { nodeCount: number; nodes: { name: string; scheme: string; server: string; port: number; proxyIP?: string; hasUUID: boolean; sni?: string; host?: string; network?: string; hasPath: boolean }[] };
 type MihomoMode = "original" | "proxyip" | "server";
 type MihomoTargetCheck = { status: string; value?: string; detail?: string };
-type MihomoResult = { name: string; protocol: string; server: string; port: number; proxyIP?: string; serverCandidate?: string; serverOverride?: boolean; baseline?: boolean; sourceID?: string; proxyIPExitComparison?: string; transportStatus?: string; checks?: Record<string, MihomoTargetCheck>; cloudflare: boolean; cloudflareChecked?: boolean; cloudflareStatusCode?: number; cfExitIPKnown?: boolean; cfExitIPOfficial?: boolean; google?: boolean; cfLocation?: string; cfColo?: string; cfExitIP?: string; chatGPT: boolean; chatGPTSession?: boolean; openAIWeb: boolean; openAIAPI?: boolean; openAIClient: boolean; youtube?: string; youtubeFallback?: boolean; googleCountry?: string; netflix: boolean; netflixStatus?: number; disney: boolean; disneyKnown?: boolean; disneyStage?: string; disneyReason?: string; proxyConfigYAML?: string; gemini?: string; geminiFallback?: boolean; tiktok?: string; speedMBps?: number; latencyMs: number; success: boolean; error?: string };
+type MihomoResult = { name: string; protocol: string; server: string; port: number; proxyIP?: string; serverCandidate?: string; serverOverride?: boolean; baseline?: boolean; sourceID?: string; proxyIPExitComparison?: string; transportStatus?: string; checks?: Record<string, MihomoTargetCheck>; cloudflare: boolean; cloudflareChecked?: boolean; cloudflareStatusCode?: number; cfExitIPKnown?: boolean; cfExitIPOfficial?: boolean; google?: boolean; cfLocation?: string; cfColo?: string; cfExitIP?: string; chatGPT: boolean; chatGPTSession?: boolean; openAIWeb: boolean; openAIAPI?: boolean; openAIClient: boolean; youtube?: string; youtubeFallback?: boolean; googleCountry?: string; netflix: boolean; netflixStatus?: number; disney: boolean; disneyKnown?: boolean; disneySoon?: boolean; disneyBanned?: boolean; disneyRegion?: string; disneyStage?: string; disneyReason?: string; proxyConfigYAML?: string; gemini?: string; geminiFallback?: boolean; tiktok?: string; speedMBps?: number; latencyMs: number; success: boolean; error?: string };
 type MihomoSummary = { mode?: MihomoMode; stopped: boolean; total: number; success: number; candidateTotal?: number; candidateSuccess?: number; candidateRejected?: number; candidateUntested?: number; candidateTransportFailures?: number; baselineTotal?: number; baselineSuccess?: number; transportFailures?: number; elapsedSeconds: number; results: MihomoResult[]; serviceError?: string };
 
 const form = document.querySelector<HTMLFormElement>("#scanForm")!;
@@ -1680,7 +1680,20 @@ function mihomoServiceTags(item: MihomoResult): { text: string; tone: string; ti
     } else add("YouTube 待确认", "unknown", mihomoCheckText(item, "youtube"));
   }
   if (tested("netflix")) add(item.netflix ? "Netflix 解锁" : "Netflix 受限", item.netflix ? "success" : "failed", mihomoCheckText(item, "netflix"));
-  if (tested("disney")) add(item.disneyKnown ? (item.disney ? "Disney+ 支持" : "Disney+ 不支持") : "Disney+ 待确认", item.disneyKnown ? (item.disney ? "success" : "failed") : "unknown", mihomoCheckText(item, "disney"));
+  if (tested("disney")) {
+    const region = item.disneyRegion ? ` ${item.disneyRegion}` : "";
+    const label = item.disney
+      ? `Disney+${region} 支持`
+      : item.disneyBanned
+        ? "Disney+ IP 受限"
+        : item.disneySoon
+          ? `Disney+${region} 即将开放`
+          : item.disneyKnown
+            ? `Disney+${region} 不支持`
+            : "Disney+ 待确认";
+    const tone = item.disney ? "success" : item.disneySoon ? "partial" : item.disneyKnown ? "failed" : "unknown";
+    add(label, tone, mihomoCheckText(item, "disney"));
+  }
   if (tested("gemini")) {
     const raw = item.gemini || "";
     const match = raw.match(/^([A-Z]{2})/);
@@ -2928,7 +2941,7 @@ function handleResultCopyClick(event: MouseEvent): boolean {
 }
 
 function mihomoCSV(items: MihomoResult[]): string {
-  const rows: (string | number | boolean)[][] = [["节点", "检测模式", "协议", "当前 Server", "端口", "Server 候选", "Worker ProxyIP", "代理链路", "Cloudflare CDN", "CF出口IP网段", "ProxyIP出口对照", "Google 204", "Google 策略地区", "出口IP", "CF国家", "CF机房", "ChatGPT首页", "OpenAI Web地区检测", "OpenAI Cookie地区标记", "OpenAI 客户端地区信号", "OpenAI客户端综合判断", "ChatGPT登录态", "OpenAI API端点", "YouTube地区 / Premium", "Netflix测试标题81280792", "Disney+支持地区", "Disney+检测阶段", "Disney+服务端判定依据", "Gemini地区 / 功能", "TikTok地区", "速度MB/s", "延迟ms", "当前模式检测目标通过", "错误 / 说明"]];
+  const rows: (string | number | boolean)[][] = [["节点", "检测模式", "协议", "当前 Server", "端口", "Server 候选", "Worker ProxyIP", "代理链路", "Cloudflare CDN", "CF出口IP网段", "ProxyIP出口对照", "Google 204", "Google 策略地区", "出口IP", "CF国家", "CF机房", "ChatGPT首页", "OpenAI Web地区检测", "OpenAI Cookie地区标记", "OpenAI 客户端地区信号", "OpenAI客户端综合判断", "ChatGPT登录态", "OpenAI API端点", "YouTube地区 / Premium", "Netflix测试标题81280792", "Disney+支持地区", "Disney+地区", "Disney+检测阶段", "Disney+服务端判定依据", "Gemini地区 / 功能", "TikTok地区", "速度MB/s", "延迟ms", "当前模式检测目标通过", "错误 / 说明"]];
   for (const item of items) rows.push([
     item.name, item.baseline ? "原节点基准" : item.serverOverride ? "Server 替换" : item.proxyIP ? "Worker ProxyIP 注入" : "原订阅节点", item.protocol, item.server, item.port, item.serverCandidate || "", item.proxyIP || "",
     mihomoTransportText(item), mihomoCheckText(item, "cloudflare", item.cloudflare ? "Trace 成功" : "未通过"),
@@ -2944,7 +2957,7 @@ function mihomoCSV(items: MihomoResult[]): string {
     mihomoCheckText(item, "openai_api", item.openAIAPI ? "服务端响应（未验证 Key）" : "未通过"),
     mihomoCheckText(item, "youtube", item.youtube || "未检测"),
     mihomoCheckText(item, "netflix", item.netflix ? "测试标题 81280792 HTTP 200" : (item.netflixStatus ? `HTTP ${item.netflixStatus}` : "未检测")),
-    mihomoCheckText(item, "disney", item.disneyKnown ? (item.disney ? "地区支持" : "地区不支持") : "无法判定"), item.disneyStage || "", item.disneyReason || "",
+    mihomoCheckText(item, "disney", item.disneyKnown ? (item.disney ? "地区支持" : item.disneyBanned ? "IP 被拒绝" : item.disneySoon ? "即将开放" : "地区不支持") : "无法判定"), item.disneyRegion || "", item.disneyStage || "", item.disneyReason || "",
     mihomoCheckText(item, "gemini", item.gemini || "未检测"), mihomoCheckText(item, "tiktok", item.tiktok || "未检测"),
     item.speedMBps || "", item.latencyMs, item.success, item.error || "",
   ]);
@@ -4746,6 +4759,7 @@ try {
   Events.On("scan:complete", event => {
     const summary = eventData<ScanSummary>(event);
     lastSummary = summary;
+    saveCachedSummary("cdn", summary);
     setRunning(false);
     renderSummary(summary);
     addLog(summary.stopped
@@ -4759,6 +4773,7 @@ try {
   });
   Events.On("proxyip:complete", event => {
     const summary = eventData<ProxyIPTaskSummary>(event);
+    saveCachedSummary("proxyip", summary);
     renderProxyIPSummary(summary);
     setRunning(false);
     const checkedCount = summary.results ? summary.results.length : 0;
@@ -4782,6 +4797,7 @@ try {
   });
   Events.On("mihomo:complete", event => {
     const summary = eventData<MihomoSummary>(event);
+    saveCachedSummary("mihomo", summary);
     renderMihomoSummary(summary);
     setRunning(false);
     const candSuccess = summary.candidateSuccess !== undefined ? summary.candidateSuccess : summary.success;
