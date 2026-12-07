@@ -1570,10 +1570,27 @@ func inspectMihomoSubscription(data []byte, source string) (SubscriptionInfo, er
 		if parseErr == nil {
 			info := SubscriptionInfo{NodeCount: len(nodes), Nodes: make([]SubscriptionNodeInfo, 0, len(nodes))}
 			for _, node := range nodes {
+				mappings, mapErr := mihomocheck.ParseSubscriptionData([]byte(node.URI), source)
+				if mapErr != nil || len(mappings) == 0 {
+					continue
+				}
+				mapping := mappings[0]
+				config, marshalErr := yaml.Marshal(mapping)
+				if marshalErr != nil {
+					continue
+				}
+				tls := mihomoNestedMap(mapping, "tls")
+				reality := mihomoNestedMap(mapping, "reality-opts")
+				ws := mihomoNestedMap(mapping, "ws-opts")
+				grpc := mihomoNestedMap(mapping, "grpc-opts")
 				info.Nodes = append(info.Nodes, SubscriptionNodeInfo{
 					Name: node.Name, Scheme: node.Scheme, Server: node.Server, Port: node.Port,
 					ProxyIP: node.ProxyIP, HasUUID: node.HasUUID, SNI: node.SNI, Host: node.Host,
-					Network: node.Network, HasPath: node.Path != "",
+					Network: node.Network, HasPath: node.Path != "", TLS: mapping["tls"] != nil && mapping["tls"] != false,
+					Reality: len(reality) > 0, Fingerprint: mihomoFirstNonEmpty(mihomoMapString(tls, "fingerprint"), mihomoMapString(mapping, "client-fingerprint")),
+					Flow: mihomoMapString(mapping, "flow"), Cipher: mihomoMapString(mapping, "cipher"), ALPN: mihomoStringList(mapping["alpn"]),
+					ServiceName: mihomoMapString(grpc, "grpc-service-name"), Path: mihomoFirstNonEmpty(mihomoMapString(ws, "path"), mihomoMapString(mapping, "path")),
+					ConfigYAML: string(config), Source: source,
 				})
 			}
 			return info, nil
@@ -1596,8 +1613,9 @@ func inspectMihomoSubscription(data []byte, source string) (SubscriptionInfo, er
 			host = mihomoMapString(headers, "host")
 		}
 		path := mihomoMapString(ws, "path")
+		serviceName := mihomoMapString(grpc, "grpc-service-name")
 		if path == "" {
-			path = mihomoMapString(grpc, "grpc-service-name")
+			path = serviceName
 		}
 		if path == "" {
 			path = mihomoMapString(xhttp, "path")
@@ -1606,14 +1624,48 @@ func inspectMihomoSubscription(data []byte, source string) (SubscriptionInfo, er
 			host = mihomoMapString(xhttp, "host")
 		}
 		uuid := mihomoMapString(mapping, "uuid")
+		reality := mihomoNestedMap(mapping, "reality-opts")
+		tlsEnabled := mapping["tls"] != nil && mapping["tls"] != false
+		fingerprint := mihomoFirstNonEmpty(mihomoMapString(tls, "fingerprint"), mihomoMapString(mapping, "client-fingerprint"))
+		flow := mihomoMapString(mapping, "flow")
+		cipher := mihomoMapString(mapping, "cipher")
+		alpn := mihomoStringList(mapping["alpn"])
+		if alpn == "" {
+			alpn = mihomoStringList(tls["alpn"])
+		}
+		config, marshalErr := yaml.Marshal(mapping)
+		if marshalErr != nil {
+			return SubscriptionInfo{}, fmt.Errorf("序列化节点 %q 失败: %w", mihomoMapString(mapping, "name"), marshalErr)
+		}
 		info.Nodes = append(info.Nodes, SubscriptionNodeInfo{
 			Name: mihomoMapString(mapping, "name"), Scheme: mihomoMapString(mapping, "type"),
 			Server: mihomoMapString(mapping, "server"), Port: mihomoMapPort(mapping["port"]),
 			HasUUID: uuid != "", SNI: mihomoFirstNonEmpty(mihomoMapString(mapping, "servername"), mihomoMapString(mapping, "sni"), mihomoMapString(tls, "servername"), mihomoMapString(tls, "sni")),
-			Host: host, Network: mihomoMapString(mapping, "network"), HasPath: path != "",
+			Host: host, Network: mihomoMapString(mapping, "network"), HasPath: path != "", TLS: tlsEnabled,
+			Reality: len(reality) > 0, Fingerprint: fingerprint, Flow: flow, Cipher: cipher, ALPN: alpn,
+			ServiceName: serviceName, Path: path, ConfigYAML: string(config), Source: source,
 		})
 	}
 	return info, nil
+}
+
+func mihomoStringList(value any) string {
+	switch values := value.(type) {
+	case []string:
+		return strings.Join(values, ", ")
+	case []any:
+		parts := make([]string, 0, len(values))
+		for _, item := range values {
+			if text := strings.TrimSpace(fmt.Sprint(item)); text != "" {
+				parts = append(parts, text)
+			}
+		}
+		return strings.Join(parts, ", ")
+	case string:
+		return strings.TrimSpace(values)
+	default:
+		return ""
+	}
 }
 
 func mihomoNestedMap(mapping map[string]any, key string) map[string]any {

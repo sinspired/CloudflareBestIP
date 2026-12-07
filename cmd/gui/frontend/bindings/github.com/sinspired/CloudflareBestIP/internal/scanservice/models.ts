@@ -152,7 +152,7 @@ export interface SubscriptionInfo {
 }
 
 /**
- * SubscriptionNodeInfo is the credential-free node metadata exposed to the UI.
+ * SubscriptionNodeInfo contains parsed node metadata and the editable Mihomo proxy mapping.
  */
 export interface SubscriptionNodeInfo {
     "name": string;
@@ -165,4 +165,14 @@ export interface SubscriptionNodeInfo {
     "host"?: string;
     "network"?: string;
     "hasPath": boolean;
+    "tls": boolean;
+    "reality": boolean;
+    "fingerprint"?: string;
+    "flow"?: string;
+    "cipher"?: string;
+    "alpn"?: string;
+    "serviceName"?: string;
+    "path"?: string;
+    "configYAML": string;
+    "source"?: string;
 }

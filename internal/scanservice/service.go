@@ -697,16 +697,26 @@ func toScanSummary(summary engine.Summary) ScanSummary {
 }
 
 type SubscriptionNodeInfo struct {
-	Name    string `json:"name"`
-	Scheme  string `json:"scheme"`
-	Server  string `json:"server"`
-	Port    int    `json:"port"`
-	ProxyIP string `json:"proxyIP,omitempty"`
-	HasUUID bool   `json:"hasUUID"`
-	SNI     string `json:"sni,omitempty"`
-	Host    string `json:"host,omitempty"`
-	Network string `json:"network,omitempty"`
-	HasPath bool   `json:"hasPath"`
+	Name        string `json:"name"`
+	Scheme      string `json:"scheme"`
+	Server      string `json:"server"`
+	Port        int    `json:"port"`
+	ProxyIP     string `json:"proxyIP,omitempty"`
+	HasUUID     bool   `json:"hasUUID"`
+	SNI         string `json:"sni,omitempty"`
+	Host        string `json:"host,omitempty"`
+	Network     string `json:"network,omitempty"`
+	HasPath     bool   `json:"hasPath"`
+	TLS         bool   `json:"tls"`
+	Reality     bool   `json:"reality"`
+	Fingerprint string `json:"fingerprint,omitempty"`
+	Flow        string `json:"flow,omitempty"`
+	Cipher      string `json:"cipher,omitempty"`
+	ALPN        string `json:"alpn,omitempty"`
+	ServiceName string `json:"serviceName,omitempty"`
+	Path        string `json:"path,omitempty"`
+	ConfigYAML  string `json:"configYAML"`
+	Source      string `json:"source,omitempty"`
 }
 
 type SubscriptionInfo struct {
@@ -715,11 +725,79 @@ type SubscriptionInfo struct {
 }
 
 func (s *ScanService) InspectSubscription(input string) (SubscriptionInfo, error) {
-	data, source, _, err := fetchMihomoSubscription(context.Background(), input)
-	if err != nil {
-		return SubscriptionInfo{}, err
+	input = strings.TrimSpace(input)
+	if input == "" {
+		return SubscriptionInfo{}, errors.New("请先填写订阅链接或节点配置")
 	}
-	return inspectMihomoSubscription(data, source)
+	const maxSources = 32
+	var combined SubscriptionInfo
+	var inlineLines []string
+	var totalBytes int64
+	seen := make(map[string]struct{})
+	appendInfo := func(info SubscriptionInfo, source string) {
+		for _, node := range info.Nodes {
+			key := node.ConfigYAML
+			if _, ok := seen[key]; ok {
+				continue
+			}
+			seen[key] = struct{}{}
+			node.Source = source
+			combined.Nodes = append(combined.Nodes, node)
+		}
+	}
+	lines := strings.Split(input, "\n")
+	urlCount := 0
+	for _, line := range lines {
+		candidate := strings.TrimSpace(line)
+		if candidate == "" {
+			continue
+		}
+		u, err := url.Parse(candidate)
+		if err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" {
+			urlCount++
+			if urlCount > maxSources {
+				return SubscriptionInfo{}, fmt.Errorf("订阅来源超过 %d 个限制", maxSources)
+			}
+			data, source, _, fetchErr := fetchMihomoSubscription(context.Background(), candidate)
+			if fetchErr != nil {
+				return SubscriptionInfo{}, fmt.Errorf("订阅 %s：%w", u.Host, fetchErr)
+			}
+			totalBytes += int64(len(data))
+			if totalBytes > 32<<20 {
+				return SubscriptionInfo{}, errors.New("多个订阅合计超过 32 MiB 限制")
+			}
+			info, parseErr := inspectMihomoSubscription(data, source)
+			if parseErr != nil {
+				return SubscriptionInfo{}, fmt.Errorf("订阅 %s：%w", u.Host, parseErr)
+			}
+			appendInfo(info, candidate)
+			if len(combined.Nodes) > mihomoMaxTasks {
+				return SubscriptionInfo{}, fmt.Errorf("解析节点超过 %d 个限制", mihomoMaxTasks)
+			}
+			continue
+		}
+		inlineLines = append(inlineLines, line)
+	}
+	if strings.TrimSpace(strings.Join(inlineLines, "\n")) != "" {
+		inline := strings.Join(inlineLines, "\n")
+		totalBytes += int64(len(inline))
+		if totalBytes > 32<<20 {
+			return SubscriptionInfo{}, errors.New("多个订阅合计超过 32 MiB 限制")
+		}
+		info, err := inspectMihomoSubscription([]byte(inline), "inline")
+		if err != nil {
+			return SubscriptionInfo{}, err
+		}
+		appendInfo(info, "本地配置")
+		if len(combined.Nodes) > mihomoMaxTasks {
+			return SubscriptionInfo{}, fmt.Errorf("解析节点超过 %d 个限制", mihomoMaxTasks)
+		}
+	}
+	if len(combined.Nodes) == 0 {
+		return SubscriptionInfo{}, errors.New("没有解析到任何代理节点")
+	}
+	combined.NodeCount = len(combined.Nodes)
+	return combined, nil
 }
 
 type ProxyIPCandidateInfo struct {

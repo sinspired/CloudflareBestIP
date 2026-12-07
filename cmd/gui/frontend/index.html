@@ -223,11 +223,21 @@
                       id="workerToken" type="password" autocomplete="off" placeholder="自建 Worker 启用鉴权时填写" /></div>
                 </details>
                 <section class="mihomo-settings" id="mihomoSettings" hidden>
-                  <div class="field-group"><label for="subscriptionInput">Mihomo 订阅 / 节点配置</label><textarea
-                      id="subscriptionInput" rows="8" wrap="soft" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off"
-                      placeholder="粘贴订阅 URL、单条 vless:// / vmess:// URI、Base64 或 Mihomo YAML"></textarea>
-                    <p class="field-hint">支持订阅链接、V2Ray URI、Base64、Mihomo / Clash YAML；单条 URI 可直接粘贴。</p>
+                  <div class="field-group"><div class="subscription-field-heading"><label for="subscriptionInput">Mihomo 订阅 / 节点配置</label><button class="subscription-view-toggle" id="subscriptionViewToggle" type="button" aria-label="切换到卡片模式" title="切换到卡片模式"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg></button></div><div class="subscription-input-stage" id="subscriptionInputStage"><textarea
+                      id="subscriptionInput" rows="6" wrap="soft" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off"
+                      placeholder="粘贴一个或多个订阅链接、VLESS / VMess / Trojan / SS / Hysteria2 节点，或 Mihomo YAML"></textarea></div>
+                    <div class="subscription-parse-actions"><span class="field-hint" id="subscriptionParseStatus">可输入代理节点或订阅链接；解析后可通过末尾的 + 继续添加。</span><div class="subscription-parse-buttons"><button class="button button-secondary" id="inspectSubscription" type="button">解析订阅</button></div></div>
+                    <div class="subscription-chips" id="subscriptionChips" aria-live="polite"></div>
+                    <p class="field-hint">支持代理节点和订阅链接混合输入。节点卡片显示协议与地址；订阅节点收纳在来源卡片内。新增、编辑和删除均同步到检测配置。</p>
+                    <pre class="proxyip-output subscription-output" id="subscriptionOutput" hidden></pre>
                   </div>
+                  <dialog class="subscription-editor" id="subscriptionNodeEditor" aria-labelledby="subscriptionNodeEditorTitle">
+                    <form method="dialog" class="subscription-editor-form">
+                      <div class="subscription-editor-heading"><div><strong id="subscriptionNodeEditorTitle">编辑代理节点</strong><span>修改完整 Mihomo 节点配置，保存后立即用于本次检测</span></div><button class="subscription-editor-close" value="cancel" aria-label="关闭">×</button></div>
+                      <textarea id="subscriptionNodeEditorInput" rows="18" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off"></textarea>
+                      <div class="subscription-editor-actions"><button class="button button-secondary" value="cancel">取消</button><button class="button button-primary" id="saveSubscriptionNode" type="button">保存修改</button></div>
+                    </form>
+                  </dialog>
                   <div class="field-group">
                     <label>检测方式</label>
                     <div class="mihomo-mode-options">
@@ -272,9 +282,6 @@
                       <input id="mihomoSpeedConcurrency" type="number" min="1" max="1000" step="1" value="2" />
                     </div>
                   </div>
-                  <div class="proxyip-actions"><button class="button button-secondary" id="inspectSubscription"
-                      type="button">解析订阅</button></div>
-                  <pre class="proxyip-output" id="subscriptionOutput">解析订阅后显示节点信息与检测结果。</pre>
                 </section>
                 <div class="field-group proxyip-library-field mihomo-candidate-only"><label for="proxyipLibrarySelect">候选地址来源</label><select id="proxyipLibrarySelect">
                     <option value="default">默认组合：ProxyIPDB + BestProxy + EdgeTunnel 示例</option>

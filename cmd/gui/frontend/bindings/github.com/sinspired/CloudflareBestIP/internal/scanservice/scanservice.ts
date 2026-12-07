@@ -40,7 +40,7 @@ export function GetIPLibraries(): $CancellablePromise<$models.IPLibraryInfo[] | 
 }
 
 /**
- * InspectSubscription parses URI and Mihomo YAML subscriptions for the GUI.
+ * InspectSubscription parses one or more subscription sources and returns editable Mihomo node configurations.
  */
 export function InspectSubscription(input: string): $CancellablePromise<$models.SubscriptionInfo> {
     return $Call.ByID(1017581360, input);

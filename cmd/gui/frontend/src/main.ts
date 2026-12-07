@@ -115,7 +115,8 @@ type WorkerProbeResult = { exit?: WorkerExitInfo; error?: string; status_code?: 
 type ProxyIPWorkerResult = { candidate: string; success: boolean; proxyIP?: string; portRemote?: number; inferred_stack?: string; supports_ipv4?: boolean; supports_ipv6?: boolean; dual_stack?: boolean; responseTime?: number | string; colo?: string; message?: string; probe_results?: Record<string, WorkerProbeResult>; runtime_error?: string; candidate_ip_family?: string; cloudflare_ip_known?: boolean; cloudflare_official?: boolean };
 
 type ProxyIPTaskSummary = { provider?: string; stopped: boolean; total: number; success: number; runtimeErrors?: number; resolveErrors?: number; elapsedSeconds: number; results: ProxyIPWorkerResult[] | null; serviceError?: string };
-type SubscriptionInfo = { nodeCount: number; nodes: { name: string; scheme: string; server: string; port: number; proxyIP?: string; hasUUID: boolean; sni?: string; host?: string; network?: string; hasPath: boolean }[] };
+type SubscriptionNode = { name: string; scheme: string; server: string; port: number; proxyIP?: string; hasUUID: boolean; sni?: string; host?: string; network?: string; hasPath: boolean; tls?: boolean; reality?: boolean; fingerprint?: string; flow?: string; cipher?: string; alpn?: string; serviceName?: string; path?: string; configYAML: string; source?: string };
+type SubscriptionInfo = { nodeCount: number; nodes: SubscriptionNode[] };
 type MihomoMode = "original" | "proxyip" | "server";
 type MihomoTargetCheck = { status: string; value?: string; detail?: string };
 type MihomoResult = { name: string; protocol: string; server: string; port: number; proxyIP?: string; serverCandidate?: string; serverOverride?: boolean; baseline?: boolean; sourceID?: string; proxyIPExitComparison?: string; transportStatus?: string; checks?: Record<string, MihomoTargetCheck>; cloudflare: boolean; cloudflareChecked?: boolean; cloudflareStatusCode?: number; cfExitIPKnown?: boolean; cfExitIPOfficial?: boolean; google?: boolean; cfLocation?: string; cfColo?: string; cfExitIP?: string; chatGPT: boolean; chatGPTSession?: boolean; openAIWeb: boolean; openAIAPI?: boolean; openAIClient: boolean; youtube?: string; youtubeFallback?: boolean; googleCountry?: string; netflix: boolean; netflixStatus?: number; disney: boolean; disneyKnown?: boolean; disneySoon?: boolean; disneyBanned?: boolean; disneyRegion?: string; disneyStage?: string; disneyReason?: string; proxyConfigYAML?: string; gemini?: string; geminiFallback?: boolean; tiktok?: string; speedMBps?: number; latencyMs: number; success: boolean; error?: string };
@@ -3423,6 +3424,17 @@ async function startMihomoScan() {
     focusMobileControl("subscriptionInput");
     return;
   }
+  if (subscriptionParseTimer) clearTimeout(subscriptionParseTimer);
+  if (subscriptionParsedInput !== subscription) {
+    await parseSubscriptionInput(true);
+  } else {
+    await subscriptionParsePromise;
+  }
+  if (!subscriptionNodes.length) {
+    addLog("没有可用于检测的节点，请检查订阅解析结果。");
+    focusMobileControl("subscriptionInput");
+    return;
+  }
   // 空白候选框表示使用当前选择的后端地址库；仅在手动输入时覆盖地址库。
   if (mihomoMode !== "original" && !byId<HTMLTextAreaElement>("proxyipInput").value.trim()) {
     try {
@@ -3470,6 +3482,9 @@ async function startMihomoScan() {
   try {
     const options = collectAppSettings();
     options.taskMode = "mihomo";
+    if (subscriptionNodes.length && subscriptionParsedInput === subscriptionInput.value.trim()) {
+      options.subscriptionInput = `proxies:\n${subscriptionNodes.map(node => node.configYAML.split("\n").map(line => `  ${line}`).join("\n")).join("\n")}`;
+    }
     await saveAppSettings();
     setRunning(true);
     await ScanService.Start(options as Parameters<typeof ScanService.Start>[0]);
@@ -4858,9 +4873,22 @@ window.addEventListener("error", event => addLog(`前端异常：${event.message
 window.addEventListener("unhandledrejection", event => addLog(`异步异常：${String(event.reason)}`));
 
 const subscriptionInput = byId<HTMLTextAreaElement>("subscriptionInput");
+const subscriptionInputStage = byId<HTMLElement>("subscriptionInputStage");
 const proxyipInput = byId<HTMLTextAreaElement>("proxyipInput");
 const subscriptionOutput = byId<HTMLElement>("subscriptionOutput");
+const subscriptionChips = byId<HTMLElement>("subscriptionChips");
+const subscriptionParseStatus = byId<HTMLElement>("subscriptionParseStatus");
+const subscriptionNodeEditor = byId<HTMLDialogElement>("subscriptionNodeEditor");
+const subscriptionNodeEditorInput = byId<HTMLTextAreaElement>("subscriptionNodeEditorInput");
+const saveSubscriptionNodeButton = byId<HTMLButtonElement>("saveSubscriptionNode");
 const inspectSubscriptionButton = byId<HTMLButtonElement>("inspectSubscription");
+const subscriptionViewToggle = byId<HTMLButtonElement>("subscriptionViewToggle");
+let subscriptionNodes: SubscriptionNode[] = [];
+let subscriptionParseTimer: ReturnType<typeof setTimeout> | undefined;
+let subscriptionParseRevision = 0;
+let subscriptionParsedInput = "";
+let subscriptionParsePromise: Promise<void> = Promise.resolve();
+let editingSubscriptionNodeIndex = -1;
 const workerPresetSelect = byId<HTMLSelectElement>("workerPreset");
 const workerProviderSelect = byId<HTMLSelectElement>("workerProvider");
 const workerEndpointInput = byId<HTMLInputElement>("workerEndpoint");
@@ -4953,37 +4981,295 @@ importScanResultsButton.addEventListener("click", () => {
   proxyipLibraryStatus.textContent = `已导入 ${candidates.length} 个测速结果；去重后 ${merged.length} 个${modeHint ? `。${modeHint}` : "。"}`;
 });
 
-inspectSubscriptionButton.addEventListener("click", async () => {
-  const input = subscriptionInput.value.trim();
-  if (!input) { subscriptionOutput.textContent = "请粘贴订阅 URL、节点 URI 或 Base64 订阅内容。"; return; }
-  inspectSubscriptionButton.disabled = true;
-  subscriptionOutput.textContent = "正在解析订阅…";
-  try {
-    await saveAppSettings();
-    const info = await ScanService.InspectSubscription(input) as SubscriptionInfo;
-    const lines = [`解析成功：${info.nodeCount} 个节点`];
-    for (let index = 0; index < info.nodes.length; index++) {
-      const node = info.nodes[index];
-      const name = node.name || `节点 ${index + 1}`;
-      lines.push(`${index + 1}. ${name} | ${node.scheme.toUpperCase()} | ${node.server}:${node.port}`);
-      lines.push(`   Network=${node.network || "unknown"} | SNI=${node.sni || "未设置"} | Host=${node.host || "未设置"} | UUID=${node.hasUUID ? "已识别（隐藏）" : "无/非 VLESS"} | Path=${node.hasPath ? "已识别（内容隐藏）" : "无"}`);
-      if (node.proxyIP) lines.push(`   已配置 ProxyIP：${node.proxyIP}`);
+function createSubscriptionIconButton(kind: "edit" | "remove", label: string, onClick: (event: MouseEvent) => void) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = `subscription-icon-button subscription-icon-${kind}`;
+  button.setAttribute("aria-label", label);
+  button.title = label;
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.8");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  const paths = kind === "edit"
+    ? ['<path d="M12 20h9"/>', '<path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4Z"/>']
+    : ['<path d="M3 6h18"/>', '<path d="M8 6V4h8v2"/>', '<path d="m19 6-1 14H6L5 6"/>', '<path d="M10 11v5M14 11v5"/>'];
+  svg.innerHTML = paths.join("");
+  button.appendChild(svg);
+  button.addEventListener("click", onClick);
+  return button;
+}
+
+function renderSubscriptionChips() {
+  subscriptionChips.replaceChildren();
+  if (!subscriptionNodes.length) {
+    subscriptionChips.hidden = true;
+    return;
+  }
+  subscriptionChips.hidden = false;
+  const summary = document.createElement("div");
+  summary.className = "subscription-chip-summary";
+  summary.textContent = `已识别 ${subscriptionNodes.length} 个节点`;
+  subscriptionChips.appendChild(summary);
+
+  const groups = new Map<string, { source: string; nodes: Array<{ node: SubscriptionNode; index: number }> }>();
+  subscriptionNodes.forEach((node, index) => {
+    const source = (node.source || "inline").trim() || "inline";
+    const group = groups.get(source) || { source, nodes: [] };
+    group.nodes.push({ node, index });
+    groups.set(source, group);
+  });
+
+  const createNodeActions = (index: number) => {
+    const actions = document.createElement("span");
+    actions.className = "subscription-node-actions";
+    actions.append(
+      createSubscriptionIconButton("edit", "编辑节点", event => {
+        event.stopPropagation();
+        editSubscriptionNode(index);
+      }),
+      createSubscriptionIconButton("remove", "删除节点", event => {
+        event.stopPropagation();
+        subscriptionNodes.splice(index, 1);
+        renderSubscriptionChips();
+        if (!subscriptionNodes.length) setSubscriptionCardsMode(false);
+        subscriptionParseStatus.textContent = `已删除节点；当前 ${subscriptionNodes.length} 个节点参与检测。`;
+      })
+    );
+    return actions;
+  };
+
+  const createNodeCard = (node: SubscriptionNode, index: number, compact = false) => {
+    const card = document.createElement("article");
+    card.className = compact ? "subscription-node-pill" : "subscription-node-card";
+    const main = document.createElement("button");
+    main.type = "button";
+    main.className = compact ? "subscription-node-pill-main" : "subscription-node-card-main";
+    main.title = "编辑此节点的完整 Mihomo 参数";
+    const title = document.createElement("strong");
+    title.textContent = node.name || `${node.scheme.toUpperCase()} 节点 ${index + 1}`;
+    const endpoint = document.createElement("span");
+    endpoint.className = "subscription-chip-endpoint";
+    endpoint.textContent = `${node.scheme.toUpperCase()} · ${node.server}:${node.port}`;
+    main.append(title, endpoint);
+    main.addEventListener("click", () => editSubscriptionNode(index));
+    card.append(main, createNodeActions(index));
+    return card;
+  };
+
+  groups.forEach(group => {
+    const isSubscription = /^https?:\/\//i.test(group.source);
+    if (!isSubscription) {
+      group.nodes.forEach(({ node, index }) => subscriptionChips.appendChild(createNodeCard(node, index)));
+      return;
     }
-    const embedded = Array.from(new Set(info.nodes.map(node => node.proxyIP).filter((v): v is string => Boolean(v))));
-    if (embedded.length) {
-      proxyipInput.value = Array.from(new Set(proxyipInput.value.split(/[\s,;]+/).filter(Boolean).concat(embedded))).join("\n");
-      scheduleSettingsSave();
-      lines.push(`\n已自动提取 ${embedded.length} 个现有 ProxyIP，并填入检测框。`);
-    } else {
-      lines.push("\n未发现已嵌入的 ProxyIP。UUID 是节点认证信息，不是 ProxyIP；请在下方单独输入待测候选地址。");
-    }
-    subscriptionOutput.textContent = lines.join("\n");
-  } catch (error) {
-    subscriptionOutput.textContent = `订阅解析失败：${String(error)}`;
-  } finally {
-    inspectSubscriptionButton.disabled = false;
+    const sourceCard = document.createElement("section");
+    sourceCard.className = "subscription-source-card";
+    const heading = document.createElement("div");
+    heading.className = "subscription-source-heading";
+    const sourceInfo = document.createElement("div");
+    sourceInfo.className = "subscription-source-info";
+    const sourceTitle = document.createElement("strong");
+    try { sourceTitle.textContent = new URL(group.source).host; } catch { sourceTitle.textContent = "订阅来源"; }
+    const sourceMeta = document.createElement("small");
+    sourceMeta.textContent = `${group.nodes.length} 个节点`;
+    sourceInfo.append(sourceTitle, sourceMeta);
+    const removeSource = createSubscriptionIconButton("remove", "移除整个订阅", () => {
+      const sourceNodes = new Set(group.nodes.map(item => item.node));
+      subscriptionNodes = subscriptionNodes.filter(node => !sourceNodes.has(node));
+      renderSubscriptionChips();
+      if (!subscriptionNodes.length) setSubscriptionCardsMode(false);
+      subscriptionParseStatus.textContent = `已移除订阅来源；当前 ${subscriptionNodes.length} 个节点参与检测。`;
+    });
+    heading.append(sourceInfo, removeSource);
+    const nodeList = document.createElement("div");
+    nodeList.className = "subscription-source-nodes";
+    group.nodes.forEach(({ node, index }) => nodeList.appendChild(createNodeCard(node, index, true)));
+    sourceCard.append(heading, nodeList);
+    subscriptionChips.appendChild(sourceCard);
+  });
+
+  const addCard = document.createElement("button");
+  addCard.type = "button";
+  addCard.className = "subscription-add-card";
+  addCard.setAttribute("aria-label", "添加节点或订阅链接");
+  addCard.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>添加节点 / 订阅</span>';
+  addCard.addEventListener("click", () => {
+    const editor = document.createElement("div");
+    editor.className = "subscription-add-editor";
+    const input = document.createElement("textarea");
+    input.rows = 3;
+    input.spellcheck = false;
+    input.autocapitalize = "off";
+    input.setAttribute("autocorrect", "off");
+    input.placeholder = "粘贴代理节点或订阅链接，支持多行输入";
+    const actions = document.createElement("div");
+    actions.className = "subscription-add-editor-actions";
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "button button-secondary";
+    cancel.textContent = "取消";
+    cancel.addEventListener("click", () => renderSubscriptionChips());
+    const parse = document.createElement("button");
+    parse.type = "button";
+    parse.className = "button button-primary";
+    parse.textContent = "识别并添加";
+    parse.addEventListener("click", async () => {
+      const value = input.value.trim();
+      if (!value) { input.focus(); return; }
+      parse.disabled = true;
+      parse.textContent = "正在识别…";
+      try {
+        const info = await ScanService.InspectSubscription(value) as SubscriptionInfo;
+        if (!info.nodes?.length) throw new Error("没有识别到可用节点");
+        const existing = new Set(subscriptionNodes.map(node => `${node.source}|${node.configYAML}`));
+        const additions = info.nodes.filter(node => !existing.has(`${node.source}|${node.configYAML}`));
+        subscriptionNodes.push(...additions);
+        renderSubscriptionChips();
+        subscriptionParseStatus.textContent = `已添加 ${additions.length} 个节点；当前共 ${subscriptionNodes.length} 个节点参与检测。`;
+      } catch (error) {
+        parse.disabled = false;
+        parse.textContent = "识别并添加";
+        addToast(`添加失败：${String(error)}`, "error");
+      }
+    });
+    actions.append(cancel, parse);
+    editor.append(input, actions);
+    addCard.replaceWith(editor);
+    input.focus();
+  });
+  subscriptionChips.appendChild(addCard);
+}
+
+function setSubscriptionCardsMode(enabled: boolean) {
+  const cardsVisible = enabled && subscriptionNodes.length > 0;
+  subscriptionInputStage.hidden = cardsVisible;
+  subscriptionChips.hidden = !cardsVisible;
+  inspectSubscriptionButton.hidden = cardsVisible;
+  subscriptionViewToggle.innerHTML = cardsVisible
+    ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 6-6 6 6 6M16 6l6 6-6 6M14 4l-4 16"/></svg>'
+    : '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg>';
+  const label = cardsVisible ? "切换到文本编辑模式" : "切换到卡片模式";
+  subscriptionViewToggle.setAttribute("aria-label", label);
+  subscriptionViewToggle.title = label;
+}
+
+subscriptionViewToggle.addEventListener("click", async () => {
+  if (subscriptionInputStage.hidden) {
+    // Keep the user's original input byte-for-byte; card mode is only a view
+    // over the parsed nodes and must never rewrite the editor contents.
+    setSubscriptionCardsMode(false);
+    subscriptionInput.focus();
+    return;
+  }
+  if (subscriptionParseTimer) clearTimeout(subscriptionParseTimer);
+  if (subscriptionParsedInput !== subscriptionInput.value.trim()) await parseSubscriptionInput(true);
+  if (subscriptionNodes.length) {
+    renderSubscriptionChips();
+    setSubscriptionCardsMode(true);
   }
 });
+
+function editSubscriptionNode(index: number) {
+  const node = subscriptionNodes[index];
+  if (!node) return;
+  editingSubscriptionNodeIndex = index;
+  subscriptionNodeEditorInput.value = node.configYAML;
+  byId<HTMLElement>("subscriptionNodeEditorTitle").textContent = `编辑节点 · ${node.name || node.server}`;
+  subscriptionNodeEditor.showModal();
+  subscriptionNodeEditorInput.focus();
+}
+
+saveSubscriptionNodeButton.addEventListener("click", async () => {
+  const index = editingSubscriptionNodeIndex;
+  if (index < 0 || !subscriptionNodes[index]) return;
+  const originalLabel = saveSubscriptionNodeButton.textContent;
+  saveSubscriptionNodeButton.disabled = true;
+  saveSubscriptionNodeButton.textContent = "正在验证…";
+  try {
+    const info = await ScanService.InspectSubscription(subscriptionNodeEditorInput.value.trim()) as SubscriptionInfo;
+    if (info.nodes.length !== 1) throw new Error(`编辑内容应当只包含一个节点，当前解析出 ${info.nodes.length} 个`);
+    subscriptionNodes[index] = info.nodes[0];
+    renderSubscriptionChips();
+    subscriptionParseStatus.textContent = `已更新节点：${subscriptionNodes[index].name || subscriptionNodes[index].server}`;
+    subscriptionNodeEditor.close();
+    editingSubscriptionNodeIndex = -1;
+  } catch (error) {
+    addToast(`节点编辑失败：${String(error)}`, "error");
+  } finally {
+    saveSubscriptionNodeButton.disabled = false;
+    saveSubscriptionNodeButton.textContent = originalLabel || "保存修改";
+  }
+});
+
+async function parseSubscriptionInput(manual = false) {
+  const input = subscriptionInput.value.trim();
+  const revision = ++subscriptionParseRevision;
+  if (!input) {
+    inspectSubscriptionButton.disabled = false;
+    subscriptionNodes = [];
+    subscriptionParsedInput = "";
+    renderSubscriptionChips();
+    subscriptionParseStatus.textContent = "输入节点会自动转换为卡片；订阅链接解析后显示来源卡片及节点。";
+    subscriptionOutput.hidden = true;
+    setSubscriptionCardsMode(false);
+    return;
+  }
+  inspectSubscriptionButton.disabled = true;
+  subscriptionParseStatus.textContent = "正在识别订阅来源和节点参数…";
+  subscriptionParsePromise = (async () => {
+    try {
+      const info = await ScanService.InspectSubscription(input) as SubscriptionInfo;
+      if (revision !== subscriptionParseRevision) return;
+      subscriptionNodes = info.nodes || [];
+      subscriptionParsedInput = input;
+      renderSubscriptionChips();
+      setSubscriptionCardsMode(subscriptionNodes.length > 0);
+      subscriptionParseStatus.textContent = `识别完成：${info.nodeCount} 个节点，${new Set(info.nodes.map(node => node.source || "本地配置")).size} 个来源。`;
+      subscriptionOutput.hidden = true;
+      subscriptionOutput.textContent = "";
+    } catch (error) {
+      if (revision !== subscriptionParseRevision) return;
+      if (manual) {
+        subscriptionNodes = [];
+        subscriptionParsedInput = "";
+        renderSubscriptionChips();
+        setSubscriptionCardsMode(false);
+        subscriptionOutput.hidden = false;
+        subscriptionOutput.textContent = `解析失败：${String(error)}`;
+      }
+      subscriptionParseStatus.textContent = manual ? "解析失败，请检查订阅链接或节点格式。" : "检测到输入变化；部分内容尚未构成可解析的订阅。";
+    } finally {
+      if (revision === subscriptionParseRevision) inspectSubscriptionButton.disabled = false;
+    }
+  })();
+  await subscriptionParsePromise;
+}
+
+function scheduleSubscriptionParse(manual = false) {
+  if (subscriptionParseTimer) clearTimeout(subscriptionParseTimer);
+  if (manual) {
+    void parseSubscriptionInput(true);
+    return;
+  }
+  subscriptionParseTimer = setTimeout(() => { void parseSubscriptionInput(false); }, 850);
+}
+
+subscriptionInput.addEventListener("input", () => {
+  setSubscriptionCardsMode(false);
+  subscriptionParseRevision++;
+  subscriptionChips.hidden = true;
+  inspectSubscriptionButton.disabled = false;
+  subscriptionParseStatus.textContent = "输入已变化；粘贴内容会自动识别，手动输入将在离开输入框后识别。";
+  scheduleSettingsSave();
+});
+subscriptionInput.addEventListener("blur", () => scheduleSubscriptionParse(false));
+subscriptionInput.addEventListener("paste", () => scheduleSubscriptionParse(false));
+inspectSubscriptionButton.addEventListener("click", () => scheduleSubscriptionParse(true));
 
 const cachedSummaryPrefix = "cfbestip.cached-summary.v1.";
 
@@ -5031,6 +5317,7 @@ byId<HTMLSelectElement>("workerProvider").value = "auto";
 syncWorkerEndpointVisibility();
 void (async () => {
   await Promise.all([loadAppSettings(), loadLibraries()]);
+  if (subscriptionInput.value.trim()) await parseSubscriptionInput(false);
   const preferredLibrary = savedProxyIPLibrary || "default";
   proxyipLibrarySelect.value = preferredLibrary === "default" || preferredLibrary === "__scan_current__" || preferredLibrary === "all" || preferredLibrary === "edgetunnel-example"
     ? preferredLibrary

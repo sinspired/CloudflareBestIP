@@ -2,6 +2,9 @@ package scanservice
 
 import (
 	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -202,5 +205,71 @@ func TestMihomoMapPortAcceptsString(t *testing.T) {
 	}
 	if got := mihomoMapPort("443/tcp"); got != 0 {
 		t.Fatalf("mihomoMapPort 应拒绝非纯数字端口，实际=%d", got)
+	}
+}
+
+func TestInspectSubscriptionBuildsEditableConfigsAndCombinesMultipleNodes(t *testing.T) {
+	second := "vless://123e4567-e89b-12d3-a456-426614174001@edge2.example.com:8443?encryption=none&security=tls&sni=origin2.example.com&type=ws&host=cdn2.example.com&path=%2Fws#edge-02"
+	service := &ScanService{}
+	info, err := service.InspectSubscription(testEdgeTunnelXHTTPURI + "\n" + second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.NodeCount != 2 || len(info.Nodes) != 2 {
+		t.Fatalf("解析节点数=%d，期望 2；节点=%#v", info.NodeCount, info.Nodes)
+	}
+	for i, node := range info.Nodes {
+		if strings.TrimSpace(node.ConfigYAML) == "" {
+			t.Errorf("节点 %d 未返回可编辑配置", i)
+		}
+		if !strings.Contains(node.ConfigYAML, "server:") || !strings.Contains(node.ConfigYAML, "type: vless") {
+			t.Errorf("节点 %d 配置不完整：%s", i, node.ConfigYAML)
+		}
+	}
+}
+
+func TestInspectSubscriptionFetchesMultipleLinks(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/one":
+			_, _ = fmt.Fprint(w, testEdgeTunnelXHTTPURI)
+		case "/two":
+			_, _ = fmt.Fprint(w, "vless://123e4567-e89b-12d3-a456-426614174001@edge2.example.com:8443?encryption=none&security=tls&type=ws&host=cdn2.example.com&path=%2Fws#edge-02")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	info, err := (&ScanService{}).InspectSubscription(server.URL + "/one\n" + server.URL + "/two")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.NodeCount != 2 || len(info.Nodes) != 2 {
+		t.Fatalf("多订阅解析节点数=%d，期望 2", info.NodeCount)
+	}
+	if info.Nodes[0].Source == "" || info.Nodes[1].Source == "" {
+		t.Fatalf("订阅来源未保留：%#v", info.Nodes)
+	}
+}
+
+func TestEditedNodeYAMLCanBePassedToMihomoTaskBuilder(t *testing.T) {
+	info, err := (&ScanService{}).InspectSubscription(testEdgeTunnelXHTTPURI + "\nvless://123e4567-e89b-12d3-a456-426614174001@edge2.example.com:8443?encryption=none&security=tls&type=ws&host=cdn2.example.com&path=%2Fws#edge-02")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var input strings.Builder
+	input.WriteString("proxies:\n")
+	for _, node := range info.Nodes {
+		for _, line := range strings.Split(strings.TrimSpace(node.ConfigYAML), "\n") {
+			input.WriteString("  " + line + "\n")
+		}
+	}
+	tasks, _, err := buildMihomoTasks([]byte(input.String()), "edited", nil, "original")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tasks) != 2 {
+		t.Fatalf("编辑后的节点配置进入检测任务数=%d，期望 2", len(tasks))
 	}
 }
