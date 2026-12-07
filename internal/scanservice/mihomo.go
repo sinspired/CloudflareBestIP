@@ -943,145 +943,253 @@ func errorString(err error) string {
 	return err.Error()
 }
 
-// mihomoShareURI converts the effective (already rewritten/injected) proxy
-// mapping to a client-importable URI. Unsupported protocols return empty.
+// mihomoShareURI serializes the effective Mihomo proxy mapping into a
+// client-importable share URI. It deliberately uses the post-rewrite mapping,
+// so Server/ProxyIP variants export their effective endpoint rather than the
+// original subscription endpoint.
+//
+// The serializer only emits protocols with a defined/common share-link form.
+// Unsupported protocols return an empty string instead of producing a
+// misleading or incomplete link.
 func mihomoShareURI(m map[string]any) string {
-	get := func(key string) string { return fmt.Sprint(m[key]) }
-	proto, server, port := strings.ToLower(get("type")), get("server"), get("port")
-	if server == "" || port == "" || server == "<nil>" || port == "<nil>" {
+	get := func(key string) string { return mihomoMapString(m, key) }
+	proto := strings.ToLower(get("type"))
+	switch proto {
+	case "shadowsocks":
+		proto = "ss"
+	case "socks":
+		proto = "socks5"
+	}
+	server := strings.TrimSpace(get("server"))
+	port := mihomoMapPort(m["port"])
+	if server == "" || port < 1 || port > 65535 {
 		return ""
 	}
+	address := net.JoinHostPort(server, strconv.Itoa(port))
 	name := get("name")
-	if name == "<nil>" {
-		name = ""
-	}
+
 	q := url.Values{}
 	add := func(key, value string) {
-		if value != "" && value != "<nil>" {
+		if value = strings.TrimSpace(value); value != "" && value != "<nil>" {
 			q.Set(key, value)
 		}
 	}
-	network := get("network")
-	if network == "<nil>" {
-		network = ""
+	addBool := func(key string, value any) {
+		if enabled, ok := value.(bool); ok && enabled {
+			q.Set(key, "1")
+		}
 	}
-	tlsMap, _ := m["tls"].(map[string]any)
-	tlsEnabled, _ := m["tls"].(bool)
+	addALPN := func() {
+		alpn := mihomoStringList(m["alpn"])
+		if alpn == "" {
+			alpn = mihomoStringList(mihomoNestedMap(m, "tls")["alpn"])
+		}
+		add("alpn", strings.ReplaceAll(alpn, ", ", ","))
+	}
+
+	tlsMap := mihomoNestedMap(m, "tls")
+	tlsEnabled := false
+	switch value := m["tls"].(type) {
+	case bool:
+		tlsEnabled = value
+	case map[string]any:
+		tlsEnabled = value["enabled"] != false
+	}
+	reality := mihomoNestedMap(m, "reality-opts")
+	if nested := mihomoNestedMap(tlsMap, "reality-opts"); len(nested) > 0 {
+		reality = nested
+	}
 	addTLS := func() {
-		if tlsEnabled || tlsMap != nil {
+		if len(reality) > 0 {
+			add("security", "reality")
+			add("pbk", mihomoFirstNonEmpty(mihomoMapString(reality, "public-key"), mihomoMapString(reality, "public_key")))
+			add("sid", mihomoFirstNonEmpty(mihomoMapString(reality, "short-id"), mihomoMapString(reality, "short_id")))
+		} else if tlsEnabled {
 			add("security", "tls")
 		}
-		add("sni", fmt.Sprint(m["servername"]))
-		add("fp", fmt.Sprint(m["client-fingerprint"]))
-		if tlsMap != nil {
-			add("sni", fmt.Sprint(tlsMap["servername"]))
-			add("fp", fmt.Sprint(tlsMap["client-fingerprint"]))
-		}
-		reality, _ := m["reality-opts"].(map[string]any)
-		if tlsMap != nil {
-			if nested, ok := tlsMap["reality-opts"].(map[string]any); ok {
-				reality = nested
-			}
-		}
-		if reality != nil {
-			add("security", "reality")
-			add("pbk", fmt.Sprint(reality["public-key"]))
-			add("sid", fmt.Sprint(reality["short-id"]))
-		}
-		var alpn []any
-		if tlsMap != nil {
-			alpn, _ = tlsMap["alpn"].([]any)
-		}
-		if alpn == nil {
-			alpn, _ = m["alpn"].([]any)
-		}
-		if len(alpn) > 0 {
-			vals := make([]string, 0, len(alpn))
-			for _, v := range alpn {
-				vals = append(vals, fmt.Sprint(v))
-			}
-			add("alpn", strings.Join(vals, ","))
+		add("sni", mihomoFirstNonEmpty(get("servername"), get("sni"), mihomoMapString(tlsMap, "servername"), mihomoMapString(tlsMap, "server-name")))
+		add("fp", mihomoFirstNonEmpty(get("client-fingerprint"), mihomoMapString(tlsMap, "client-fingerprint"), mihomoMapString(tlsMap, "fingerprint")))
+		addALPN()
+		addBool("allowInsecure", m["skip-cert-verify"])
+		if len(tlsMap) > 0 {
+			addBool("allowInsecure", tlsMap["insecure"])
 		}
 	}
+	addName := func(uri string) string {
+		if name == "" {
+			return uri
+		}
+		return uri + "#" + url.PathEscape(name)
+	}
+
 	switch proto {
 	case "vless", "trojan":
 		user := get("uuid")
 		if proto == "trojan" {
 			user = get("password")
 		}
-		if user == "" || user == "<nil>" {
+		if user == "" {
 			return ""
 		}
-		add("type", network)
+		network := strings.ToLower(get("network"))
+		if network != "" && network != "tcp" {
+			add("type", network)
+		}
 		switch network {
 		case "ws":
-			if ws, ok := m["ws-opts"].(map[string]any); ok {
-				add("path", fmt.Sprint(ws["path"]))
-				if h, ok := ws["headers"].(map[string]any); ok {
-					add("host", fmt.Sprint(h["Host"]))
-				}
-			}
+			ws := mihomoNestedMap(m, "ws-opts")
+			add("path", mihomoMapString(ws, "path"))
+			add("host", mihomoFirstNonEmpty(mihomoMapString(mihomoNestedMap(ws, "headers"), "Host"), mihomoMapString(mihomoNestedMap(ws, "headers"), "host")))
 		case "grpc":
-			if g, ok := m["grpc-opts"].(map[string]any); ok {
-				add("serviceName", fmt.Sprint(g["grpc-service-name"]))
-			}
+			grpc := mihomoNestedMap(m, "grpc-opts")
+			add("serviceName", mihomoMapString(grpc, "grpc-service-name"))
+		case "xhttp", "splithttp":
+			xhttp := mihomoNestedMap(m, "xhttp-opts")
+			add("path", mihomoMapString(xhttp, "path"))
+			add("host", mihomoMapString(xhttp, "host"))
+			add("mode", mihomoMapString(xhttp, "mode"))
 		case "httpupgrade":
-			if h, ok := m["http-upgrade-opts"].(map[string]any); ok {
-				add("path", fmt.Sprint(h["path"]))
-				if hs, ok := h["headers"].(map[string]any); ok {
-					add("host", fmt.Sprint(hs["Host"]))
-				}
-			}
-		case "xhttp":
-			if x, ok := m["xhttp-opts"].(map[string]any); ok {
-				add("path", fmt.Sprint(x["path"]))
-				if h, ok := x["headers"].(map[string]any); ok {
-					add("host", fmt.Sprint(h["Host"]))
-				}
-			}
+			h := mihomoNestedMap(m, "http-upgrade-opts")
+			add("path", mihomoMapString(h, "path"))
+			add("host", mihomoFirstNonEmpty(mihomoMapString(mihomoNestedMap(h, "headers"), "Host"), mihomoMapString(mihomoNestedMap(h, "headers"), "host")))
 		}
 		addTLS()
 		add("flow", get("flow"))
 		if proto == "vless" {
-			add("encryption", get("encryption"))
+			add("encryption", mihomoFirstNonEmpty(get("encryption"), "none"))
 		}
-		fragment := url.PathEscape(name)
-		return proto + "://" + url.User(user).String() + "@" + net.JoinHostPort(server, port) + "?" + q.Encode() + "#" + fragment
+		return addName(proto + "://" + url.User(user).String() + "@" + address + querySuffix(q))
+
 	case "ss":
 		method, password := get("cipher"), get("password")
 		if method == "" || password == "" {
 			return ""
 		}
 		userinfo := base64.RawURLEncoding.EncodeToString([]byte(method + ":" + password))
-		return "ss://" + userinfo + "@" + net.JoinHostPort(server, port) + "#" + url.PathEscape(name)
-	case "vmess":
-		obj := map[string]string{"v": "2", "ps": name, "add": server, "port": port, "id": get("uuid"), "aid": get("alterId"), "scy": get("cipher"), "net": network, "tls": "", "host": "", "path": "", "sni": ""}
-		if obj["scy"] == "<nil>" || obj["scy"] == "" {
-			obj["scy"] = "auto"
-		}
-		if obj["aid"] == "<nil>" {
-			obj["aid"] = "0"
-		}
-		if network == "ws" {
-			if w, ok := m["ws-opts"].(map[string]any); ok {
-				obj["path"] = fmt.Sprint(w["path"])
-				if h, ok := w["headers"].(map[string]any); ok {
-					obj["host"] = fmt.Sprint(h["Host"])
+		if plugin := get("plugin"); plugin != "" {
+			options := mihomoNestedMap(m, "plugin-opts")
+			parts := []string{plugin}
+			for _, key := range []string{"mode", "tls", "host", "path", "mux", "skip-cert-verify"} {
+				value, exists := options[key]
+				if !exists || value == nil {
+					continue
+				}
+				switch typed := value.(type) {
+				case bool:
+					if typed {
+						parts = append(parts, key)
+					}
+				case string:
+					if typed != "" {
+						parts = append(parts, key+"="+typed)
+					}
+				default:
+					parts = append(parts, key+"="+fmt.Sprint(value))
 				}
 			}
+			add("plugin", strings.Join(parts, ";"))
 		}
-		if tlsEnabled || tlsMap != nil {
-			obj["tls"] = "tls"
+		return addName("ss://" + userinfo + "@" + address + querySuffix(q))
+
+	case "vmess":
+		payload := map[string]string{
+			"v": "2", "ps": name, "add": server, "port": strconv.Itoa(port),
+			"id": get("uuid"), "aid": get("alterId"), "scy": get("cipher"),
+			"net": mihomoFirstNonEmpty(get("network"), "tcp"), "tls": "",
 		}
-		obj["sni"] = fmt.Sprint(m["servername"])
-		if tlsMap != nil {
-			obj["sni"] = fmt.Sprint(tlsMap["servername"])
+		if payload["aid"] == "" || payload["aid"] == "<nil>" {
+			payload["aid"] = "0"
 		}
-		b, _ := json.Marshal(obj)
-		return "vmess://" + base64.StdEncoding.EncodeToString(b)
-	default:
+		if payload["scy"] == "" || payload["scy"] == "<nil>" {
+			payload["scy"] = "auto"
+		}
+		if payload["id"] == "" {
+			return ""
+		}
+		switch payload["net"] {
+		case "ws":
+			ws := mihomoNestedMap(m, "ws-opts")
+			payload["path"] = mihomoMapString(ws, "path")
+			payload["host"] = mihomoFirstNonEmpty(mihomoMapString(mihomoNestedMap(ws, "headers"), "Host"), mihomoMapString(mihomoNestedMap(ws, "headers"), "host"))
+		case "grpc":
+			payload["path"] = mihomoMapString(mihomoNestedMap(m, "grpc-opts"), "grpc-service-name")
+		}
+		if tlsEnabled || len(reality) > 0 {
+			payload["tls"] = "tls"
+			payload["sni"] = mihomoFirstNonEmpty(get("servername"), get("sni"), mihomoMapString(tlsMap, "servername"))
+		}
+		if fp := mihomoFirstNonEmpty(get("client-fingerprint"), mihomoMapString(tlsMap, "client-fingerprint")); fp != "" {
+			payload["fp"] = fp
+		}
+		if alpn := mihomoStringList(m["alpn"]); alpn != "" {
+			payload["alpn"] = strings.ReplaceAll(alpn, ", ", ",")
+		}
+		encoded, err := json.Marshal(payload)
+		if err != nil {
+			return ""
+		}
+		return "vmess://" + base64.StdEncoding.EncodeToString(encoded)
+
+	case "hysteria2", "hy2":
+		password := get("password")
+		if password == "" {
+			return ""
+		}
+		add("sni", mihomoFirstNonEmpty(get("sni"), get("servername")))
+		add("obfs", get("obfs"))
+		add("obfs-password", get("obfs-password"))
+		add("alpn", strings.ReplaceAll(mihomoStringList(m["alpn"]), ", ", ","))
+		addBool("insecure", m["skip-cert-verify"])
+		add("upmbps", get("up"))
+		add("downmbps", get("down"))
+		return addName("hysteria2://" + url.User(password).String() + "@" + address + querySuffix(q))
+
+	case "tuic":
+		uuid, password := get("uuid"), get("password")
+		if uuid == "" || password == "" {
+			return ""
+		}
+		add("congestion_control", get("congestion-controller"))
+		add("udp_relay_mode", get("udp-relay-mode"))
+		add("sni", mihomoFirstNonEmpty(get("sni"), get("servername")))
+		add("alpn", strings.ReplaceAll(mihomoStringList(m["alpn"]), ", ", ","))
+		addBool("allowInsecure", m["skip-cert-verify"])
+		return addName("tuic://" + url.UserPassword(uuid, password).String() + "@" + address + querySuffix(q))
+
+	case "anytls":
+		password := get("password")
+		if password == "" {
+			return ""
+		}
+		add("sni", mihomoFirstNonEmpty(get("sni"), get("servername")))
+		add("alpn", strings.ReplaceAll(mihomoStringList(m["alpn"]), ", ", ","))
+		addBool("insecure", m["skip-cert-verify"])
+		return addName("anytls://" + url.User(password).String() + "@" + address + querySuffix(q))
+
+	case "socks5", "http":
+		scheme := proto
+		if proto == "http" && tlsEnabled {
+			scheme = "https"
+		}
+		var user *url.Userinfo
+		username, password := get("username"), get("password")
+		if username != "" || password != "" {
+			user = url.UserPassword(username, password)
+		}
+		prefix := scheme + "://"
+		if user != nil {
+			prefix += user.String() + "@"
+		}
+		return addName(prefix + address)
+	}
+	return ""
+}
+
+func querySuffix(values url.Values) string {
+	if len(values) == 0 {
 		return ""
 	}
+	return "?" + values.Encode()
 }
 
 func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest bool, speedURL string, targetLimit, speedLimit chan struct{}) (result MihomoResult) {
