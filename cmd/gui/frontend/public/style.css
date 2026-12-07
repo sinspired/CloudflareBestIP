@@ -240,6 +240,7 @@ html.is-keyboard-navigation [tabindex]:focus { outline: 2px solid var(--accent);
   font-size: 10px; line-height: 1.35; transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 .field-group textarea { min-height: 34px; height: 34px; resize: vertical; line-height: 1.4; }
+.proxyip-candidate-field textarea { min-height: 108px; height: 108px; }
 .field-group input:not([type="checkbox"]):not([type="radio"]):focus,
 .field-group textarea:focus,
 .field-group select:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
@@ -829,6 +830,7 @@ html.is-keyboard-navigation [tabindex]:focus { outline: 2px solid var(--accent);
   html.is-mobile .field-group textarea,
   html.is-mobile .custom-select-trigger { min-height: 40px; height: auto; padding: 9px 11px; font-size: 12.5px; border-radius: 10px; }
   html.is-mobile .field-group textarea { min-height: 58px; height: auto; }
+  html.is-mobile .proxyip-candidate-field textarea { min-height: 132px; height: 132px; }
   html.is-mobile .button-secondary { min-height: 40px; height: 40px; border-radius: 10px; font-size: 11.5px; }
   html.is-mobile .quick-settings { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-gap: 10px; gap: 10px; }
   html.is-mobile .quick-settings .field-group > label { font-size: 10.5px; margin-bottom: 4px; }

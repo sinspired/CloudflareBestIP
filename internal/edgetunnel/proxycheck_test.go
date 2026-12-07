@@ -181,8 +181,8 @@ func TestProxyIPCheckerClassifiesManagedChallenge(t *testing.T) {
 	}))
 	defer server.Close()
 	_, err := (ProxyIPChecker{Endpoint: server.URL}).Check(context.Background(), "1.1.1.1:443")
-	if err == nil || !strings.Contains(err.Error(), "安全规则拦截") {
-		t.Fatalf("expected Managed Challenge diagnostic, got %v", err)
+	if err == nil || !strings.Contains(err.Error(), "安全规则拦截") || !strings.Contains(err.Error(), "Go HTTP") || !strings.Contains(err.Error(), "WebView") || !strings.Contains(err.Error(), "cf_clearance") {
+		t.Fatalf("expected Managed Challenge and cookie-sharing diagnostic, got %v", err)
 	}
 }
 

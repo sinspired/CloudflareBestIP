@@ -529,7 +529,7 @@ func workerHTTPError(resp *http.Response) error {
 		}
 	case http.StatusForbidden:
 		if resp.Header.Get("cf-mitigated") == "challenge" || strings.Contains(strings.ToLower(detail), "just a moment") || strings.Contains(strings.ToLower(detail), "challenge-platform") {
-			return errors.New("请求被 Cloudflare 安全规则拦截（边缘 Managed Challenge / WAF，HTTP 403），Worker API 可能尚未执行。程序不会尝试绕过验证；先确认描述性 User-Agent 已被允许。生产环境建议部署自有 Worker 并绑定 Custom Domain，只对自己的 API 路径配置必要的安全规则。workers.dev 也受 Cloudflare 管理的 Browser Integrity Check 评估。")
+			return errors.New("请求被 Cloudflare 安全规则拦截（Managed Challenge / WAF，HTTP 403），建议部署自有 Worker 并绑定 Custom Domain。")
 		}
 		return fmt.Errorf("Worker 拒绝访问（HTTP 403）：检查 API 路由、Token、Cloudflare Access 和 WAF 规则。workers.dev 可能触发 Browser Integrity Check；自有 Worker 可考虑 Custom Domain，并仅调整对应 API 路径的安全策略。")
 	case http.StatusTooManyRequests:
