@@ -3230,6 +3230,7 @@ async function loadAppSettings() {
     setValue("workerToken", settings.workerToken || "");
     byId<HTMLSelectElement>("workerProvider").value = settings.workerProvider || "auto";
     byId<HTMLSelectElement>("workerPreset").value = (settings.workerEndpoint || defaultProxyIPWorkerEndpoint) === defaultProxyIPWorkerEndpoint ? "community" : "custom";
+    syncWorkerEndpointVisibility();
     byId<HTMLTextAreaElement>("proxyipInput").value = settings.proxyIPCandidates || "";
     byId<HTMLTextAreaElement>("subscriptionInput").value = settings.subscriptionInput || "";
     byId<HTMLInputElement>("mihomoMediaCheck").checked = settings.mihomoMediaCheck !== undefined ? settings.mihomoMediaCheck : true;
@@ -3248,6 +3249,7 @@ async function loadAppSettings() {
     setValue("workerEndpoint", defaultProxyIPWorkerEndpoint);
     byId<HTMLSelectElement>("workerProvider").value = "auto";
     byId<HTMLSelectElement>("workerPreset").value = "community";
+    syncWorkerEndpointVisibility();
     settingsReady = true;
     addLog(`读取配置失败，已使用默认配置：${String(error)}`);
   }
@@ -3468,7 +3470,7 @@ function setMihomoMode(mode: MihomoMode, save = true) {
   const input = byId<HTMLTextAreaElement>("proxyipInput");
   input.placeholder = taskMode === "mihomo"
     ? "每行一个 IP、域名或 host:port"
-    : "每行一个 IP:端口、[IPv6]:端口或域名；留空使用内置候选组合";
+    : "每行一个 IP:端口、[IPv6]:端口或域名";
 
   if (taskMode === "mihomo") {
     byId<HTMLElement>("mihomoCandidateHint").textContent = mode === "server"
@@ -3497,18 +3499,17 @@ function setTaskMode(mode: "cdn" | "proxyip" | "mihomo") {
   updateModeToolbar();
   document.querySelectorAll<HTMLElement>(".worker-only").forEach(element => { element.hidden = mode !== "proxyip"; });
   byId<HTMLElement>("mihomoSettings").hidden = mode !== "mihomo";
-  byId<HTMLElement>("proxyipStatus").textContent = mode === "mihomo"
-    ? "选择原订阅、Worker ProxyIP 注入或 Server 替换模式；候选按所选模式解释。"
-    : "留空时自动读取 ProxyIPDB / BestProxy 候选，并额外加入 EdgeTunnel 文档中的社区示例域名，由 Worker 网络检测。";
+  byId<HTMLElement>("proxyipStatus").textContent = "";
+  if (mode === "proxyip") {
+    byId<HTMLElement>("mihomoCandidateHint").textContent = "可直接粘贴候选；留空时使用内置地址库。";
+  }
   const candidateGroup = byId<HTMLTextAreaElement>("proxyipInput").closest(".field-group");
   const candidateLabel = candidateGroup ? candidateGroup.querySelector("label em") : null;
   if (candidateLabel && mode !== "mihomo") candidateLabel.textContent = "可选 · 留空使用默认候选";
-  byId<HTMLElement>("proxyipLibraryStatus").textContent = mode === "mihomo"
-    ? "先粘贴并解析订阅，再导入候选；Server 模式可接受 CF CDN IP，Worker ProxyIP 模式会排除 CF 官方网段。"
-    : "默认候选会自动下载和去重，无需手动导入。";
+  byId<HTMLElement>("proxyipLibraryStatus").textContent = "";
   byId<HTMLTextAreaElement>("proxyipInput").placeholder = mode === "mihomo"
     ? "每行一个 ProxyIP（IP、[IPv6]、域名或 host:port）"
-    : "每行一个 IP:端口、[IPv6]:端口或域名；留空使用内置候选组合";
+    : "每行一个 IP:端口、[IPv6]:端口或域名";
   setMihomoMode(mihomoMode, false);
   setResultMode(mode);
   if (mode === "cdn" && lastSummary) renderSummary(lastSummary);
@@ -4830,6 +4831,10 @@ const subscriptionOutput = byId<HTMLElement>("subscriptionOutput");
 const inspectSubscriptionButton = byId<HTMLButtonElement>("inspectSubscription");
 const workerPresetSelect = byId<HTMLSelectElement>("workerPreset");
 const workerProviderSelect = byId<HTMLSelectElement>("workerProvider");
+const workerEndpointInput = byId<HTMLInputElement>("workerEndpoint");
+function syncWorkerEndpointVisibility() {
+  byId<HTMLElement>("workerEndpointField").hidden = workerPresetSelect.value !== "custom";
+}
 workerProviderSelect.addEventListener("change", scheduleSettingsSave);
 const copyWorkerSourceButton = byId<HTMLButtonElement>("copyWorkerSource");
 copyWorkerSourceButton.addEventListener("click", async () => {
@@ -4859,15 +4864,17 @@ workerPresetSelect.addEventListener("change", () => {
     setValue("workerEndpoint", defaultProxyIPWorkerEndpoint);
     setValue("workerToken", "");
     workerProviderSelect.value = "auto";
-  } else {
-    if (value("workerEndpoint").trim() === defaultProxyIPWorkerEndpoint) setValue("workerEndpoint", "");
-    byId<HTMLInputElement>("workerEndpoint").focus();
+  } else if (value("workerEndpoint").trim() === defaultProxyIPWorkerEndpoint) {
+    setValue("workerEndpoint", "");
   }
+  syncWorkerEndpointVisibility();
+  if (workerPresetSelect.value === "custom") workerEndpointInput.focus();
   scheduleSettingsSave();
 });
 
-byId<HTMLInputElement>("workerEndpoint").addEventListener("input", () => {
+workerEndpointInput.addEventListener("input", () => {
   workerPresetSelect.value = value("workerEndpoint").trim() === defaultProxyIPWorkerEndpoint ? "community" : "custom";
+  syncWorkerEndpointVisibility();
   scheduleSettingsSave();
 });
 
@@ -4989,6 +4996,7 @@ applyDefaults(fallbackOptions);
 setResultSkeleton(true, "idle");
 setValue("workerEndpoint", defaultProxyIPWorkerEndpoint);
 byId<HTMLSelectElement>("workerProvider").value = "auto";
+syncWorkerEndpointVisibility();
 void (async () => {
   await Promise.all([loadAppSettings(), loadLibraries()]);
   const preferredLibrary = savedProxyIPLibrary || "default";

@@ -142,7 +142,7 @@ html.is-keyboard-navigation [tabindex]:focus { outline: 2px solid var(--accent);
 
 /* Shell & Chrome */
 .app-shell {
-  height: 100vh; height: 100dvh; min-height: 540px;
+  height: 100vh; height: 100dvh; min-height: 0;
   display: grid; grid-template-rows: 54px minmax(0, 1fr) 66px;
   background-color: var(--surface-page);
   background-image: radial-gradient(ellipse at 82% -16%, var(--ambient-glow), transparent 52%);
@@ -204,7 +204,7 @@ html.is-keyboard-navigation [tabindex]:focus { outline: 2px solid var(--accent);
   transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 .task-mode-switch button:hover:not(:disabled):not(.active) { background: var(--surface-hover); color: var(--ink); }
-.task-mode-switch button.active { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent); font-weight: 700; }
+.task-mode-switch button.active { background: transparent; border-color: transparent; color: var(--accent); font-weight: 700; box-shadow: none; }
 .task-mode-switch button:disabled { opacity: 0.55; cursor: not-allowed; }
 .task-mode-switch .mode-icon { display: block; width: 18px; height: 18px; flex: 0 0 18px; }
 .rail-bottom { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; }
@@ -295,14 +295,12 @@ html.is-keyboard-navigation [tabindex]:focus { outline: 2px solid var(--accent);
 .number-step-button:disabled { opacity: 0.32; cursor: default; }
 
 /* ProxyIP & Mihomo Settings */
-.proxyip-intro { padding: 9px 11px; border: 1px solid var(--accent-border); border-radius: 10px; background: var(--accent-soft); }
-.proxyip-intro strong { display: block; color: var(--ink); font-size: 10.5px; font-weight: 700; }
-.proxyip-intro p { margin: 3px 0 0; color: var(--muted); font-size: 8.5px; line-height: 1.45; }
 .worker-advanced { padding: 7px 9px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface-stage); }
 .worker-advanced > summary { color: var(--ink); font-size: 9.5px; font-weight: 650; cursor: pointer; list-style: none; }
 .worker-advanced > summary::-webkit-details-marker { display: none; }
 .worker-advanced > summary span { margin-left: 6px; color: var(--muted); font-size: 8.5px; font-weight: 450; }
 .worker-advanced[open] > summary { margin-bottom: 7px; }
+.worker-advanced .field-group + .field-group { margin-top: 8px; }
 .proxyip-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 6px; }
 .proxyip-import-actions .button { flex: 1 1 0; min-width: 0; }
 .proxyip-output { margin: 0; padding: 8px 9px; max-height: 105px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-inset); color: var(--muted); font: 8.5px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
@@ -719,7 +717,9 @@ html.is-keyboard-navigation [tabindex]:focus { outline: 2px solid var(--accent);
 }
 @media (min-width: 761px) and (max-width: 1000px) {
   .workspace-shell { display: flex; flex-direction: column; gap: 8px; }
-  .task-mode-toolbar { flex-direction: row; width: 100%; height: auto; min-width: 0; padding: 4px; border-radius: 12px; }
+  .workspace-content { flex: 1 1 0; width: 100%; min-height: 0; }
+  .workspace-grid { flex: 1 1 0; width: 100%; min-height: 0; }
+  .task-mode-toolbar { flex: 0 0 auto; flex-direction: row; width: 100%; height: auto; min-height: 38px; min-width: 0; padding: 4px; border-radius: 12px; }
   .task-mode-switch { flex-direction: row; justify-content: center; max-width: 380px; margin: 0 auto; }
   .task-mode-switch button { flex-direction: row; flex: 1 1 0; min-height: 32px; padding: 0 10px; font-size: 10px; }
   .task-mode-switch .mode-icon { width: 15px; height: 15px; flex-basis: 15px; }
@@ -727,6 +727,15 @@ html.is-keyboard-navigation [tabindex]:focus { outline: 2px solid var(--accent);
   .workspace-grid { grid-template-columns: minmax(270px, 0.72fr) minmax(0, 1.28fr); }
   .quick-settings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .result-cards { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (min-width: 761px) and (max-height: 620px) {
+  .app-shell { min-height: 0; grid-template-rows: 54px minmax(0, 1fr) 56px; }
+  html.is-desktop .app-shell { grid-template-rows: 36px minmax(0, 1fr) 56px; }
+  .main-content { padding-top: 5px; padding-bottom: 5px; }
+  .action-dock { gap: 10px; padding-right: 14px; padding-left: 14px; }
+  .dock-log-button, .dock-actions .button-primary, .dock-actions .button-stop { height: 34px; min-height: 34px; }
+  #subscriptionInput { min-height: 76px; height: 76px; }
 }
 
 /* ==========================================================================

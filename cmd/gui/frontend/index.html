@@ -201,57 +201,27 @@
             <section class="panel configuration-panel" id="configurationPanel" role="tabpanel" tabindex="0"
               aria-labelledby="mobileTabConfig" aria-hidden="false">
               <section class="proxyip-config" id="proxyipConfig" hidden>
-                <div class="proxyip-intro worker-only"><strong>Worker 网络筛选</strong>
-                  <p>只需探针地址；Token 非必需。留空候选时自动读取内置候选库，检测由 Cloudflare Worker 节点发起，不依赖本机网络出口。</p>
-                </div>
-                <div class="worker-only field-group worker-preset-field"><label for="workerPreset">Worker
-                    实例</label><select id="workerPreset">
-                    <option value="community">CMLiu 上游公共探针（免 Token，可能受限）</option>
-                    <option value="custom">使用自建 Worker</option>
+                <div class="worker-only field-group worker-preset-field"><label for="workerPreset">Worker 实例</label><select id="workerPreset">
+                    <option value="community">公共 Worker</option>
+                    <option value="custom">自建 Worker</option>
                   </select></div>
-                <div class="worker-only field-group"><label for="workerProvider">API 协议</label><select
-                    id="workerProvider">
-                    <option value="auto">自动识别（根地址默认 CMLiu）</option>
-                    <option value="cmliu">CMLiu API（/resolve-batch + /check）</option>
-                    <option value="toicf">ToiCF API（/probe）</option>
-                  </select>
-                  <p class="field-hint">优先使用 CMLiu 现行接口；粘贴 ToiCF README 的完整 /probe 测试 URL 时可自动识别并移除示例 candidate 参数；检测使用
-                    POST /probe 的 candidates 数组分批提交。</p>
-                </div>
-                <div class="worker-only field-group proxyip-endpoint-field"><label for="workerEndpoint">Worker
-                    地址</label><input id="workerEndpoint" type="url" spellcheck="false"
-                    placeholder="https://你的 Worker.workers.dev 或 https://pr-apis.ekt.me/probe?candidate=..." />
-                  <p class="field-hint">支持根地址、/check、/probe 和 README 完整测试 URL。CMLiu 支持 Worker 侧 DNS / TXT 展开；ToiCF 仅提供
-                    /probe，域名由本机 DNS 展开。<a href="https://github.com/cmliu/CF-Workers-CheckProxyIP/blob/main/_worker.js"
-                      target="_blank" rel="noreferrer">CMLiu 检测核心</a> · <a
-                      href="https://github.com/ToiCF/CF-Workers-CheckProxyIP/blob/main/Check_Proxy.js" target="_blank"
-                      rel="noreferrer">ToiCF 检测核心</a> · <a
-                      href="https://github.com/sinspired/CloudflareBestIP/tree/main/deploy/proxyip-worker"
-                      target="_blank" rel="noreferrer">部署教程</a> · <a
-                      href="https://github.com/sinspired/CloudflareBestIP/blob/main/deploy/proxyip-worker/worker-api.js"
-                      target="_blank" rel="noopener noreferrer">本项目网关源码</a>。</p>
+                <div class="worker-only field-group proxyip-endpoint-field" id="workerEndpointField" hidden><label for="workerEndpoint">Worker 地址</label><input id="workerEndpoint" type="url" spellcheck="false"
+                    placeholder="https://example.workers.dev" />
+                  <p class="field-hint">支持根地址、/check 或 /probe。<a href="https://github.com/sinspired/CloudflareBestIP/tree/main/deploy/proxyip-worker" target="_blank" rel="noreferrer">部署说明</a></p>
                   <div class="proxyip-actions"><button class="button button-secondary" id="copyWorkerSource"
-                      type="button">复制 API 网关源码</button></div>
+                      type="button">复制 Worker 源码</button></div>
                 </div>
                 <details class="worker-only worker-advanced">
-                  <summary>高级选项 <span>自建 Worker 鉴权</span></summary>
-                  <div class="field-group"><label for="workerToken">访问令牌 <em>可选 · 仅自定义服务需要</em></label><input
-                      id="workerToken" type="password" autocomplete="off" placeholder="自建服务启用鉴权时填写" /></div>
+                  <summary>高级设置 <span>接口协议与访问令牌</span></summary>
+                  <div class="field-group"><label for="workerProvider">API 协议</label><select id="workerProvider">
+                      <option value="auto">自动识别</option>
+                      <option value="cmliu">CMLiu API</option>
+                      <option value="toicf">ToiCF API</option>
+                    </select><p class="field-hint">通常保持自动识别；只有接口无法正常识别时再手动指定。</p>
+                  </div>
+                  <div class="field-group"><label for="workerToken">访问令牌 <em>可选</em></label><input
+                      id="workerToken" type="password" autocomplete="off" placeholder="自建 Worker 启用鉴权时填写" /></div>
                 </details>
-                <div class="field-group proxyip-library-field mihomo-candidate-only"><label for="proxyipLibrarySelect">候选地址来源</label><select id="proxyipLibrarySelect">
-                    <option value="default">默认组合：ProxyIPDB + BestProxy + EdgeTunnel 示例</option>
-                  </select>
-                </div>
-                <div class="proxyip-actions proxyip-import-actions mihomo-candidate-only"><button class="button button-secondary"
-                    id="loadProxyIPLibrary" type="button">导入候选</button><button class="button button-secondary"
-                    id="importScanResults" type="button">导入测速结果</button></div>
-                <div class="field-group proxyip-candidate-field mihomo-candidate-only"><label for="proxyipInput" id="mihomoCandidateLabel">候选地址
-                    <em id="mihomoCandidateRequired">替换模式必填</em></label><textarea id="proxyipInput" rows="5" spellcheck="false"
-                    autocapitalize="off" autocorrect="off" autocomplete="off" placeholder="每行一个 IP、[IPv6]、域名或 host:port"></textarea>
-                  <p class="field-hint" id="mihomoCandidateHint">选择替换模式后，这里填写相应地址。</p>
-                  <p class="field-hint" id="proxyipStatus">替换模式需要导入或粘贴候选地址。</p>
-                </div>
-                <p class="field-hint mihomo-candidate-only" id="proxyipLibraryStatus">默认候选无需手动导入。</p>
                 <section class="mihomo-settings" id="mihomoSettings" hidden>
                   <div class="field-group"><label for="subscriptionInput">Mihomo 订阅 / 节点配置</label><textarea
                       id="subscriptionInput" rows="8" wrap="soft" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off"
@@ -306,6 +276,20 @@
                       type="button">解析订阅</button></div>
                   <pre class="proxyip-output" id="subscriptionOutput">解析订阅后显示节点信息与检测结果。</pre>
                 </section>
+                <div class="field-group proxyip-library-field mihomo-candidate-only"><label for="proxyipLibrarySelect">候选地址来源</label><select id="proxyipLibrarySelect">
+                    <option value="default">默认组合：ProxyIPDB + BestProxy + EdgeTunnel 示例</option>
+                  </select>
+                </div>
+                <div class="proxyip-actions proxyip-import-actions mihomo-candidate-only"><button class="button button-secondary"
+                    id="loadProxyIPLibrary" type="button">导入候选</button><button class="button button-secondary"
+                    id="importScanResults" type="button">导入测速结果</button></div>
+                <div class="field-group proxyip-candidate-field mihomo-candidate-only"><label for="proxyipInput" id="mihomoCandidateLabel">候选地址
+                    <em id="mihomoCandidateRequired">替换模式必填</em></label><textarea id="proxyipInput" rows="5" spellcheck="false"
+                    autocapitalize="off" autocorrect="off" autocomplete="off" placeholder="每行一个 IP、[IPv6]、域名或 host:port"></textarea>
+                  <p class="field-hint" id="mihomoCandidateHint">选择替换模式后，这里填写相应地址。</p>
+                  <p class="field-hint" id="proxyipStatus">替换模式需要导入或粘贴候选地址。</p>
+                </div>
+                <p class="field-hint mihomo-candidate-only" id="proxyipLibraryStatus">默认候选无需手动导入。</p>
               </section>
 
               <form id="scanForm">
