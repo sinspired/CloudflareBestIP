@@ -204,10 +204,10 @@
                 <div class="worker-only field-group worker-preset-field"><label for="workerProvider">检测 API</label><select id="workerProvider">
                     <option value="auto">自动</option>
                     <option value="manual">手动</option>
-                  </select><p class="field-hint">自动使用内置 Wasmer API；手动填写 API 地址，程序自动识别协议。留空仍使用内置 API，自建 CloudflareBestIP Worker 会优先识别。</p></div>
-                <div class="worker-only field-group proxyip-endpoint-field" id="workerEndpointField" hidden><label for="workerEndpoint">API 地址 <em>可选</em></label><input id="workerEndpoint" type="url" spellcheck="false"
+                  </select><p class="field-hint" id="workerProviderHint">自动模式留空使用内置 Wasmer API；填写自己的 API 地址后，程序会自动识别接口协议。切换模式不会清空地址。</p></div>
+                <div class="worker-only field-group proxyip-endpoint-field" id="workerEndpointField"><label for="workerEndpoint">API 地址 <em>自动模式可留空</em></label><input id="workerEndpoint" type="url" spellcheck="false"
                     placeholder="https://your-api.example.com" />
-                  <p class="field-hint">填写 API 根地址即可，不要附带测试 IP。优先识别 CloudflareBestIP Worker，其次识别 ToiCF /probe，其他地址按 OTC ?ip= 协议尝试。<a href="https://github.com/sinspired/CloudflareBestIP/tree/main/deploy/proxyip-worker" target="_blank" rel="noreferrer">自建 Worker 部署说明</a></p>
+                  <p class="field-hint">填写 API 根地址即可，不要附带测试 IP。自动模式留空使用内置 Wasmer；填写后会自动识别 CloudflareBestIP Worker、ToiCF 或 OTC 等协议。手动模式必须填写地址。<a href="https://github.com/sinspired/CloudflareBestIP/tree/main/deploy/proxyip-worker" target="_blank" rel="noreferrer">自建 Worker 部署说明</a></p>
                   <div class="proxyip-actions"><button class="button button-secondary" id="copyWorkerSource"
                       type="button">复制 Worker 源码</button></div>
                 </div>

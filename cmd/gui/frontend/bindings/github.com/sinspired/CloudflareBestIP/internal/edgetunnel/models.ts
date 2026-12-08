@@ -6,12 +6,14 @@
 import * as json$0 from "../../../../../encoding/json/models.js";
 
 /**
- * ProxyCheckResult is the normalized result shared by CMLiu /check and
- * ToiCF /probe. responseTime is kept as json.RawMessage because deployed
+ * ProxyCheckResult is the normalized result shared by CloudflareBestIP, CMLiu, ToiCF and OTC APIs.
+ * responseTime is kept as json.RawMessage because deployed
  * Worker versions have returned both number and human-readable strings.
  */
 export interface ProxyCheckResult {
     "candidate": string;
+    "candidate_asn"?: string;
+    "candidate_org"?: string;
     "success": boolean;
     "proxyIP": string;
     "portRemote": number;
@@ -30,4 +32,7 @@ export interface ProxyCheckResult {
     "timestamp": string;
     "probe_results": json$0.RawMessage;
     "runtime_error"?: string;
+    "candidate_ip_family"?: string;
+    "cloudflare_ip_known": boolean;
+    "cloudflare_official": boolean;
 }

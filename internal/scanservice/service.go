@@ -355,20 +355,26 @@ func (s *ScanService) loadSettings() (ScanOptions, error) {
 	wasmerEndpoint := strings.TrimRight(defaultProxyIPWorkerEndpoint, "/")
 	if isRetiredProxyCheckEndpoint(endpoint) {
 		defaults.WorkerEndpoint = defaultProxyIPWorkerEndpoint
+		defaults.WorkerProvider = "auto"
 		endpoint = wasmerEndpoint
 	}
 	switch strings.ToLower(strings.TrimSpace(defaults.WorkerProvider)) {
-	case "", "auto":
+	case "auto":
+		// Auto means automatic protocol recognition. A custom endpoint is
+		// still valid in this mode and must not be silently changed to manual.
+		defaults.WorkerProvider = "auto"
+	case "manual":
+		defaults.WorkerProvider = "manual"
+	case "":
+		// Older settings did not persist the mode. Infer it from the endpoint.
 		if endpoint == wasmerEndpoint {
 			defaults.WorkerProvider = "auto"
 		} else {
 			defaults.WorkerProvider = "manual"
 		}
-	case "manual":
-		defaults.WorkerProvider = "manual"
 	default:
-		// Migrate the previous per-provider selector. Only a Wasmer endpoint
-		// remains automatic; all other saved addresses become manual inputs.
+		// Migrate older per-provider values. A Wasmer endpoint remains auto;
+		// other saved URLs are treated as custom manual inputs.
 		if endpoint == wasmerEndpoint {
 			defaults.WorkerProvider = "auto"
 		} else {
@@ -858,6 +864,19 @@ type ProxyIPTaskSummary struct {
 	ServiceError       string                        `json:"serviceError,omitempty"`
 }
 
+func (s *ScanService) proxyAPINetworkRouteLogger() func(string) {
+	var once sync.Once
+	return func(route string) {
+		route = strings.TrimSpace(route)
+		if route == "" || route == "直连" {
+			return
+		}
+		once.Do(func() {
+			s.emit("scan:log", ScanLog{Message: "[检测服务网络] 本次通过" + route + "连接 API；候选探测仍由远程服务执行。"})
+		})
+	}
+}
+
 func (s *ScanService) getProxyIPCandidates(input string) ([]ProxyIPCandidateInfo, error) {
 	if !strings.HasPrefix(input, "@library|") {
 		return nil, errors.New("候选库导入参数无效")
@@ -946,7 +965,9 @@ func (s *ScanService) startProxyIPCheck(endpoint, token, provider, input, mode s
 	s.mu.Unlock()
 
 	s.emit("scan:state", ScanState{Running: true})
-	go s.runProxyIPCheck(ctx, edgetunnel.ProxyIPChecker{Endpoint: endpoint, Token: token, Provider: provider}, inputs, mode)
+	checker := edgetunnel.ProxyIPChecker{Endpoint: endpoint, Token: token, Provider: provider}
+	checker.OnNetworkRoute = s.proxyAPINetworkRouteLogger()
+	go s.runProxyIPCheck(ctx, checker, inputs, mode)
 	return nil
 }
 
@@ -1286,6 +1307,7 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 		for index := range results {
 			edgetunnel.NormalizeProxyCheckResult(&results[index])
 			edgetunnel.ClassifyProxyIPResult(&results[index])
+			edgetunnel.MarkCloudflareWorkerPlatformLimit(&results[index], checker.APIProvider())
 		}
 		summary.Results = append(summary.Results, results...)
 		for _, result := range results {

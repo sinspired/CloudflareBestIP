@@ -36,10 +36,14 @@ export interface ProxyIPResultInfo {
 }
 
 export interface ProxyIPTaskSummary {
+    "mode"?: string;
     "provider": string;
+    "apiResponseFormat"?: string;
+    "apiPreflightPassed": boolean;
     "stopped": boolean;
     "total": number;
     "success": number;
+    "invalid": number;
     "runtimeErrors": number;
     "resolveErrors": number;
     "elapsedSeconds": number;
@@ -92,6 +96,7 @@ export interface ScanOptions {
     "taskMode": string;
     "mihomoMediaCheck": boolean;
     "mihomoSpeedTest": boolean;
+    "mihomoSpeedTestURL": string;
     "mihomoSpeedConcurrency": number;
     "mihomoMode": string;
     "mihomoConcurrency": number;
@@ -151,9 +156,6 @@ export interface SubscriptionInfo {
     "nodes": SubscriptionNodeInfo[] | null;
 }
 
-/**
- * SubscriptionNodeInfo contains parsed node metadata and the editable Mihomo proxy mapping.
- */
 export interface SubscriptionNodeInfo {
     "name": string;
     "scheme": string;

@@ -28,9 +28,9 @@ CloudflareBestIP 是一个使用 Go 编写的 Cloudflare IP 优选与代理检�
 
 通过独立 Cloudflare Worker 或 OTC 公开 API 检查 ProxyIP 候选地址。检测服务只有两种操作模式：**自动**使用内置 Wasmer OTC API；**手动**填写一个 API 根地址，由程序并发识别本项目 Worker、ToiCF、CMLiu 兼容接口或通用 OTC `?ip=` 协议。已失效或未经验证的公共 API 不作为内置选项。CDN 结果可单独检测 ProxyIP 能力，并按有效、无效、异常 / 未检测筛选和排序。
 
-ProxyIP 预筛选不等于 EdgeTunnel 端到端验证。客户端访问 ProxyIP 检测 API 时，依次尝试系统代理、环境变量代理和直连；这只影响 API 请求，不改变远端 Worker 对候选 IP 的直连探测。CDN、DNS 和 Mihomo 检测不共用这条代理链路。
+ProxyIP 预筛选不等于 EdgeTunnel 端到端验证。客户端访问 ProxyIP 检测 API 时，依次尝试系统代理、环境变量代理和直连；如果通过代理访问，会在日志中明确提示。这只影响 API 请求，不改变远端 Worker 对候选 IP 的直连探测。CDN、DNS 和 Mihomo 检测不共用这条代理链路。
 
-自建 Worker 使用 Cloudflare Workers 的 `node:tls` 建立候选 IP 的真实 TCP/TLS 连接，并显式设置 SNI；应部署为 **Workers Module Worker**，不能部署成 Snippets。项目提供独立 API-only Worker 和部署脚本，详见 [`deploy/proxyip-worker/README.md`](deploy/proxyip-worker/README.md)。
+自建 Worker 使用 Cloudflare Workers 的 `node:tls` 建立候选 IP 的真实 TCP/TLS 连接，并显式设置 SNI；只执行 TCP/TLS 与 IPv4 / IPv6 出口探测，不包含 ChatGPT / Claude 专项检测。ChatGPT 等解锁检测仅保留在 Mihomo 节点检测中。Worker 应部署为 **Workers Module Worker**，不能部署成 Snippets。项目提供独立 API-only Worker 和部署脚本，详见 [`deploy/proxyip-worker/README.md`](deploy/proxyip-worker/README.md)。
 
 ### Mihomo / EdgeTunnel 真实代理检测
 

@@ -390,8 +390,8 @@ func decodeOTCEntry(data json.RawMessage) (ProxyCheckResult, error) {
 	}
 
 	candidate := readString("目标", "target", "candidate", "candidate_ip", "ipPort", "ip_port", "address", "proxyip")
-	candidateASN := readString("中转ASN", "候选ASN", "目标ASN", "candidate_asn", "relay_asn")
-	candidateOrg := readString("中转组织", "候选组织", "目标组织", "candidate_org", "relay_org")
+	candidateASN := readString("中转ASN", "候选ASN", "目标ASN", "candidate_asn", "relay_asn", "ASN", "asn")
+	candidateOrg := readString("中转组织", "候选组织", "目标组织", "candidate_org", "relay_org", "组织", "org", "organization")
 	proxyIP := readString("ip", "ipAddress", "proxyIP", "proxy_ip")
 	if proxyIP == "" && candidate != "" {
 		proxyIP, _, _ = parseProxyCandidate(candidate)
@@ -443,11 +443,16 @@ func decodeOTCEntry(data json.RawMessage) (ProxyCheckResult, error) {
 		responseTime = json.RawMessage("null")
 	}
 	colo := readString("数据中心", "colo", "datacenter", "data_center")
-	country := readString("出口国家", "country", "exit_country")
-	region := readString("出口地区", "region", "exit_region")
-	city := readString("出口城市", "city", "exit_city")
-	asn := readRaw("ASN", "asn", "exit_asn")
-	org := readString("组织", "org", "organization", "exit_org")
+	// Do not use generic country / city fields as exit metadata: some APIs
+	// use those fields for the candidate itself. Keep exit attribution explicit.
+	country := readString("出口国家", "exit_country")
+	region := readString("出口地区", "exit_region")
+	city := readString("出口城市", "exit_city")
+	// Generic ASN / organization fields describe the candidate in common OTC
+	// payloads (for example Wasmer). Only explicitly labeled exit fields may
+	// be attached to the remote probe's exit address.
+	asn := readRaw("出口ASN", "exit_asn")
+	org := readString("出口组织", "出口网络", "exit_org", "exit_organization")
 
 	probeResults := make(map[string]any, 2)
 	if supportsIPv4 || exitIPv4 != "" {

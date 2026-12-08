@@ -110,7 +110,7 @@ type ScanOptions = {
 };
 type IPLibraryInfo = { id: string; label: string; description: string; format: string };
 type MobileUpdateInfo = { hasUpdate: boolean; currentVersion: string; latestVersion: string; releaseNotes: string; publishDate: string; downloadURL: string; assetSize: string };
-type ProxyIPCheckItem = { source: string; candidate: string; success: boolean };
+type ProxyIPCheckItem = { source: string; candidate: string; success: boolean; error?: string };
 type WorkerExitInfo = { ip?: string; ipType?: string; colo?: string; asn?: number | string; asOrganization?: string; country?: string; region?: string; city?: string; loc?: string };
 type WorkerProbeResult = { exit?: WorkerExitInfo; error?: string; status_code?: number; connect_ms?: number | null; tls_ms?: number | null; http_ms?: number | null; target?: string };
 type ProxyIPWorkerResult = { candidate: string; candidate_asn?: string; candidate_org?: string; success: boolean; proxyIP?: string; portRemote?: number; inferred_stack?: string; supports_ipv4?: boolean; supports_ipv6?: boolean; dual_stack?: boolean; responseTime?: number | string; colo?: string; message?: string; probe_results?: Record<string, WorkerProbeResult>; runtime_error?: string; candidate_ip_family?: string; cloudflare_ip_known?: boolean; cloudflare_official?: boolean };
@@ -252,13 +252,13 @@ const proxyIPColumnSpecs: SharedColumnSpec[] = [
   { key: "family", label: "中转类型", visibleByDefault: false, sortKey: "family" },
   { key: "candidateOrg", label: "中转网络", visibleByDefault: false },
   { key: "official", label: "中转网段", visibleByDefault: false, sortKey: "official" },
-  { key: "stack", label: "出口能力", visibleByDefault: true, sortKey: "stack" },
+  { key: "stack", label: "出口类型", visibleByDefault: true, sortKey: "stack" },
   { key: "ipv4", label: "出口 IPv4", visibleByDefault: true, sortKey: "ipv4" },
   { key: "ipv6", label: "出口 IPv6", visibleByDefault: true, sortKey: "ipv6" },
-  { key: "location", label: "出口位置 / 机房", visibleByDefault: true, sortKey: "location" },
+  { key: "location", label: "出口位置", visibleByDefault: true, sortKey: "location" },
   { key: "company", label: "出口网络", visibleByDefault: true, sortKey: "ispOrg" },
   { key: "asn", label: "出口 ASN", visibleByDefault: true, sortKey: "ispAsn" },
-  { key: "tcp", label: "TCP", visibleByDefault: true, sortKey: "tcpLatencyMs" },
+  { key: "tcp", label: "探测耗时", visibleByDefault: true, sortKey: "tcpLatencyMs" },
 ];
 const mihomoColumnSpecs: SharedColumnSpec[] = [
   { key: "name", label: "节点", visibleByDefault: true, locked: true, sortKey: "ip" },
@@ -271,10 +271,10 @@ const mihomoColumnSpecs: SharedColumnSpec[] = [
   { key: "latency", label: "延迟", visibleByDefault: true, sortKey: "latencyMs" },
   { key: "speed", label: "速度", visibleByDefault: true, sortKey: "downloadSpeed" },
 ];
-const proxyIPColumnStorageKey = "cloudflare-best-ip.proxyip-result-columns.v8";
+const proxyIPColumnStorageKey = "cloudflare-best-ip.proxyip-result-columns.v10";
 const mihomoColumnStorageKey = "cloudflare-best-ip.mihomo-result-columns.v7";
 const mihomoCardColumnStorageKey = "cloudflare-best-ip.mihomo-result-columns.v6.cards.v3";
-const legacyProxyIPColumnStorageKeys = ["cloudflare-best-ip.proxyip-result-columns.v7", "cloudflare-best-ip.proxyip-result-columns.v6", "cloudflare-best-ip.proxyip-result-columns.v5", "cloudflare-best-ip.proxyip-result-columns.v4", "cloudflare-best-ip.proxyip-result-columns.v3", "cloudflare-best-ip.proxyip-result-columns.v2", "cloudflare-best-ip.proxyip-result-columns.v1"];
+const legacyProxyIPColumnStorageKeys = ["cloudflare-best-ip.proxyip-result-columns.v9", "cloudflare-best-ip.proxyip-result-columns.v8", "cloudflare-best-ip.proxyip-result-columns.v7", "cloudflare-best-ip.proxyip-result-columns.v6", "cloudflare-best-ip.proxyip-result-columns.v5", "cloudflare-best-ip.proxyip-result-columns.v4", "cloudflare-best-ip.proxyip-result-columns.v3", "cloudflare-best-ip.proxyip-result-columns.v2", "cloudflare-best-ip.proxyip-result-columns.v1"];
 const legacyMihomoColumnStorageKeys = ["cloudflare-best-ip.mihomo-result-columns.v6", "cloudflare-best-ip.mihomo-result-columns.v3", "cloudflare-best-ip.mihomo-result-columns.v2", "cloudflare-best-ip.mihomo-result-columns.v1"];
 
 function loadSharedColumns(specs: SharedColumnSpec[], storageKey: string, legacyStorageKeys: string[], legacyDefaults: string[][]): string[] {
@@ -311,6 +311,7 @@ let visibleProxyIPColumnKeys = loadSharedColumns(
   legacyProxyIPColumnStorageKeys,
   [
     ["candidate", "status", "family", "official", "stack", "ipv4", "ipv6", "location", "tcp"],
+    ["candidate", "status", "stack", "ipv4", "ipv6", "location", "company", "asn", "tcp"],
     ["candidate", "status", "official", "location", "company", "asn", "tcp"],
     ["candidate", "status", "official", "location"],
     ["candidate", "status", "official", "location", "company"],
@@ -1861,7 +1862,26 @@ function sortResultItems<T extends ResultItem>(items: T[]): T[] {
 }
 
 function sortedResults(items: ScanResult[]): ScanResult[] { return sortResultItems(items); }
-function sortedProxyIPResults(items: ProxyIPWorkerResult[]): ProxyIPWorkerResult[] { return sortResultItems(items); }
+function proxyIPDefaultRank(item: ProxyIPWorkerResult): number {
+  if (item.success && !item.runtime_error) return 0;
+  return item.runtime_error ? 1 : 2;
+}
+
+function sortedProxyIPResults(items: ProxyIPWorkerResult[]): ProxyIPWorkerResult[] {
+  if (resultSort) return sortResultItems(items);
+  return items.map((item, index) => ({ item, index }))
+    .sort((a, b) => {
+      const rank = proxyIPDefaultRank(a.item) - proxyIPDefaultRank(b.item);
+      if (rank !== 0) return rank;
+      const aLatency = numericValue(a.item.responseTime);
+      const bLatency = numericValue(b.item.responseTime);
+      if (aLatency !== null && bLatency !== null && aLatency !== bLatency) return aLatency - bLatency;
+      if (aLatency !== null && bLatency === null) return -1;
+      if (aLatency === null && bLatency !== null) return 1;
+      return a.index - b.index;
+    })
+    .map(entry => entry.item);
+}
 function sortedMihomoResults(items: MihomoResult[]): MihomoResult[] { return sortResultItems(items); }
 
 function updateSortHeaders() {
@@ -2404,26 +2424,24 @@ function workerRTT(val: number | string | undefined): string {
   return Number.isFinite(numeric) ? `${numeric.toFixed(1)} ms` : val;
 }
 
-function workerExitSummary(item: ProxyIPWorkerResult): string {
-  const exits = Object.values(item.probe_results || {}).map(probe => probe.exit ? probe.exit.ip : "").filter(Boolean);
-  return Array.from(new Set(exits)).join(" / ") || "未获取";
-}
 
 function workerExitCompanySummary(item: ProxyIPWorkerResult): string {
-  const companies = workerExitRecords(item)
+  const exits = workerExitRecords(item);
+  const companies = exits
     .map(exit => exit.asOrganization ? exit.asOrganization.trim() : "")
     .filter((v): v is string => Boolean(v));
-  return Array.from(new Set(companies)).join(" / ") || "未获取";
+  return Array.from(new Set(companies)).join(" / ") || (exits.length ? "API 未提供" : "未获取");
 }
 
 function workerExitASNDetails(item: ProxyIPWorkerResult): string {
-  const values = workerExitRecords(item).map(exit => {
+  const exits = workerExitRecords(item);
+  const values = exits.map(exit => {
     const rawAsn = exit.asn !== undefined && exit.asn !== null ? exit.asn : "";
     const asn = String(rawAsn).trim();
     if (!asn) return "";
     return /^as/i.test(asn) ? asn.toUpperCase() : `AS${asn}`;
   });
-  return Array.from(new Set(values.filter(Boolean))).join(" / ") || "未获取";
+  return Array.from(new Set(values.filter(Boolean))).join(" / ") || (exits.length ? "API 未提供" : "未获取");
 }
 
 function workerStageSummary(item: ProxyIPWorkerResult): string {
@@ -2543,6 +2561,11 @@ function workerExitByFamily(item: ProxyIPWorkerResult, family: "IPv4" | "IPv6"):
     .join(" / ") || "未获取";
 }
 
+function proxyIPRelayRangeLabel(item: ProxyIPWorkerResult): string {
+  if (item.cloudflare_ip_known !== true) return "未知";
+  return item.cloudflare_official ? "CF 官方" : "非 CF";
+}
+
 function cloudflareStatusBadge(known: boolean, official: boolean): HTMLElement {
   const state = !known ? "unknown" : official ? "official" : "nonofficial";
   const badge = document.createElement("span");
@@ -2557,16 +2580,6 @@ function cloudflareStatusBadge(known: boolean, official: boolean): HTMLElement {
 
 function cloudflareIPBadge(item: ScanResult): HTMLElement {
   return cloudflareStatusBadge(item.cloudflareIPKnown, item.cloudflareOfficial);
-}
-
-function cloudflareProxyIPBadge(item: ProxyIPWorkerResult): HTMLElement {
-  const badge = cloudflareStatusBadge(item.cloudflare_ip_known === true, item.cloudflare_official === true);
-  const description = item.cloudflare_ip_known
-    ? item.cloudflare_official ? "中转地址属于 Cloudflare 官方网段" : "中转地址不属于 Cloudflare 官方网段"
-    : "中转地址的 Cloudflare 网段归属未知";
-  badge.title = description;
-  badge.setAttribute("aria-label", description);
-  return badge;
 }
 
 function prependCloudflareCardMark(identity: Element | null, mark: HTMLElement) {
@@ -2593,27 +2606,31 @@ function createSpeedValue(item: ScanResult): HTMLSpanElement {
   return speed;
 }
 
-function proxyIPStatusIcon(item: ScanResult): HTMLElement {
+function proxyIPStatusLabel(item: ScanResult): HTMLElement {
   const status = item.proxyIPStatus || "untested";
+  const labels: Record<string, string> = { valid: "可用", invalid: "无效", untested: "未测", skipped: "跳过" };
   const descriptions: Record<string, string> = {
-    valid: "检测通过，可用作 ProxyIP",
+    valid: "ProxyIP 检测通过，可用作中转地址",
     invalid: "未通过 ProxyIP 检测",
     untested: "尚未检测 ProxyIP",
-    skipped: item.cloudflareIPKnown && item.cloudflareOfficial ? "Cloudflare 官方网段，未参与 ProxyIP 检测" : "网段归属未知，未参与 ProxyIP 检测",
+    skipped: item.cloudflareIPKnown && item.cloudflareOfficial ? "Cloudflare 官方网段，跳过 ProxyIP 检测" : "网段归属未知，未参与 ProxyIP 检测",
   };
-  const icon = document.createElement("span");
-  icon.className = `proxyip-state-icon ${status}`;
-  icon.title = item.proxyIPMessage || descriptions[status] || descriptions.untested;
-  icon.setAttribute("role", "img");
-  icon.setAttribute("aria-label", descriptions[status] || descriptions.untested);
-  const paths: Record<string, string> = {
-    valid: '<circle cx="3.5" cy="12.5" r="1.8"/><circle cx="12.5" cy="3.5" r="1.8"/><path d="M5.5 12.5h1.8c2.2 0 2.4-2.5 2.4-4.2s.7-2.8 2.8-2.8"/>',
-    invalid: '<circle cx="8" cy="8" r="6"/><path d="m5.5 5.5 5 5m0-5-5 5"/>',
-    untested: '<circle cx="8" cy="8" r="6"/><path d="M6.2 6.2a1.9 1.9 0 1 1 3.2 1.4c-.9.7-1.4 1.1-1.4 2.1M8 11.9v.1"/>',
-    skipped: '<circle cx="8" cy="8" r="6"/><path d="M5 8h6"/>',
-  };
-  icon.innerHTML = `<svg viewBox="0 0 16 16" aria-hidden="true">${paths[status] || paths.untested}</svg>`;
-  return icon;
+  const label = document.createElement("span");
+  label.className = `proxyip-state-text ${status}`;
+  label.textContent = labels[status] || labels.untested;
+  label.title = item.proxyIPMessage || descriptions[status] || descriptions.untested;
+  label.setAttribute("aria-label", label.title);
+  return label;
+}
+
+function proxyIPCardStatus(item: ScanResult): HTMLElement {
+  const status = item.proxyIPStatus || "untested";
+  const labels: Record<string, string> = { valid: "优选", invalid: "无效", untested: "未测", skipped: "跳过" };
+  const badge = document.createElement("span");
+  badge.className = `proxyip-property-badge ${status}`;
+  badge.textContent = labels[status] || "未测";
+  badge.title = item.proxyIPMessage || (status === "valid" ? "ProxyIP 检测通过，可用作中转地址" : status === "invalid" ? "未通过 ProxyIP 检测" : status === "skipped" ? "已跳过 ProxyIP 检测" : "尚未检测 ProxyIP");
+  return badge;
 }
 
 function renderCDNCard(item: ScanResult, container: ParentNode = resultCards) {
@@ -2623,8 +2640,7 @@ function renderCDNCard(item: ScanResult, container: ParentNode = resultCards) {
   const card = createResultCard(key, title, isCardFieldVisible("location") ? location : "");
   const identity = card.card.querySelector(".result-card-identity");
   prependCloudflareCardMark(identity, cloudflareIPBadge(item));
-  const titleLine = identity?.querySelector<HTMLElement>(".result-card-title-line");
-  titleLine?.appendChild(proxyIPStatusIcon(item));
+
   if (isCardFieldVisible("speed")) appendCardField(card.fields, "下载速度", createSpeedValue(item), "metric metric-speed");
   if (isCardFieldVisible("http")) appendCardField(card.fields, "延迟", item.latencyMs > 0 ? `${item.latencyMs} ms` : "—", "metric");
   if (isCardFieldVisible("tcp")) appendCardField(card.fields, "TCP 延迟", item.tcpLatencyMs > 0 ? `${item.tcpLatencyMs} ms` : "—", "metric");
@@ -2634,6 +2650,7 @@ function renderCDNCard(item: ScanResult, container: ParentNode = resultCards) {
   if (isCardFieldVisible("location")) appendCardField(card.fields, "数据中心", item.dataCenter || "未知");
   if (isCardFieldVisible("tls")) appendCardField(card.fields, "TLS", item.tls ? "已启用" : "未启用");
   if (isCardFieldVisible("native")) appendCardField(card.fields, "IP 属性", item.ipNativeKnown ? (item.ipNative ? "原生" : "广播") : "未知");
+  if (isCardFieldVisible("proxyip")) appendCardField(card.fields, "ProxyIP", proxyIPCardStatus(item));
   const footer = document.createElement("footer");
   footer.className = "result-card-footer";
   footer.textContent = item.ispSource ? `信息来源：${item.ispSource}` : "信息来源：IP 情报与 Cloudflare Trace";
@@ -2645,38 +2662,30 @@ function renderCDNCard(item: ScanResult, container: ParentNode = resultCards) {
 function renderProxyIPCard(item: ProxyIPWorkerResult, container: ParentNode = resultCards) {
   const key = resultKey(item);
   const verdict = proxyIPVerdict(item);
-  const verdictLabel = verdict.label;
-  const tone = verdict.tone;
   const relayFamily = item.candidate_ip_family || ipFamilyLabel(item.candidate);
-  const subtitle = [relayFamily !== "未知" ? `中转类型 ${relayFamily}` : "中转地址", item.portRemote ? `端口 ${item.portRemote}` : ""].filter(Boolean).join(" · ");
-  const card = createResultCard(key, item.candidate || "未知候选", subtitle, verdictLabel, tone);
+  const card = createResultCard(key, item.candidate || "未知候选", `${relayFamily} · 中转地址`, verdict.label, verdict.tone);
   const identity = card.card.querySelector(".result-card-identity");
-  prependCloudflareCardMark(identity, cloudflareProxyIPBadge(item));
-  const stack = ({ dual_stack: "双栈", ipv4_only: "仅 IPv4", ipv6_only: "仅 IPv6" } as Record<string, string>)[item.inferred_stack || ""] || "未知";
+  prependCloudflareCardMark(identity, cloudflareStatusBadge(item.cloudflare_ip_known === true, item.cloudflare_official === true));
   const exits = workerExitRecords(item);
-  const location = exits.map(exit => [exit.country, exit.region, exit.city].filter(Boolean).join(" / ")).filter(Boolean)[0] || "未知";
-  const colo = item.colo || (exits.map(exit => exit.colo).find(Boolean) || "");
-  if (isCardFieldVisible("family")) appendCardField(card.fields, "中转地址类型", item.candidate_ip_family || ipFamilyLabel(item.candidate));
-  if (item.candidate_org || item.candidate_asn) {
-    const relayNetwork = [item.candidate_org, item.candidate_asn ? (/^as/i.test(item.candidate_asn) ? item.candidate_asn.toUpperCase() : `AS${item.candidate_asn}`) : ""].filter(Boolean).join(" · ");
-    appendCardField(card.fields, "中转网络 / ASN", relayNetwork, "wide");
-  }
-  if (isCardFieldVisible("location")) appendCardField(card.fields, "出口位置 / 机房", [location, colo].filter(Boolean).join(" · ") || "未知");
-  if (isCardFieldVisible("tcp")) appendCardField(card.fields, "探测耗时", workerRTT(item.responseTime), "metric");
-  if (isCardFieldVisible("stack")) appendCardField(card.fields, "出口能力", stack);
-  if (isCardFieldVisible("ipv4") || isCardFieldVisible("ipv6")) {
-    const networkSupport = [
-      isCardFieldVisible("ipv4") ? (item.supports_ipv4 ? "IPv4" : "无 IPv4") : "",
-      isCardFieldVisible("ipv6") ? (item.supports_ipv6 ? "IPv6" : "无 IPv6") : "",
-    ].filter(Boolean).join(" / ");
-    appendCardField(card.fields, "出口网络支持", networkSupport);
-    if (isCardFieldVisible("ipv4")) appendCardField(card.fields, "出口 IPv4", workerExitByFamily(item, "IPv4"));
-    if (isCardFieldVisible("ipv6")) appendCardField(card.fields, "出口 IPv6", workerExitByFamily(item, "IPv6"));
-  }
-  const company = workerExitCompanySummary(item);
-  const asn = workerExitASNDetails(item);
-  if (isCardFieldVisible("company")) appendCardField(card.fields, "出口网络 / 组织", company || "—", "wide");
-  if (isCardFieldVisible("asn")) appendCardField(card.fields, "出口 ASN", asn || "—");
+  const exitLocation = exits.map(exit => [exit.country, exit.region, exit.city].filter(Boolean).join(" / ")).filter(Boolean)[0] || (exits.length ? "API 未提供" : "未获取");
+  const colo = item.colo || exits.map(exit => exit.colo).find(Boolean) || (exits.length ? "API 未提供" : "未获取");
+  const relayNetwork = [item.candidate_org, item.candidate_asn ? (/^as/i.test(item.candidate_asn) ? item.candidate_asn.toUpperCase() : `AS${item.candidate_asn}`) : ""].filter(Boolean).join(" · ") || "API 未提供";
+
+  appendCardGroup(card.fields, "中转 IP · 被检测地址");
+  if (isCardFieldVisible("family")) appendCardField(card.fields, "IP 类型", relayFamily);
+  if (isCardFieldVisible("candidateOrg")) appendCardField(card.fields, "网络归属", relayNetwork, "wide");
+  if (isCardFieldVisible("official")) appendCardField(card.fields, "CF 网段", proxyIPRelayRangeLabel(item));
+
+  appendCardGroup(card.fields, "探测出口 · 远程观测地址");
+  if (isCardFieldVisible("stack")) appendCardField(card.fields, "出口类型", ({ dual_stack: "双栈", ipv4_only: "仅 IPv4", ipv6_only: "仅 IPv6" } as Record<string, string>)[item.inferred_stack || ""] || "未知");
+  if (isCardFieldVisible("ipv4")) appendCardField(card.fields, "IPv4 出口", workerExitByFamily(item, "IPv4"));
+  if (isCardFieldVisible("ipv6")) appendCardField(card.fields, "IPv6 出口", workerExitByFamily(item, "IPv6"));
+  if (isCardFieldVisible("location")) appendCardField(card.fields, "出口位置", [exitLocation, colo].filter(Boolean).join(" · "));
+  if (isCardFieldVisible("company")) appendCardField(card.fields, "出口网络", workerExitCompanySummary(item), "wide");
+  if (isCardFieldVisible("asn")) appendCardField(card.fields, "出口 ASN", workerExitASNDetails(item));
+  if (isCardFieldVisible("tcp")) appendCardField(card.fields, "连接耗时", workerRTT(item.responseTime), "metric");
+
+
   const stage = document.createElement("footer");
   stage.className = "result-card-footer result-card-stage";
   stage.textContent = item.runtime_error || item.message || workerStageSummary(item);
@@ -2897,16 +2906,11 @@ function detectProxyCheckProvider(endpoint: URL | null): string {
   return `自动识别（${endpoint.hostname}）`;
 }
 
-type ProxyIPVerdict = { label: string; tone: "success" | "partial" | "failed" | "unknown" };
+type ProxyIPVerdict = { label: string; tone: "success" | "failed" | "unknown" };
 function proxyIPVerdict(item: ProxyIPWorkerResult): ProxyIPVerdict {
-  if (item.runtime_error) return { label: "检测异常 / 未检测", tone: "unknown" };
-  if (!item.success) return { label: "无效 ProxyIP", tone: "failed" };
-  if (item.cloudflare_ip_known) {
-    return item.cloudflare_official
-      ? { label: "有效 · 官方中转网段", tone: "partial" }
-      : { label: "有效 · 非官方中转", tone: "success" };
-  }
-  return { label: "有效 · 归属未知", tone: "success" };
+  if (item.runtime_error) return { label: "异常", tone: "unknown" };
+  if (!item.success) return { label: "无效", tone: "failed" };
+  return { label: "有效", tone: "success" };
 }
 
 function renderProxyIPSummary(summary: ProxyIPTaskSummary) {
@@ -2946,30 +2950,22 @@ function renderProxyIPSummary(summary: ProxyIPTaskSummary) {
       candidateValue.className = "result-endpoint-value proxyip-endpoint-value";
       const candidateText = document.createElement("span");
       candidateText.textContent = item.candidate || "—";
-      candidateValue.append(cloudflareProxyIPBadge(item), candidateText);
+      candidateValue.append(cloudflareStatusBadge(officialKnown, item.cloudflare_official === true), candidateText);
       appendModeCell(row, "candidate", candidateValue, item.candidate || "");
-      const status = appendModeCell(row, "status", verdict.label, item.runtime_error || item.message || "");
-      if (status) {
-        status.className = item.runtime_error ? "status-pending" : item.success ? "status-success" : "status-failed";
-        if (item.runtime_error || item.message) {
-          const detail = document.createElement("small");
-          detail.className = item.runtime_error ? "result-inline-error" : "result-inline-hint";
-          detail.textContent = item.runtime_error || item.message || "";
-          status.appendChild(detail);
-        }
-      }
+      const status = appendModeCell(row, "status", verdict.label, item.runtime_error || item.message || verdict.label);
+      if (status) status.className = item.runtime_error ? "status-pending" : item.success ? "status-success" : "status-failed";
       appendModeCell(row, "family", item.candidate_ip_family || ipFamilyLabel(item.candidate));
       const relayNetwork = [item.candidate_org, item.candidate_asn ? (/^as/i.test(item.candidate_asn) ? item.candidate_asn.toUpperCase() : `AS${item.candidate_asn}`) : ""].filter(Boolean).join(" · ");
-      appendModeCell(row, "candidateOrg", relayNetwork || "—", relayNetwork || "未获取中转网络信息");
-      appendModeCell(row, "official", cloudflareProxyIPBadge(item), officialKnown
+      appendModeCell(row, "candidateOrg", relayNetwork || "API 未提供", relayNetwork || "检测 API 未提供中转网络归属信息");
+      appendModeCell(row, "official", proxyIPRelayRangeLabel(item), officialKnown
         ? item.cloudflare_official ? "中转地址属于 Cloudflare 官方网段" : "中转地址不属于 Cloudflare 官方网段"
-        : "中转地址的 Cloudflare 网段归属未知");
+        : "中转地址的网段归属未知");
       appendModeCell(row, "stack", ({ dual_stack: "双栈", ipv4_only: "仅 IPv4", ipv6_only: "仅 IPv6" } as Record<string, string>)[item.inferred_stack || ""] || "未知");
       appendModeCell(row, "ipv4", workerExitByFamily(item, "IPv4"));
       appendModeCell(row, "ipv6", workerExitByFamily(item, "IPv6"));
       const exits = workerExitRecords(item);
       const exitLocations = exits.map(exit => [exit.country, exit.region, exit.city, exit.colo].filter(Boolean).join(" / ")).filter(Boolean);
-      const locationValue = Array.from(new Set(exitLocations)).join("; ") || item.colo || "—";
+      const locationValue = Array.from(new Set(exitLocations)).join("; ") || item.colo || (exits.length ? "API 未提供" : "未获取");
       appendModeCell(row, "location", locationValue, locationValue);
       const companyValue = workerExitCompanySummary(item);
       appendModeCell(row, "company", companyValue, companyValue);
@@ -2985,11 +2981,7 @@ function renderProxyIPSummary(summary: ProxyIPTaskSummary) {
   if (summary.serviceError) addLog(`检测服务错误：${summary.serviceError}`);
   if (summary.provider) {
     const providerLabel = proxyCheckProviderLabel(summary.provider);
-    const otc = ["wasmer", "otc"].includes(summary.provider);
-    const serviceReady = summary.apiPreflightPassed ? "检测服务连接正常。" : "";
-    byId<HTMLElement>("resultHint").textContent = `${providerLabel}：${serviceReady}${otc
-      ? "中转地址是本次提交检测的候选 IP；出口 IP 是远程探测站看到的地址。两者网络归属独立，出口属于 Cloudflare 不代表中转地址属于 Cloudflare 官方网段。"
-      : "中转地址是本次提交检测的候选 IP；出口 IP 是探针访问目标时使用的地址。两者网络归属独立，出口属于 Cloudflare 不代表中转地址属于 Cloudflare 官方网段。"}`;
+    byId<HTMLElement>("resultHint").textContent = `${providerLabel}：中转地址是本次检测的候选 IP；出口信息是远程探测服务实际观测到的出口。中转归属和出口归属分别展示，缺失字段表示 API 未提供，不会用出口信息代替中转信息。`;
     const summaryStatus = summary.serviceError || (summary.stopped ? "任务已停止" : `有效 ${summary.success} · 无效 ${invalidCount} · 异常/未检测 ${untestedCount}`);
     byId<HTMLElement>("metricOutput").textContent = `${providerLabel} · ${summaryStatus}`;
   }
@@ -2998,13 +2990,12 @@ function renderProxyIPSummary(summary: ProxyIPTaskSummary) {
 }
 
 function proxyIPCSV(items: ProxyIPWorkerResult[]): string {
-  const rows: (string | number | boolean)[][] = [["中转地址", "检测状态", "中转 IP 类型", "中转地址是否属于 Cloudflare 官方网段", "中转组织", "中转 ASN", "检测结论", "出口能力", "支持 IPv4 出口", "支持 IPv6 出口", "出口 IP", "出口 IPv4", "出口 IPv6", "出口网络 / 组织", "出口 ASN", "出口位置", "出口机房", "探测耗时", "分阶段耗时", "说明"]];
+  const rows: (string | number | boolean)[][] = [["中转地址", "检测状态", "中转 IP 类型", "中转网段归属", "中转组织", "中转 ASN", "出口能力", "出口 IPv4", "出口 IPv6", "出口网络 / 组织", "出口 ASN", "出口位置", "出口机房", "探测耗时", "分阶段耗时", "说明"]];
   for (const item of items) {
     const known = item.cloudflare_ip_known === true;
     const status = item.runtime_error ? "异常 / 未检测" : item.success ? "有效" : "无效";
-    const verdict = item.runtime_error ? "检测异常 / 未检测" : !item.success ? "无效 ProxyIP" : !known ? "有效 · 归属未知" : item.cloudflare_official ? "有效 · Cloudflare 官方 IP" : "有效 · 反代 IP";
     const exits = workerExitRecords(item);
-    rows.push([item.candidate, status, item.candidate_ip_family || ipFamilyLabel(item.candidate), known ? Boolean(item.cloudflare_official) : "未知", item.candidate_org || "", item.candidate_asn || "", verdict, item.inferred_stack || "", Boolean(item.supports_ipv4), Boolean(item.supports_ipv6), workerExitSummary(item), workerExitByFamily(item, "IPv4"), workerExitByFamily(item, "IPv6"), workerExitCompanySummary(item), workerExitASNDetails(item), exits.map(exit => [exit.country, exit.region, exit.city].filter(Boolean).join(" / ")).filter(Boolean).join("; "), item.colo || "", workerRTT(item.responseTime), workerStageSummary(item), item.runtime_error || item.message || ""]);
+    rows.push([item.candidate, status, item.candidate_ip_family || ipFamilyLabel(item.candidate), known ? item.cloudflare_official ? "CF 官方" : "非 CF" : "未知", item.candidate_org || "", item.candidate_asn || "", item.inferred_stack || "", workerExitByFamily(item, "IPv4"), workerExitByFamily(item, "IPv6"), workerExitCompanySummary(item), workerExitASNDetails(item), exits.map(exit => [exit.country, exit.region, exit.city].filter(Boolean).join(" / ")).filter(Boolean).join("; "), item.colo || "", workerRTT(item.responseTime), workerStageSummary(item), item.runtime_error || item.message || ""]);
   }
   return "\uFEFF" + rows.map(row => row.map(csvCell).join(",")).join("\r\n");
 }
@@ -3069,7 +3060,7 @@ function renderSummary(summary: ScanSummary) {
           appendCDNCell(row, "endpoint", valEl, `${endpoint} · ${!item.cloudflareIPKnown ? "Cloudflare 网段归属未知" : item.cloudflareOfficial ? "已匹配 Cloudflare 网段" : "未匹配 Cloudflare 网段"}`);
           break;
         }
-        case "proxyip": appendCDNCell(row, "proxyip", proxyIPStatusIcon(item), item.proxyIPMessage || "ProxyIP 尚未检测"); break;
+        case "proxyip": appendCDNCell(row, "proxyip", proxyIPStatusLabel(item), item.proxyIPMessage || "ProxyIP 尚未检测"); break;
         case "location": appendCDNCell(row, "location", locationText, [locationText, item.region, item.city].filter(Boolean).join(" · ")); break;
         case "type": appendCDNCell(row, "type", compactISPType(item.ispType) || displayISPType(item.ispType) || "未知", item.ispSource ? `来源：${item.ispSource}` : "网络类型未查询"); break;
         case "native": appendCDNCell(row, "native", nativeLabel, item.ipNativeKnown
@@ -3473,13 +3464,15 @@ async function loadAppSettings() {
       "https://proxyip.thsite.top",
       "https://cfproxy.cu.ma",
     ];
-    if (retiredEndpoints.some(endpoint => sameProxyCheckEndpoint(savedEndpoint, endpoint))) savedEndpoint = "";
+    const retiredEndpoint = retiredEndpoints.some(endpoint => sameProxyCheckEndpoint(savedEndpoint, endpoint));
+    if (retiredEndpoint) savedEndpoint = "";
     const isBuiltInEndpoint = !savedEndpoint || sameProxyCheckEndpoint(savedEndpoint, defaultProxyIPWorkerEndpoint);
-    const savedMode = settings.workerProvider || "";
+    const savedMode = retiredEndpoint ? "auto" : settings.workerProvider || "";
     const mode = savedMode === "manual" || (!isBuiltInEndpoint && savedMode !== "auto") || (!isBuiltInEndpoint && !savedMode) ? "manual" : "auto";
+    const preserveEndpoint = !isBuiltInEndpoint || savedMode === "manual";
     byId<HTMLSelectElement>("workerProvider").value = mode;
-    setValue("workerEndpoint", mode === "manual" && !isBuiltInEndpoint ? savedEndpoint : "");
-    setValue("workerToken", mode === "manual" && !isBuiltInEndpoint ? (settings.workerToken || "") : "");
+    setValue("workerEndpoint", preserveEndpoint ? savedEndpoint : "");
+    setValue("workerToken", preserveEndpoint ? (settings.workerToken || "") : "");
     syncWorkerEndpointVisibility();
     byId<HTMLTextAreaElement>("proxyipInput").value = settings.proxyIPCandidates || "";
     byId<HTMLTextAreaElement>("subscriptionInput").value = settings.subscriptionInput || "";
@@ -3588,6 +3581,11 @@ async function startProxyIPScan() {
   if (running) return;
   const endpoint = selectedProxyCheckEndpoint();
   const token = selectedProxyCheckToken();
+  if (workerProviderSelect.value === "manual" && !endpoint) {
+    addLog("手动模式需要填写 API 地址；切换到自动模式可使用内置 Wasmer API。");
+    focusMobileControl("workerEndpoint");
+    return;
+  }
   let endpointURL: URL | null = null;
   if (endpoint) {
     try {
@@ -3602,7 +3600,9 @@ async function startProxyIPScan() {
   const input = byId<HTMLTextAreaElement>("proxyipInput").value.trim() || "@default";
   const detectedProvider = detectProxyCheckProvider(endpointURL);
   lastProxyIPSummary = null;
+  resultSort = null;
   setResultMode("proxyip");
+  updateSortHeaders();
   resultFilter.value = "proxy-valid";
   byId<HTMLElement>("resultCount").textContent = "等待有效 ProxyIP";
   resetRunLogs();
@@ -3618,7 +3618,7 @@ async function startProxyIPScan() {
   byId<HTMLElement>("dockPercent").textContent = "0%";
   setRunning(true, true);
   activateResultsView(true);
-  addLog(`检测 API：${detectedProvider}。远程 API 请求优先使用系统代理，失败后回退环境代理和直连；候选检测由 API 服务端执行。${input === "@default" ? "正在准备默认候选并提交检测…" : "正在准备候选并提交检测…"}`);
+  addLog(`检测 API：${detectedProvider}。连接时会自动尝试系统代理、环境代理和直连，实际连接方式会在日志中说明；候选检测由 API 服务端执行。${input === "@default" ? "正在准备默认候选并提交检测…" : "正在准备候选并提交检测…"}`);
   try {
     await saveAppSettings();
     setRunning(true);
@@ -3636,6 +3636,10 @@ async function startCDNProxyIPCheck(automatic = false) {
   if (running || !lastSummary || !lastSummary.results.length) return;
   const endpoint = selectedProxyCheckEndpoint();
   const token = selectedProxyCheckToken();
+  if (workerProviderSelect.value === "manual" && !endpoint) {
+    addLog("手动模式需要填写 API 地址，已跳过 CDN ProxyIP 检测。");
+    return;
+  }
   let endpointURL: URL | null = null;
   if (endpoint) {
     try {
@@ -3821,6 +3825,7 @@ function setTaskMode(mode: "cdn" | "proxyip" | "mihomo") {
   if (running) return;
   const modeChanged = taskMode !== mode;
   taskMode = mode;
+  if (modeChanged) resultSort = null;
   if (modeChanged && isCompactWorkspace()) {
     setMobileTab("config");
     scrollWorkspaceIntoView("config");
@@ -5232,6 +5237,7 @@ let subscriptionParsePromise: Promise<void> = Promise.resolve();
 let editingSubscriptionNodeIndex = -1;
 const workerProviderSelect = byId<HTMLSelectElement>("workerProvider");
 const workerEndpointInput = byId<HTMLInputElement>("workerEndpoint");
+const workerTokenInput = byId<HTMLInputElement>("workerToken");
 function sameProxyCheckEndpoint(left: string, right: string): boolean {
   try {
     const a = new URL(left);
@@ -5243,15 +5249,20 @@ function sameProxyCheckEndpoint(left: string, right: string): boolean {
   }
 }
 function selectedProxyCheckEndpoint(): string {
-  return workerProviderSelect.value === "manual" ? value("workerEndpoint").trim() : "";
+  return value("workerEndpoint").trim();
 }
 function selectedProxyCheckToken(): string {
   return selectedProxyCheckEndpoint() ? value("workerToken").trim() : "";
 }
 function syncWorkerEndpointVisibility(): void {
-  const manual = workerProviderSelect.value === "manual";
-  byId<HTMLElement>("workerEndpointField").hidden = !manual;
-  byId<HTMLElement>("workerAdvanced").hidden = !manual;
+  byId<HTMLElement>("workerEndpointField").hidden = false;
+  byId<HTMLElement>("workerAdvanced").hidden = !workerEndpointInput.value.trim();
+  const hint = byId<HTMLElement>("workerProviderHint");
+  if (hint) {
+    hint.textContent = workerProviderSelect.value === "manual"
+      ? "手动模式需要填写 API 地址；程序仍会自动识别接口协议。切换模式不会清空地址。"
+      : "自动模式留空使用内置 Wasmer API；填写自己的 API 地址后，程序会自动识别接口协议。切换模式不会清空地址。";
+  }
 }
 workerProviderSelect.addEventListener("change", () => {
   syncWorkerEndpointVisibility();
@@ -5281,7 +5292,11 @@ const loadProxyIPLibraryButton = byId<HTMLButtonElement>("loadProxyIPLibrary");
 const importScanResultsButton = byId<HTMLButtonElement>("importScanResults");
 const proxyipLibraryStatus = byId<HTMLElement>("proxyipLibraryStatus");
 
-workerEndpointInput.addEventListener("input", scheduleSettingsSave);
+workerEndpointInput.addEventListener("input", () => {
+  syncWorkerEndpointVisibility();
+  scheduleSettingsSave();
+});
+workerTokenInput.addEventListener("input", scheduleSettingsSave);
 
 loadProxyIPLibraryButton.addEventListener("click", async () => {
   let sourceInput = proxyipLibrarySelect.value;

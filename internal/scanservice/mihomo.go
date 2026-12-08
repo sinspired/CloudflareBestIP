@@ -695,7 +695,12 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 	// locally validated subset instead of aborting the node test.
 	apiValidatedCandidates := make(map[string]struct{})
 	if mihomoMode == "proxyip" {
-		checker := (edgetunnel.ProxyIPChecker{Endpoint: options.WorkerEndpoint, Token: options.WorkerToken, Provider: "auto"}).DetectAPI(ctx)
+		checker := (edgetunnel.ProxyIPChecker{
+			Endpoint:       options.WorkerEndpoint,
+			Token:          options.WorkerToken,
+			Provider:       "auto",
+			OnNetworkRoute: s.proxyAPINetworkRouteLogger(),
+		}).DetectAPI(ctx)
 		summary.ProxyIPProvider = string(checker.APIProvider())
 		s.emit("scan:log", ScanLog{Message: "正在筛选 ProxyIP 候选；最终是否可用以 Mihomo 实际连接结果为准。"})
 		s.emit("scan:progress", ScanProgress{Phase: "mihomo-resolve", Done: 0, Total: len(candidates), Message: fmt.Sprintf("正在准备 %d 个候选地址", len(candidates))})

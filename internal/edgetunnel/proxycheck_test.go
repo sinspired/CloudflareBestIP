@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -803,6 +804,47 @@ func TestProxyIPCheckerStopsAfterWorkerRateLimit(t *testing.T) {
 	}
 }
 
+func TestMarkCloudflareWorkerPlatformLimit(t *testing.T) {
+	cases := []struct {
+		name     string
+		provider ProxyCheckProvider
+		result   ProxyCheckResult
+		wantErr  bool
+	}{
+		{
+			name:     "self worker cannot verify failed Cloudflare range",
+			provider: ProxyCheckProviderCloudflareBestIP,
+			result:   ProxyCheckResult{Candidate: "104.16.1.1:443"},
+			wantErr:  true,
+		},
+		{
+			name:     "external provider keeps its own verdict",
+			provider: ProxyCheckProviderWasmer,
+			result:   ProxyCheckResult{Candidate: "104.16.1.1:443"},
+		},
+		{
+			name:     "non Cloudflare candidate remains a normal failure",
+			provider: ProxyCheckProviderCloudflareBestIP,
+			result:   ProxyCheckResult{Candidate: "1.2.3.4:443"},
+		},
+		{
+			name:     "successful candidate keeps success",
+			provider: ProxyCheckProviderCloudflareBestIP,
+			result:   ProxyCheckResult{Candidate: "104.16.1.1:443", Success: true},
+		},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			got := tt.result
+			ClassifyProxyIPResult(&got)
+			MarkCloudflareWorkerPlatformLimit(&got, tt.provider)
+			if (got.RuntimeError != "") != tt.wantErr {
+				t.Fatalf("RuntimeError = %q, want error %v", got.RuntimeError, tt.wantErr)
+			}
+		})
+	}
+}
+
 func TestClassifyProxyIPResult(t *testing.T) {
 	tests := []struct {
 		name           string
@@ -814,7 +856,7 @@ func TestClassifyProxyIPResult(t *testing.T) {
 		{name: "official ipv4 with port", result: ProxyCheckResult{Candidate: "172.64.41.44:443"}, wantFamily: "IPv4", wantKnown: true, wantCloudflare: true},
 		{name: "official ipv6 with port", result: ProxyCheckResult{Candidate: "[2a06:98c0::103]:443"}, wantFamily: "IPv6", wantKnown: true, wantCloudflare: true},
 		{name: "non cloudflare ipv4", result: ProxyCheckResult{Candidate: "23.141.4.185:16673"}, wantFamily: "IPv4", wantKnown: true, wantCloudflare: false},
-		{name: "fallback to resolved candidate IP", result: ProxyCheckResult{Candidate: "example.invalid:443", ProxyIP: "172.64.41.44"}, wantFamily: "IPv4", wantKnown: true, wantCloudflare: true},
+		{name: "hostname remains unknown without resolved relay IP", result: ProxyCheckResult{Candidate: "example.invalid:443", ProxyIP: "172.64.41.44"}, wantKnown: false},
 		{name: "relay ownership does not use exit IP", result: ProxyCheckResult{Candidate: "23.141.4.185:443", ProxyIP: "172.64.41.44"}, wantFamily: "IPv4", wantKnown: true, wantCloudflare: false},
 		{name: "hostname remains unknown", result: ProxyCheckResult{Candidate: "proxy.example.invalid:443"}, wantKnown: false},
 	}
@@ -863,8 +905,11 @@ func TestOTCWasmerBatchMapsChineseResponse(t *testing.T) {
 	if !first.SupportsIPv6 || first.SupportsIPv4 || first.DualStack || first.Colo != "NRT" || string(first.ResponseTime) != `"467ms"` {
 		t.Fatalf("Wasmer fields were not normalized: %#v", first)
 	}
-	if !strings.Contains(string(first.ProbeResults), `"ipv6"`) || !strings.Contains(string(first.ProbeResults), `"Tokyo"`) {
-		t.Fatalf("probe metadata missing: %s", first.ProbeResults)
+	if first.CandidateASN != "401615" || first.CandidateOrg != "Example ASN" {
+		t.Fatalf("generic ASN / organization should describe the candidate: asn=%q org=%q", first.CandidateASN, first.CandidateOrg)
+	}
+	if !strings.Contains(string(first.ProbeResults), `"ipv6"`) || !strings.Contains(string(first.ProbeResults), `"Tokyo"`) || strings.Contains(string(first.ProbeResults), `"asn":401615`) {
+		t.Fatalf("exit metadata missing or candidate ASN was misattributed: %s", first.ProbeResults)
 	}
 	if got[1].Success || got[1].Candidate != "2.2.2.2:443" {
 		t.Fatalf("unexpected negative result: %#v", got[1])
@@ -977,6 +1022,20 @@ func TestOTCResponseWithoutVerdictRemainsUntested(t *testing.T) {
 	}
 }
 
+func TestOTCGenericLocationDoesNotBecomeExitLocation(t *testing.T) {
+	result, err := decodeOTCEntry(json.RawMessage(`{"目标":"1.1.1.1:443","有效ProxyIP":true,"ip":"1.1.1.1","国家":"US","地区":"California","城市":"Los Angeles"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var probes map[string]map[string]any
+	if err := json.Unmarshal(result.ProbeResults, &probes); err != nil {
+		t.Fatal(err)
+	}
+	if len(probes) != 0 {
+		t.Fatalf("candidate location fields must not be presented as exit metadata: %#v", probes)
+	}
+}
+
 func TestNormalizeProxyCheckResultTreatsUnsupportedTLSOptionAsRuntimeError(t *testing.T) {
 	result := ProxyCheckResult{
 		Candidate: "34.136.112.104:443",
@@ -1015,10 +1074,10 @@ func TestOTCDecodeSeparatesRelayAndExitAttribution(t *testing.T) {
 		"ip":"172.64.41.44",
 		"有效ProxyIP":true,
 		"出口ip":"172.64.41.44",
-		"ASN":"13335",
-		"组织":"Cloudflare, Inc.",
-		"中转ASN":"64500",
-		"中转组织":"Example Relay Network"
+		"ASN":"64500",
+		"组织":"Example Relay Network",
+		"出口ASN":"13335",
+		"出口组织":"Cloudflare, Inc."
 	}`))
 	if err != nil {
 		t.Fatalf("decodeOTCEntry: %v", err)
@@ -1027,7 +1086,47 @@ func TestOTCDecodeSeparatesRelayAndExitAttribution(t *testing.T) {
 	if got.CandidateOrg != "Example Relay Network" || got.CandidateASN != "64500" {
 		t.Fatalf("relay attribution was not decoded: org=%q asn=%q", got.CandidateOrg, got.CandidateASN)
 	}
+	if !strings.Contains(string(got.ProbeResults), `"asn":13335`) || !strings.Contains(string(got.ProbeResults), `"asOrganization":"Cloudflare, Inc."`) {
+		t.Fatalf("explicit exit attribution was not decoded: %s", got.ProbeResults)
+	}
 	if got.CloudflareOfficial {
 		t.Fatalf("relay was classified using the Cloudflare exit IP: %+v", got)
+	}
+}
+
+func TestProxyIPCheckerReportsSuccessfulProxyRoute(t *testing.T) {
+	proxyServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Scheme != "http" || r.URL.Host != "target.example" {
+			t.Errorf("proxy received unexpected request target: %s", r.URL.String())
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer proxyServer.Close()
+
+	proxyURL, err := url.Parse(proxyServer.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	previousRoutes := proxyCheckHTTPRoutes
+	proxyCheckHTTPRoutes = []proxyCheckHTTPRoute{{
+		name:      "系统代理",
+		transport: newProxyCheckTransport(http.ProxyURL(proxyURL)),
+	}}
+	defer func() { proxyCheckHTTPRoutes = previousRoutes }()
+
+	request, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://target.example/health", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var usedRoute string
+	checker := ProxyIPChecker{OnNetworkRoute: func(route string) { usedRoute = route }}
+	response, err := checker.do(request, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if usedRoute != "系统代理" {
+		t.Fatalf("reported route = %q, want 系统代理", usedRoute)
 	}
 }

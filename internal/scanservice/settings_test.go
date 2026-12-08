@@ -104,3 +104,59 @@ func TestMobileStatusBarPayloadTracksTheme(t *testing.T) {
 		})
 	}
 }
+
+func TestSettingsKeepAutoModeWithCustomEndpoint(t *testing.T) {
+	configDir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", configDir)
+	t.Setenv("APPDATA", configDir)
+	t.Setenv("AppData", configDir)
+	t.Setenv("HOME", configDir)
+
+	first := New(nil)
+	settings := first.GetDefaults()
+	settings.WorkerEndpoint = "https://check.example.com"
+	settings.WorkerProvider = "auto"
+	payload, err := json.Marshal(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := first.SaveResults(string(payload), "", "settings"); err != nil {
+		t.Fatalf("save settings: %v", err)
+	}
+
+	loaded := New(nil).GetDefaults()
+	if loaded.WorkerProvider != "auto" {
+		t.Fatalf("Worker provider = %q, want auto", loaded.WorkerProvider)
+	}
+	if loaded.WorkerEndpoint != settings.WorkerEndpoint {
+		t.Fatalf("Worker endpoint = %q, want %q", loaded.WorkerEndpoint, settings.WorkerEndpoint)
+	}
+}
+
+func TestSettingsMigrateRetiredProxyIPAPIToAuto(t *testing.T) {
+	configDir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", configDir)
+	t.Setenv("APPDATA", configDir)
+	t.Setenv("AppData", configDir)
+	t.Setenv("HOME", configDir)
+
+	first := New(nil)
+	settings := first.GetDefaults()
+	settings.WorkerEndpoint = "https://proxyip.thsite.top"
+	settings.WorkerProvider = "manual"
+	payload, err := json.Marshal(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := first.SaveResults(string(payload), "", "settings"); err != nil {
+		t.Fatalf("save settings: %v", err)
+	}
+
+	loaded := New(nil).GetDefaults()
+	if loaded.WorkerProvider != "auto" {
+		t.Fatalf("retired API provider = %q, want auto", loaded.WorkerProvider)
+	}
+	if loaded.WorkerEndpoint != defaultProxyIPWorkerEndpoint {
+		t.Fatalf("retired API endpoint = %q, want built-in %q", loaded.WorkerEndpoint, defaultProxyIPWorkerEndpoint)
+	}
+}

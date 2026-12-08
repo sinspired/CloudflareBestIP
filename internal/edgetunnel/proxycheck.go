@@ -79,9 +79,6 @@ func ClassifyProxyIPResult(result *ProxyCheckResult) {
 	// upstream field that may refer to the remote probe's exit IP.
 	addr := parseCandidateIP(result.Candidate)
 	if !addr.IsValid() {
-		addr = parseCandidateIP(result.ProxyIP)
-	}
-	if !addr.IsValid() {
 		result.CandidateIPFamily = ""
 		result.CloudflareIPKnown = false
 		result.CloudflareOfficial = false
@@ -95,6 +92,23 @@ func ClassifyProxyIPResult(result *ProxyCheckResult) {
 	}
 
 	result.CloudflareIPKnown, result.CloudflareOfficial = cloudflareip.CheckAddr(addr)
+}
+
+// MarkCloudflareWorkerPlatformLimit prevents Cloudflare Workers' outbound
+// restriction from being reported as a negative ProxyIP result. This applies
+// only to this project's Worker; external OTC providers can test these ranges
+// from their own network and must keep their actual verdict.
+func MarkCloudflareWorkerPlatformLimit(result *ProxyCheckResult, provider ProxyCheckProvider) {
+	if result == nil || provider != ProxyCheckProviderCloudflareBestIP || result.Success || result.RuntimeError != "" {
+		return
+	}
+	if !result.CloudflareIPKnown || !result.CloudflareOfficial {
+		return
+	}
+	result.RuntimeError = "Cloudflare Workers 出站连接限制：无法从当前 Worker 检测 Cloudflare 官方网段，不能判断该候选是否有效"
+	if strings.TrimSpace(result.Message) == "" {
+		result.Message = result.RuntimeError
+	}
 }
 
 func parseCandidateIP(value string) netip.Addr {
@@ -118,6 +132,8 @@ type ProxyIPChecker struct {
 	Token    string
 	Provider string // auto, cloudflarebestip, cmliu, toicf, wasmer, or otc
 	Client   *http.Client
+	// OnNetworkRoute reports the route used to reach the remote ProxyIP API.
+	OnNetworkRoute func(route string)
 }
 
 type proxyWorkerStatusError struct {
@@ -684,6 +700,9 @@ func (c ProxyIPChecker) do(req *http.Request, timeout time.Duration) (*http.Resp
 		client := &http.Client{Timeout: timeout, Transport: route.transport}
 		response, err := client.Do(attempt)
 		if err == nil {
+			if c.OnNetworkRoute != nil {
+				c.OnNetworkRoute(route.name)
+			}
 			return response, nil
 		}
 		if req.Context().Err() != nil {

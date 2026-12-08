@@ -76,7 +76,7 @@ macOS / Linux：
 npx wrangler secret put API_TOKEN
 ```
 
-Worker 支持 `Authorization: Bearer`、`X-API-Token` 和 `?token=`。CloudflareBestIP 使用 Authorization Header。GUI 选择「手动」并填写 Worker 根地址，客户端会并发探测 `/health`、`/` 和兼容协议入口，优先识别本项目 Worker，再识别 ToiCF 或 CMLiu 兼容接口。识别为本项目 Worker 后，使用 POST `/resolve-batch` 和 POST `/check`。
+Worker 支持 `Authorization: Bearer`、`X-API-Token` 和 `?token=`。CloudflareBestIP 使用 Authorization Header。GUI 的「自动」模式留空时使用内置 Wasmer API；填写自定义 API 根地址时，会自动识别协议。「手动」模式要求填写地址，但同样自动识别协议。切换模式不会清空地址。客户端会并发探测 `/health`、`/` 和兼容协议入口，优先识别本项目 Worker，再识别 ToiCF 或 CMLiu 兼容接口。识别为本项目 Worker 后，使用 POST `/resolve-batch` 和 POST `/check`。
 
 不要将 Token 提交到 Git 仓库或写入 `wrangler.toml`。
 

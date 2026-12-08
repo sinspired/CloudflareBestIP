@@ -461,7 +461,16 @@ html.is-keyboard-navigation [tabindex]:focus { outline: 2px solid var(--accent);
 #workspaceGrid[data-task-mode="cdn"] #resultSection[data-visible-column-count="6"] th[data-column-key="http"] { width: 9%; }
 #workspaceGrid[data-task-mode="cdn"] #resultSection[data-visible-column-count="6"] th[data-column-key="speed"] { width: 15%; }
 #workspaceGrid[data-task-mode="cdn"] #resultSection[data-visible-column-count="6"] th[data-column-key="company"] { width: 26%; }
-#workspaceGrid[data-task-mode="cdn"] #resultSection:not([data-visible-column-count="6"]) .table-wrap table,
+#workspaceGrid[data-task-mode="cdn"] #resultSection[data-visible-column-count="8"] .table-wrap table { width: 100%; table-layout: fixed; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection[data-visible-column-count="8"] th[data-column-key="endpoint"] { width: 13%; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection[data-visible-column-count="8"] th[data-column-key="proxyip"] { width: 8%; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection[data-visible-column-count="8"] th[data-column-key="location"] { width: 17%; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection[data-visible-column-count="8"] th[data-column-key="type"] { width: 10%; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection[data-visible-column-count="8"] th[data-column-key="http"] { width: 8%; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection[data-visible-column-count="8"] th[data-column-key="speed"] { width: 10%; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection[data-visible-column-count="8"] th[data-column-key="status"] { width: 8%; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection[data-visible-column-count="8"] th[data-column-key="company"] { width: 26%; }
+#workspaceGrid[data-task-mode="cdn"] #resultSection:not([data-visible-column-count="6"]):not([data-visible-column-count="8"]) .table-wrap table,
 #workspaceGrid[data-task-mode="proxyip"] .table-wrap table,
 #workspaceGrid[data-task-mode="mihomo"] .table-wrap table { width: max-content; min-width: 100%; }
 
@@ -495,11 +504,15 @@ html.is-keyboard-navigation [tabindex]:focus { outline: 2px solid var(--accent);
 .cf-ip-badge.nonofficial { color: var(--muted); opacity: 0.55; }
 .cf-ip-badge.unknown { color: var(--muted); opacity: 0.30; }
 
-.proxyip-state-icon { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; flex: 0 0 16px; vertical-align: middle; color: var(--muted); }
-.proxyip-state-icon svg { display: block; width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.45; stroke-linecap: round; stroke-linejoin: round; }
-.proxyip-state-icon.valid { color: var(--success); }
-.proxyip-state-icon.invalid { color: var(--danger); opacity: .68; }
-.proxyip-state-icon.untested, .proxyip-state-icon.skipped { color: var(--muted); opacity: .68; }
+.proxyip-state-text { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; padding: 2px 5px; border-radius: 5px; background: var(--surface-stage); color: var(--muted); font-size: 9px; font-weight: 650; line-height: 1.35; white-space: nowrap; }
+.proxyip-state-text.valid { background: var(--success-soft); color: var(--success); }
+.proxyip-state-text.invalid { color: var(--muted); opacity: .78; }
+.proxyip-state-text.untested, .proxyip-state-text.skipped { color: var(--muted); opacity: .72; }
+
+.proxyip-property-badge { display: inline-flex; align-items: center; justify-content: center; min-height: 18px; padding: 1px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-stage); color: var(--muted); font-size: 8.5px; font-weight: 680; line-height: 1.35; white-space: nowrap; }
+.proxyip-property-badge.valid { border-color: var(--success-border); background: var(--success-soft); color: var(--success); }
+.proxyip-property-badge.invalid { color: var(--muted); }
+.proxyip-property-badge.untested, .proxyip-property-badge.skipped { color: var(--muted); opacity: .78; }
 
 .speed-value { font-weight: 650; color: var(--muted); }
 .speed-value.speed-qualified { color: var(--success); font-weight: 750; }

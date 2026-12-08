@@ -9,11 +9,6 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
-/**
- * CheckProxyIPInput is kept as the stable Wails binding entry point. It now
- * only imports candidates from existing libraries or starts the Worker task;
- * it never performs a local ProxyIP TCP/TLS probe.
- */
 export function CheckProxyIPInput(input: string): $CancellablePromise<$models.ProxyIPCheckItem[] | null> {
     return $Call.ByID(1415747034, input);
 }
@@ -22,11 +17,6 @@ export function ChooseInputFile(): $CancellablePromise<string> {
     return $Call.ByID(3499881888);
 }
 
-/**
- * CopyToClipboard writes text through Wails' native clipboard manager.
- * It returns the actual platform result instead of treating a successful
- * bridge invocation as proof that the clipboard was updated.
- */
 export function CopyToClipboard(text: string): $CancellablePromise<boolean> {
     return $Call.ByID(2945299907, text);
 }
@@ -39,24 +29,14 @@ export function GetIPLibraries(): $CancellablePromise<$models.IPLibraryInfo[] | 
     return $Call.ByID(1169302099);
 }
 
-/**
- * InspectSubscription parses one or more subscription sources and returns editable Mihomo node configurations.
- */
 export function InspectSubscription(input: string): $CancellablePromise<$models.SubscriptionInfo> {
     return $Call.ByID(1017581360, input);
 }
 
-/**
- * OpenInBrowser opens an external HTTPS URL using the native mobile browser API.
- * It is exposed to the frontend for links that Android WebView cannot open itself.
- */
 export function OpenInBrowser(rawURL: string): $CancellablePromise<void> {
     return $Call.ByID(3750225904, rawURL);
 }
 
-/**
- * SaveResults opens the native save dialog and writes an exported result file.
- */
 export function SaveResults(content: string, filename: string, format: string): $CancellablePromise<string> {
     return $Call.ByID(1979511224, content, filename, format);
 }
