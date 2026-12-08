@@ -26,11 +26,11 @@ CloudflareBestIP 是一个使用 Go 编写的 Cloudflare IP 优选与代理检�
 
 ### Worker ProxyIP 筛选
 
-通过 Cloudflare Worker 检查 ProxyIP 候选地址，支持 CMLiu API 和 ToiCF `/probe` API。可批量解析 IP / 域名，并执行 Worker 侧的 TCP、TLS 和 HTTP 探测。
+通过独立 Cloudflare Worker 或 OTC 公开 API 检查 ProxyIP 候选地址。检测服务只有两种操作模式：**自动**使用内置 Wasmer OTC API；**手动**填写一个 API 根地址，由程序并发识别本项目 Worker、ToiCF、CMLiu 兼容接口或通用 OTC `?ip=` 协议。已失效或未经验证的公共 API 不作为内置选项。CDN 结果可单独检测 ProxyIP 能力，并按有效、无效、异常 / 未检测筛选和排序。
 
-ProxyIP 预筛选不等于 EdgeTunnel 端到端验证。Worker 运行环境必须支持 `cloudflare:sockets`，应部署为 **Workers Module Worker**，不能部署成 Snippets。
+ProxyIP 预筛选不等于 EdgeTunnel 端到端验证。客户端访问 ProxyIP 检测 API 时，依次尝试系统代理、环境变量代理和直连；这只影响 API 请求，不改变远端 Worker 对候选 IP 的直连探测。CDN、DNS 和 Mihomo 检测不共用这条代理链路。
 
-项目提供 API-only Worker 网关和部署脚本，详见 [`deploy/proxyip-worker/README.md`](deploy/proxyip-worker/README.md)。
+自建 Worker 使用 Cloudflare Workers 的 `node:tls` 建立候选 IP 的真实 TCP/TLS 连接，并显式设置 SNI；应部署为 **Workers Module Worker**，不能部署成 Snippets。项目提供独立 API-only Worker 和部署脚本，详见 [`deploy/proxyip-worker/README.md`](deploy/proxyip-worker/README.md)。
 
 ### Mihomo / EdgeTunnel 真实代理检测
 
@@ -94,7 +94,7 @@ ZIP 文件可以包含多个 TXT / CIDR 文件。单独 IP、`IP:端口`、带 `
 
 ### Worker ProxyIP
 
-在 **ProxyIP** 页面配置 Worker 地址和 API 协议，再输入候选 IP 或域名开始筛选。默认配置使用 CMLiu 兼容 API；也可选择 ToiCF API。需要自建服务时，按照 [`Worker 部署说明`](deploy/proxyip-worker/README.md) 操作。
+在 **ProxyIP** 页面选择「自动」或「手动」。自动模式使用内置 Wasmer API；手动模式填写 API 根地址，程序会识别本项目 Worker、ToiCF、CMLiu 兼容接口或通用 OTC 格式。地址留空时仍使用内置 Wasmer API。CDN 测速完成后，也可在结果区单独执行 ProxyIP 检测。需要自建 Worker 时，按照 [`Worker 部署说明`](deploy/proxyip-worker/README.md) 操作。
 
 ### Mihomo / EdgeTunnel
 
@@ -171,7 +171,7 @@ Android 发布包需要配置固定签名文件和 GitHub Actions Secrets，步�
 感谢以下项目和维护者提供 IP 数据、探测实现或基础组件：
 
 - **IP 数据**：[CMliu](https://github.com/cmliu)、[ymyuuu/IPDB](https://github.com/ymyuuu/IPDB)、[SVIP-S](https://github.com/svip-s/cloudflare_ip)、[LancelotRar](https://github.com/LancelotRar/best-cf-ips)、[CleanIP](https://cleanip.io/cf-best-ip) 和 [Cloudflare](https://www.cloudflare.com/)。
-- **ProxyIP Worker**：[CMLiu / CF-Workers-CheckProxyIP](https://github.com/cmliu/CF-Workers-CheckProxyIP) 和 [ToiCF / CF-Workers-CheckProxyIP](https://github.com/ToiCF/CF-Workers-CheckProxyIP)。本项目的 ToiCF 支持为 API 协议适配；自建 Worker 部署脚本会下载 CMLiu 上游探测代码。
+- **ProxyIP 检测参考**：[CMLiu / CF-Workers-CheckProxyIP](https://github.com/cmliu/CF-Workers-CheckProxyIP) 和 [ToiCF / CF-Workers-CheckProxyIP](https://github.com/ToiCF/CF-Workers-CheckProxyIP)。本项目 Worker 为独立实现，不下载或导入上游源码；同时适配 OTC 公开检测 API。
 - **机房位置数据**：[LufsX / Cloudflare-Data-Center-IATA-Code-list](https://github.com/LufsX/Cloudflare-Data-Center-IATA-Code-list)。
 - **代理协议实现**：[Mihomo](https://github.com/MetaCubeX/mihomo)；桌面及移动应用框架：[Wails](https://github.com/wailsapp/wails)。
 

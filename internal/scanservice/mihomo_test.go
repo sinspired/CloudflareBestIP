@@ -3,6 +3,7 @@ package scanservice
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -54,6 +55,38 @@ func TestBuildMihomoTasksSeparatesProxyIPEgressAndServerIngress(t *testing.T) {
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+func TestBuildMihomoTasksUsesOrderedProxyIPFallbacksPerNode(t *testing.T) {
+	candidates := []string{"23.141.4.185:443", "23.141.4.186:443", "23.141.4.187:443"}
+	tasks, _, err := buildMihomoTasks([]byte(testEdgeTunnelURI), "", candidates, "proxyip")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tasks) != 2 {
+		t.Fatalf("ProxyIP mode produced %d tasks, want one baseline and one primary candidate task", len(tasks))
+	}
+	primary := tasks[1]
+	if primary.baseline || primary.proxyIP != candidates[0] {
+		t.Fatalf("unexpected primary candidate task: %+v", primary)
+	}
+	if primary.originalURI != testEdgeTunnelURI || primary.sourceName == "" {
+		t.Fatalf("primary task did not preserve source URI/name: %+v", primary)
+	}
+	if len(primary.proxyIPFallbacks) != 2 || primary.proxyIPFallbacks[0] != candidates[1] || primary.proxyIPFallbacks[1] != candidates[2] {
+		t.Fatalf("fallback candidates are not retained in priority order: %v", primary.proxyIPFallbacks)
+	}
+
+	fallback, err := buildMihomoProxyIPFallbackTask(primary, candidates[1], true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fallback.proxyIP != candidates[1] || !fallback.proxyIPAPIValidated || fallback.baseline {
+		t.Fatalf("unexpected fallback task metadata: %+v", fallback)
+	}
+	if !strings.Contains(fallback.shareURI, "proxyip=23.141.4.186:443") {
+		t.Fatalf("fallback candidate was not injected into the original URI: %s", fallback.shareURI)
+	}
+}
 
 func TestRunMihomoProxyIPTaskChecksOpenAIAlongsideCloudflare(t *testing.T) {
 	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
@@ -127,5 +160,36 @@ func TestRunMihomoProxyIPTaskUsesChatGPTTraceAsCloudflareFallback(t *testing.T) 
 	}
 	if result.CloudflareStatusCode != http.StatusOK || result.CFExitIP != "172.64.41.44" {
 		t.Fatalf("unexpected fallback trace details: status=%d ip=%q", result.CloudflareStatusCode, result.CFExitIP)
+	}
+}
+
+func TestProxyCheckLatencyMS(t *testing.T) {
+	tests := []struct {
+		name string
+		raw  json.RawMessage
+		want float64
+		ok   bool
+	}{
+		{name: "number", raw: json.RawMessage(`28`), want: 28, ok: true},
+		{name: "string with unit", raw: json.RawMessage(`"467ms"`), want: 467, ok: true},
+		{name: "unknown", raw: json.RawMessage(`null`), ok: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := proxyCheckLatencyMS(tt.raw)
+			if ok != tt.ok || ok && got != tt.want {
+				t.Fatalf("proxyCheckLatencyMS(%s) = %v, %v; want %v, %v", tt.raw, got, ok, tt.want, tt.ok)
+			}
+		})
+	}
+}
+
+func TestMihomoProxyIPFallbackCandidatesUsesSmallValidatedSet(t *testing.T) {
+	got := mihomoProxyIPFallbackCandidates(context.Background(), []string{"23.141.4.185:443", "23.141.4.185:443"}, []string{"23.141.4.186:443", "172.64.41.44:443", "23.141.4.187:443"})
+	if len(got) != maxMihomoProxyIPCandidates {
+		t.Fatalf("fallback candidates = %v, want %d validated unique candidates", got, maxMihomoProxyIPCandidates)
+	}
+	if got[0] != "23.141.4.185:443" || got[1] != "23.141.4.186:443" || got[2] != "23.141.4.187:443" {
+		t.Fatalf("unexpected fallback order or Cloudflare official candidate: %v", got)
 	}
 }

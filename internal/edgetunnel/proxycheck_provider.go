@@ -20,28 +20,207 @@ import (
 type ProxyCheckProvider string
 
 const (
-	ProxyCheckProviderAuto  ProxyCheckProvider = "auto"
-	ProxyCheckProviderCMLiu ProxyCheckProvider = "cmliu"
-	ProxyCheckProviderToiCF ProxyCheckProvider = "toicf"
+	ProxyCheckProviderAuto             ProxyCheckProvider = "auto"
+	ProxyCheckProviderCMLiu            ProxyCheckProvider = "cmliu"
+	ProxyCheckProviderCloudflareBestIP ProxyCheckProvider = "cloudflarebestip"
+	ProxyCheckProviderToiCF            ProxyCheckProvider = "toicf"
+	ProxyCheckProviderOTC              ProxyCheckProvider = "otc"
+	ProxyCheckProviderWasmer           ProxyCheckProvider = "wasmer"
 )
 
-// apiProvider keeps CMLiu as the default protocol. A pasted ToiCF /probe URL is
-// recognized automatically, including the README's ?candidate= example URL.
+// apiProvider recognizes the built-in Wasmer endpoint and known Worker routes.
+// Unknown custom endpoints are probed by DetectAPI; OTC is the fallback.
 // APIProvider reports the selected wire protocol after auto-detection.
 func (c ProxyIPChecker) APIProvider() ProxyCheckProvider { return c.apiProvider() }
 
 func (c ProxyIPChecker) apiProvider() ProxyCheckProvider {
 	provider := ProxyCheckProvider(strings.ToLower(strings.TrimSpace(c.Provider)))
-	if provider == ProxyCheckProviderCMLiu || provider == ProxyCheckProviderToiCF {
+	switch provider {
+	case ProxyCheckProviderCMLiu, ProxyCheckProviderCloudflareBestIP, ProxyCheckProviderToiCF,
+		ProxyCheckProviderWasmer, ProxyCheckProviderOTC:
 		return provider
+	}
+	if strings.TrimSpace(c.Endpoint) == "" {
+		return ProxyCheckProviderWasmer
 	}
 	u, err := url.Parse(strings.TrimSpace(c.Endpoint))
 	if err == nil {
+		host := strings.ToLower(u.Hostname())
+		if host == "proxyip.wasmer.app" {
+			return ProxyCheckProviderWasmer
+		}
 		if strings.HasSuffix(strings.TrimRight(u.Path, "/"), "/probe") || u.Query().Has("candidate") || u.Query().Has("candidates") {
 			return ProxyCheckProviderToiCF
 		}
+		if strings.HasSuffix(strings.TrimRight(u.Path, "/"), "/check") && u.Query().Has("proxyip") {
+			return ProxyCheckProviderCMLiu
+		}
 	}
-	return ProxyCheckProviderCMLiu
+	return ProxyCheckProviderOTC
+}
+
+// DetectAPI identifies the protocol of a manually configured endpoint. It
+// probes the project health document, ToiCF's empty batch endpoint, and
+// CMLiu's missing-candidate response in parallel. No candidate is tested
+// during protocol detection. Unknown APIs use the OTC `?ip=` contract.
+func (c ProxyIPChecker) DetectAPI(ctx context.Context) ProxyIPChecker {
+	provider := c.apiProvider()
+	if provider != ProxyCheckProviderOTC {
+		c.Provider = string(provider)
+		return c
+	}
+	base, err := proxyAPIBaseURL(c.Endpoint)
+	if err != nil {
+		c.Provider = string(ProxyCheckProviderOTC)
+		return c
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+
+	type probeResult struct {
+		provider ProxyCheckProvider
+	}
+	results := make(chan probeResult, 4)
+	var wg sync.WaitGroup
+	probe := func(method, path string, body []byte, detect func(int, []byte) bool, provider ProxyCheckProvider) {
+		defer wg.Done()
+		var requestBody io.Reader
+		if len(body) > 0 {
+			requestBody = bytes.NewReader(body)
+		}
+		req, requestErr := http.NewRequestWithContext(probeCtx, method, strings.TrimRight(base, "/")+path, requestBody)
+		if requestErr != nil {
+			return
+		}
+		req.Header.Set("Accept", "application/json")
+		req.Header.Set("User-Agent", "CloudflareBestIP/1.1 (+https://github.com/sinspired/CloudflareBestIP)")
+		if len(body) > 0 {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		if c.Token != "" {
+			req.Header.Set("Authorization", "Bearer "+c.Token)
+		}
+		resp, requestErr := c.do(req, 7*time.Second)
+		if requestErr != nil {
+			return
+		}
+		defer resp.Body.Close()
+		responseBody, readErr := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+		if readErr == nil && detect(resp.StatusCode, responseBody) {
+			results <- probeResult{provider: provider}
+		}
+	}
+
+	wg.Add(4)
+	go probe(http.MethodGet, "/", nil, func(status int, body []byte) bool {
+		return status == http.StatusOK && isCloudflareBestIPHealth(body)
+	}, ProxyCheckProviderCloudflareBestIP)
+	go probe(http.MethodGet, "/health", nil, func(status int, body []byte) bool {
+		return status == http.StatusOK && isCloudflareBestIPHealth(body)
+	}, ProxyCheckProviderCloudflareBestIP)
+	go probe(http.MethodPost, "/probe", []byte(`{"candidates":[]}`), isToiCFProbeResponse, ProxyCheckProviderToiCF)
+	go probe(http.MethodGet, "/check", nil, isCMLiuCheckResponse, ProxyCheckProviderCMLiu)
+	wg.Wait()
+	close(results)
+
+	// Prefer this project's own health contract, then recognize the known
+	// Worker protocols. Unknown JSON/query APIs use the OTC `?ip=` fallback.
+	for result := range results {
+		if result.provider == ProxyCheckProviderCloudflareBestIP {
+			c.Provider = string(ProxyCheckProviderCloudflareBestIP)
+			return c
+		}
+		if result.provider == ProxyCheckProviderToiCF || result.provider == ProxyCheckProviderCMLiu {
+			if c.Provider == string(ProxyCheckProviderOTC) || result.provider == ProxyCheckProviderToiCF {
+				c.Provider = string(result.provider)
+			}
+		}
+	}
+	if c.Provider == string(ProxyCheckProviderToiCF) || c.Provider == string(ProxyCheckProviderCMLiu) {
+		return c
+	}
+	c.Provider = string(ProxyCheckProviderOTC)
+	return c
+}
+
+func isCMLiuCheckResponse(status int, body []byte) bool {
+	if status != http.StatusBadRequest && status != http.StatusUnprocessableEntity {
+		return false
+	}
+	message := strings.ToLower(string(body))
+	return strings.Contains(message, "proxyip") &&
+		(strings.Contains(message, "missing") || strings.Contains(message, "required") || strings.Contains(message, "not found"))
+}
+
+func isToiCFProbeResponse(status int, body []byte) bool {
+	var entries []json.RawMessage
+	if status == http.StatusOK && json.Unmarshal(body, &entries) == nil && entries != nil && len(entries) == 0 {
+		return true
+	}
+	var response map[string]json.RawMessage
+	if json.Unmarshal(body, &response) != nil || response == nil {
+		return false
+	}
+	for _, key := range []string{
+		"inferred_stack", "supports_ipv4", "supports_ipv6", "dual_stack",
+		"probe_results", "connect_ms", "tls_ms", "http_ms",
+	} {
+		if _, ok := response[key]; ok {
+			return true
+		}
+	}
+	if status != http.StatusBadRequest && status != http.StatusUnprocessableEntity {
+		return false
+	}
+	var message string
+	for _, key := range []string{"error", "message", "detail"} {
+		if json.Unmarshal(response[key], &message) == nil && message != "" {
+			break
+		}
+	}
+	message = strings.ToLower(message)
+	return strings.Contains(message, "candidate") &&
+		(strings.Contains(message, "missing") || strings.Contains(message, "required") || strings.Contains(message, "empty"))
+}
+
+func proxyAPIBaseURL(raw string) (string, error) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
+		return "", errors.New("invalid ProxyIP API URL")
+	}
+	path := strings.TrimRight(u.Path, "/")
+	for _, route := range []string{"/health", "/check", "/resolve-batch", "/resolve", "/probe"} {
+		if strings.HasSuffix(path, route) {
+			path = strings.TrimSuffix(path, route)
+			break
+		}
+	}
+	u.Path = path
+	u.RawPath = ""
+	u.RawQuery = ""
+	u.Fragment = ""
+	return strings.TrimRight(u.String(), "/"), nil
+}
+
+func isCloudflareBestIPHealth(body []byte) bool {
+	var health struct {
+		Provider  string   `json:"provider"`
+		Service   string   `json:"service"`
+		Endpoints []string `json:"endpoints"`
+	}
+	if json.Unmarshal(body, &health) != nil {
+		return false
+	}
+	if strings.EqualFold(strings.TrimSpace(health.Provider), "cloudflarebestip") ||
+		strings.Contains(strings.ToLower(health.Service), "cloudflarebestip proxyip api") {
+		return true
+	}
+	var hasCheck, hasResolve bool
+	for _, endpoint := range health.Endpoints {
+		hasCheck = hasCheck || endpoint == "/check"
+		hasResolve = hasResolve || endpoint == "/resolve-batch"
+	}
+	return health.Provider == "" && hasCheck && hasResolve
 }
 
 // checkToiCFMany follows ToiCF's documented POST /probe batch API.
@@ -50,6 +229,10 @@ func (c ProxyIPChecker) apiProvider() ProxyCheckProvider {
 // A candidate-level runtime error is data, not a transport error: it must not
 // abort the remaining batches or be counted as a failed ProxyIP candidate.
 func (c ProxyIPChecker) checkToiCFMany(ctx context.Context, candidates []string) ([]ProxyCheckResult, error) {
+	return c.checkToiCFManyWithProgress(ctx, candidates, nil)
+}
+
+func (c ProxyIPChecker) checkToiCFManyWithProgress(ctx context.Context, candidates []string, onProgress func(done, total int)) ([]ProxyCheckResult, error) {
 	const (
 		batchSize       = 3 // each candidate performs two Worker-side outbound probes
 		maxBatchWorkers = 3 // bound concurrent Worker invocations and preserve CF headroom
@@ -69,6 +252,17 @@ func (c ProxyIPChecker) checkToiCFMany(ctx context.Context, candidates []string)
 	}
 	if len(clean) == 0 {
 		return []ProxyCheckResult{}, nil
+	}
+	var progressMu sync.Mutex
+	completed := 0
+	reportProgress := func(count int) {
+		if onProgress == nil || count <= 0 {
+			return
+		}
+		progressMu.Lock()
+		completed += count
+		onProgress(completed, len(clean))
+		progressMu.Unlock()
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -124,6 +318,7 @@ func (c ProxyIPChecker) checkToiCFMany(ctx context.Context, candidates []string)
 						})
 					}
 					batchResults[batchIndex] = rows
+					reportProgress(len(batch))
 					continue
 				}
 
@@ -150,6 +345,7 @@ func (c ProxyIPChecker) checkToiCFMany(ctx context.Context, candidates []string)
 					})
 				}
 				batchResults[batchIndex] = rows
+				reportProgress(len(batch))
 			}
 		}()
 	}
@@ -210,7 +406,7 @@ func (c ProxyIPChecker) checkToiCFBatch(ctx context.Context, candidates []string
 	if err != nil {
 		return nil, err
 	}
-	resp, err := c.httpClient(75 * time.Second).Do(req)
+	resp, err := c.do(req, 75*time.Second)
 	if err != nil {
 		return nil, fmt.Errorf("ToiCF /probe 请求失败: %w", err)
 	}
@@ -226,6 +422,10 @@ func (c ProxyIPChecker) checkToiCFBatch(ctx context.Context, candidates []string
 	if err := json.Unmarshal(body, &raw); err != nil {
 		return nil, fmt.Errorf("解析 ToiCF /probe JSON 失败: %w", err)
 	}
+	format := inspectProxyJSONFormat(body)
+	if !hasToiCFResultJSONFields(body) {
+		return nil, fmt.Errorf("ToiCF /probe 已返回 HTTP 200，但 JSON 不包含可识别的检测结果字段：%s", format)
+	}
 	var inputs []toicfProbeResponse
 	if len(raw) > 0 && raw[0] == '[' {
 		if err := json.Unmarshal(raw, &inputs); err != nil {
@@ -240,7 +440,9 @@ func (c ProxyIPChecker) checkToiCFBatch(ctx context.Context, candidates []string
 	}
 	results := make([]ProxyCheckResult, 0, len(inputs))
 	for _, item := range inputs {
-		results = append(results, item.toCommonResult())
+		result := item.toCommonResult()
+		result.ResponseFormat = format
+		results = append(results, result)
 	}
 	return results, nil
 }
@@ -390,7 +592,7 @@ func resolveToiCFInputs(ctx context.Context, inputs []string) ([]ProxyIPResolveI
 			item.Targets = append(item.Targets, candidate)
 		}
 		if len(item.Targets) == 0 {
-			item.Error = "本机 DNS 没有返回 A / AAAA 地址；ToiCF API 不支持 TXT 记录展开，请改用 CMLiu API"
+			item.Error = "本机 DNS 没有返回 A / AAAA 地址；ToiCF API 不支持 TXT 记录展开，请改用 CloudflareBestIP Worker 或 CMLiu 兼容 API"
 		}
 		items = append(items, item)
 	}

@@ -18,7 +18,7 @@ func TestSettingsPersistAcrossServiceInstances(t *testing.T) {
 	settings.IPInfoAPIKeyProxyCheck = "proxycheck-secret"
 	settings.WorkerEndpoint = "https://my-checker.workers.dev"
 	settings.WorkerToken = "worker-secret"
-	settings.WorkerProvider = "toicf"
+	settings.WorkerProvider = "manual"
 	settings.ProxyIPCandidates = "1.1.1.1:443\n2.2.2.2:443"
 	settings.SubscriptionInput = "vless://private-subscription"
 	settings.TaskMode = "mihomo"
@@ -60,7 +60,7 @@ func TestDefaultsIncludeZeroConfigurationProxyIP(t *testing.T) {
 		t.Fatal("default Worker endpoint is empty")
 	}
 	if settings.WorkerProvider != "auto" {
-		t.Fatalf("default Worker provider = %q", settings.WorkerProvider)
+		t.Fatalf("default Worker provider = %q, want auto", settings.WorkerProvider)
 	}
 	if settings.ProxyIPLibrary != "default" {
 		t.Fatalf("default ProxyIP library = %q", settings.ProxyIPLibrary)

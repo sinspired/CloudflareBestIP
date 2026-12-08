@@ -291,6 +291,19 @@ func (s *ScanService) SaveResults(content, filename, format string) (string, err
 
 const defaultProxyIPWorkerEndpoint = edgetunnel.FallbackProxyCheckEndpoint
 
+func isRetiredProxyCheckEndpoint(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return false
+	}
+	switch strings.ToLower(u.Hostname()) {
+	case "check.proxyip.cmliussss.net", "cfproxy.hstn.me", "proxyip.thsite.top", "cfproxy.cu.ma":
+		return true
+	default:
+		return false
+	}
+}
+
 func (s *ScanService) settingsFilePath() (string, error) {
 	base := ""
 	if application.System.IsMobile() {
@@ -338,6 +351,30 @@ func (s *ScanService) loadSettings() (ScanOptions, error) {
 	if strings.TrimSpace(defaults.WorkerEndpoint) == "" {
 		defaults.WorkerEndpoint = defaultProxyIPWorkerEndpoint
 	}
+	endpoint := strings.TrimRight(strings.TrimSpace(defaults.WorkerEndpoint), "/")
+	wasmerEndpoint := strings.TrimRight(defaultProxyIPWorkerEndpoint, "/")
+	if isRetiredProxyCheckEndpoint(endpoint) {
+		defaults.WorkerEndpoint = defaultProxyIPWorkerEndpoint
+		endpoint = wasmerEndpoint
+	}
+	switch strings.ToLower(strings.TrimSpace(defaults.WorkerProvider)) {
+	case "", "auto":
+		if endpoint == wasmerEndpoint {
+			defaults.WorkerProvider = "auto"
+		} else {
+			defaults.WorkerProvider = "manual"
+		}
+	case "manual":
+		defaults.WorkerProvider = "manual"
+	default:
+		// Migrate the previous per-provider selector. Only a Wasmer endpoint
+		// remains automatic; all other saved addresses become manual inputs.
+		if endpoint == wasmerEndpoint {
+			defaults.WorkerProvider = "auto"
+		} else {
+			defaults.WorkerProvider = "manual"
+		}
+	}
 	if defaults.ProxyIPLibrary == "" {
 		defaults.ProxyIPLibrary = "default"
 	}
@@ -379,7 +416,7 @@ func (s *ScanService) saveSettings(settings ScanOptions) error {
 		settings.WorkerEndpoint = defaultProxyIPWorkerEndpoint
 	}
 	settings.WorkerProvider = strings.ToLower(strings.TrimSpace(settings.WorkerProvider))
-	if settings.WorkerProvider != "cmliu" && settings.WorkerProvider != "toicf" {
+	if settings.WorkerProvider != "manual" {
 		settings.WorkerProvider = "auto"
 	}
 	if settings.ProxyIPLibrary == "" {
@@ -806,15 +843,19 @@ type ProxyIPCandidateInfo struct {
 }
 
 type ProxyIPTaskSummary struct {
-	Provider       string                        `json:"provider"`
-	Stopped        bool                          `json:"stopped"`
-	Total          int                           `json:"total"`
-	Success        int                           `json:"success"`
-	RuntimeErrors  int                           `json:"runtimeErrors"`
-	ResolveErrors  int                           `json:"resolveErrors"`
-	ElapsedSeconds float64                       `json:"elapsedSeconds"`
-	Results        []edgetunnel.ProxyCheckResult `json:"results"`
-	ServiceError   string                        `json:"serviceError,omitempty"`
+	Mode               string                        `json:"mode,omitempty"`
+	Provider           string                        `json:"provider"`
+	APIResponseFormat  string                        `json:"apiResponseFormat,omitempty"`
+	APIPreflightPassed bool                          `json:"apiPreflightPassed"`
+	Stopped            bool                          `json:"stopped"`
+	Total              int                           `json:"total"`
+	Success            int                           `json:"success"`
+	Invalid            int                           `json:"invalid"`
+	RuntimeErrors      int                           `json:"runtimeErrors"`
+	ResolveErrors      int                           `json:"resolveErrors"`
+	ElapsedSeconds     float64                       `json:"elapsedSeconds"`
+	Results            []edgetunnel.ProxyCheckResult `json:"results"`
+	ServiceError       string                        `json:"serviceError,omitempty"`
 }
 
 func (s *ScanService) getProxyIPCandidates(input string) ([]ProxyIPCandidateInfo, error) {
@@ -877,7 +918,7 @@ func (s *ScanService) getDefaultProxyIPCandidates() ([]ProxyIPCandidateInfo, err
 	return items, nil
 }
 
-func (s *ScanService) startProxyIPCheck(endpoint, token, provider, input string) error {
+func (s *ScanService) startProxyIPCheck(endpoint, token, provider, input, mode string) error {
 	endpoint = strings.TrimSpace(endpoint)
 	if endpoint == "" {
 		endpoint = defaultProxyIPWorkerEndpoint
@@ -905,7 +946,7 @@ func (s *ScanService) startProxyIPCheck(endpoint, token, provider, input string)
 	s.mu.Unlock()
 
 	s.emit("scan:state", ScanState{Running: true})
-	go s.runProxyIPCheck(ctx, edgetunnel.ProxyIPChecker{Endpoint: endpoint, Token: token, Provider: provider}, inputs)
+	go s.runProxyIPCheck(ctx, edgetunnel.ProxyIPChecker{Endpoint: endpoint, Token: token, Provider: provider}, inputs, mode)
 	return nil
 }
 
@@ -937,11 +978,12 @@ func (s *ScanService) CheckProxyIPInput(input string) ([]ProxyIPCheckItem, error
 			Token    string `json:"token"`
 			Provider string `json:"provider"`
 			Input    string `json:"input"`
+			Mode     string `json:"mode"`
 		}
 		if err := json.Unmarshal([]byte(strings.TrimPrefix(input, "@start|")), &request); err != nil {
 			return nil, fmt.Errorf("ProxyIP 任务参数无效: %w", err)
 		}
-		if err := s.startProxyIPCheck(request.Endpoint, request.Token, request.Provider, request.Input); err != nil {
+		if err := s.startProxyIPCheck(request.Endpoint, request.Token, request.Provider, request.Input, request.Mode); err != nil {
 			return nil, err
 		}
 		return nil, nil
@@ -998,12 +1040,42 @@ func splitProxyIPInputs(input string) []string {
 	return out
 }
 
-func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.ProxyIPChecker, inputs []string) {
+func proxyIPExitLogSummary(raw json.RawMessage) string {
+	var probes map[string]struct {
+		Exit struct {
+			IP string `json:"ip"`
+		} `json:"exit"`
+	}
+	if len(raw) == 0 || json.Unmarshal(raw, &probes) != nil {
+		return ""
+	}
+	parts := make([]string, 0, 2)
+	for _, family := range []string{"ipv4", "ipv6"} {
+		if ip := strings.TrimSpace(probes[family].Exit.IP); ip != "" {
+			parts = append(parts, strings.ToUpper(family)+" 出口 "+ip)
+		}
+	}
+	return strings.Join(parts, " · ")
+}
+
+func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.ProxyIPChecker, inputs []string, mode string) {
 	started := time.Now()
-	summary := ProxyIPTaskSummary{Provider: string(checker.APIProvider()), Results: make([]edgetunnel.ProxyCheckResult, 0)}
+	if mode != "cdn" {
+		mode = "proxyip"
+	}
+	s.emit("scan:log", ScanLog{Message: "正在连接 ProxyIP 检测服务…"})
+	checker = checker.DetectAPI(ctx)
+	summary := ProxyIPTaskSummary{Mode: mode, Provider: string(checker.APIProvider()), Results: make([]edgetunnel.ProxyCheckResult, 0)}
 	summary.Total = len(inputs)
 	defer func() {
 		summary.Stopped = errors.Is(ctx.Err(), context.Canceled)
+		if !summary.Stopped {
+			total := summary.Total
+			if total == 0 {
+				total = len(inputs)
+			}
+			s.emit("scan:progress", ScanProgress{Phase: "complete", Done: total, Total: total, Alive: summary.Success, Qualified: summary.Success, Message: "ProxyIP 检测已结束"})
+		}
 		summary.ElapsedSeconds = time.Since(started).Seconds()
 		s.mu.Lock()
 		s.cancel = nil
@@ -1043,115 +1115,264 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 		summary.ServiceError = "没有可检测的候选地址"
 		return
 	}
+	// Candidate sources such as @default expand from one sentinel into many
+	// addresses; update the task total before publishing progress.
+	summary.Total = len(inputs)
 	s.emit("scan:progress", ScanProgress{Phase: "prepare", Total: len(inputs), Message: fmt.Sprintf("已准备 %d 个候选", len(inputs))})
-	providerName := "CMLiu API（/resolve-batch + /check；每批最多 15 个解析目标、12 个检测候选）"
-	if checker.APIProvider() == edgetunnel.ProxyCheckProviderToiCF {
-		providerName = "ToiCF API（POST /probe；每批 3 个候选，最多 3 批并发），域名由本机 DNS 展开"
+	providerName := checker.APIProvider().Label()
+	resolveLabel := "本机 DNS"
+	if checker.APIProvider() == edgetunnel.ProxyCheckProviderCloudflareBestIP {
+		resolveLabel = "Worker DNS"
 	}
-	s.emit("scan:log", ScanLog{Message: fmt.Sprintf("ProxyIP 任务开始：%d 个输入，协议：%s；真实 TCP/TLS 探测由 Cloudflare Worker 执行", len(inputs), providerName)})
-	resolved, resolveErr := checker.ResolveMany(ctx, inputs)
+	s.emit("scan:log", ScanLog{Message: fmt.Sprintf("ProxyIP 任务开始：%d 个地址，使用 %s；候选连通性由远程检测服务判断", len(inputs), providerName)})
 	candidateSet := make(map[string]struct{})
 	candidates := make([]string, 0)
-	resolveLabel := "Worker DNS"
-	if checker.APIProvider() == edgetunnel.ProxyCheckProviderToiCF {
-		resolveLabel = "本机 DNS"
-	}
-	for _, item := range resolved {
-		if item.Error != "" {
-			summary.ResolveErrors++
-			s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[%s 解析失败] %s | %s", resolveLabel, item.Input, item.Error)})
+	resolveErrorSamples := make([]string, 0, 3)
+	processedInputs := 0
+	resolveChunkSize := 15 // Keep the first API resolution probe small and fast.
+	var resolveErr error
+	addResolved := func(items []edgetunnel.ProxyIPResolveItem, requested int) {
+		for _, item := range items {
+			if item.Error != "" {
+				summary.ResolveErrors++
+				if len(resolveErrorSamples) < cap(resolveErrorSamples) {
+					resolveErrorSamples = append(resolveErrorSamples, item.Input+"："+item.Error)
+				}
+			}
+			for _, target := range item.Targets {
+				target = strings.TrimSpace(target)
+				if target == "" {
+					continue
+				}
+				if _, exists := candidateSet[target]; exists {
+					continue
+				}
+				candidateSet[target] = struct{}{}
+				candidates = append(candidates, target)
+			}
 		}
-		for _, target := range item.Targets {
-			target = strings.TrimSpace(target)
-			if target == "" {
-				continue
-			}
-			if _, exists := candidateSet[target]; exists {
-				continue
-			}
-			candidateSet[target] = struct{}{}
-			candidates = append(candidates, target)
+		if missing := requested - len(items); missing > 0 {
+			summary.ResolveErrors += missing
+		}
+	}
+
+	// Resolve only a small first chunk, then perform a real one-candidate API
+	// request and inspect its JSON before spending time on the full candidate set.
+	for processedInputs < len(inputs) && len(candidates) == 0 {
+		if ctx.Err() != nil {
+			return
+		}
+		end := min(processedInputs+resolveChunkSize, len(inputs))
+		chunk := inputs[processedInputs:end]
+		items, err := checker.ResolveMany(ctx, chunk)
+		addResolved(items, len(chunk))
+		processedInputs = end
+		resolveErr = err
+		s.emit("scan:progress", ScanProgress{Phase: "resolve", Done: processedInputs, Total: len(inputs), Message: fmt.Sprintf("%s 已处理 %d/%d 个输入，正在寻找首个可检测候选", resolveLabel, processedInputs, len(inputs))})
+		if resolveErr != nil {
+			break
 		}
 	}
 	if resolveErr != nil && ctx.Err() == nil {
-		missing := max(0, len(inputs)-len(resolved))
-		summary.ResolveErrors += missing
 		summary.ServiceError = resolveErr.Error()
 		s.emit("scan:error", ScanError{Message: resolveErr.Error()})
 	}
-	summary.Total = len(candidates)
-	if summary.Total == 0 {
-		summary.Total = len(inputs)
-	}
-	s.emit("scan:progress", ScanProgress{Phase: "resolve", Done: len(resolved), Total: len(inputs), Message: fmt.Sprintf("%s 已处理 %d/%d 个输入，解析出 %d 个候选", resolveLabel, len(resolved), len(inputs), len(candidates))})
-	s.emit("scan:log", ScanLog{Message: fmt.Sprintf("%s 已处理 %d/%d 个输入，解析为 %d 个唯一候选", resolveLabel, len(resolved), len(inputs), len(candidates))})
 	if resolveErr != nil || ctx.Err() != nil {
+		summary.Total = len(candidates)
 		return
 	}
 	if len(candidates) == 0 {
 		if summary.ServiceError == "" {
-			if checker.APIProvider() == edgetunnel.ProxyCheckProviderToiCF {
-				summary.ServiceError = "ToiCF /probe 没有可检测的 IP:PORT 候选；域名只通过本机 DNS 查询 A / AAAA，不支持 TXT 展开。可切换 CMLiu API 使用 Worker DoH / TXT 解析。"
-			} else {
-				summary.ServiceError = "CMLiu Worker 没有解析出任何 ProxyIP 候选"
+			switch checker.APIProvider() {
+			case edgetunnel.ProxyCheckProviderCloudflareBestIP:
+				summary.ServiceError = "CloudflareBestIP Worker 没有解析出任何 ProxyIP 候选；检查输入、Worker DNS 和 /resolve-batch 响应。"
+			case edgetunnel.ProxyCheckProviderToiCF:
+				summary.ServiceError = "ToiCF /probe 没有可检测的 IP:PORT 候选；域名仅通过本机 DNS 查询 A / AAAA，不展开 TXT 记录。"
+			case edgetunnel.ProxyCheckProviderWasmer:
+				summary.ServiceError = "OTC API 没有可检测的 IP:PORT 候选；域名仅通过本机 DNS 查询 A / AAAA，不展开 TXT 记录。"
+			default:
+				summary.ServiceError = "检测 API 没有解析出任何 ProxyIP 候选；检查 API 格式、输入内容和 DNS 解析。"
 			}
 		}
+		summary.Total = len(inputs)
+		return
+	}
+
+	// Validate the live API response with one real candidate before resolving
+	// and submitting the remaining inputs. This result is reused, not repeated.
+	s.emit("scan:log", ScanLog{Message: "正在确认检测服务可用性…"})
+	preflight, preflightErr := preflightProxyIPCandidate(ctx, checker, candidates[0])
+	if preflightErr != nil {
+		summary.Total = len(candidates)
+		summary.ServiceError = "检测服务不可用：" + preflightErr.Error()
+		s.emit("scan:log", ScanLog{Message: "[检测服务不可用] " + preflightErr.Error()})
+		s.emit("scan:error", ScanError{Message: summary.ServiceError})
+		return
+	}
+	summary.APIResponseFormat = preflight.ResponseFormat
+	summary.APIPreflightPassed = true
+	summary.Results = append(summary.Results, preflight)
+	if preflight.RuntimeError != "" {
+		summary.RuntimeErrors++
+	} else if preflight.Success {
+		summary.Success++
+		s.emit("scan:log", ScanLog{Message: formatProxyIPSuccessLog(preflight)})
+	} else {
+		summary.Invalid++
+	}
+	// The first real candidate response doubles as the API check and is
+	// reused below. Keep service readiness separate from that candidate's
+	// validity so ordinary users do not mistake one for the other.
+	s.emit("scan:log", ScanLog{Message: "[检测服务已就绪] 连接正常，继续检测。"})
+	if isProxyIPAPICapabilityError(preflight.RuntimeError) {
+		summary.ServiceError = "API 可访问且 JSON 格式正常，但服务端缺少必要的探测能力：" + preflight.RuntimeError
+		s.emit("scan:error", ScanError{Message: summary.ServiceError})
+		return
+	}
+	candidates = candidates[1:]
+
+	if processedInputs < len(inputs) {
+		remaining := inputs[processedInputs:]
+		items, err := checker.ResolveMany(ctx, remaining)
+		addResolved(items, len(remaining))
+		processedInputs = len(inputs)
+		if err != nil && ctx.Err() == nil {
+			resolveErr = err
+			summary.ServiceError = "剩余候选解析失败：" + err.Error()
+			s.emit("scan:error", ScanError{Message: summary.ServiceError})
+		}
+	}
+	if summary.ResolveErrors > 0 {
+		message := fmt.Sprintf("[%s 解析汇总] %d 个输入解析失败", resolveLabel, summary.ResolveErrors)
+		if len(resolveErrorSamples) > 0 {
+			message += "；示例：" + strings.Join(resolveErrorSamples, "；")
+		}
+		s.emit("scan:log", ScanLog{Message: message})
+	}
+	summary.Total = len(candidates) + len(summary.Results)
+	s.emit("scan:progress", ScanProgress{Phase: "resolve", Done: processedInputs, Total: len(inputs), Message: fmt.Sprintf("%s 已处理 %d/%d 个输入，解析为 %d 个唯一候选", resolveLabel, processedInputs, len(inputs), summary.Total)})
+	s.emit("scan:log", ScanLog{Message: fmt.Sprintf("%s 已处理 %d/%d 个输入，解析为 %d 个唯一候选", resolveLabel, processedInputs, len(inputs), summary.Total)})
+	if resolveErr != nil || ctx.Err() != nil {
 		return
 	}
 
 	batchSize := 12
-	if checker.APIProvider() == edgetunnel.ProxyCheckProviderToiCF {
-		batchSize = 9
+	switch checker.APIProvider() {
+	case edgetunnel.ProxyCheckProviderToiCF,
+		edgetunnel.ProxyCheckProviderWasmer, edgetunnel.ProxyCheckProviderOTC:
+		// These adapters already split requests into bounded batches and run
+		// at most three requests concurrently. Pass the full candidate set once.
+		batchSize = len(candidates)
 	}
+	if batchSize < 1 {
+		batchSize = 1
+	}
+	batchCount := (len(candidates) + batchSize - 1) / batchSize
 	for start := 0; start < len(candidates); start += batchSize {
 		if ctx.Err() != nil {
 			return
 		}
 		end := min(start+batchSize, len(candidates))
 		batch := candidates[start:end]
-		results, checkErr := checker.CheckBatch(ctx, batch)
+		progressBase := len(summary.Results)
+		results, checkErr := checker.CheckBatchWithProgress(ctx, batch, func(done, total int) {
+			progressDone := min(progressBase+done, summary.Total)
+			s.emit("scan:progress", ScanProgress{
+				Phase: "proxyip", Done: progressDone, Total: summary.Total, Alive: summary.Success, Qualified: summary.Success,
+				Message: fmt.Sprintf("检测服务已完成 %d/%d 个候选", progressDone, summary.Total),
+			})
+		})
+		batchValid, batchInvalid, batchErrors := 0, 0, 0
 		for index := range results {
+			edgetunnel.NormalizeProxyCheckResult(&results[index])
 			edgetunnel.ClassifyProxyIPResult(&results[index])
 		}
 		summary.Results = append(summary.Results, results...)
 		for _, result := range results {
 			if result.RuntimeError != "" {
 				summary.RuntimeErrors++
-				s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[Worker 运行环境错误] %s | %s", result.Candidate, result.RuntimeError)})
+				batchErrors++
 				continue
 			}
 			if result.Success {
 				summary.Success++
-				s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[Worker 可用] %s | %s | %s | %s", result.Candidate, result.InferredStack, result.Colo, formatWorkerResponseTime(result.ResponseTime))})
+				batchValid++
+				s.emit("scan:log", ScanLog{Message: formatProxyIPSuccessLog(result)})
 			} else {
-				detail := strings.TrimSpace(result.Message)
-				if detail == "" {
-					detail = "Worker 探针未确认可用"
-				}
-				s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[Worker 不可用] %s | %s", result.Candidate, detail)})
+				summary.Invalid++
+				batchInvalid++
 			}
 		}
 		done := len(summary.Results)
-		s.emit("scan:progress", ScanProgress{Phase: "proxyip", Done: done, Total: len(candidates), Alive: summary.Success, Qualified: summary.Success, Message: fmt.Sprintf("Worker 已返回 %d/%d 个结果", done, len(candidates))})
+		s.emit("scan:progress", ScanProgress{Phase: "proxyip", Done: done, Total: summary.Total, Alive: summary.Success, Qualified: summary.Success, Message: fmt.Sprintf("检测服务已返回 %d/%d 个结果", done, summary.Total)})
+		batchNumber := start/batchSize + 1
+		marker := "批次完成"
+		if batchErrors > 0 {
+			marker = "批次异常"
+		} else if batchValid == 0 && batchInvalid > 0 {
+			marker = "批次无有效结果"
+		}
+		if checker.APIProvider() != edgetunnel.ProxyCheckProviderWasmer && checker.APIProvider() != edgetunnel.ProxyCheckProviderOTC {
+			s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[%s] %d/%d · 有效 %d · 无效 %d · 异常 %d", marker, batchNumber, batchCount, batchValid, batchInvalid, batchErrors)})
+		}
 		if checkErr != nil {
 			if ctx.Err() != nil {
 				return
+			}
+			// Missing results remain explicit runtime errors; they are not invalid.
+			returned := make(map[string]struct{}, len(results))
+			for _, result := range results {
+				returned[strings.ToLower(strings.TrimSpace(result.Candidate))] = struct{}{}
+			}
+			for _, candidate := range candidates[start:] {
+				key := strings.ToLower(strings.TrimSpace(candidate))
+				if _, ok := returned[key]; ok {
+					continue
+				}
+				message := "检测 API 未返回明确结论：" + checkErr.Error()
+				placeholder := edgetunnel.ProxyCheckResult{Candidate: candidate, RuntimeError: message, Message: message}
+				summary.Results = append(summary.Results, placeholder)
+				summary.RuntimeErrors++
 			}
 			summary.ServiceError = checkErr.Error()
 			s.emit("scan:error", ScanError{Message: checkErr.Error()})
 			return
 		}
 	}
+
 	if ctx.Err() != nil {
 		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("ProxyIP 检测已停止：已收到 %d/%d 个候选结果，保留已完成结果", len(summary.Results), summary.Total)})
+	} else if summary.Success == 0 && summary.Invalid > 0 {
+		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[ProxyIP 无有效结果] 有效 %d · 明确无效 %d · 异常/未检测 %d · 解析失败 %d", summary.Success, summary.Invalid, summary.RuntimeErrors, summary.ResolveErrors)})
+	} else if summary.Success == 0 && (summary.RuntimeErrors > 0 || summary.ResolveErrors > 0) {
+		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[ProxyIP 未获得有效结论] 有效 %d · 明确无效 %d · 异常/未检测 %d · 解析失败 %d", summary.Success, summary.Invalid, summary.RuntimeErrors, summary.ResolveErrors)})
 	} else if summary.RuntimeErrors > 0 || summary.ResolveErrors > 0 {
-		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("Worker 检测完成：已收到 %d/%d 个候选结果，可用 %d 个；%d 个候选探测异常，%d 个输入解析失败（均未计为 IP 不可用）", len(summary.Results), summary.Total, summary.Success, summary.RuntimeErrors, summary.ResolveErrors)})
+		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("ProxyIP 检测完成：有效 %d · 无效 %d · 异常/未检测 %d · 解析失败 %d", summary.Success, summary.Invalid, summary.RuntimeErrors, summary.ResolveErrors)})
 	} else {
-		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("Worker 检测完成：%d/%d 个候选可用", summary.Success, summary.Total)})
+		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("ProxyIP 检测完成：有效 %d · 无效 %d · 共 %d 个候选", summary.Success, summary.Invalid, summary.Total)})
 	}
 }
 
-func formatWorkerResponseTime(raw json.RawMessage) string {
+func formatProxyIPSuccessLog(result edgetunnel.ProxyCheckResult) string {
+	parts := []string{result.Candidate}
+	switch result.InferredStack {
+	case "dual_stack":
+		parts = append(parts, "双栈")
+	case "ipv4_only":
+		parts = append(parts, "仅 IPv4")
+	case "ipv6_only":
+		parts = append(parts, "仅 IPv6")
+	}
+	if result.Colo != "" {
+		parts = append(parts, result.Colo)
+	}
+	if responseTime := formatProxyCheckResponseTime(result.ResponseTime); responseTime != "耗时未知" {
+		parts = append(parts, responseTime)
+	}
+	return "[ProxyIP 有效] " + strings.Join(parts, " · ")
+}
+
+func formatProxyCheckResponseTime(raw json.RawMessage) string {
 	if len(raw) == 0 || string(raw) == "null" {
 		return "耗时未知"
 	}

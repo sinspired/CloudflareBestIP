@@ -1,6 +1,7 @@
 name = "cloudflarebestip-proxyip-checker"
 main = "worker-api.js"
-compatibility_date = "2026-11-23"
+# Cloudflare enables Node.js compatibility by default for dates from 2026-08-04.
+compatibility_date = "2026-12-08"
 workers_dev = true
 
 # Optional: bind a custom domain in Cloudflare Dashboard after deployment.

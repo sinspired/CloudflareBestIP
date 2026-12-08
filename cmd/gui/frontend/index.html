@@ -201,24 +201,18 @@
             <section class="panel configuration-panel" id="configurationPanel" role="tabpanel" tabindex="0"
               aria-labelledby="mobileTabConfig" aria-hidden="false">
               <section class="proxyip-config" id="proxyipConfig" hidden>
-                <div class="worker-only field-group worker-preset-field"><label for="workerPreset">Worker 实例</label><select id="workerPreset">
-                    <option value="community">公共 Worker</option>
-                    <option value="custom">自建 Worker</option>
-                  </select></div>
-                <div class="worker-only field-group proxyip-endpoint-field" id="workerEndpointField" hidden><label for="workerEndpoint">Worker 地址</label><input id="workerEndpoint" type="url" spellcheck="false"
-                    placeholder="https://example.workers.dev" />
-                  <p class="field-hint">支持根地址、/check 或 /probe。<a href="https://github.com/sinspired/CloudflareBestIP/tree/main/deploy/proxyip-worker" target="_blank" rel="noreferrer">部署说明</a></p>
+                <div class="worker-only field-group worker-preset-field"><label for="workerProvider">检测 API</label><select id="workerProvider">
+                    <option value="auto">自动</option>
+                    <option value="manual">手动</option>
+                  </select><p class="field-hint">自动使用内置 Wasmer API；手动填写 API 地址，程序自动识别协议。留空仍使用内置 API，自建 CloudflareBestIP Worker 会优先识别。</p></div>
+                <div class="worker-only field-group proxyip-endpoint-field" id="workerEndpointField" hidden><label for="workerEndpoint">API 地址 <em>可选</em></label><input id="workerEndpoint" type="url" spellcheck="false"
+                    placeholder="https://your-api.example.com" />
+                  <p class="field-hint">填写 API 根地址即可，不要附带测试 IP。优先识别 CloudflareBestIP Worker，其次识别 ToiCF /probe，其他地址按 OTC ?ip= 协议尝试。<a href="https://github.com/sinspired/CloudflareBestIP/tree/main/deploy/proxyip-worker" target="_blank" rel="noreferrer">自建 Worker 部署说明</a></p>
                   <div class="proxyip-actions"><button class="button button-secondary" id="copyWorkerSource"
                       type="button">复制 Worker 源码</button></div>
                 </div>
-                <details class="worker-only worker-advanced">
-                  <summary>高级设置 <span>接口协议与访问令牌</span></summary>
-                  <div class="field-group"><label for="workerProvider">API 协议</label><select id="workerProvider">
-                      <option value="auto">自动识别</option>
-                      <option value="cmliu">CMLiu API</option>
-                      <option value="toicf">ToiCF API</option>
-                    </select><p class="field-hint">通常保持自动识别；只有接口无法正常识别时再手动指定。</p>
-                  </div>
+                <details class="worker-only worker-advanced" id="workerAdvanced">
+                  <summary>高级设置 <span>访问令牌</span></summary>
                   <div class="field-group"><label for="workerToken">访问令牌 <em>可选</em></label><input
                       id="workerToken" type="password" autocomplete="off" placeholder="自建 Worker 启用鉴权时填写" /></div>
                 </details>
@@ -322,7 +316,7 @@
 
                 <div class="field-group">
                   <label for="directIP">直接检测 IP <em>可选 · 优先于地址库</em></label>
-                  <textarea id="directIP" name="directIP" rows="2"
+                  <textarea id="directIP" name="directIP" rows="15"
                     placeholder="1.1.1.1:443, 1.0.0.1 或每行一个 IP"></textarea>
                 </div>
 
@@ -478,6 +472,7 @@
                             </details>
                           </div>
                           <div class="result-toolbar-group result-toolbar-group-actions" id="resultToolbarActions">
+                            <button id="checkCdnProxyIPButton" type="button" hidden>检测 ProxyIP</button>
                             <details class="result-export-menu" id="resultExportMenu">
                               <summary aria-label="复制与下载" title="复制与下载"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span>导出</span><svg class="result-export-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></summary>
                               <div class="result-export-menu-panel">

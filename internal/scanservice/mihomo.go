@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -35,6 +36,7 @@ const (
 	defaultMihomoSpeedConcurrency = 2
 	maxMihomoSpeedConcurrency     = 1000
 	mihomoTargetConcurrency       = 1000
+	maxMihomoProxyIPCandidates    = 3
 	defaultMihomoSpeedTestURL     = "https://cachefly.cachefly.net/50mb.test"
 )
 
@@ -50,6 +52,7 @@ type MihomoResult struct {
 	Server                string                       `json:"server"`
 	Port                  int                          `json:"port"`
 	ProxyIP               string                       `json:"proxyIP,omitempty"`
+	ProxyIPAPIValidated   bool                         `json:"proxyIPAPIValidated,omitempty"`
 	ServerCandidate       string                       `json:"serverCandidate,omitempty"`
 	ServerOverride        bool                         `json:"serverOverride,omitempty"`
 	Baseline              bool                         `json:"baseline,omitempty"`
@@ -108,21 +111,31 @@ type MihomoSummary struct {
 	BaselineSuccess            int            `json:"baselineSuccess"`
 	TransportFailures          int            `json:"transportFailures"`
 	ElapsedSeconds             float64        `json:"elapsedSeconds"`
+	ProxyIPProvider            string         `json:"proxyIPProvider,omitempty"`
+	ProxyIPAPIFormat           string         `json:"proxyIPAPIFormat,omitempty"`
+	ProxyIPAPITotal            int            `json:"proxyIPAPITotal,omitempty"`
+	ProxyIPAPIValid            int            `json:"proxyIPAPIValid,omitempty"`
+	ProxyIPAPIInvalid          int            `json:"proxyIPAPIInvalid,omitempty"`
+	ProxyIPAPIErrors           int            `json:"proxyIPAPIErrors,omitempty"`
 	Results                    []MihomoResult `json:"results"`
 	ServiceError               string         `json:"serviceError,omitempty"`
 }
 
 type mihomoTask struct {
-	mapping            map[string]any
-	shareURI           string
-	name               string
-	sourceID           string
-	proxyIP            string
-	serverCandidate    string
-	serverOverride     bool
-	baseline           bool
-	cloudflareOnly     bool
-	serverConnectivity bool
+	mapping             map[string]any
+	shareURI            string
+	originalURI         string
+	name                string
+	sourceName          string
+	sourceID            string
+	proxyIP             string
+	proxyIPFallbacks    []string
+	serverCandidate     string
+	serverOverride      bool
+	baseline            bool
+	cloudflareOnly      bool
+	serverConnectivity  bool
+	proxyIPAPIValidated bool
 }
 
 func isGitHubSubscriptionHost(host string) bool {
@@ -277,6 +290,11 @@ func buildMihomoTasks(data []byte, source string, candidates []string, mode stri
 			}
 
 			for candidateIndex, candidate := range candidates {
+				// ProxyIP candidates are attempted in order per node. Build only the
+				// first task now and keep the remaining candidates as bounded fallbacks.
+				if mode == "proxyip" && candidateIndex > 0 {
+					continue
+				}
 				if len(tasks) >= mihomoMaxTasks {
 					notes = append(notes, fmt.Sprintf("检测任务达到 %d 上限，已截断剩余组合", mihomoMaxTasks))
 					return tasks, notes, nil
@@ -307,7 +325,11 @@ func buildMihomoTasks(data []byte, source string, candidates []string, mode stri
 				mapping := mappings[0]
 				if mode == "proxyip" {
 					mapping["name"] = fmt.Sprintf("%s | Worker ProxyIP %s", name, candidate)
-					tasks = append(tasks, mihomoTask{mapping: mapping, name: mihomoMapString(mapping, "name"), sourceID: strconv.Itoa(nodeIndex), shareURI: updated, proxyIP: candidate, cloudflareOnly: true})
+					tasks = append(tasks, mihomoTask{
+						mapping: mapping, name: mihomoMapString(mapping, "name"), sourceID: strconv.Itoa(nodeIndex),
+						shareURI: updated, originalURI: node.URI, sourceName: name, proxyIP: candidate,
+						proxyIPFallbacks: append([]string(nil), candidates[candidateIndex+1:]...), cloudflareOnly: true,
+					})
 				} else {
 					mapping["name"] = fmt.Sprintf("%s | Server %s", name, candidate)
 					tasks = append(tasks, mihomoTask{
@@ -316,7 +338,8 @@ func buildMihomoTasks(data []byte, source string, candidates []string, mode stri
 					})
 				}
 				candidateTasks++
-				if len(tasks) >= mihomoMaxTasks && (candidateIndex < len(candidates)-1 || nodeIndex < len(nodes)-1) {
+				moreCandidateTasks := mode != "proxyip" && candidateIndex < len(candidates)-1
+				if len(tasks) >= mihomoMaxTasks && (moreCandidateTasks || nodeIndex < len(nodes)-1) {
 					notes = append(notes, fmt.Sprintf("检测任务达到 %d 上限，已截断剩余组合", mihomoMaxTasks))
 					return tasks, notes, nil
 				}
@@ -460,6 +483,28 @@ func validateMihomoProxyIPCandidate(ctx context.Context, candidate string) (stri
 	return endpoint, nil
 }
 
+func buildMihomoProxyIPFallbackTask(base mihomoTask, candidate string, apiValidated bool) (mihomoTask, error) {
+	updated, err := edgetunnel.OverrideProxyIP(base.originalURI, candidate)
+	if err != nil {
+		return mihomoTask{}, fmt.Errorf("无法注入备用 ProxyIP %s：%w", candidate, err)
+	}
+	mappings, err := mihomocheck.ParseSubscriptionData([]byte(updated), "")
+	if err != nil || len(mappings) == 0 {
+		if err == nil {
+			err = errors.New("Mihomo 未生成代理配置")
+		}
+		return mihomoTask{}, fmt.Errorf("备用 ProxyIP %s 配置转换失败：%w", candidate, err)
+	}
+	mapping := mappings[0]
+	name := fmt.Sprintf("%s | Worker ProxyIP %s", base.sourceName, candidate)
+	mapping["name"] = name
+	return mihomoTask{
+		mapping: mapping, name: mihomoMapString(mapping, "name"), sourceID: base.sourceID,
+		shareURI: updated, originalURI: base.originalURI, sourceName: base.sourceName, proxyIP: candidate,
+		cloudflareOnly: true, proxyIPAPIValidated: apiValidated,
+	}, nil
+}
+
 func marshalMihomoProxyConfig(mapping map[string]any) string {
 	if len(mapping) == 0 {
 		return ""
@@ -500,6 +545,60 @@ func normalizeMihomoSpeedConcurrency(value int) int {
 	return min(value, maxMihomoSpeedConcurrency)
 }
 
+func proxyCheckLatencyMS(raw json.RawMessage) (float64, bool) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return 0, false
+	}
+	var numeric float64
+	if err := json.Unmarshal(raw, &numeric); err == nil && numeric >= 0 {
+		return numeric, true
+	}
+	var text string
+	if err := json.Unmarshal(raw, &text); err != nil {
+		return 0, false
+	}
+	text = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(strings.ToLower(text)), "ms"))
+	numeric, err := strconv.ParseFloat(text, 64)
+	return numeric, err == nil && numeric >= 0
+}
+
+// mihomoProxyIPFallbackCandidates keeps injection testing possible when the
+// remote prefilter is unavailable or returns no confirmed candidate. Resolved
+// candidates are already validated; raw inputs are validated locally here.
+func mihomoProxyIPFallbackCandidates(ctx context.Context, resolved, raw []string) []string {
+	selected := make([]string, 0, maxMihomoProxyIPCandidates)
+	seen := make(map[string]struct{}, maxMihomoProxyIPCandidates)
+	add := func(candidate string, validate bool) {
+		if len(selected) >= maxMihomoProxyIPCandidates || ctx.Err() != nil {
+			return
+		}
+		candidate = strings.TrimSpace(candidate)
+		if candidate == "" {
+			return
+		}
+		if validate {
+			validated, err := validateMihomoProxyIPCandidate(ctx, candidate)
+			if err != nil {
+				return
+			}
+			candidate = validated
+		}
+		key := strings.ToLower(candidate)
+		if _, exists := seen[key]; exists {
+			return
+		}
+		seen[key] = struct{}{}
+		selected = append(selected, candidate)
+	}
+	for _, candidate := range resolved {
+		add(candidate, false)
+	}
+	for _, candidate := range raw {
+		add(candidate, true)
+	}
+	return selected
+}
+
 func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 	started := time.Now()
 	summary := MihomoSummary{Mode: options.MihomoMode, Results: make([]MihomoResult, 0)}
@@ -533,10 +632,15 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 		rawCandidates := splitProxyIPInputs(options.ProxyIPCandidates)
 		if mihomoMode == "proxyip" {
 			seen := make(map[string]struct{}, len(rawCandidates))
+			rejectedCount := 0
+			rejectedSamples := make([]string, 0, 3)
 			for _, candidate := range rawCandidates {
 				validated, validationErr := validateMihomoProxyIPCandidate(ctx, candidate)
 				if validationErr != nil {
-					s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[跳过 ProxyIP] %s | %v", candidate, validationErr)})
+					rejectedCount++
+					if len(rejectedSamples) < cap(rejectedSamples) {
+						rejectedSamples = append(rejectedSamples, candidate+"："+validationErr.Error())
+					}
 					continue
 				}
 				if _, exists := seen[validated]; exists {
@@ -544,6 +648,13 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 				}
 				seen[validated] = struct{}{}
 				candidates = append(candidates, validated)
+			}
+			if rejectedCount > 0 {
+				message := fmt.Sprintf("[ProxyIP 候选过滤] 跳过 %d 个非公网、官方网段或格式不正确的地址", rejectedCount)
+				if len(rejectedSamples) > 0 {
+					message += "；示例：" + strings.Join(rejectedSamples, "；")
+				}
+				s.emit("scan:log", ScanLog{Message: message})
 			}
 		} else {
 			seen := make(map[string]struct{}, len(rawCandidates))
@@ -577,6 +688,146 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 			return
 		}
 	}
+
+	// ProxyIP injection has two independent checks: remote API prefiltering is
+	// an optimization, while the final verdict comes from the real Mihomo test.
+	// If the API is unavailable or cannot confirm a candidate, try only a small
+	// locally validated subset instead of aborting the node test.
+	apiValidatedCandidates := make(map[string]struct{})
+	if mihomoMode == "proxyip" {
+		checker := (edgetunnel.ProxyIPChecker{Endpoint: options.WorkerEndpoint, Token: options.WorkerToken, Provider: "auto"}).DetectAPI(ctx)
+		summary.ProxyIPProvider = string(checker.APIProvider())
+		s.emit("scan:log", ScanLog{Message: "正在筛选 ProxyIP 候选；最终是否可用以 Mihomo 实际连接结果为准。"})
+		s.emit("scan:progress", ScanProgress{Phase: "mihomo-resolve", Done: 0, Total: len(candidates), Message: fmt.Sprintf("正在准备 %d 个候选地址", len(candidates))})
+
+		resolvedCandidates := make([]string, 0, len(candidates))
+		seenResolved := make(map[string]struct{}, len(candidates))
+		processed := 0
+		addResolved := func(items []edgetunnel.ProxyIPResolveItem) {
+			for _, item := range items {
+				if item.Error != "" {
+					summary.ProxyIPAPIErrors++
+				}
+				for _, target := range item.Targets {
+					validated, validationErr := validateMihomoProxyIPCandidate(ctx, target)
+					if validationErr != nil {
+						continue
+					}
+					if _, exists := seenResolved[validated]; exists {
+						continue
+					}
+					seenResolved[validated] = struct{}{}
+					resolvedCandidates = append(resolvedCandidates, validated)
+				}
+			}
+		}
+
+		// Resolve a small first chunk, then verify one real candidate before
+		// resolving the rest of the library. Report each chunk to keep progress
+		// moving even when some inputs require DNS resolution.
+		var resolveErr error
+		for processed < len(candidates) && len(resolvedCandidates) == 0 {
+			if ctx.Err() != nil {
+				return
+			}
+			end := min(processed+15, len(candidates))
+			resolved, err := checker.ResolveMany(ctx, candidates[processed:end])
+			addResolved(resolved)
+			processed = end
+			resolveErr = err
+			s.emit("scan:progress", ScanProgress{Phase: "mihomo-resolve", Done: processed, Total: len(candidates), Message: fmt.Sprintf("已准备 %d/%d 个候选地址", processed, len(candidates))})
+			if resolveErr != nil {
+				summary.ProxyIPAPIErrors++
+				break
+			}
+		}
+
+		apiResults := make([]edgetunnel.ProxyCheckResult, 0, len(resolvedCandidates))
+		if len(resolvedCandidates) > 0 && ctx.Err() == nil {
+			first, preflightErr := preflightProxyIPCandidate(ctx, checker, resolvedCandidates[0])
+			if preflightErr != nil {
+				summary.ProxyIPAPIErrors++
+				s.emit("scan:log", ScanLog{Message: "远程筛选服务暂不可用，将改用少量候选进行 Mihomo 实测。"})
+			} else if isProxyIPAPICapabilityError(first.RuntimeError) {
+				summary.ProxyIPAPIErrors++
+				summary.ProxyIPAPIFormat = first.ResponseFormat
+				s.emit("scan:log", ScanLog{Message: "远程服务暂不支持所需探测，将改用少量候选进行 Mihomo 实测。"})
+			} else {
+				summary.ProxyIPAPIFormat = first.ResponseFormat
+				apiResults = append(apiResults, first)
+				if processed < len(candidates) {
+					resolved, err := checker.ResolveMany(ctx, candidates[processed:])
+					addResolved(resolved)
+					processed = len(candidates)
+					s.emit("scan:progress", ScanProgress{Phase: "mihomo-resolve", Done: processed, Total: len(candidates), Message: fmt.Sprintf("已准备 %d/%d 个候选地址", processed, len(candidates))})
+					if err != nil {
+						summary.ProxyIPAPIErrors++
+						s.emit("scan:log", ScanLog{Message: "部分候选无法完成远程解析，继续使用已解析地址。"})
+					}
+				}
+				summary.ProxyIPAPITotal = len(resolvedCandidates)
+				s.emit("scan:progress", ScanProgress{Phase: "mihomo-preflight", Done: 1, Total: len(resolvedCandidates), Message: fmt.Sprintf("正在远程筛选候选 1/%d", len(resolvedCandidates))})
+				if len(resolvedCandidates) > 1 {
+					remaining, checkErr := checker.CheckBatchWithProgress(ctx, resolvedCandidates[1:], func(done, total int) {
+						progressDone := min(1+done, len(resolvedCandidates))
+						s.emit("scan:progress", ScanProgress{Phase: "mihomo-preflight", Done: progressDone, Total: len(resolvedCandidates), Message: fmt.Sprintf("正在远程筛选候选 %d/%d", progressDone, len(resolvedCandidates))})
+					})
+					apiResults = append(apiResults, remaining...)
+					if checkErr != nil {
+						summary.ProxyIPAPIErrors++
+						s.emit("scan:log", ScanLog{Message: "远程筛选未能完成全部候选，继续使用已取得的结果。"})
+					}
+				}
+			}
+		}
+
+		summary.ProxyIPAPITotal = len(resolvedCandidates)
+		// Prefer a lower remote probe time, but only retain confirmed positives.
+		sort.SliceStable(apiResults, func(i, j int) bool {
+			left, leftOK := proxyCheckLatencyMS(apiResults[i].ResponseTime)
+			right, rightOK := proxyCheckLatencyMS(apiResults[j].ResponseTime)
+			if leftOK != rightOK {
+				return leftOK
+			}
+			return leftOK && left < right
+		})
+		validCandidates := make([]string, 0, len(apiResults))
+		for index := range apiResults {
+			result := &apiResults[index]
+			edgetunnel.NormalizeProxyCheckResult(result)
+			if result.RuntimeError != "" {
+				summary.ProxyIPAPIErrors++
+				continue
+			}
+			if result.Success {
+				validCandidates = append(validCandidates, result.Candidate)
+				summary.ProxyIPAPIValid++
+			} else {
+				summary.ProxyIPAPIInvalid++
+			}
+		}
+		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("远程筛选结果：有效 %d · 无效 %d · 未确认 %d。", summary.ProxyIPAPIValid, summary.ProxyIPAPIInvalid, summary.ProxyIPAPIErrors)})
+		if len(validCandidates) == 0 {
+			fallback := mihomoProxyIPFallbackCandidates(ctx, resolvedCandidates, candidates)
+			if len(fallback) == 0 {
+				summary.ServiceError = "没有可用于 Mihomo 实测的公网 ProxyIP 候选。"
+				s.emit("scan:error", ScanError{Message: summary.ServiceError})
+				return
+			}
+			s.emit("scan:log", ScanLog{Message: fmt.Sprintf("远程筛选未确认可用地址，改用 %d 个候选进行 Mihomo 实测。", len(fallback))})
+			candidates = fallback
+		} else {
+			if len(validCandidates) > maxMihomoProxyIPCandidates {
+				s.emit("scan:log", ScanLog{Message: fmt.Sprintf("从 %d 个有效候选中选取探测耗时较短的 %d 个进行节点实测。", len(validCandidates), maxMihomoProxyIPCandidates)})
+				validCandidates = validCandidates[:maxMihomoProxyIPCandidates]
+			}
+			for _, candidate := range validCandidates {
+				apiValidatedCandidates[strings.ToLower(candidate)] = struct{}{}
+			}
+			candidates = validCandidates
+		}
+	}
+
 	concurrency := normalizeMihomoConcurrency(options.MihomoConcurrency)
 	speedConcurrency := normalizeMihomoSpeedConcurrency(options.MihomoSpeedConcurrency)
 	speedLimit := make(chan struct{}, speedConcurrency)
@@ -588,6 +839,14 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 		summary.ServiceError = err.Error()
 		s.emit("scan:error", ScanError{Message: err.Error()})
 		return
+	}
+	if mihomoMode == "proxyip" {
+		for index := range tasks {
+			if tasks[index].baseline {
+				continue
+			}
+			_, tasks[index].proxyIPAPIValidated = apiValidatedCandidates[strings.ToLower(tasks[index].proxyIP)]
+		}
 	}
 	summary.Total = len(tasks)
 	if mihomoMode == "original" {
@@ -641,7 +900,34 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 				if ctx.Err() != nil {
 					return
 				}
-				result := runMihomoTask(ctx, tasks[index], options.MihomoMediaCheck, options.MihomoSpeedTest, speedTestURL, targetLimit, speedLimit)
+				task := tasks[index]
+				result := runMihomoTask(ctx, task, options.MihomoMediaCheck, options.MihomoSpeedTest, speedTestURL, targetLimit, speedLimit)
+				if mihomoMode == "proxyip" && !task.baseline && !result.Cloudflare && ctx.Err() == nil {
+					baseTask := task
+					fallbacks := task.proxyIPFallbacks
+					for _, fallback := range fallbacks {
+						if ctx.Err() != nil || result.Cloudflare {
+							break
+						}
+						s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[尝试备用 ProxyIP] %s | 首选地址未通过，正在测试 %s", baseTask.sourceName, fallback)})
+						retryTask, retryErr := buildMihomoProxyIPFallbackTask(baseTask, fallback, func() bool {
+							_, ok := apiValidatedCandidates[strings.ToLower(fallback)]
+							return ok
+						}())
+						if retryErr != nil {
+							s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[备用 ProxyIP 跳过] %s | %s", baseTask.sourceName, retryErr.Error())})
+							continue
+						}
+						task = retryTask
+						result = runMihomoTask(ctx, task, options.MihomoMediaCheck, options.MihomoSpeedTest, speedTestURL, targetLimit, speedLimit)
+						if result.Cloudflare {
+							s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[备用 ProxyIP 可用] %s | %s", task.sourceName, task.proxyIP)})
+						} else {
+							detail := mihomoFirstNonEmpty(result.Error, result.Checks["cloudflare"].Detail, result.Checks["transport"].Detail, "Cloudflare Trace 未通过")
+							s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[备用 ProxyIP 未通过] %s | %s | %s", task.sourceName, task.proxyIP, detail)})
+						}
+					}
+				}
 				summary.Results[index] = result
 				passed := result.Success
 				if mihomoMode == "proxyip" {
@@ -1195,6 +1481,7 @@ func querySuffix(values url.Values) string {
 func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest bool, speedURL string, targetLimit, speedLimit chan struct{}) (result MihomoResult) {
 	result.Name = task.name
 	result.ProxyIP = task.proxyIP
+	result.ProxyIPAPIValidated = task.proxyIPAPIValidated
 	result.ServerCandidate = task.serverCandidate
 	result.ServerOverride = task.serverOverride
 	result.Baseline = task.baseline

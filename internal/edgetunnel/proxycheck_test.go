@@ -332,6 +332,62 @@ func TestToiCFRuntimeWithoutSocketsDoesNotAbortRemainingBatches(t *testing.T) {
 	}
 }
 
+func TestToiCFCheckBatchReportsIncrementalProgress(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Candidates []string `json:"candidates"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decode request: %v", err)
+			return
+		}
+		results := make([]map[string]any, 0, len(body.Candidates))
+		for _, candidate := range body.Candidates {
+			results = append(results, map[string]any{"candidate": candidate, "ok": true})
+		}
+		_ = json.NewEncoder(w).Encode(results)
+	}))
+	defer server.Close()
+
+	candidates := make([]string, 10)
+	for i := range candidates {
+		candidates[i] = fmt.Sprintf("198.51.100.%d:443", i+1)
+	}
+	var mu sync.Mutex
+	progress := make([]int, 0, 4)
+	got, err := (ProxyIPChecker{Endpoint: server.URL + "/probe", Provider: string(ProxyCheckProviderToiCF)}).CheckBatchWithProgress(
+		context.Background(), candidates, func(done, total int) {
+			if total != len(candidates) {
+				t.Errorf("progress total = %d, want %d", total, len(candidates))
+			}
+			mu.Lock()
+			progress = append(progress, done)
+			mu.Unlock()
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != len(candidates) {
+		t.Fatalf("got %d results, want %d", len(got), len(candidates))
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(progress) < 3 {
+		t.Fatalf("got %d progress updates, want one per API batch", len(progress))
+	}
+	previous := 0
+	for _, done := range progress {
+		if done <= previous {
+			t.Fatalf("progress is not strictly increasing: %v", progress)
+		}
+		previous = done
+	}
+	if previous != len(candidates) {
+		t.Fatalf("last progress = %d, want %d", previous, len(candidates))
+	}
+}
+
 func TestToiCFBatchesRunWithBoundedConcurrencyAndKeepInputOrder(t *testing.T) {
 	var active atomic.Int32
 	var maximum atomic.Int32
@@ -426,9 +482,60 @@ func TestToiCFResolveAcceptsIPv4AndBracketedIPv6(t *testing.T) {
 	}
 }
 
-func TestProxyIPCheckerAutoUsesCMLiuForRootAndRouteForCheckURL(t *testing.T) {
-	if got := (ProxyIPChecker{Endpoint: "https://check.proxyip.cmliussss.net"}).APIProvider(); got != ProxyCheckProviderCMLiu {
-		t.Fatalf("root provider = %q", got)
+func TestCloudflareBestIPProviderUsesOwnWorkerRoutes(t *testing.T) {
+	var checkCalled, resolveCalled atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/check":
+			checkCalled.Store(true)
+			if r.Method != http.MethodPost {
+				t.Fatalf("check method = %s, want POST", r.Method)
+			}
+			var body struct {
+				ProxyIPs []string `json:"proxyips"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Fatalf("decode check body: %v", err)
+			}
+			if len(body.ProxyIPs) != 1 || body.ProxyIPs[0] != "190.93.247.207:443" {
+				t.Fatalf("check candidates = %#v", body.ProxyIPs)
+			}
+			_ = json.NewEncoder(w).Encode([]ProxyCheckResult{{Candidate: body.ProxyIPs[0], Success: true, SupportsIPv4: true}})
+		case "/resolve-batch":
+			resolveCalled.Store(true)
+			if r.Method != http.MethodPost {
+				t.Fatalf("resolve method = %s, want POST", r.Method)
+			}
+			var body struct {
+				Targets []string `json:"targets"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Fatalf("decode resolve body: %v", err)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"results": []ProxyIPResolveItem{{Input: body.Targets[0], Targets: []string{"190.93.247.207:443"}}}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	checker := ProxyIPChecker{Endpoint: server.URL, Provider: string(ProxyCheckProviderCloudflareBestIP)}
+	results, err := checker.CheckMany(context.Background(), []string{"190.93.247.207:443"})
+	if err != nil || len(results) != 1 || !results[0].Success {
+		t.Fatalf("CheckMany = %#v, err=%v", results, err)
+	}
+	resolved, err := checker.ResolveMany(context.Background(), []string{"example.com"})
+	if err != nil || len(resolved) != 1 || len(resolved[0].Targets) != 1 {
+		t.Fatalf("ResolveMany = %#v, err=%v", resolved, err)
+	}
+	if !checkCalled.Load() || !resolveCalled.Load() {
+		t.Fatalf("Worker routes not both called: check=%t resolve=%t", checkCalled.Load(), resolveCalled.Load())
+	}
+}
+
+func TestProxyIPCheckerAutoFallsBackToOTCForUnknownRootAndRecognizesLegacyCheckRoute(t *testing.T) {
+	if got := (ProxyIPChecker{Endpoint: "https://check.proxyip.cmliussss.net"}).APIProvider(); got != ProxyCheckProviderOTC {
+		t.Fatalf("legacy public demo must not be selected as CMLiu provider, got %q", got)
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/check" {
@@ -443,6 +550,93 @@ func TestProxyIPCheckerAutoUsesCMLiuForRootAndRouteForCheckURL(t *testing.T) {
 	got, err := (ProxyIPChecker{Endpoint: server.URL + "/check?proxyip=sample"}).CheckMany(context.Background(), []string{"1.1.1.1:443"})
 	if err != nil || len(got) != 1 || !got[0].Success {
 		t.Fatalf("got=%#v err=%v", got, err)
+	}
+}
+
+func TestDetectAPIRecognizesCMLiuCheckContractAtRootURL(t *testing.T) {
+	var checkCalls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/check" {
+			checkCalls.Add(1)
+			if r.Method != http.MethodGet || r.URL.Query().Has("proxyip") {
+				t.Fatalf("protocol probe should request /check without a candidate: %s %s", r.Method, r.URL.String())
+			}
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":"missing proxyip"}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+
+	checker := (ProxyIPChecker{Endpoint: server.URL}).DetectAPI(context.Background())
+	if got := checker.APIProvider(); got != ProxyCheckProviderCMLiu {
+		t.Fatalf("detected provider = %q, want CMLiu compatibility protocol", got)
+	}
+	if checkCalls.Load() != 1 {
+		t.Fatalf("CMLiu protocol probe called %d times, want 1", checkCalls.Load())
+	}
+}
+
+func TestDetectAPIRecognizesToiCFAtRootURL(t *testing.T) {
+	var probeCalls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/probe" {
+			probeCalls.Add(1)
+			if r.Method != http.MethodPost {
+				t.Fatalf("probe method = %s, want POST", r.Method)
+			}
+			var payload struct {
+				Candidates []string `json:"candidates"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+				t.Fatalf("decode empty probe request: %v", err)
+			}
+			if len(payload.Candidates) != 0 {
+				t.Fatalf("protocol detection must not test candidates: %#v", payload.Candidates)
+			}
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"ok":false,"error":"missing candidate"}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+
+	checker := (ProxyIPChecker{Endpoint: server.URL}).DetectAPI(context.Background())
+	if got := checker.APIProvider(); got != ProxyCheckProviderToiCF {
+		t.Fatalf("detected provider = %q, want ToiCF", got)
+	}
+	if probeCalls.Load() != 1 {
+		t.Fatalf("ToiCF protocol probe called %d times, want 1", probeCalls.Load())
+	}
+}
+
+func TestDetectAPIPrefersCloudflareBestIPHealthContract(t *testing.T) {
+	var healthCalls, rootCalls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/health":
+			healthCalls.Add(1)
+			http.NotFound(w, r)
+		case "/":
+			rootCalls.Add(1)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"ok": true, "service": "CloudflareBestIP ProxyIP API", "provider": "cloudflarebestip",
+				"endpoints": []string{"/resolve", "/resolve-batch", "/check"},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	checker := (ProxyIPChecker{Endpoint: server.URL}).DetectAPI(context.Background())
+	if got := checker.APIProvider(); got != ProxyCheckProviderCloudflareBestIP {
+		t.Fatalf("detected provider = %q, want CloudflareBestIP", got)
+	}
+	if healthCalls.Load() != 1 || rootCalls.Load() != 1 {
+		t.Fatalf("health probes = /health:%d /:%d, want one each", healthCalls.Load(), rootCalls.Load())
 	}
 }
 
@@ -620,7 +814,8 @@ func TestClassifyProxyIPResult(t *testing.T) {
 		{name: "official ipv4 with port", result: ProxyCheckResult{Candidate: "172.64.41.44:443"}, wantFamily: "IPv4", wantKnown: true, wantCloudflare: true},
 		{name: "official ipv6 with port", result: ProxyCheckResult{Candidate: "[2a06:98c0::103]:443"}, wantFamily: "IPv6", wantKnown: true, wantCloudflare: true},
 		{name: "non cloudflare ipv4", result: ProxyCheckResult{Candidate: "23.141.4.185:16673"}, wantFamily: "IPv4", wantKnown: true, wantCloudflare: false},
-		{name: "prefer normalized proxy ip", result: ProxyCheckResult{Candidate: "example.invalid:443", ProxyIP: "172.64.41.44"}, wantFamily: "IPv4", wantKnown: true, wantCloudflare: true},
+		{name: "fallback to resolved candidate IP", result: ProxyCheckResult{Candidate: "example.invalid:443", ProxyIP: "172.64.41.44"}, wantFamily: "IPv4", wantKnown: true, wantCloudflare: true},
+		{name: "relay ownership does not use exit IP", result: ProxyCheckResult{Candidate: "23.141.4.185:443", ProxyIP: "172.64.41.44"}, wantFamily: "IPv4", wantKnown: true, wantCloudflare: false},
 		{name: "hostname remains unknown", result: ProxyCheckResult{Candidate: "proxy.example.invalid:443"}, wantKnown: false},
 	}
 	for _, tt := range tests {
@@ -631,5 +826,208 @@ func TestClassifyProxyIPResult(t *testing.T) {
 				t.Fatalf("ClassifyProxyIPResult() = family:%q known:%v cloudflare:%v, want family:%q known:%v cloudflare:%v", got.CandidateIPFamily, got.CloudflareIPKnown, got.CloudflareOfficial, tt.wantFamily, tt.wantKnown, tt.wantCloudflare)
 			}
 		})
+	}
+}
+
+func TestOTCWasmerBatchMapsChineseResponse(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/" {
+			t.Fatalf("request = %s %s", r.Method, r.URL.Path)
+		}
+		if got := r.URL.Query().Get("ip"); got != "1.1.1.1:443,2.2.2.2:443" {
+			t.Fatalf("ip query = %q", got)
+		}
+		if r.Header.Get("Accept") != "application/json" {
+			t.Fatalf("Accept = %q", r.Header.Get("Accept"))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[
+			{"目标":"1.1.1.1:443","有效ProxyIP":true,"ip":"1.1.1.1","端口":443,"出口ip":"2602:f3f2:c4:60a8:ba02:c72c:7238:7a20","出口类型":"ipv6","双栈":false,"数据中心":"NRT","国家":"JP","地区":"Asia Pacific","城市":"Tokyo","响应时间":"467ms","出口国家":"JP","出口城市":"Tokyo","ASN":"401615","组织":"Example ASN","出口IPv4":"","出口IPv6":"2602:f3f2:c4:60a8:ba02:c72c:7238:7a20","是否为Cloudflare官方IP":false},
+			{"目标":"2.2.2.2:443","有效ProxyIP":false,"ip":"2.2.2.2","端口":443,"响应时间":"timeout"}
+		]`))
+	}))
+	defer server.Close()
+
+	checker := ProxyIPChecker{Endpoint: server.URL, Provider: string(ProxyCheckProviderWasmer)}
+	got, err := checker.CheckMany(context.Background(), []string{"1.1.1.1:443", "2.2.2.2:443"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("got %d results, want 2", len(got))
+	}
+	first := got[0]
+	if first.Candidate != "1.1.1.1:443" || !first.Success || first.ProxyIP != "1.1.1.1" || first.PortRemote != 443 {
+		t.Fatalf("unexpected first result: %#v", first)
+	}
+	if !first.SupportsIPv6 || first.SupportsIPv4 || first.DualStack || first.Colo != "NRT" || string(first.ResponseTime) != `"467ms"` {
+		t.Fatalf("Wasmer fields were not normalized: %#v", first)
+	}
+	if !strings.Contains(string(first.ProbeResults), `"ipv6"`) || !strings.Contains(string(first.ProbeResults), `"Tokyo"`) {
+		t.Fatalf("probe metadata missing: %s", first.ProbeResults)
+	}
+	if got[1].Success || got[1].Candidate != "2.2.2.2:443" {
+		t.Fatalf("unexpected negative result: %#v", got[1])
+	}
+}
+
+func TestOTCCheckBatchReportsIncrementalProgress(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requested := strings.Split(r.URL.Query().Get("ip"), ",")
+		entries := make([]map[string]any, 0, len(requested))
+		for _, candidate := range requested {
+			entries = append(entries, map[string]any{
+				"目标": candidate, "有效ProxyIP": true, "ip": strings.TrimSuffix(candidate, ":443"), "端口": 443, "响应时间": "25ms",
+			})
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(entries)
+	}))
+	defer server.Close()
+
+	candidates := make([]string, 25)
+	for i := range candidates {
+		candidates[i] = fmt.Sprintf("198.51.100.%d:443", i+1)
+	}
+	var mu sync.Mutex
+	progress := make([]int, 0, 3)
+	got, err := (ProxyIPChecker{Endpoint: server.URL, Provider: string(ProxyCheckProviderWasmer)}).CheckBatchWithProgress(
+		context.Background(), candidates, func(done, total int) {
+			if total != len(candidates) {
+				t.Errorf("progress total = %d, want %d", total, len(candidates))
+			}
+			mu.Lock()
+			progress = append(progress, done)
+			mu.Unlock()
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != len(candidates) {
+		t.Fatalf("got %d results, want %d", len(got), len(candidates))
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(progress) < 3 {
+		t.Fatalf("got %d progress updates, want one per API batch", len(progress))
+	}
+	previous := 0
+	for _, done := range progress {
+		if done <= previous {
+			t.Fatalf("progress is not strictly increasing: %v", progress)
+		}
+		previous = done
+	}
+	if previous != len(candidates) {
+		t.Fatalf("last progress = %d, want %d", previous, len(candidates))
+	}
+}
+
+func TestOTCProviderAcceptsIPv4AndIPv6Candidates(t *testing.T) {
+	var requested string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requested = r.URL.Query().Get("ip")
+		_, _ = w.Write([]byte(`[{"目标":"1.1.1.1:443","有效ProxyIP":true,"ip":"1.1.1.1","端口":443},{"目标":"[2606:4700::1]:443","有效ProxyIP":true,"ip":"2606:4700::1","端口":443,"出口类型":"ipv6","出口IPv6":"2606:4700::2"}]`))
+	}))
+	defer server.Close()
+
+	checker := ProxyIPChecker{Endpoint: server.URL, Provider: string(ProxyCheckProviderOTC)}
+	got, err := checker.CheckMany(context.Background(), []string{"1.1.1.1:443", "[2606:4700::1]:443"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(requested, "1.1.1.1:443") || !strings.Contains(requested, "[2606:4700::1]:443") {
+		t.Fatalf("OTC request omitted an address family: %q", requested)
+	}
+	if len(got) != 2 || !got[0].Success || !got[1].Success {
+		t.Fatalf("unexpected IPv4/IPv6 results: %#v", got)
+	}
+}
+
+func TestOTCProviderAutoDetection(t *testing.T) {
+	cases := []struct {
+		endpoint string
+		want     ProxyCheckProvider
+	}{
+		{"https://proxyip.wasmer.app/", ProxyCheckProviderWasmer},
+		{"https://cfproxy.hstn.me/", ProxyCheckProviderOTC},
+		{"https://proxyip.thsite.top/", ProxyCheckProviderOTC},
+		{"https://cfproxy.cu.ma/", ProxyCheckProviderOTC},
+		{"https://example.workers.dev/probe", ProxyCheckProviderToiCF},
+		{"https://example.workers.dev/", ProxyCheckProviderOTC},
+	}
+	for _, tt := range cases {
+		t.Run(tt.endpoint, func(t *testing.T) {
+			got := (ProxyIPChecker{Endpoint: tt.endpoint}).APIProvider()
+			if got != tt.want {
+				t.Fatalf("provider = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestOTCResponseWithoutVerdictRemainsUntested(t *testing.T) {
+	result, err := decodeOTCEntry(json.RawMessage(`{"目标":"1.1.1.1:443","ip":"1.1.1.1","端口":443,"响应时间":"100ms"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Success || result.RuntimeError == "" {
+		t.Fatalf("response without a verdict must remain untested, got %#v", result)
+	}
+}
+
+func TestNormalizeProxyCheckResultTreatsUnsupportedTLSOptionAsRuntimeError(t *testing.T) {
+	result := ProxyCheckResult{
+		Candidate: "34.136.112.104:443",
+		Success:   false,
+		Message:   "The options.ALPNProtocols option is not implemented",
+	}
+	NormalizeProxyCheckResult(&result)
+	if result.RuntimeError == "" {
+		t.Fatalf("unsupported runtime option must not be classified as an invalid candidate: %#v", result)
+	}
+}
+
+func TestOTCNumericVerdict(t *testing.T) {
+	result, err := decodeOTCEntry(json.RawMessage(`{"目标":"1.1.1.1:443","有效ProxyIP":1,"ip":"1.1.1.1","端口":443}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Success {
+		t.Fatalf("numeric positive verdict was not recognized: %#v", result)
+	}
+}
+
+func TestOTCResponseEnvelopeObject(t *testing.T) {
+	results, err := decodeOTCResponse([]byte(`{"data":{"target":"1.1.1.1:443","isValid":true,"ip":"1.1.1.1","port":443}}`), []string{"1.1.1.1:443"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 1 || !results[0].Success || results[0].Candidate != "1.1.1.1:443" {
+		t.Fatalf("unexpected envelope response: %#v", results)
+	}
+}
+
+func TestOTCDecodeSeparatesRelayAndExitAttribution(t *testing.T) {
+	got, err := decodeOTCEntry(json.RawMessage(`{
+		"目标":"23.141.4.185:443",
+		"ip":"172.64.41.44",
+		"有效ProxyIP":true,
+		"出口ip":"172.64.41.44",
+		"ASN":"13335",
+		"组织":"Cloudflare, Inc.",
+		"中转ASN":"64500",
+		"中转组织":"Example Relay Network"
+	}`))
+	if err != nil {
+		t.Fatalf("decodeOTCEntry: %v", err)
+	}
+	ClassifyProxyIPResult(&got)
+	if got.CandidateOrg != "Example Relay Network" || got.CandidateASN != "64500" {
+		t.Fatalf("relay attribution was not decoded: org=%q asn=%q", got.CandidateOrg, got.CandidateASN)
+	}
+	if got.CloudflareOfficial {
+		t.Fatalf("relay was classified using the Cloudflare exit IP: %+v", got)
 	}
 }
