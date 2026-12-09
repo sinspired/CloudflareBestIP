@@ -3,6 +3,9 @@ package scanservice
 import (
 	"encoding/json"
 	"testing"
+
+	"github.com/sinspired/CloudflareBestIP/internal/edgetunnel"
+	"github.com/sinspired/CloudflareBestIP/task"
 )
 
 func TestProxyIPExitNeedsMetadataChecksAllMatchingFamilies(t *testing.T) {
@@ -24,5 +27,45 @@ func TestProxyIPCandidateAddressNormalizesIPv6AndHostPort(t *testing.T) {
 	}
 	if got := proxyIPCandidateAddress("proxy.example.com:443"); got != "" {
 		t.Fatalf("proxyIPCandidateAddress(domain) = %q, want empty", got)
+	}
+}
+
+func TestProxyIPNeedsRelayMetadataWhenTypeIsMissing(t *testing.T) {
+	result := &edgetunnel.ProxyCheckResult{
+		Candidate: "168.138.212.80:443", CandidateASN: "AS31898", CandidateOrg: "Oracle Corporation",
+	}
+	if !proxyIPNeedsRelayMetadata(result) {
+		t.Fatal("missing network type must trigger metadata lookup even when ASN and organization exist")
+	}
+	result.CandidateNetworkType = "机房"
+	if proxyIPNeedsRelayMetadata(result) {
+		t.Fatal("complete relay metadata should not trigger another lookup")
+	}
+}
+
+func TestProxyIPNetworkTypeLabelUsesProviderClassification(t *testing.T) {
+	tests := []struct {
+		name string
+		info *task.ISPInfo
+		want string
+	}{
+		{name: "datacenter", info: &task.ISPInfo{Type: "hosting", Details: "机房"}, want: "机房"},
+		{name: "residential", info: &task.ISPInfo{Type: "residential", Details: "住宅"}, want: "住宅"},
+		{name: "fallback type", info: &task.ISPInfo{Type: "mobile"}, want: "移动"},
+		{name: "unknown", info: &task.ISPInfo{Type: "unknown"}, want: "未知"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := proxyIPNetworkTypeLabel(tt.info); got != tt.want {
+				t.Fatalf("proxyIPNetworkTypeLabel() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestProxyIPMetadataAcceptsClassificationWithoutASNFields(t *testing.T) {
+	info := &task.ISPInfo{Type: "hosting", Details: "机房"}
+	if !proxyIPMetadataHasFields(info) {
+		t.Fatal("network type alone must be retained as useful IP metadata")
 	}
 }

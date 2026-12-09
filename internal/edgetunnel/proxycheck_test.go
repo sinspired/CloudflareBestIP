@@ -1160,6 +1160,7 @@ func TestOTCDecodeSeparatesRelayAndExitAttribution(t *testing.T) {
 		"出口ip":"172.64.41.44",
 		"ASN":"64500",
 		"组织":"Example Relay Network",
+		"中转网络类型":"机房",
 		"出口ASN":"13335",
 		"出口组织":"Cloudflare, Inc."
 	}`))
@@ -1169,6 +1170,9 @@ func TestOTCDecodeSeparatesRelayAndExitAttribution(t *testing.T) {
 	ClassifyProxyIPResult(&got)
 	if got.CandidateOrg != "Example Relay Network" || got.CandidateASN != "64500" {
 		t.Fatalf("relay attribution was not decoded: org=%q asn=%q", got.CandidateOrg, got.CandidateASN)
+	}
+	if got.CandidateNetworkType != "机房" {
+		t.Fatalf("relay network type was not decoded: %q", got.CandidateNetworkType)
 	}
 	if !strings.Contains(string(got.ProbeResults), `"asn":13335`) || !strings.Contains(string(got.ProbeResults), `"asOrganization":"Cloudflare, Inc."`) {
 		t.Fatalf("explicit exit attribution was not decoded: %s", got.ProbeResults)

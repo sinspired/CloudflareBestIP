@@ -32,29 +32,30 @@ const DefaultProxyCheckEndpoint = FallbackProxyCheckEndpoint
 // responseTime is kept as json.RawMessage because deployed
 // Worker versions have returned both number and human-readable strings.
 type ProxyCheckResult struct {
-	Candidate          string          `json:"candidate"`
-	CandidateASN       string          `json:"candidate_asn,omitempty"`
-	CandidateOrg       string          `json:"candidate_org,omitempty"`
-	Success            bool            `json:"success"`
-	Skipped            bool            `json:"skipped,omitempty"`
-	SkipReason         string          `json:"skip_reason,omitempty"`
-	ProxyIP            string          `json:"proxyIP"`
-	PortRemote         int             `json:"portRemote"`
-	InferredStack      string          `json:"inferred_stack"`
-	SupportsIPv4       bool            `json:"supports_ipv4"`
-	SupportsIPv6       bool            `json:"supports_ipv6"`
-	DualStack          bool            `json:"dual_stack"`
-	ResponseTime       json.RawMessage `json:"responseTime"`
-	ResponseFormat     string          `json:"-"`
-	Colo               string          `json:"colo"`
-	Message            string          `json:"message"`
-	TimeStamp          string          `json:"timeStamp"`
-	Timestamp          string          `json:"timestamp"` // compatibility with older deployments
-	ProbeResults       json.RawMessage `json:"probe_results"`
-	RuntimeError       string          `json:"runtime_error,omitempty"`
-	CandidateIPFamily  string          `json:"candidate_ip_family,omitempty"`
-	CloudflareIPKnown  bool            `json:"cloudflare_ip_known"`
-	CloudflareOfficial bool            `json:"cloudflare_official"`
+	Candidate            string          `json:"candidate"`
+	CandidateASN         string          `json:"candidate_asn,omitempty"`
+	CandidateOrg         string          `json:"candidate_org,omitempty"`
+	CandidateNetworkType string          `json:"candidate_network_type,omitempty"`
+	Success              bool            `json:"success"`
+	Skipped              bool            `json:"skipped,omitempty"`
+	SkipReason           string          `json:"skip_reason,omitempty"`
+	ProxyIP              string          `json:"proxyIP"`
+	PortRemote           int             `json:"portRemote"`
+	InferredStack        string          `json:"inferred_stack"`
+	SupportsIPv4         bool            `json:"supports_ipv4"`
+	SupportsIPv6         bool            `json:"supports_ipv6"`
+	DualStack            bool            `json:"dual_stack"`
+	ResponseTime         json.RawMessage `json:"responseTime"`
+	ResponseFormat       string          `json:"-"`
+	Colo                 string          `json:"colo"`
+	Message              string          `json:"message"`
+	TimeStamp            string          `json:"timeStamp"`
+	Timestamp            string          `json:"timestamp"` // compatibility with older deployments
+	ProbeResults         json.RawMessage `json:"probe_results"`
+	RuntimeError         string          `json:"runtime_error,omitempty"`
+	CandidateIPFamily    string          `json:"candidate_ip_family,omitempty"`
+	CloudflareIPKnown    bool            `json:"cloudflare_ip_known"`
+	CloudflareOfficial   bool            `json:"cloudflare_official"`
 }
 
 // ClassifyProxyIPResult identifies whether the tested candidate belongs to

@@ -113,7 +113,7 @@ type MobileUpdateInfo = { hasUpdate: boolean; currentVersion: string; latestVers
 type ProxyIPCheckItem = { source: string; candidate: string; success: boolean; error?: string };
 type WorkerExitInfo = { ip?: string; ipType?: string; colo?: string; asn?: number | string; asOrganization?: string; country?: string; countryCode?: string; region?: string; city?: string; loc?: string; ipInfoSource?: string };
 type WorkerProbeResult = { exit?: WorkerExitInfo; error?: string; status_code?: number; connect_ms?: number | null; tls_ms?: number | null; http_ms?: number | null; target?: string };
-type ProxyIPWorkerResult = { candidate: string; candidate_asn?: string; candidate_org?: string; success: boolean; skipped?: boolean; skip_reason?: string; proxyIP?: string; portRemote?: number; inferred_stack?: string; supports_ipv4?: boolean; supports_ipv6?: boolean; dual_stack?: boolean; responseTime?: number | string; colo?: string; message?: string; probe_results?: Record<string, WorkerProbeResult>; runtime_error?: string; candidate_ip_family?: string; cloudflare_ip_known?: boolean; cloudflare_official?: boolean };
+type ProxyIPWorkerResult = { candidate: string; candidate_asn?: string; candidate_org?: string; candidate_network_type?: string; success: boolean; skipped?: boolean; skip_reason?: string; proxyIP?: string; portRemote?: number; inferred_stack?: string; supports_ipv4?: boolean; supports_ipv6?: boolean; dual_stack?: boolean; responseTime?: number | string; colo?: string; message?: string; probe_results?: Record<string, WorkerProbeResult>; runtime_error?: string; candidate_ip_family?: string; cloudflare_ip_known?: boolean; cloudflare_official?: boolean };
 
 type ProxyIPTaskSummary = { mode?: "cdn" | "proxyip"; provider?: string; apiResponseFormat?: string; apiPreflightPassed?: boolean; stopped: boolean; total: number; success: number; invalid?: number; skipped?: number; runtimeErrors?: number; resolveErrors?: number; elapsedSeconds: number; results: ProxyIPWorkerResult[] | null; serviceError?: string };
 type SubscriptionNode = { name: string; scheme: string; server: string; port: number; proxyIP?: string; hasUUID: boolean; sni?: string; host?: string; network?: string; hasPath: boolean; tls?: boolean; reality?: boolean; fingerprint?: string; flow?: string; cipher?: string; alpn?: string; serviceName?: string; path?: string; configYAML: string; source?: string };
@@ -250,6 +250,7 @@ const proxyIPColumnSpecs: SharedColumnSpec[] = [
   { key: "candidate", label: "中转地址", visibleByDefault: true, locked: true, sortKey: "ip" },
   { key: "status", label: "状态", visibleByDefault: true, locked: true, sortKey: "status" },
   { key: "family", label: "中转 IP 版本", visibleByDefault: false, sortKey: "family" },
+  { key: "candidateNetworkType", label: "网络类型", visibleByDefault: true },
   { key: "candidateOrg", label: "中转网络", visibleByDefault: false },
   { key: "stack", label: "出口能力", visibleByDefault: true, sortKey: "stack" },
   { key: "ipv4", label: "出口 IPv4", visibleByDefault: true, sortKey: "ipv4" },
@@ -271,13 +272,13 @@ const mihomoColumnSpecs: SharedColumnSpec[] = [
   { key: "latency", label: "延迟", visibleByDefault: true, sortKey: "latencyMs" },
   { key: "speed", label: "速度", visibleByDefault: true, sortKey: "downloadSpeed" },
 ];
-const proxyIPColumnStorageKey = "cloudflare-best-ip.proxyip-result-columns.v13";
+const proxyIPColumnStorageKey = "cloudflare-best-ip.proxyip-result-columns.v14";
 const mihomoColumnStorageKey = "cloudflare-best-ip.mihomo-result-columns.v7";
 const mihomoCardColumnStorageKey = "cloudflare-best-ip.mihomo-result-columns.v6.cards.v3";
-const legacyProxyIPColumnStorageKeys = ["cloudflare-best-ip.proxyip-result-columns.v12", "cloudflare-best-ip.proxyip-result-columns.v11", "cloudflare-best-ip.proxyip-result-columns.v10", "cloudflare-best-ip.proxyip-result-columns.v9", "cloudflare-best-ip.proxyip-result-columns.v8", "cloudflare-best-ip.proxyip-result-columns.v7", "cloudflare-best-ip.proxyip-result-columns.v6", "cloudflare-best-ip.proxyip-result-columns.v5", "cloudflare-best-ip.proxyip-result-columns.v4", "cloudflare-best-ip.proxyip-result-columns.v3", "cloudflare-best-ip.proxyip-result-columns.v2", "cloudflare-best-ip.proxyip-result-columns.v1"];
+const legacyProxyIPColumnStorageKeys = ["cloudflare-best-ip.proxyip-result-columns.v13", "cloudflare-best-ip.proxyip-result-columns.v12", "cloudflare-best-ip.proxyip-result-columns.v11", "cloudflare-best-ip.proxyip-result-columns.v10", "cloudflare-best-ip.proxyip-result-columns.v9", "cloudflare-best-ip.proxyip-result-columns.v8", "cloudflare-best-ip.proxyip-result-columns.v7", "cloudflare-best-ip.proxyip-result-columns.v6", "cloudflare-best-ip.proxyip-result-columns.v5", "cloudflare-best-ip.proxyip-result-columns.v4", "cloudflare-best-ip.proxyip-result-columns.v3", "cloudflare-best-ip.proxyip-result-columns.v2", "cloudflare-best-ip.proxyip-result-columns.v1"];
 const legacyMihomoColumnStorageKeys = ["cloudflare-best-ip.mihomo-result-columns.v6", "cloudflare-best-ip.mihomo-result-columns.v3", "cloudflare-best-ip.mihomo-result-columns.v2", "cloudflare-best-ip.mihomo-result-columns.v1"];
 
-function loadSharedColumns(specs: SharedColumnSpec[], storageKey: string, legacyStorageKeys: string[], legacyDefaults: string[][]): string[] {
+function loadSharedColumns(specs: SharedColumnSpec[], storageKey: string, legacyStorageKeys: string[], legacyDefaults: string[][], migrationAppend: string[] = []): string[] {
   const defaults = specs.filter(item => item.visibleByDefault).map(item => item.key);
   const locked = specs.filter(item => item.locked).map(item => item.key);
   const parseStored = (key: string): string[] | null => {
@@ -297,7 +298,7 @@ function loadSharedColumns(specs: SharedColumnSpec[], storageKey: string, legacy
     }
     if (!legacy) return defaults;
     const wasPrev = legacyDefaults.some(prev => legacy!.length === prev.length && prev.every(k => legacy!.includes(k)));
-    const migrated = wasPrev ? defaults : Array.from(new Set([...locked, ...legacy]));
+    const migrated = wasPrev ? defaults : Array.from(new Set([...locked, ...legacy, ...migrationAppend]));
     window.localStorage.setItem(storageKey, JSON.stringify(migrated));
     return migrated;
   } catch {
@@ -310,6 +311,7 @@ let visibleProxyIPColumnKeys = loadSharedColumns(
   proxyIPColumnStorageKey,
   legacyProxyIPColumnStorageKeys,
   [
+    ["candidate", "status", "stack", "ipv4", "ipv6", "location", "colo", "company", "asn", "tcp"],
     ["candidate", "status", "family", "official", "stack", "ipv4", "ipv6", "location", "tcp"],
     ["candidate", "status", "stack", "ipv4", "ipv6", "location", "company", "asn", "tcp"],
     ["candidate", "status", "official", "location", "company", "asn", "tcp"],
@@ -317,6 +319,7 @@ let visibleProxyIPColumnKeys = loadSharedColumns(
     ["candidate", "status", "official", "location", "company"],
     ["candidate", "location", "company"],
   ],
+  ["candidateNetworkType"],
 );
 let visibleMihomoColumnKeys = loadSharedColumns(
   mihomoColumnSpecs,
@@ -337,22 +340,30 @@ type ResultView = "cards" | "list";
 const baseResultColumns: Record<ResultMode, string[]> = {
   cdn: visibleCDNColumnKeys, proxyip: visibleProxyIPColumnKeys, mihomo: visibleMihomoColumnKeys,
 };
-function loadCardColumns(mode: ResultMode, specs: SharedColumnSpec[], storageKey: string): string[] {
-  try {
-    const raw = window.localStorage.getItem(storageKey);
-    if (raw) {
+function loadCardColumns(mode: ResultMode, specs: SharedColumnSpec[], storageKey: string, legacyStorageKey = "", migrationAppend: string[] = []): string[] {
+  const parse = (key: string): string[] | null => {
+    try {
+      const raw = window.localStorage.getItem(key);
+      if (!raw) return null;
       const parsed: unknown = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        const locked = specs.filter(item => item.locked).map(item => item.key);
-        return Array.from(new Set([...locked, ...parsed.filter((k): k is string => typeof k === "string" && specs.some(item => item.key === k))]));
-      }
-    }
-  } catch { /* ignore */ }
-  return specs.map(item => item.key);
+      if (!Array.isArray(parsed)) return null;
+      return parsed.filter((k): k is string => typeof k === "string" && specs.some(item => item.key === k));
+    } catch { return null; }
+  };
+  const locked = specs.filter(item => item.locked).map(item => item.key);
+  const current = parse(storageKey);
+  if (current) return Array.from(new Set([...locked, ...current]));
+  const legacy = legacyStorageKey ? parse(legacyStorageKey) : null;
+  if (legacy) {
+    const migrated = Array.from(new Set([...locked, ...legacy, ...migrationAppend]));
+    try { window.localStorage.setItem(storageKey, JSON.stringify(migrated)); } catch { /* ignore */ }
+    return migrated;
+  }
+  return Array.from(new Set([...specs.map(item => item.key), ...migrationAppend]));
 }
 const cardResultColumns: Record<ResultMode, string[]> = {
   cdn: loadCardColumns("cdn", cdnColumnSpecs, `${cdnColumnStorageKey}.cards.v3`),
-  proxyip: loadCardColumns("proxyip", proxyIPColumnSpecs, `${proxyIPColumnStorageKey}.cards.v3`),
+  proxyip: loadCardColumns("proxyip", proxyIPColumnSpecs, `${proxyIPColumnStorageKey}.cards.v4`, "cloudflare-best-ip.proxyip-result-columns.v13.cards.v3", ["candidateNetworkType"]),
   mihomo: loadCardColumns("mihomo", mihomoColumnSpecs, mihomoCardColumnStorageKey),
 };
 function visibleResultColumnKeys(mode: ResultMode = taskMode, view: ResultView = resultView): string[] {
@@ -360,7 +371,7 @@ function visibleResultColumnKeys(mode: ResultMode = taskMode, view: ResultView =
 }
 function persistResultColumns(mode: ResultMode, view: ResultView = resultView) {
   const key = mode === "proxyip" ? proxyIPColumnStorageKey : mode === "mihomo" ? mihomoColumnStorageKey : cdnColumnStorageKey;
-  const storageKey = view === "cards" ? (mode === "mihomo" ? mihomoCardColumnStorageKey : `${key}.cards.v3`) : key;
+  const storageKey = view === "cards" ? (mode === "mihomo" ? mihomoCardColumnStorageKey : mode === "proxyip" ? `${key}.cards.v4` : `${key}.cards.v3`) : key;
   try { window.localStorage.setItem(storageKey, JSON.stringify(visibleResultColumnKeys(mode, view))); } catch { /* ignore */ }
 }
 function visibleResultColumnCount(mode: ResultMode = taskMode, view: ResultView = "list"): number {
@@ -1938,11 +1949,43 @@ function renderCDNTableHead() {
   scheduleResponsiveColumnVisibility();
 }
 
+const countryDisplayNames = (() => {
+  try {
+    return typeof Intl.DisplayNames === "function"
+      ? new Intl.DisplayNames(["zh-CN"], { type: "region" })
+      : null;
+  } catch {
+    return null;
+  }
+})();
+const countryEnglishDisplayNames = (() => {
+  try {
+    return typeof Intl.DisplayNames === "function"
+      ? new Intl.DisplayNames(["en"], { type: "region" })
+      : null;
+  } catch {
+    return null;
+  }
+})();
+
 function compactCDNLocation(item: ScanResult): string {
-  const country = (item.country || item.region || "").trim().toUpperCase();
+  // 按信息层级从稳定、短小的信息开始展示：国家码/POP → 城市 → 国家名称。
+  // 地区列使用单行省略，列宽增加时自然逐步露出后面的层级。
+  const countryCode = (item.country || "").trim().toUpperCase();
   const pop = (item.dataCenter || "").trim().toUpperCase();
-  if (country && pop) return `${country}/${pop}`;
-  return country || pop || (item.city || "未知").trim();
+  const city = (item.city || "").trim();
+  const countryName = countryCode && countryDisplayNames
+    ? countryDisplayNames.of(countryCode) || ""
+    : "";
+  const englishCountryName = countryCode && countryEnglishDisplayNames
+    ? countryEnglishDisplayNames.of(countryCode) || ""
+    : "";
+  const displayCity = city && city.toLocaleLowerCase() !== englishCountryName.toLocaleLowerCase()
+    ? city
+    : "";
+  const primary = [countryCode, pop].filter(Boolean).join("/");
+  const parts = [primary, displayCity, countryName].filter(Boolean);
+  return parts.join(" · ") || (item.region || "未知").trim();
 }
 
 function updateResultSortOptions() {
@@ -1991,20 +2034,33 @@ function renderResultTableHead() {
   scheduleResponsiveColumnVisibility();
 }
 
-const tableColumnWidthsStorageKey = "cloudflare-best-ip.table-column-widths.v1";
+const tableColumnWidthsStorageKey = "cloudflare-best-ip.table-column-widths.v2";
+const legacyTableColumnWidthsStorageKey = "cloudflare-best-ip.table-column-widths.v1";
 type TableColumnWidths = Record<string, number>;
 let tableColumnWidths: TableColumnWidths = {};
 try {
-  const stored = window.localStorage.getItem(tableColumnWidthsStorageKey);
+  const current = window.localStorage.getItem(tableColumnWidthsStorageKey);
+  const legacy = current ? null : window.localStorage.getItem(legacyTableColumnWidthsStorageKey);
+  const stored = current || legacy;
   if (stored) {
     const parsed: unknown = JSON.parse(stored);
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
       for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
-        if (typeof value === "number" && Number.isFinite(value) && value >= 48 && value <= 900) tableColumnWidths[key] = Math.round(value);
+        if (typeof value === "number" && Number.isFinite(value) && value >= 48 && value <= 900) {
+          // Old CDN pixel widths were often expanded by IPv6/min-content values.
+          // Keep custom widths for other modes; recalculate CDN defaults once.
+          if (current || !key.startsWith("cdn:")) tableColumnWidths[key] = Math.round(value);
+        }
       }
+      if (!current && legacy) window.localStorage.setItem(tableColumnWidthsStorageKey, JSON.stringify(tableColumnWidths));
     }
   }
 } catch { /* ignore malformed local preferences */ }
+
+const cdnDefaultColumnWeights: Record<CDNColumnKey, number> = {
+  endpoint: 30, proxyip: 7, location: 16, type: 8, native: 7, tcp: 7,
+  http: 8, speed: 10, status: 7, tls: 5, company: 14, asn: 8,
+};
 
 function tableColumnWidthKey(columnKey: string): string {
   return `${taskMode}:${columnKey}`;
@@ -2014,10 +2070,19 @@ function applySavedTableColumnWidths() {
   const table = resultTableWrap.querySelector<HTMLTableElement>("table");
   if (!table) return;
   const headers = Array.from(resultHead.querySelectorAll<HTMLTableCellElement>("th[data-column-key]"));
+  const cdnWeightTotal = taskMode === "cdn"
+    ? headers.reduce((sum, header) => sum + (cdnDefaultColumnWeights[header.dataset.columnKey as CDNColumnKey] || 0), 0)
+    : 0;
   for (const header of headers) {
     const key = header.dataset.columnKey || "";
-    const width = tableColumnWidths[tableColumnWidthKey(key)];
-    header.style.width = width ? `${width}px` : "";
+    const storedWidth = tableColumnWidths[tableColumnWidthKey(key)];
+    if (taskMode === "cdn" && cdnWeightTotal > 0) {
+      const weight = cdnDefaultColumnWeights[key as CDNColumnKey] || 0;
+      header.style.width = `${(weight / cdnWeightTotal * 100).toFixed(3)}%`;
+    } else {
+      header.style.width = "";
+    }
+    if (storedWidth) header.style.width = `${storedWidth}px`;
     if (!header.querySelector(".table-column-resize")) {
       const handle = document.createElement("span");
       handle.className = "table-column-resize";
@@ -2099,6 +2164,7 @@ resultHead.addEventListener("dblclick", event => {
   delete tableColumnWidths[key];
   saveTableColumnWidths();
   header.style.width = "";
+  applySavedTableColumnWidths();
 });
 
 resultHead.addEventListener("keydown", event => {
@@ -2510,7 +2576,7 @@ function updateScanResultImportButton() {
   if (!button) return;
   const count = lastSummary && !lastSummary.stopped ? lastSummary.results?.length || 0 : 0;
   button.disabled = running || count === 0;
-  button.textContent = count > 0 ? `追加 CDN 测速结果（${count}）` : "追加 CDN 测速结果";
+  button.textContent = count > 0 ? `追加优选IP（${count}）` : "追加优选IP";
   button.title = count > 0
     ? `将最近一次已完成 CDN 检测的 ${count} 条结果追加到 ProxyIP 候选输入框；不会覆盖已有候选。`
     : "完成一次未中止的 CDN 检测并获得结果后，此处会显示可追加的数量。";
@@ -2841,6 +2907,7 @@ function renderProxyIPCard(item: ProxyIPWorkerResult, container: ParentNode = re
 
   appendCardGroup(card.fields, "中转节点");
   if (isCardFieldVisible("family")) appendCardField(card.fields, "IP 版本", relayFamily);
+  if (isCardFieldVisible("candidateNetworkType")) appendCardField(card.fields, "网络类型", compactISPType(item.candidate_network_type) || item.candidate_network_type || "未获取", "metric");
   if (isCardFieldVisible("candidateOrg")) appendCardField(card.fields, "中转网络", relayNetwork, "wide");
 
   appendCardGroup(card.fields, "出口信息");
@@ -3153,6 +3220,7 @@ function renderProxyIPSummary(summary: ProxyIPTaskSummary) {
       appendModeCell(row, "candidate", candidateValue, item.candidate || "");
       appendModeCell(row, "status", proxyIPStatusPill(item), item.runtime_error || item.skip_reason || item.message || verdict.label);
       appendModeCell(row, "family", item.candidate_ip_family || ipFamilyLabel(item.candidate));
+      appendModeCell(row, "candidateNetworkType", compactISPType(item.candidate_network_type) || item.candidate_network_type || "未获取", item.candidate_network_type || "中转 IP 网络类型来自 IP 情报分类；未获取时不推断");
       const relayNetwork = [item.candidate_org, item.candidate_asn ? (/^as/i.test(item.candidate_asn) ? item.candidate_asn.toUpperCase() : `AS${item.candidate_asn}`) : ""].filter(Boolean).join(" · ");
       appendModeCell(row, "candidateOrg", relayNetwork || "未获取", relayNetwork || "中转地址的 IP 情报未获取；不影响有效性判定");
       appendModeCell(row, "stack", ({ dual_stack: "双栈", ipv4_only: "仅 IPv4", ipv6_only: "仅 IPv6" } as Record<string, string>)[item.inferred_stack || ""] || "未知");
@@ -3186,12 +3254,12 @@ function renderProxyIPSummary(summary: ProxyIPTaskSummary) {
 }
 
 function proxyIPCSV(items: ProxyIPWorkerResult[]): string {
-  const rows: (string | number | boolean)[][] = [["中转地址", "检测状态", "中转 IP 类型", "Cloudflare 官方 CDN 网段", "中转网络 / ASN", "出口能力", "出口 IPv4", "出口 IPv6", "出口网络", "出口 ASN", "出口位置", "探测机房（CF POP）", "中转 TCP 建连均值", "分阶段耗时", "说明"]];
+  const rows: (string | number | boolean)[][] = [["中转地址", "检测状态", "中转 IP 版本", "中转网络类型", "Cloudflare 官方 CDN 网段", "中转网络 / ASN", "出口能力", "出口 IPv4", "出口 IPv6", "出口网络", "出口 ASN", "出口位置", "探测机房（CF POP）", "中转 TCP 建连均值", "分阶段耗时", "说明"]];
   for (const item of items) {
     const known = item.cloudflare_ip_known === true;
     const status = item.skipped ? "跳过（官方 IP）" : item.runtime_error ? "异常 / 未检测" : item.success ? "可用" : "无效";
     const exits = workerExitRecords(item);
-    rows.push([item.candidate, status, item.candidate_ip_family || ipFamilyLabel(item.candidate), known ? item.cloudflare_official ? "官方网段" : "非官方网段" : "未知", [item.candidate_org || "", item.candidate_asn ? (/^as/i.test(item.candidate_asn) ? item.candidate_asn.toUpperCase() : `AS${item.candidate_asn}`) : ""].filter(Boolean).join(" · "), item.inferred_stack || "", workerExitByFamily(item, "IPv4"), workerExitByFamily(item, "IPv6"), workerExitCompanySummary(item), workerExitASNDetails(item), exits.map(exit => [exit.country, exit.region, exit.city].filter(Boolean).join(" / ")).filter(Boolean).join("; "), item.colo || "", workerRTT(item.responseTime), workerStageSummary(item), item.skip_reason || item.runtime_error || item.message || ""]);
+    rows.push([item.candidate, status, item.candidate_ip_family || ipFamilyLabel(item.candidate), item.candidate_network_type || "未获取", known ? item.cloudflare_official ? "官方网段" : "非官方网段" : "未知", [item.candidate_org || "", item.candidate_asn ? (/^as/i.test(item.candidate_asn) ? item.candidate_asn.toUpperCase() : `AS${item.candidate_asn}`) : ""].filter(Boolean).join(" · "), item.inferred_stack || "", workerExitByFamily(item, "IPv4"), workerExitByFamily(item, "IPv6"), workerExitCompanySummary(item), workerExitASNDetails(item), exits.map(exit => [exit.country, exit.region, exit.city].filter(Boolean).join(" / ")).filter(Boolean).join("; "), item.colo || "", workerRTT(item.responseTime), workerStageSummary(item), item.skip_reason || item.runtime_error || item.message || ""]);
   }
   return "\uFEFF" + rows.map(row => row.map(csvCell).join(",")).join("\r\n");
 }
@@ -3242,7 +3310,6 @@ function renderSummary(summary: ScanSummary) {
     const row = document.createElement("tr");
     attachResultRow(row, item);
     const endpoint = formatEndpoint(item);
-    const locationText = [item.country, item.region, item.city, item.dataCenter].filter(Boolean).join(" / ") || "未知";
     const locationCompact = compactCDNLocation(item);
     const nativeLabel = item.ipNativeKnown ? (item.ipNative ? "原生" : "广播") : "未知";
     const speed = createSpeedValue(item);
@@ -3259,7 +3326,14 @@ function renderSummary(summary: ScanSummary) {
           break;
         }
         case "proxyip": appendCDNCell(row, "proxyip", proxyIPStatusLabel(item), item.proxyIPMessage || "ProxyIP 尚未检测"); break;
-        case "location": appendCDNCell(row, "location", locationCompact, [locationText, item.region, item.city].filter(Boolean).join(" · ")); break;
+        case "location": {
+          const locationValue = document.createElement("span");
+          locationValue.className = "result-location-value";
+          locationValue.textContent = locationCompact;
+          const fullLocation = [locationCompact, item.region].filter(Boolean).join(" · ");
+          appendCDNCell(row, "location", locationValue, fullLocation || "地区信息未获取");
+          break;
+        }
         case "type": appendCDNCell(row, "type", compactISPType(item.ispType) || displayISPType(item.ispType) || "未知", item.ispSource ? `来源：${item.ispSource}` : "网络类型未查询"); break;
         case "native": appendCDNCell(row, "native", nativeLabel, item.ipNativeKnown
           ? `${item.ispSource ? `来源：${item.ispSource}；` : ""}IP 位置国家与 ASN 注册国家${item.ipNative ? "一致" : "不一致"}`
@@ -5590,7 +5664,7 @@ loadProxyIPLibraryButton.addEventListener("click", async () => {
 
 importScanResultsButton.addEventListener("click", () => {
   if (running) {
-    proxyipLibraryStatus.textContent = "检测任务运行期间不能追加 CDN 测速结果。";
+    proxyipLibraryStatus.textContent = "检测任务运行期间不能追加优选IP。";
     return;
   }
   if (!lastSummary || lastSummary.stopped || !lastSummary.results || !lastSummary.results.length) {

@@ -392,6 +392,7 @@ func decodeOTCEntry(data json.RawMessage) (ProxyCheckResult, error) {
 	candidate := readString("目标", "target", "candidate", "candidate_ip", "ipPort", "ip_port", "address", "proxyip")
 	candidateASN := readString("中转ASN", "候选ASN", "目标ASN", "candidate_asn", "relay_asn", "ASN", "asn")
 	candidateOrg := readString("中转组织", "候选组织", "目标组织", "candidate_org", "relay_org", "组织", "org", "organization")
+	candidateNetworkType := readString("中转网络类型", "候选网络类型", "candidate_network_type", "relay_network_type")
 	proxyIP := readString("ip", "ipAddress", "proxyIP", "proxy_ip")
 	if proxyIP == "" && candidate != "" {
 		proxyIP, _, _ = parseProxyCandidate(candidate)
@@ -471,7 +472,7 @@ func decodeOTCEntry(data json.RawMessage) (ProxyCheckResult, error) {
 		message = runtimeError
 	}
 	return ProxyCheckResult{
-		Candidate: candidate, CandidateASN: candidateASN, CandidateOrg: candidateOrg,
+		Candidate: candidate, CandidateASN: candidateASN, CandidateOrg: candidateOrg, CandidateNetworkType: candidateNetworkType,
 		Success: success, RuntimeError: runtimeError, ProxyIP: proxyIP, PortRemote: port,
 		InferredStack: inferredStack(supportsIPv4, supportsIPv6), SupportsIPv4: supportsIPv4,
 		SupportsIPv6: supportsIPv6, DualStack: dualStack, ResponseTime: responseTime,

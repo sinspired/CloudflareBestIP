@@ -18,7 +18,7 @@ type proxyIPExitProbe struct {
 	Exit map[string]json.RawMessage `json:"exit"`
 }
 
-// enrichProxyIPMetadata supplements relay and exit ASN/organization data using
+// enrichProxyIPMetadata supplements relay network type and relay/exit ASN/organization data using
 // the same keyed + no-key providers used by the CDN scan. Metadata never
 // changes the ProxyIP validity verdict.
 func (s *ScanService) enrichProxyIPMetadata(
@@ -35,7 +35,7 @@ func (s *ScanService) enrichProxyIPMetadata(
 
 		// Relay ownership is useful even for a failed or untested candidate.
 		// It is display metadata only and never changes the validity verdict.
-		if strings.TrimSpace(result.CandidateASN) == "" || strings.TrimSpace(result.CandidateOrg) == "" {
+		if proxyIPNeedsRelayMetadata(result) {
 			if ip := proxyIPCandidateAddress(result.Candidate); ip != "" {
 				needed[ip] = struct{}{}
 			}
@@ -62,7 +62,7 @@ func (s *ScanService) enrichProxyIPMetadata(
 	ctx, cancel := context.WithTimeout(parent, 25*time.Second)
 	defer cancel()
 
-	s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[ProxyIP IP 信息] 正在补充 %d 个中转 / 出口 IP 的 ASN、网络组织和位置；优先复用 CDN Tab 的配置接口，无 Key 时使用免费接口。", len(addresses))})
+	s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[ProxyIP IP 信息] 正在补充 %d 个中转 / 出口 IP 的网络类型、ASN、网络组织和位置；优先复用 CDN Tab 的配置接口，无 Key 时使用免费接口。", len(addresses))})
 
 	type lookupResult struct {
 		ip   string
@@ -108,7 +108,7 @@ func (s *ScanService) enrichProxyIPMetadata(
 
 	metadata := make(map[string]*task.ISPInfo, len(addresses))
 	for item := range resultsCh {
-		if item.info != nil && (item.info.Org != "" || item.info.ASN != "" || item.info.Country != "" || item.info.CountryCode != "") {
+		if proxyIPMetadataHasFields(item.info) {
 			metadata[item.ip] = item.info
 		}
 	}
@@ -125,6 +125,9 @@ func (s *ScanService) enrichProxyIPMetadata(
 			}
 			if result.CandidateOrg == "" && info.Org != "" {
 				result.CandidateOrg = info.Org
+			}
+			if result.CandidateNetworkType == "" {
+				result.CandidateNetworkType = proxyIPNetworkTypeLabel(info)
 			}
 		}
 		if !result.Success || result.RuntimeError != "" || len(result.ProbeResults) == 0 {
@@ -161,7 +164,53 @@ func (s *ScanService) enrichProxyIPMetadata(
 		}
 	}
 
-	s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[ProxyIP IP 信息] 已取得 %d/%d 个 IP 的网络信息；补充了中转 / 出口 ASN、组织和国家字段（仅用于展示，不改变检测结论）。", len(metadata), len(addresses))})
+	s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[ProxyIP IP 信息] 已取得 %d/%d 个 IP 的网络信息；补充了中转网络类型、ASN、组织和国家字段（仅用于展示，不改变检测结论）。", len(metadata), len(addresses))})
+}
+
+func proxyIPMetadataHasFields(info *task.ISPInfo) bool {
+	return info != nil && (info.Type != "" || info.Details != "" || info.Org != "" || info.ASN != "" || info.Country != "" || info.CountryCode != "")
+}
+
+func proxyIPNeedsRelayMetadata(result *edgetunnel.ProxyCheckResult) bool {
+	if result == nil {
+		return false
+	}
+	return strings.TrimSpace(result.CandidateASN) == "" ||
+		strings.TrimSpace(result.CandidateOrg) == "" ||
+		strings.TrimSpace(result.CandidateNetworkType) == ""
+}
+
+func proxyIPNetworkTypeLabel(info *task.ISPInfo) string {
+	if info == nil {
+		return ""
+	}
+	if details := strings.TrimSpace(info.Details); details != "" {
+		return details
+	}
+	switch strings.ToLower(strings.TrimSpace(info.Type)) {
+	case "residential":
+		return "住宅"
+	case "hosting", "datacenter":
+		return "机房"
+	case "mobile":
+		return "移动"
+	case "business":
+		return "商宽"
+	case "vpn":
+		return "VPN 出口"
+	case "proxy":
+		return "公开代理"
+	case "tor":
+		return "Tor 出口"
+	case "satellite":
+		return "卫星网络"
+	case "anycast":
+		return "任播网络"
+	case "unknown":
+		return "未知"
+	default:
+		return ""
+	}
 }
 
 func proxyIPCandidateAddress(candidate string) string {
