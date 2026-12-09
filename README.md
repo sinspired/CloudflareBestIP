@@ -8,14 +8,7 @@ CloudflareBestIP 是一个使用 Go 编写的 Cloudflare IP 优选与代理检�
 
 它不只检测 IP 是否能连接，还可以测试延迟、下载速度、Cloudflare CDN 连通性、出口 IP 和网络属性；也可以通过 Worker 筛选 ProxyIP，并使用 Mihomo 对 EdgeTunnel 节点进行真实代理验证。
 
-## 📸 预览
-
-### 💻 桌面端
-![desktop](./docs/img/gui.png)
-
-### 📱 移动端
-
-![mobile](./docs/img/mobile.png)
+![preview](./docs/img/preview.png)
 
 ## 功能
 
