@@ -202,6 +202,34 @@ func proxyAPIBaseURL(raw string) (string, error) {
 	return strings.TrimRight(u.String(), "/"), nil
 }
 
+// hasChatGPTRegionCapability reports whether a Worker health document
+// advertises its ChatGPT region probe. Older health responses may omit this
+// metadata, so malformed or capability-free documents return false.
+func hasChatGPTRegionCapability(body []byte) bool {
+	var health struct {
+		Capabilities  []string `json:"capabilities"`
+		ServiceProbes []string `json:"service_probes"`
+	}
+	if json.Unmarshal(body, &health) != nil {
+		return false
+	}
+	for _, capability := range health.Capabilities {
+		if strings.EqualFold(strings.TrimSpace(capability), "chatgpt-region-check") {
+			return true
+		}
+	}
+	for _, probe := range health.ServiceProbes {
+		probe = strings.TrimSpace(strings.ToLower(probe))
+		if probe == "chatgpt.com" || probe == "https://chatgpt.com" || probe == "https://chatgpt.com/" {
+			return true
+		}
+		if parsed, err := url.Parse(probe); err == nil && strings.EqualFold(parsed.Hostname(), "chatgpt.com") {
+			return true
+		}
+	}
+	return false
+}
+
 func isCloudflareBestIPHealth(body []byte) bool {
 	var health struct {
 		Provider  string   `json:"provider"`

@@ -120,7 +120,7 @@ type SubscriptionNode = { name: string; scheme: string; server: string; port: nu
 type SubscriptionInfo = { nodeCount: number; nodes: SubscriptionNode[] };
 type MihomoMode = "original" | "proxyip" | "server";
 type MihomoTargetCheck = { status: string; value?: string; detail?: string };
-type MihomoResult = { name: string; protocol: string; server: string; port: number; proxyIP?: string; proxyIPAPIValidated?: boolean; serverCandidate?: string; serverOverride?: boolean; baseline?: boolean; sourceID?: string; proxyIPExitComparison?: string; transportStatus?: string; checks?: Record<string, MihomoTargetCheck>; cloudflare: boolean; cloudflareChecked?: boolean; cloudflareStatusCode?: number; cfExitIPKnown?: boolean; cfExitIPOfficial?: boolean; google?: boolean; cfLocation?: string; cfColo?: string; cfExitIP?: string; chatGPT: boolean; chatGPTSession?: boolean; openAIWeb: boolean; openAIAPI?: boolean; openAIClient: boolean; youtube?: string; youtubeFallback?: boolean; googleCountry?: string; netflix: boolean; netflixStatus?: number; disney: boolean; disneyKnown?: boolean; disneySoon?: boolean; disneyBanned?: boolean; disneyRegion?: string; disneyStage?: string; disneyReason?: string; proxyConfigYAML?: string; shareURI?: string; gemini?: string; geminiFallback?: boolean; tiktok?: string; speedMBps?: number; latencyMs: number; success: boolean; error?: string };
+type MihomoResult = { name: string; protocol: string; network?: string; tls?: boolean; reality?: boolean; sni?: string; host?: string; flow?: string; cipher?: string; fingerprint?: string; alpn?: string; server: string; port: number; proxyIP?: string; proxyIPAPIValidated?: boolean; serverCandidate?: string; serverOverride?: boolean; baseline?: boolean; sourceID?: string; proxyIPExitComparison?: string; transportStatus?: string; checks?: Record<string, MihomoTargetCheck>; cloudflare: boolean; cloudflareChecked?: boolean; cloudflareStatusCode?: number; cfExitIPKnown?: boolean; cfExitIPOfficial?: boolean; google?: boolean; cfLocation?: string; cfColo?: string; cfExitIP?: string; chatGPT: boolean; chatGPTSession?: boolean; openAIWeb: boolean; openAIAPI?: boolean; openAIClient: boolean; youtube?: string; youtubeFallback?: boolean; googleCountry?: string; netflix: boolean; netflixStatus?: number; disney: boolean; disneyKnown?: boolean; disneySoon?: boolean; disneyBanned?: boolean; disneyRegion?: string; disneyStage?: string; disneyReason?: string; proxyConfigYAML?: string; shareURI?: string; gemini?: string; geminiFallback?: boolean; tiktok?: string; speedMBps?: number; latencyMs: number; success: boolean; error?: string };
 type MihomoSummary = { mode?: MihomoMode; stopped: boolean; total: number; success: number; proxyIPProvider?: string; proxyIPAPIFormat?: string; proxyIPAPITotal?: number; proxyIPAPIValid?: number; proxyIPAPIInvalid?: number; proxyIPAPIErrors?: number; candidateTotal?: number; candidateSuccess?: number; candidateRejected?: number; candidateUntested?: number; candidateTransportFailures?: number; baselineTotal?: number; baselineSuccess?: number; transportFailures?: number; elapsedSeconds: number; results: MihomoResult[]; serviceError?: string };
 
 const form = document.querySelector<HTMLFormElement>("#scanForm")!;
@@ -264,7 +264,7 @@ const proxyIPColumnSpecs: SharedColumnSpec[] = [
 const mihomoColumnSpecs: SharedColumnSpec[] = [
   { key: "name", label: "节点", visibleByDefault: true, locked: true, sortKey: "ip" },
   { key: "proxy", label: "替换目标", visibleByDefault: true, sortKey: "proxy" },
-  { key: "transport", label: "代理链路", visibleByDefault: true, locked: true },
+  { key: "transport", label: "测活", visibleByDefault: true, locked: true },
   { key: "cloudflare", label: "Cloudflare CDN", visibleByDefault: true, sortKey: "cloudflare" },
   { key: "chatgpt", label: "ChatGPT", visibleByDefault: true, sortKey: "chatgpt" },
   { key: "platforms", label: "媒体解锁", visibleByDefault: true, sortKey: "platforms" },
@@ -402,7 +402,7 @@ const fallbackOptions: ScanOptions = {
   speedTestURL: "speed.cloudflare.com/__down?bytes=200000000", sniDomain: "", httpHost: "", probePath: "", tcpAttempts: 4, speedTestRounds: 1,
   multipleNum: 1, countries: "", excludedCountries: "", cidrSamples: 64, maxCandidates: 5000,
   downloadTestAll: false, ipInfoAPIKey: "", ipInfoAPIKeyProxyCheck: "", ipInfoAPIKeyIPLocate: "", ipInfoAPIKeyIPData: "",
-  mihomoMode: "original", mihomoConcurrency: 24, mihomoSpeedConcurrency: 2, mihomoSpeedTestURL: defaultMihomoSpeedTestURL,
+  mihomoMode: "original", mihomoConcurrency: 100, mihomoSpeedConcurrency: 2, mihomoSpeedTestURL: defaultMihomoSpeedTestURL,
 };
 
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -1669,7 +1669,8 @@ function mihomoCheckText(item: MihomoResult, key: string, fallback = "未检测"
     const detail = `${check.value || ""} ${check.detail || ""}`;
     if (detail.indexOf("已关闭") >= 0) return "未检测（已关闭）";
     if (detail.indexOf("取消") >= 0) return "未检测（任务已取消）";
-    if (detail.indexOf("代理 WebSocket 传输未建立") >= 0) return "未检测（代理链路未建立）";
+    if (detail.indexOf("Google 204 测活未通过") >= 0) return "未检测（测活未通过）";
+    if (detail.indexOf("代理 WebSocket 传输未建立") >= 0) return "未检测（测活未通过）";
     return "未检测";
   }
   if (check.status === "not_logged_in") return check.value || "未检测到登录态";
@@ -1690,10 +1691,46 @@ function mihomoCheckText(item: MihomoResult, key: string, fallback = "未检测"
 }
 
 function mihomoTransportText(item: MihomoResult): string {
-  if (item.transportStatus === "connected") return "代理转发已建立";
-  if (item.transportStatus === "failed") return "握手失败";
-  if (item.transportStatus === "error") return "节点配置错误";
-  return item.transportStatus === "unknown" ? "链路状态待确认" : "未执行 / 未确认";
+  if (item.transportStatus === "connected") return "测活通过";
+  if (item.transportStatus === "failed") return "测活失败";
+  if (item.transportStatus === "error") return "配置错误";
+  return item.transportStatus === "unknown" ? "未完成" : "未检测";
+}
+
+function mihomoTransportReason(item: MihomoResult): string {
+  const check = item.checks?.transport || item.checks?.google;
+  const detail = (check?.detail || "").replace(/\s+/g, " ").trim();
+  if (detail) return detail.length > 48 ? `${detail.slice(0, 45)}…` : detail;
+  if (item.transportStatus === "connected") return "Google generate_204 返回 HTTP 204";
+  if (item.transportStatus === "failed") return "未取得 Google HTTP 204";
+  if (item.transportStatus === "error") return "节点配置无法建立代理客户端";
+  if (item.transportStatus === "unknown") return "任务未完成或已取消";
+  return "尚未执行测活";
+}
+
+function mihomoTransportTitle(item: MihomoResult): string {
+  const status = mihomoTransportText(item);
+  const reason = mihomoTransportReason(item);
+  return reason ? `${status}：${reason}` : status;
+}
+
+function mihomoTransportListText(item: MihomoResult): string {
+  if (item.transportStatus === "connected") return "测活通过";
+  const reason = mihomoTransportReason(item);
+  const normalized = reason.toLowerCase();
+  let shortReason = reason;
+  if (normalized.includes("超时")) shortReason = "超时";
+  else if (normalized.includes("dns")) shortReason = "DNS";
+  else if (normalized.includes("tls")) shortReason = "TLS";
+  else if (normalized.includes("拒绝")) shortReason = "连接拒绝";
+  else if (normalized.includes("不可达")) shortReason = "网络不可达";
+  else if (normalized.includes("无法连接")) shortReason = "连接失败";
+  else if (normalized.includes("204")) shortReason = "非 204";
+  else if (item.transportStatus === "failed") shortReason = "连接失败";
+  else if (item.transportStatus === "error") shortReason = "配置异常";
+  if (item.transportStatus === "failed") return `测活失败·${shortReason}`;
+  if (item.transportStatus === "error") return `配置错误·${shortReason}`;
+  return mihomoTransportText(item);
 }
 
 function mihomoResultChip(text: string, tone: string, title = text): HTMLSpanElement {
@@ -1788,7 +1825,8 @@ function mihomoShareSummaryText(item: MihomoResult): string {
   const lines: string[] = [];
   lines.push(`节点: ${item.name || mihomoServerEndpoint(item)}`);
   lines.push(`协议/入口: ${item.protocol} | ${mihomoServerEndpoint(item)}${item.proxyIP ? ` | ProxyIP: ${item.proxyIP}` : ""}`);
-  lines.push(`代理链路: ${mihomoTransportText(item)}${item.latencyMs > 0 ? ` (${item.latencyMs} ms)` : ""}`);
+  lines.push(`Google 204 测活: ${mihomoTransportText(item)}${item.latencyMs > 0 ? ` (${item.latencyMs} ms)` : ""}`);
+  if (item.transportStatus !== "connected") lines.push(`测活原因: ${mihomoTransportReason(item)}`);
   if (item.cfExitIP || item.cfLocation || item.cfColo) {
     lines.push(`出口信息: ${[item.cfExitIP, item.cfLocation, item.cfColo].filter(Boolean).join(" / ")}`);
   }
@@ -1798,7 +1836,6 @@ function mihomoShareSummaryText(item: MihomoResult): string {
   else if (item.checks && item.checks.speed && item.checks.speed.status !== "not_tested") {
     lines.push(`下载速度: ${mihomoCheckText(item, "speed")}`);
   }
-  if (item.error) lines.push(`调试报错: ${item.error}`);
   return lines.join("\n");
 }
 
@@ -2435,7 +2472,8 @@ function resultsCSV(items: ScanResult[]): string {
 }
 
 function mihomoHasServicePass(item: MihomoResult): boolean {
-  return ["openai_web", "google", "youtube", "netflix", "disney", "gemini", "tiktok"]
+  if (!item.success) return false;
+  return ["openai_web", "youtube", "netflix", "disney", "gemini", "tiktok"]
     .some(key => Boolean(item.checks && item.checks[key] && item.checks[key].status === "available"));
 }
 
@@ -2444,7 +2482,7 @@ function filteredMihomoResults(): MihomoResult[] {
   const mode = lastMihomoSummary.mode || mihomoMode;
   return lastMihomoSummary.results.filter(item => {
     if (resultFilter.value === "qualified") {
-      const passed = !item.baseline && (mode === "proxyip" ? item.cloudflare : mihomoHasServicePass(item));
+      const passed = !item.baseline && (mode === "proxyip" ? item.cloudflare : item.success && mihomoHasServicePass(item));
       if (!passed) return false;
     }
     return passesCountryFilter("mihomo", item);
@@ -2969,14 +3007,16 @@ function renderMihomoCard(item: MihomoResult, container: ParentNode = resultCard
   const mode = (lastMihomoSummary && lastMihomoSummary.mode) || mihomoMode;
   const proxyIPMode = mode === "proxyip";
   const nodeType = item.baseline ? "原节点基准" : item.serverOverride ? `Server 替换 ${mihomoServerEndpoint(item)}` : item.proxyIP ? `Worker ProxyIP ${item.proxyIP}` : "原订阅节点";
-  const subtitle = `${nodeType} · ${item.protocol} · ${mihomoServerEndpoint(item)}`;
+  const subtitle = `${nodeType} · ${item.protocol}${item.network ? ` · ${item.network.toUpperCase()}` : ""} · ${mihomoServerEndpoint(item)}`;
   const status = proxyIPMode
-    ? item.cloudflare ? "Cloudflare 可达" : item.cloudflareChecked ? "Cloudflare 未通过" : "未验证"
-    : item.transportStatus === "connected" ? "链路可用"
-      : item.transportStatus === "failed" ? "链路失败"
-        : item.transportStatus === "error" ? "配置错误" : "待确认";
+    ? item.transportStatus === "failed" || item.transportStatus === "error" ? mihomoTransportText(item)
+      : item.cloudflare ? "Cloudflare 可达" : item.cloudflareChecked ? "Cloudflare 未通过" : "未验证"
+    : item.transportStatus === "connected" ? "测活通过"
+      : item.transportStatus === "failed" ? "测活失败"
+        : item.transportStatus === "error" ? "配置错误" : "未完成";
   const tone = proxyIPMode
-    ? item.cloudflare ? "success" : item.cloudflareChecked ? "failed" : "unknown"
+    ? item.transportStatus === "failed" || item.transportStatus === "error" ? "failed"
+      : item.cloudflare ? "success" : item.cloudflareChecked ? "failed" : "unknown"
     : item.transportStatus === "connected" ? "success" : item.transportStatus === "failed" || item.transportStatus === "error" ? "failed" : "unknown";
   const card = createResultCard(key, title, subtitle, status, tone);
   appendMihomoTagStrip(card.card, item);
@@ -2993,7 +3033,7 @@ function renderMihomoCard(item: MihomoResult, container: ParentNode = resultCard
     );
   }
   appendCardField(card.fields, "出口 / 机房", exitLocation, "metric");
-  appendCardField(card.fields, "延迟", item.latencyMs > 0 ? `${item.latencyMs} ms` : "—", "metric");
+  appendCardField(card.fields, proxyIPMode ? "链路耗时" : "Google 204 耗时", item.latencyMs > 0 ? `${item.latencyMs} ms` : "—", "metric");
   const speedFailed = item.checks && item.checks.speed && item.checks.speed.status !== "not_tested" && item.checks.speed.status !== "available";
   const speedText = (item.speedMBps || 0) > 0
     ? `${(item.speedMBps || 0).toFixed(2)} MB/s`
@@ -3012,10 +3052,21 @@ function renderMihomoCard(item: MihomoResult, container: ParentNode = resultCard
   // 第二层：详细判定依据、报错和调试 JSON 全部收进折叠区
   const detailFields = document.createElement("div");
   detailFields.className = "result-card-fields result-card-detail-fields";
-  appendCardGroup(detailFields, "代理链路与测速详情");
-  appendCardField(detailFields, "代理链路", mihomoTransportText(item));
+  appendCardGroup(detailFields, "代理节点信息");
+  appendCardField(detailFields, "协议", item.protocol || "—");
+  appendCardField(detailFields, "传输方式", item.network || "—");
+  appendCardField(detailFields, "安全层", item.reality ? "REALITY" : item.tls ? "TLS" : "未启用");
+  if (item.sni) appendCardField(detailFields, "SNI", item.sni);
+  if (item.host) appendCardField(detailFields, "Host", item.host);
+  if (item.flow) appendCardField(detailFields, "Flow", item.flow);
+  if (item.cipher) appendCardField(detailFields, "加密方式", item.cipher);
+  if (item.fingerprint) appendCardField(detailFields, "指纹", item.fingerprint);
+  if (item.alpn) appendCardField(detailFields, "ALPN", item.alpn);
+
+  appendCardGroup(detailFields, "测活与测速详情");
+  appendCardField(detailFields, "Google 204 测活", mihomoTransportText(item));
+  if (item.transportStatus !== "connected") appendCardField(detailFields, "失败原因", mihomoTransportReason(item), "wide");
   appendCardField(detailFields, "下载测速详情", mihomoCheckText(item, "speed", "未开启测速"), "wide");
-  appendCardField(detailFields, "链路说明", mihomoCheckText(item, "transport", item.error || "—"), "wide");
 
   appendCardGroup(detailFields, "Cloudflare 与出口 IP");
   appendCardField(detailFields, "Cloudflare Trace", mihomoCheckText(item, "cloudflare", item.cloudflare ? "通过" : "未通过"));
@@ -3036,7 +3087,7 @@ function renderMihomoCard(item: MihomoResult, container: ParentNode = resultCard
     appendCardField(detailFields, "Gemini 详情", mihomoCheckText(item, "gemini"));
     appendCardField(detailFields, "TikTok 详情", mihomoCheckText(item, "tiktok"));
   }
-  if (item.error) appendCardField(detailFields, "完整调试报错", item.error, "wide");
+  if (item.error) appendCardField(detailFields, "完整调试报错（展开查看）", item.error, "wide");
 
   const debugRow = document.createElement("div");
   debugRow.className = "result-card-debug-row";
@@ -3067,20 +3118,20 @@ function setResultMode(mode: "cdn" | "proxyip" | "mihomo", resetFilter = true) {
   const proxyIPMode = isMihomo && currentMihomoMode === "proxyip";
   byId<HTMLElement>("metricTotalLabel").textContent = isProxy ? "候选地址" : isMihomo ? "代理节点" : "检测地址";
   byId<HTMLElement>("metricTotalHint").textContent = isProxy ? "检测服务解析后" : isMihomo ? "Mihomo 解析节点" : "候选 IP";
-  byId<HTMLElement>("metricAliveLabel").textContent = isProxy ? "有效" : proxyIPMode ? "CDN 可达" : isMihomo ? "链路可用" : "可用";
-  byId<HTMLElement>("metricAliveHint").textContent = isProxy ? "远程 API 探测确认可用" : proxyIPMode ? "Cloudflare Trace 返回有效出口 IP" : isMihomo ? "代理转发连接已建立；平台地区限制单独显示" : "通过连接检测";
+  byId<HTMLElement>("metricAliveLabel").textContent = isProxy ? "有效" : proxyIPMode ? "CDN 可达" : isMihomo ? "测活通过" : "可用";
+  byId<HTMLElement>("metricAliveHint").textContent = isProxy ? "远程 API 探测确认可用" : proxyIPMode ? "Cloudflare Trace 返回有效出口 IP" : isMihomo ? "Google generate_204 必须返回 HTTP 204" : "通过连接检测";
   byId<HTMLElement>("metricQualifiedLabel").textContent = isProxy ? "双栈" : proxyIPMode ? "GPT 可用" : isMihomo ? "服务项通过" : "达标";
   byId<HTMLElement>("metricQualifiedHint").textContent = isProxy ? "有效候选中同时支持 IPv4 + IPv6" : proxyIPMode ? "GPT⁺ 两项通过；GPT 至少一项通过" : isMihomo ? "至少一项服务自身检测通过；不代表所有平台均已解锁" : "达到速度阈值";
   const resultHint = byId<HTMLElement>("resultHint");
   const fullHint = isProxy
     ? "独立判断 ProxyIP 可用性；状态分为可用、无效、官方 IP 和异常 / 未检测。黄色云朵表示命中 Cloudflare 官方网段并自动跳过；ASN 只表示网络注册组织，不用于判断官方 IP。"
     : isMihomo
-      ? "Server 是客户端连接 Worker 的入口；Worker ProxyIP 是 Worker 访问 Cloudflare CDN 失败时的下游回退出口。仅注入模式会先用 ProxyIP API 预筛候选，最终效果仍由当前 Mihomo 节点实际链路验证。"
+      ? "节点先通过 Google generate_204 测活，只有收到 HTTP 204 才继续下载测速和平台解锁检测；失败节点直接标记不可用并跳过后续请求。Server 是客户端入口，Worker ProxyIP 是 Worker 访问 Cloudflare CDN 失败时的下游回退出口。仅注入模式会先用 ProxyIP API 预筛候选。"
       : "ProxyIP 状态独立于 CDN 连通性：有效、无效或未检测；检测异常及 API 不支持的 IP 类型均保留为未检测。";
   resultHint.textContent = isProxy
     ? "ProxyIP 有效性 · 出口协议栈 · IPv4 / IPv6 · ASN / 机房"
     : isMihomo
-      ? "卡片显示链路状态与服务解锁标签；详细检测依据可展开"
+      ? "卡片显示 Google 204 测活状态、代理协议参数和服务解锁标签；详细检测依据可展开"
       : "TXT：IP:端口#名称 · 地区/机房：Cloudflare POP · 网络类型及 ISP 信息来自 IP 情报 · ProxyIP 状态独立检测";
   resultHint.title = fullHint;
   clearChildren(resultFilter);
@@ -3424,13 +3475,13 @@ function handleResultCopyClick(event: MouseEvent): boolean {
 }
 
 function mihomoCSV(items: MihomoResult[]): string {
-  const rows: (string | number | boolean)[][] = [["节点", "检测模式", "协议", "当前 Server", "端口", "Server 候选", "Worker ProxyIP", "代理链路", "Cloudflare CDN", "CF出口IP网段", "ProxyIP出口对照", "Google 204", "Google 策略地区", "出口IP", "CF国家", "CF机房", "ChatGPT首页", "OpenAI Web地区检测", "OpenAI Cookie地区标记", "OpenAI 客户端地区信号", "OpenAI客户端综合判断", "ChatGPT登录态", "OpenAI API端点", "YouTube地区 / Premium", "Netflix测试标题81280792", "Disney+支持地区", "Disney+地区", "Disney+检测阶段", "Disney+服务端判定依据", "Gemini地区 / 功能", "TikTok地区", "速度MB/s", "延迟ms", "当前模式检测目标通过", "错误 / 说明"]];
+  const rows: (string | number | boolean)[][] = [["节点", "检测模式", "协议", "当前 Server", "端口", "Server 候选", "Worker ProxyIP", "Google 204 测活", "Cloudflare CDN", "CF出口IP网段", "ProxyIP出口对照", "Google 204", "Google 策略地区", "出口IP", "CF国家", "CF机房", "ChatGPT首页", "OpenAI Web地区检测", "OpenAI Cookie地区标记", "OpenAI 客户端地区信号", "OpenAI客户端综合判断", "ChatGPT登录态", "OpenAI API端点", "YouTube地区 / Premium", "Netflix测试标题81280792", "Disney+支持地区", "Disney+地区", "Disney+检测阶段", "Disney+服务端判定依据", "Gemini地区 / 功能", "TikTok地区", "速度MB/s", "延迟ms", "当前模式检测目标通过", "错误 / 说明"]];
   for (const item of items) rows.push([
     item.name, item.baseline ? "原节点基准" : item.serverOverride ? "Server 替换" : item.proxyIP ? "Worker ProxyIP 注入" : "原订阅节点", item.protocol, item.server, item.port, item.serverCandidate || "", item.proxyIP || "",
-    mihomoTransportText(item), mihomoCheckText(item, "cloudflare", item.cloudflare ? "Trace 成功" : "未通过"),
+    mihomoTransportTitle(item), mihomoCheckText(item, "cloudflare", item.cloudflare ? "Trace 成功" : "未通过"),
     !item.cfExitIPKnown ? "未知" : item.cfExitIPOfficial ? "Cloudflare 官方 CDN 网段" : "非 Cloudflare 官方网段",
     item.proxyIPExitComparison === "changed" ? "与原节点出口不同" : item.proxyIPExitComparison === "same" ? "与原节点出口相同（仅作对照）" : "无基准",
-    mihomoCheckText(item, "google", item.google ? "双端点 HTTP 204" : "未检测"), mihomoCheckText(item, "google_country", item.googleCountry || "无法判定"), item.cfExitIP || "", item.cfLocation || "", item.cfColo || "",
+    mihomoCheckText(item, "google", item.google ? "Google HTTP 204 测活通过" : "未检测"), mihomoCheckText(item, "google_country", item.googleCountry || "无法判定"), item.cfExitIP || "", item.cfLocation || "", item.cfColo || "",
     mihomoCheckText(item, "chatgpt", item.chatGPT ? "首页 HTTP 可访问" : "未通过"),
     mihomoCheckText(item, "openai_web", item.openAIWeb ? "至少一项地区检测通过" : "未检测"),
     mihomoCheckText(item, "openai_cookies"),
@@ -3492,7 +3543,7 @@ async function copyText(text: string): Promise<boolean> {
 
 function mihomoCandidatePasses(item: MihomoResult): boolean {
   if (item.baseline) return false;
-  return ((lastMihomoSummary && lastMihomoSummary.mode) || mihomoMode) === "proxyip" ? item.cloudflare : item.success;
+  return ((lastMihomoSummary && lastMihomoSummary.mode) || mihomoMode) === "proxyip" ? item.success && item.cloudflare : item.success;
 }
 
 function mihomoServerEndpoint(item: MihomoResult): string {
@@ -3621,7 +3672,7 @@ function readOptions(): ScanOptions {
     mihomoMediaCheck: checked("mihomoMediaCheck"), mihomoSpeedTest: checked("mihomoSpeedTest"),
     mihomoSpeedTestURL: mihomoSpeedURLInput.value.trim() || defaultMihomoSpeedTestURL,
     mihomoSpeedConcurrency: Math.min(1000, Math.max(1, Math.trunc(Number(value("mihomoSpeedConcurrency")) || 2))),
-    mihomoMode, mihomoConcurrency: Math.min(1000, Math.max(1, Math.trunc(Number(value("mihomoConcurrency")) || 24))),
+    mihomoMode, mihomoConcurrency: Math.min(1000, Math.max(1, Math.trunc(Number(value("mihomoConcurrency")) || 100))),
   };
 }
 
@@ -3751,7 +3802,7 @@ async function loadAppSettings() {
     byId<HTMLInputElement>("mihomoMediaCheck").checked = settings.mihomoMediaCheck !== undefined ? settings.mihomoMediaCheck : true;
     byId<HTMLInputElement>("mihomoSpeedTest").checked = settings.mihomoSpeedTest !== undefined ? settings.mihomoSpeedTest : false;
     byId<HTMLInputElement>("mihomoSpeedConcurrency").value = String(Math.min(1000, Math.max(1, settings.mihomoSpeedConcurrency || 2)));
-    byId<HTMLInputElement>("mihomoConcurrency").value = String(Math.min(1000, Math.max(1, settings.mihomoConcurrency || 24)));
+    byId<HTMLInputElement>("mihomoConcurrency").value = String(Math.min(1000, Math.max(1, settings.mihomoConcurrency || 100)));
     syncMihomoSpeedPresetFromURL(settings.mihomoSpeedTestURL || defaultMihomoSpeedTestURL);
     syncMihomoSpeedTargetUI();
     setMihomoMode(settings.mihomoMode === "proxyip" || settings.mihomoMode === "server" ? settings.mihomoMode : "original", false);
@@ -5297,7 +5348,7 @@ function renderMihomoSummary(summary: MihomoSummary) {
   const openAIPlusCount = summary.results.filter(item => !item.baseline && item.openAIClient).length;
   byId<HTMLElement>("metricOutput").textContent = summary.serviceError || (mode === "proxyip"
     ? `CDN 可达 ${candidateSuccess} · GPT 可用 ${openAIWebCount}（GPT⁺ ${openAIPlusCount}） · 未通过 ${candidateRejected} · 未验证 ${candidateUntested}${baselineInfo}`
-    : summary.transportFailures ? `代理链路失败 ${summary.transportFailures} 个${baselineInfo}` : summary.stopped ? "任务已停止" : "Mihomo 实测完成");
+    : summary.transportFailures ? `Google 204 测活失败 ${summary.transportFailures} 个${baselineInfo}` : summary.stopped ? "任务已停止" : "Mihomo 实测完成");
   clearChildren(resultBody);
   clearChildren(resultCards);
   const items = sortedMihomoResults(filteredMihomoResults());
@@ -5307,8 +5358,8 @@ function renderMihomoSummary(summary: MihomoSummary) {
   const passLabel = mode === "proxyip"
     ? `${proxyIPPrecheckLabel ? proxyIPPrecheckLabel + "；" : ""}${candidateSuccess}/${candidateTotal} 个注入配置的 Cloudflare Trace 通过；GPT 可用 ${openAIWebCount}`
     : mode === "server"
-      ? `${candidateSuccess}/${candidateTotal} 个 Server 替换组合已建立代理链路`
-      : `${candidateSuccess}/${candidateTotal} 个原节点已建立代理链路`;
+      ? `${candidateSuccess}/${candidateTotal} 个 Server 替换组合通过 Google 204 测活`
+      : `${candidateSuccess}/${candidateTotal} 个原节点通过 Google 204 测活`;
   byId<HTMLElement>("resultCount").textContent = `${items.length} / ${summary.results.length} 项 · ${passLabel}${baselineInfo}`;
   if (mode === "proxyip") {
     byId<HTMLElement>("resultHint").textContent = "远程筛选只用于减少候选数量；最终是否可用，以 ProxyIP 注入后的节点实际连接和 Cloudflare 检测为准。筛选服务不可用时，会改用少量候选直接进行节点实测。";
@@ -5335,9 +5386,10 @@ function renderMihomoSummary(summary: MihomoSummary) {
       apiTag.classList.add("mihomo-api-precheck-tag");
       proxyCell.appendChild(apiTag);
     }
-    const transportText = mihomoTransportText(item);
+    const transportText = mihomoTransportListText(item);
+    const transportTitle = mihomoTransportTitle(item);
     const transportTone = item.transportStatus === "connected" ? "success" : item.transportStatus === "failed" || item.transportStatus === "error" ? "failed" : "unknown";
-    appendModeCell(row, "transport", mihomoResultChip(transportText, transportTone, transportText), transportText);
+    appendModeCell(row, "transport", mihomoResultChip(transportText, transportTone, transportTitle), transportTitle);
     const cloudflareText = item.cloudflare ? "CDN 可达"
       : !item.cloudflareChecked ? "未验证" : item.cloudflareStatusCode ? `HTTP ${item.cloudflareStatusCode} · 未通过` : "Trace 未通过";
     const cloudflareTone = item.cloudflare ? "success" : item.cloudflareChecked ? "failed" : "unknown";
@@ -5531,10 +5583,10 @@ try {
     const candSuccess = summary.candidateSuccess !== undefined ? summary.candidateSuccess : summary.success;
     const candTotal = summary.candidateTotal !== undefined ? summary.candidateTotal : summary.total;
     addLog(summary.stopped
-      ? `Mihomo 实测已停止：完成 ${summary.results.length}/${summary.total} 项；${summary.mode === "proxyip" ? "Cloudflare CDN 可达" : "代理链路可用"} ${candSuccess}/${candTotal}。`
+      ? `Mihomo 实测已停止：完成 ${summary.results.length}/${summary.total} 项；${summary.mode === "proxyip" ? "Cloudflare CDN 可达" : "Google 204 测活通过"} ${candSuccess}/${candTotal}。`
       : summary.mode === "proxyip"
         ? `Worker ProxyIP 实测完成：CDN Trace 通过 ${summary.candidateSuccess || 0}/${summary.candidateTotal || 0}；未通过 ${summary.candidateRejected || 0}；未验证 ${summary.candidateUntested || 0}。`
-        : `Mihomo 实测完成：代理链路可用 ${candSuccess}/${candTotal}${summary.baselineTotal ? `；原节点基准 ${summary.baselineSuccess || 0}/${summary.baselineTotal}` : ""}；代理链路失败 ${summary.transportFailures || 0} 项。`);
+        : `Mihomo 实测完成：Google 204 测活通过 ${candSuccess}/${candTotal}${summary.baselineTotal ? `；原节点基准 ${summary.baselineSuccess || 0}/${summary.baselineTotal}` : ""}；测活失败 ${summary.transportFailures || 0} 项（已跳过后续检测）。`);
     byId<HTMLElement>("dockState").textContent = summary.stopped ? "已停止 · 结果已保留" : "Mihomo 实测完成";
     byId<HTMLElement>("dockDetail").textContent = `${summary.results.length} 个节点 · ${summary.elapsedSeconds.toFixed(1)} 秒`;
     byId<HTMLElement>("metricOutput").textContent = summary.serviceError || "Mihomo 实测完成";

@@ -2,6 +2,7 @@
 package mihomocheck
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -78,6 +79,57 @@ func TestCheckCloudflareDetailedDistinguishesTraceFromTransport(t *testing.T) {
 			t.Fatalf("checkCloudflareDetailed() = %t, %t, %d, %v", ok, received, status, err)
 		}
 	})
+}
+
+func TestCheckGoogleGenerate204UsesOnlyExactEndpoint(t *testing.T) {
+	calls := 0
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		calls++
+		if req.Method != http.MethodGet {
+			t.Fatalf("method = %s, want GET", req.Method)
+		}
+		if req.URL.Scheme != "https" || req.URL.Host != "www.google.com" || req.URL.Path != "/generate_204" {
+			t.Fatalf("unexpected endpoint: %s", req.URL)
+		}
+		return testResponse(req, http.StatusNoContent, "", nil), nil
+	})}
+	if err := CheckGoogleGenerate204(context.Background(), client); err != nil {
+		t.Fatalf("CheckGoogleGenerate204() error = %v", err)
+	}
+	if calls != 1 {
+		t.Fatalf("request count = %d, want exactly one", calls)
+	}
+}
+
+func TestCheckGoogleGenerate204RejectsAnyStatusOtherThan204(t *testing.T) {
+	for _, status := range []int{http.StatusOK, http.StatusForbidden, http.StatusFound, http.StatusServiceUnavailable} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				return testResponse(req, status, "not a 204 response", nil), nil
+			})}
+			err := CheckGoogleGenerate204(context.Background(), client)
+			if err == nil {
+				t.Fatalf("CheckGoogleGenerate204() unexpectedly accepted HTTP %d", status)
+			}
+		})
+	}
+}
+
+func TestCheckGoogleGenerate204DoesNotFollowRedirects(t *testing.T) {
+	calls := 0
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		calls++
+		header := make(http.Header)
+		header.Set("Location", "https://example.com/login")
+		return testResponse(req, http.StatusFound, "", header), nil
+	})}
+	err := CheckGoogleGenerate204(context.Background(), client)
+	if err == nil {
+		t.Fatal("redirect response must not pass liveness")
+	}
+	if calls != 1 {
+		t.Fatalf("request count = %d, want one request without following redirect", calls)
+	}
 }
 
 func TestCheckGoogleRequiresBoth204Endpoints(t *testing.T) {

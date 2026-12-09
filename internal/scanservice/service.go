@@ -401,7 +401,10 @@ func (s *ScanService) loadSettings() (ScanOptions, error) {
 	if defaults.MihomoSpeedConcurrency > maxMihomoSpeedConcurrency {
 		defaults.MihomoSpeedConcurrency = maxMihomoSpeedConcurrency
 	}
-	if defaults.MihomoConcurrency <= 0 {
+	if defaults.MihomoConcurrency <= 0 || defaults.MihomoConcurrency == 24 {
+		// Version before the staged Mihomo pipeline used 24 as its default.
+		// Migrate that old default to the new higher liveness preset while
+		// preserving other explicitly selected concurrency values.
 		defaults.MihomoConcurrency = defaultMihomoConcurrency
 	}
 	if defaults.MihomoConcurrency > maxMihomoConcurrency {

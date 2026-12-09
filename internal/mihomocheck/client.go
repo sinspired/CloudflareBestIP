@@ -340,6 +340,52 @@ func setCloudflareHeaders(req *http.Request) {
 	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8")
 }
 
+// CheckGoogleGenerate204 is the strict Mihomo liveness gate. It probes only
+// https://www.google.com/generate_204 and accepts exactly HTTP 204.
+func CheckGoogleGenerate204(parent context.Context, client *http.Client) error {
+	if client == nil {
+		return errors.New("HTTP 客户端为空")
+	}
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parent, 6*time.Second)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://www.google.com/generate_204", nil)
+	if err != nil {
+		return fmt.Errorf("创建 Google 204 测活请求失败: %w", err)
+	}
+	setBrowserHeaders(req)
+	req.Header.Set("Accept", "*/*")
+	req.Close = true
+
+	// Do not follow redirects: a captive portal or proxy error page must not
+	// be allowed to redirect to another URL and masquerade as a Google 204.
+	probeClient := &http.Client{
+		Transport: client.Transport,
+		Timeout:   client.Timeout,
+		Jar:       client.Jar,
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	resp, err := probeClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("Google generate_204 请求失败: %w", err)
+	}
+	if resp == nil {
+		return errors.New("Google generate_204 无响应")
+	}
+	if resp.Body != nil {
+		defer resp.Body.Close()
+	}
+	if resp.StatusCode != http.StatusNoContent {
+		return fmt.Errorf("Google generate_204 返回 HTTP %d，要求 HTTP 204", resp.StatusCode)
+	}
+	return nil
+}
+
 func CheckGoogle(client *http.Client) (bool, error) {
 	gstaticOK, err := checkGoogleEndpoint(client, "https://gstatic.com/generate_204")
 	if err != nil || !gstaticOK {

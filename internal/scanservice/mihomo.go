@@ -31,11 +31,11 @@ import (
 const (
 	mihomoMaxSubscriptionBytes    = 8 << 20
 	mihomoMaxTasks                = 1000
-	defaultMihomoConcurrency      = 24
+	defaultMihomoConcurrency      = 100
 	maxMihomoConcurrency          = 1000
 	defaultMihomoSpeedConcurrency = 2
 	maxMihomoSpeedConcurrency     = 1000
-	mihomoTargetConcurrency       = 1000
+	mihomoTargetConcurrency       = 80
 	maxMihomoProxyIPCandidates    = 3
 	defaultMihomoSpeedTestURL     = "https://cachefly.cachefly.net/50mb.test"
 )
@@ -49,6 +49,15 @@ type MihomoTargetCheck struct {
 type MihomoResult struct {
 	Name                  string                       `json:"name"`
 	Protocol              string                       `json:"protocol"`
+	Network               string                       `json:"network,omitempty"`
+	TLS                   bool                         `json:"tls,omitempty"`
+	Reality               bool                         `json:"reality,omitempty"`
+	SNI                   string                       `json:"sni,omitempty"`
+	Host                  string                       `json:"host,omitempty"`
+	Flow                  string                       `json:"flow,omitempty"`
+	Cipher                string                       `json:"cipher,omitempty"`
+	Fingerprint           string                       `json:"fingerprint,omitempty"`
+	ALPN                  string                       `json:"alpn,omitempty"`
 	Server                string                       `json:"server"`
 	Port                  int                          `json:"port"`
 	ProxyIP               string                       `json:"proxyIP,omitempty"`
@@ -880,7 +889,7 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 	} else if mihomoMode == "server" {
 		modeLabel, candidateLabel = "Server 替换组合 + 原节点基准", "Server 候选"
 	}
-	s.emit("scan:log", ScanLog{Message: fmt.Sprintf("Mihomo：%s；解析 %d 个任务（%s %d 个，原节点基准 %d 个），测活并发 %d，下载测速并发 %d", modeLabel, len(tasks), candidateLabel, summary.CandidateTotal, summary.BaselineTotal, concurrency, speedConcurrency)})
+	s.emit("scan:log", ScanLog{Message: fmt.Sprintf("Mihomo：%s；解析 %d 个任务（%s %d 个，原节点基准 %d 个）；Google 204 测活并发 %d，解锁目标并发 %d，下载测速并发 %d", modeLabel, len(tasks), candidateLabel, summary.CandidateTotal, summary.BaselineTotal, concurrency, mihomoTargetConcurrency, speedConcurrency)})
 	if options.MihomoSpeedTest && speedTestURL != "" {
 		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("Mihomo 下载测速目标：%s", speedTestURL)})
 	}
@@ -897,6 +906,8 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 	var resultMu sync.Mutex
 	done := 0
 	workerCount := min(concurrency, len(tasks))
+	var nodeNameMu sync.Mutex
+	nodeNameCounters := make(map[string]int)
 	for range workerCount {
 		wg.Add(1)
 		go func() {
@@ -907,7 +918,7 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 				}
 				task := tasks[index]
 				result := runMihomoTask(ctx, task, options.MihomoMediaCheck, options.MihomoSpeedTest, speedTestURL, targetLimit, speedLimit)
-				if mihomoMode == "proxyip" && !task.baseline && !result.Cloudflare && ctx.Err() == nil {
+				if mihomoMode == "proxyip" && !task.baseline && result.TransportStatus == "connected" && !result.Cloudflare && ctx.Err() == nil {
 					baseTask := task
 					fallbacks := task.proxyIPFallbacks
 					for _, fallback := range fallbacks {
@@ -933,6 +944,8 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 						}
 					}
 				}
+				// Apply one deterministic, URI/YAML-safe name after all test tags are known.
+				finalizeMihomoResultName(&result, nodeNameCounters, &nodeNameMu)
 				summary.Results[index] = result
 				passed := result.Success
 				if mihomoMode == "proxyip" {
@@ -974,7 +987,7 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 				if result.TransportStatus == "error" {
 					s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[节点配置错误] %s | %s", label, mihomoFirstNonEmpty(result.Error, "无法创建代理客户端"))})
 				} else if result.TransportStatus == "failed" {
-					s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[代理链路失败] %s | %s", label, mihomoFirstNonEmpty(result.Error, "代理连接未建立；目标服务未检测"))})
+					s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[Google 204 测活失败] %s | %s；已跳过测速和解锁检测", label, mihomoFirstNonEmpty(result.Checks["transport"].Detail, "未能取得 HTTP 204"))})
 				} else if mihomoMode == "proxyip" {
 					openAITag := mihomoOpenAITagLabel(result)
 					if result.Cloudflare {
@@ -987,9 +1000,9 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 						s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[Cloudflare CDN 未通过] %s | %s | %s", label, openAITag, detail)})
 					}
 				} else if result.Success {
-					s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[代理链路已建立] %s | OpenAI=%s | Google=%s | YouTube=%s | Netflix=%s | Disney+=%s | Gemini=%s | TikTok=%s | %d ms", label, mihomoLogStatus(result.Checks["openai_web"]), mihomoLogStatus(result.Checks["google"]), mihomoLogStatus(result.Checks["youtube"]), mihomoLogStatus(result.Checks["netflix"]), mihomoLogStatusWithDetail(result.Checks["disney"]), mihomoLogStatus(result.Checks["gemini"]), mihomoLogStatus(result.Checks["tiktok"]), result.LatencyMS)})
+					s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[测活通过] %s | OpenAI=%s | Google=%s | YouTube=%s | Netflix=%s | Disney+=%s | Gemini=%s | TikTok=%s | %d ms", label, mihomoLogStatus(result.Checks["openai_web"]), mihomoLogStatus(result.Checks["google"]), mihomoLogStatus(result.Checks["youtube"]), mihomoLogStatus(result.Checks["netflix"]), mihomoLogStatusWithDetail(result.Checks["disney"]), mihomoLogStatus(result.Checks["gemini"]), mihomoLogStatus(result.Checks["tiktok"]), result.LatencyMS)})
 				} else {
-					s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[代理链路未建立] %s | %s", label, mihomoFirstNonEmpty(result.Error, "代理连接未建立"))})
+					s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[测活失败] %s | %s", label, mihomoFirstNonEmpty(result.Error, "代理连接未建立"))})
 				}
 				s.emit("scan:progress", ScanProgress{Phase: "mihomo", Done: current, Total: len(tasks), Alive: alive, Qualified: alive, Message: fmt.Sprintf("Mihomo 实测 %d/%d", current, len(tasks))})
 			}
@@ -1045,7 +1058,7 @@ feedLoop:
 				if mihomoMode != "server" {
 					variantLabel = "替换组合"
 				}
-				s.emit("scan:log", ScanLog{Message: fmt.Sprintf("Mihomo 检测完成：%s代理链路可用 %d/%d；原节点基准可用 %d/%d；代理链路失败 %d 个", variantLabel, summary.CandidateSuccess, summary.CandidateTotal, summary.BaselineSuccess, summary.BaselineTotal, summary.TransportFailures)})
+				s.emit("scan:log", ScanLog{Message: fmt.Sprintf("Mihomo 检测完成：%s测活通过 %d/%d；原节点基准测活通过 %d/%d；测活失败 %d 个", variantLabel, summary.CandidateSuccess, summary.CandidateTotal, summary.BaselineSuccess, summary.BaselineTotal, summary.TransportFailures)})
 				if summary.BaselineSuccess > 0 && summary.CandidateSuccess == 0 {
 					s.emit("scan:log", ScanLog{Message: "诊断：原节点基准可用，但所有 Server 替换组合均未建立连接。检查候选地址和端口是否开放，并确认原节点 SNI、Host 与该入口匹配。"})
 				} else if summary.BaselineSuccess == 0 && summary.CandidateSuccess == 0 {
@@ -1053,7 +1066,7 @@ feedLoop:
 				}
 			}
 		} else {
-			s.emit("scan:log", ScanLog{Message: fmt.Sprintf("Mihomo 检测完成：%d/%d 个节点已建立代理连接；代理链路失败 %d 个", summary.Success, summary.Total, summary.TransportFailures)})
+			s.emit("scan:log", ScanLog{Message: fmt.Sprintf("Mihomo 检测完成：%d/%d 个节点 Google 204 测活通过；测活失败 %d 个", summary.Success, summary.Total, summary.TransportFailures)})
 		}
 	} else {
 		s.emit("scan:log", ScanLog{Message: "Mihomo 实测已停止，保留已完成结果"})
@@ -1076,7 +1089,6 @@ func runMihomoProxyIPTask(ctx context.Context, result MihomoResult, client *http
 		cloudflareStatus                              int
 		cloudflareLocation, cloudflareIP              string
 		cloudflareErr                                 error
-		cloudflareLatency                             time.Duration
 		homeOK, cookiesOK, clientOK                   bool
 		homeIP, homeLoc, homeColo                     string
 		homeErr, cookiesErr, clientErr                error
@@ -1092,9 +1104,7 @@ func runMihomoProxyIPTask(ctx context.Context, result MihomoResult, client *http
 	}
 	launch(func() error {
 		cloudflareRan = true
-		started := time.Now()
 		cloudflareOK, cloudflareReceived, cloudflareStatus, cloudflareLocation, cloudflareIP, cloudflareErr = mihomocheck.CheckCloudflareDetailed(client)
-		cloudflareLatency = time.Since(started)
 		return cloudflareErr
 	})
 	launch(func() error {
@@ -1114,7 +1124,6 @@ func runMihomoProxyIPTask(ctx context.Context, result MihomoResult, client *http
 	})
 	wg.Wait()
 
-	result.LatencyMS = cloudflareLatency.Milliseconds()
 	result.Cloudflare = cloudflareOK
 	result.CloudflareChecked = cloudflareReceived
 	result.CloudflareStatusCode = cloudflareStatus
@@ -1492,6 +1501,7 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 	result.Baseline = task.baseline
 	result.SourceID = task.sourceID
 	result.Protocol = strings.ToUpper(mihomoMapString(task.mapping, "type"))
+	result.Network, result.TLS, result.Reality, result.SNI, result.Host, result.Flow, result.Cipher, result.ALPN, result.Fingerprint = mihomoProxyNodeDetails(task.mapping)
 	result.Server = mihomoMapString(task.mapping, "server")
 	result.Port = mihomoMapPort(task.mapping["port"])
 	result.Checks = make(map[string]MihomoTargetCheck)
@@ -1527,31 +1537,39 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 	if targetLimit == nil {
 		targetLimit = make(chan struct{}, 8)
 	}
-	if task.cloudflareOnly {
-		return runMihomoProxyIPTask(ctx, result, client.Client, targetLimit)
+	// Every Mihomo test starts with the same strict liveness gate. Only an exact
+	// HTTP 204 from Google allows the node to proceed to service and speed checks.
+	if !applyMihomoLiveness(ctx, client.Client, &result) {
+		return result
 	}
-	// Run the Cloudflare preflight and independent service checks together. The
-	// shared semaphore bounds all in-flight target checks across all node workers.
+	if task.cloudflareOnly {
+		proxyIPResult := runMihomoProxyIPTask(ctx, result, client.Client, targetLimit)
+		proxyIPResult.Google = true
+		proxyIPResult.LatencyMS = result.LatencyMS
+		proxyIPResult.TransportStatus = "connected"
+		proxyIPResult.Success = proxyIPResult.Cloudflare
+		proxyIPResult.Checks["google"] = result.Checks["google"]
+		proxyIPResult.Checks["transport"] = result.Checks["transport"]
+		return proxyIPResult
+	}
+	// Google HTTP 204 is already confirmed. Run unlock and speed checks in parallel.
 	targetErrors := make([]string, 14)
 	var cloudflareOK, cloudflareReceived bool
 	var cloudflareStatus int
 	var cloudflareLocation, cloudflareIP string
 	var cloudflareErr error
-	var cloudflareLatency time.Duration
-	var cloudflareRan bool
 	var chatGPTExitIP, chatGPTLoc, chatGPTColo string
-	var chatGPTOK, chatGPTSessionOK, openAIAPIOK, googleOK, netflixOK bool
+	var chatGPTOK, chatGPTSessionOK, openAIAPIOK, netflixOK bool
 	var netflixStatusCode int
 	var tikTokRegion string
 	var chatGPTErr, cookieErr, clientErr, sessionErr, apiErr error
-	var googleErr, googleCountryErr, youtubeErr, netflixErr, disneyErr, geminiErr, tikTokErr error
+	var googleCountryErr, youtubeErr, netflixErr, disneyErr, geminiErr, tikTokErr error
 	var openAICookiesOK, openAIClientOK bool
 	var googleCountry, youtubePageRegion string
 	var speedMBps float64
 	var speedErr error
 	var disneyStatus mihomocheck.DisneyStatus
 	var geminiStatus mihomocheck.GeminiStatus
-	checkGoogle := mediaCheck || task.serverConnectivity
 	var wg sync.WaitGroup
 	launchWithLimit := func(index int, limit chan struct{}, check func() string) {
 		wg.Add(1)
@@ -1563,10 +1581,7 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 	launch := func(index int, check func() string) { launchWithLimit(index, targetLimit, check) }
 
 	launch(13, func() string {
-		cloudflareRan = true
-		started := time.Now()
 		cloudflareOK, cloudflareReceived, cloudflareStatus, cloudflareLocation, cloudflareIP, cloudflareErr = mihomocheck.CheckCloudflareDetailed(client.Client)
-		cloudflareLatency = time.Since(started)
 		if cloudflareErr != nil {
 			return "Cloudflare CDN: " + cloudflareErr.Error()
 		}
@@ -1614,15 +1629,6 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 			googleCountry, googleCountryErr = mihomocheck.GetGoogleCountry(client.Client)
 			if googleCountryErr != nil {
 				return "Google 政策地区: " + googleCountryErr.Error()
-			}
-			return ""
-		})
-	}
-	if checkGoogle {
-		launch(6, func() string {
-			googleOK, googleErr = mihomocheck.CheckGoogle(client.Client)
-			if googleErr != nil {
-				return "Google: " + googleErr.Error()
 			}
 			return ""
 		})
@@ -1683,7 +1689,7 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 	result.ChatGPT = chatGPTOK
 	result.ChatGPTSession = chatGPTSessionOK
 	result.OpenAIAPI = openAIAPIOK
-	result.Google = googleOK
+	result.Google = true // The mandatory Google HTTP 204 preflight already passed.
 	result.Netflix, result.NetflixStatus = netflixOK, netflixStatusCode
 	result.TikTok = tikTokRegion
 	if googleCountry != "" {
@@ -1715,7 +1721,6 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 		result.DisneyStage, result.DisneyReason = disneyStatus.Stage, disneyStatus.Reason
 	}
 
-	result.LatencyMS = cloudflareLatency.Milliseconds()
 	result.Cloudflare = cloudflareOK
 	result.CloudflareChecked = cloudflareReceived
 	result.CloudflareStatusCode = cloudflareStatus
@@ -1740,13 +1745,6 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 		result.Checks["cloudflare"] = makeMihomoTargetCheck(false, "Cloudflare 有 HTTP 响应，但 CDN / Trace 检查未通过", cloudflareErr)
 	} else {
 		result.Checks["cloudflare"] = MihomoTargetCheck{Status: "not_tested", Value: "未收到 Cloudflare HTTP 响应", Detail: cloudflareErrString(cloudflareErr)}
-	}
-	if result.Cloudflare || (cloudflareRan && (cloudflareErr == nil || cloudflareReceived)) {
-		result.TransportStatus = "connected"
-		result.Checks["transport"] = MihomoTargetCheck{Status: "available", Value: "Cloudflare 目标已返回 HTTP 响应"}
-	} else {
-		result.TransportStatus = "unknown"
-		result.Checks["transport"] = MihomoTargetCheck{Status: "unknown", Value: "Cloudflare 预检未取得响应，继续参考其他目标"}
 	}
 	for index, targetErr := range targetErrors {
 		if targetErr == "" {
@@ -1804,17 +1802,7 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 	} else {
 		result.Checks["openai_api"] = makeMihomoTargetCheck(false, "", apiErr)
 	}
-	if checkGoogle {
-		if googleErr != nil {
-			result.Checks["google"] = makeMihomoTargetCheck(false, "", googleErr)
-		} else if result.Google {
-			result.Checks["google"] = MihomoTargetCheck{Status: "available", Value: "gstatic 与 Google generate_204 均返回 HTTP 204"}
-		} else {
-			result.Checks["google"] = MihomoTargetCheck{Status: "unavailable", Value: "两个 generate_204 检查未全部通过"}
-		}
-	} else {
-		result.Checks["google"] = MihomoTargetCheck{Status: "not_tested", Value: "未检测", Detail: "原节点 / 原订阅模式未启用 Google 连通性探测"}
-	}
+	result.Checks["google"] = MihomoTargetCheck{Status: "available", Value: "Google generate_204 返回 HTTP 204，测活通过"}
 	if mediaCheck {
 		if result.GoogleCountry != "" {
 			result.Checks["google_country"] = MihomoTargetCheck{Status: "available", Value: "Google Country version = " + result.GoogleCountry}
@@ -1909,39 +1897,8 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 		}
 	}
 
-	// If the Cloudflare preflight was inconclusive, any actual HTTP-level result
-	// from another target confirms that the proxy can carry traffic.
-	if result.TransportStatus == "unknown" {
-		for _, key := range []string{"chatgpt", "openai_cookies", "openai_ios", "openai_api", "google", "google_country", "youtube", "netflix", "disney", "gemini", "tiktok"} {
-			status := result.Checks[key].Status
-			receivedResponse := status == "available" || status == "reachable" || status == "restricted" || status == "challenge" || status == "unavailable" || status == "partial" || status == "suspect"
-			if status == "error" && result.Checks[key].Detail != "" && !isMihomoTransportFailure(errors.New(result.Checks[key].Detail)) {
-				receivedResponse = true
-			}
-			if (key == "disney" || key == "gemini" || key == "tiktok") && status == "unknown" {
-				receivedResponse = true
-			}
-			if receivedResponse {
-				result.TransportStatus = "connected"
-				result.Checks["transport"] = MihomoTargetCheck{Status: "available", Value: "已收到目标服务 HTTP 响应，代理转发已建立"}
-				break
-			}
-		}
-	}
-	if result.TransportStatus == "unknown" && isMihomoProxyHandshakeFailure(cloudflareErr) {
-		result.TransportStatus = "failed"
-		result.Checks["transport"] = MihomoTargetCheck{Status: "failed", Value: "代理 WebSocket 握手失败", Detail: cloudflareErr.Error()}
-	}
-	// A node is usable when the proxy transport itself is established. Regional
-	// service blocks must not turn a healthy proxy connection into a dead node.
+	// Service-region restrictions do not change the passed Google 204 liveness gate.
 	result.Success = result.TransportStatus == "connected"
-	if !result.Success && result.Error == "" {
-		if result.TransportStatus == "unknown" {
-			result.Error = "无法确认代理链路；Cloudflare Trace 与其他目标均未返回可验证响应"
-		} else {
-			result.Error = "代理链路未建立；平台状态不作为节点连通性的替代判断"
-		}
-	}
 	return result
 }
 
