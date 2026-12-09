@@ -1522,13 +1522,22 @@ function updateProgress(p: ScanProgress) {
 
 const selectedCountryFilters = new Map<ResultMode, Set<string>>();
 type ProxyIPFilterFacet = "network" | "status" | "stack";
-type ProxyIPFilterTab = "country" | ProxyIPFilterFacet | "unlock";
+type CDNFilterFacet = "network" | "proxyip" | "native" | "official" | "speed" | "tls";
+type ResultFilterTab = "country" | ProxyIPFilterFacet | CDNFilterFacet | "unlock";
 const selectedProxyIPFacetFilters: Record<ProxyIPFilterFacet, Set<string>> = {
   network: new Set<string>(),
   status: new Set<string>(),
   stack: new Set<string>(),
 };
-let activeProxyIPFilterTab: ProxyIPFilterTab = "country";
+const selectedCDNFacetFilters: Record<CDNFilterFacet, Set<string>> = {
+  network: new Set<string>(),
+  proxyip: new Set<string>(),
+  native: new Set<string>(),
+  official: new Set<string>(),
+  speed: new Set<string>(),
+  tls: new Set<string>(),
+};
+let activeResultFilterTab: ResultFilterTab = "country";
 function proxyIPFilterStatus(item: ProxyIPWorkerResult): string {
   if (item.skipped) return "skipped";
   if (item.runtime_error) return "error";
@@ -1540,6 +1549,22 @@ function proxyIPFilterStack(item: ProxyIPWorkerResult): string {
   if (value === "ipv4_only" || (item.supports_ipv4 === true && item.supports_ipv6 !== true)) return "ipv4_only";
   if (value === "ipv6_only" || (item.supports_ipv6 === true && item.supports_ipv4 !== true)) return "ipv6_only";
   return "unknown";
+}
+function cdnFilterNetwork(item: ScanResult): string {
+  return (item.ispType || "").trim().toLocaleLowerCase() || "__unknown__";
+}
+function cdnFilterProxyIPStatus(item: ScanResult): string {
+  const status = item.proxyIPStatus || "untested";
+  return status === "valid" || status === "invalid" || status === "skipped" ? status : "untested";
+}
+function cdnFilterNative(item: ScanResult): string {
+  return !item.ipNativeKnown ? "unknown" : item.ipNative ? "native" : "broadcast";
+}
+function cdnFilterOfficial(item: ScanResult): string {
+  return !item.cloudflareIPKnown ? "unknown" : item.cloudflareOfficial ? "official" : "non_official";
+}
+function cdnFilterSpeed(item: ScanResult): string {
+  return !item.speedTested ? "untested" : item.qualified ? "qualified" : "unqualified";
 }
 function countryValuesForResult(mode: ResultMode, item: ResultItem): string[] {
   const normalize = (val?: string) => (val || "").trim();
@@ -1562,11 +1587,15 @@ function allCountriesForMode(mode: ResultMode): string[] {
   const countries = new Set<string>();
   for (const item of items) {
     const values = countryValuesForResult(mode, item);
-    for (const country of values) {
-      if (country) countries.add(country);
-    }
+    for (const country of values) if (country) countries.add(country);
   }
   return Array.from(countries).sort((a, b) => a.localeCompare(b, "zh-CN", { numeric: true }));
+}
+function selectedResultFacetCount(mode: ResultMode): number {
+  const countryCount = selectedCountryFilters.get(mode)?.size || 0;
+  if (mode === "cdn") return countryCount + Object.values(selectedCDNFacetFilters).reduce((sum, values) => sum + values.size, 0);
+  if (mode === "proxyip") return countryCount + Object.values(selectedProxyIPFacetFilters).reduce((sum, values) => sum + values.size, 0);
+  return countryCount;
 }
 
 function renderCountryFilterMenu() {
@@ -1577,34 +1606,51 @@ function renderCountryFilterMenu() {
   const mode = taskMode;
   const countries = allCountriesForMode(mode);
   const selectedCountries = selectedCountryFilters.get(mode) || new Set<string>();
+  const cdnResults = mode === "cdn" && lastSummary ? lastSummary.results : [];
   const proxyResults = mode === "proxyip" && lastProxyIPSummary ? (lastProxyIPSummary.results || []) : [];
-  const proxyFacetCount = Object.values(selectedProxyIPFacetFilters).reduce((sum, values) => sum + values.size, 0);
-  const totalSelected = selectedCountries.size + (mode === "proxyip" ? proxyFacetCount : 0);
-  details.hidden = mode === "proxyip" ? proxyResults.length === 0 : countries.length === 0;
+  const totalSelected = selectedResultFacetCount(mode);
+  details.hidden = mode === "proxyip" ? proxyResults.length === 0 : mode === "cdn" ? cdnResults.length === 0 : countries.length === 0;
   count.hidden = totalSelected === 0;
   count.textContent = totalSelected ? String(totalSelected) : "";
   trigger.classList.toggle("active", totalSelected > 0);
-  trigger.title = totalSelected ? `筛选条件：已选 ${totalSelected} 项` : mode === "proxyip" ? "按地区、网络类型、ProxyIP 状态及 IPv4/IPv6 能力筛选" : "按国家筛选";
+  trigger.title = totalSelected
+    ? `筛选条件：已选 ${totalSelected} 项`
+    : mode === "proxyip"
+      ? "按地区、网络类型、ProxyIP 状态及 IPv4/IPv6 能力筛选"
+      : mode === "cdn"
+        ? "按地区、网络类型、ProxyIP 状态、IP 属性、官方网段及测速结果筛选"
+        : "按国家筛选";
+  trigger.setAttribute("aria-label", trigger.title);
   clearChildren(menu);
   menu.classList.toggle("proxyip-filter-menu", mode === "proxyip");
+  menu.classList.toggle("cdn-filter-menu", mode === "cdn");
 
-  const tabDefinitions: Array<{ key: ProxyIPFilterTab; label: string; size: number }> = mode === "proxyip" ? [
+  const tabDefinitions: Array<{ key: ResultFilterTab; label: string; size: number }> = mode === "proxyip" ? [
     { key: "country", label: "地区", size: selectedCountries.size },
     { key: "network", label: "网络类型", size: selectedProxyIPFacetFilters.network.size },
     { key: "status", label: "状态", size: selectedProxyIPFacetFilters.status.size },
     { key: "stack", label: "IP 能力", size: selectedProxyIPFacetFilters.stack.size },
     { key: "unlock", label: "解锁", size: 0 },
+  ] : mode === "cdn" ? [
+    { key: "country", label: "地区", size: selectedCountries.size },
+    { key: "network", label: "网络类型", size: selectedCDNFacetFilters.network.size },
+    { key: "proxyip", label: "ProxyIP", size: selectedCDNFacetFilters.proxyip.size },
+    { key: "native", label: "IP 属性", size: selectedCDNFacetFilters.native.size },
+    { key: "official", label: "网段归属", size: selectedCDNFacetFilters.official.size },
+    { key: "speed", label: "测速结果", size: selectedCDNFacetFilters.speed.size },
+    { key: "tls", label: "TLS", size: selectedCDNFacetFilters.tls.size },
   ] : [{ key: "country", label: "国家 / 地区", size: selectedCountries.size }];
-  if (!tabDefinitions.some(tab => tab.key === activeProxyIPFilterTab)) activeProxyIPFilterTab = "country";
+  if (!tabDefinitions.some(tab => tab.key === activeResultFilterTab)) activeResultFilterTab = "country";
 
-  if (mode === "proxyip") {
+  if (mode === "proxyip" || mode === "cdn") {
     const tabs = document.createElement("div");
     tabs.className = "proxyip-filter-tabs";
+    tabs.style.gridTemplateColumns = mode === "cdn" ? "repeat(4, minmax(0, 1fr))" : `repeat(${tabDefinitions.length}, minmax(0, 1fr))`;
     for (const tab of tabDefinitions) {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "proxyip-filter-tab";
-      button.classList.toggle("active", activeProxyIPFilterTab === tab.key);
+      button.classList.toggle("active", activeResultFilterTab === tab.key);
       button.textContent = tab.label;
       if (tab.size) {
         const badge = document.createElement("span");
@@ -1613,7 +1659,7 @@ function renderCountryFilterMenu() {
         button.appendChild(badge);
       }
       button.addEventListener("click", () => {
-        activeProxyIPFilterTab = tab.key;
+        activeResultFilterTab = tab.key;
         renderCountryFilterMenu();
       });
       tabs.appendChild(button);
@@ -1621,7 +1667,7 @@ function renderCountryFilterMenu() {
     menu.appendChild(tabs);
   }
 
-  const activeTab = mode === "proxyip" ? activeProxyIPFilterTab : "country";
+  const activeTab = mode === "proxyip" || mode === "cdn" ? activeResultFilterTab : "country";
   const heading = document.createElement("div");
   heading.className = "country-filter-heading";
   const label = document.createElement("strong");
@@ -1629,11 +1675,16 @@ function renderCountryFilterMenu() {
   const clear = document.createElement("button");
   clear.type = "button";
   clear.textContent = "清除";
-  const activeSelected = activeTab === "country" ? selectedCountries : activeTab === "unlock" ? new Set<string>() : selectedProxyIPFacetFilters[activeTab as ProxyIPFilterFacet];
+  let activeSelected: Set<string>;
+  if (activeTab === "country") activeSelected = selectedCountries;
+  else if (mode === "proxyip" && activeTab !== "unlock") activeSelected = selectedProxyIPFacetFilters[activeTab as ProxyIPFilterFacet];
+  else if (mode === "cdn" && activeTab !== "unlock") activeSelected = selectedCDNFacetFilters[activeTab as CDNFilterFacet];
+  else activeSelected = new Set<string>();
   clear.disabled = activeSelected.size === 0;
   clear.addEventListener("click", () => {
     if (activeTab === "country") selectedCountryFilters.delete(mode);
-    else selectedProxyIPFacetFilters[activeTab as ProxyIPFilterFacet].clear();
+    else if (mode === "proxyip" && activeTab !== "unlock") selectedProxyIPFacetFilters[activeTab as ProxyIPFilterFacet].clear();
+    else if (mode === "cdn" && activeTab !== "unlock") selectedCDNFacetFilters[activeTab as CDNFilterFacet].clear();
     renderCountryFilterMenu();
     rerenderFilteredResults();
   });
@@ -1643,7 +1694,7 @@ function renderCountryFilterMenu() {
   const search = document.createElement("input");
   search.type = "search";
   search.className = "country-filter-search";
-  search.placeholder = activeTab === "country" ? "搜索国家或地区" : activeTab === "network" ? "搜索网络类型" : activeTab === "status" ? "搜索状态" : activeTab === "stack" ? "搜索 IPv4 / IPv6 能力" : "搜索选项";
+  search.placeholder = activeTab === "country" ? "搜索国家或地区" : activeTab === "network" ? "搜索网络类型" : activeTab === "status" || activeTab === "proxyip" ? "搜索检测状态" : activeTab === "stack" ? "搜索 IPv4 / IPv6 能力" : activeTab === "native" ? "搜索 IP 属性" : activeTab === "official" ? "搜索网段归属" : activeTab === "speed" ? "搜索测速结果" : activeTab === "tls" ? "搜索 TLS 状态" : "搜索选项";
   search.setAttribute("aria-label", search.placeholder);
   search.hidden = activeTab === "unlock";
   menu.appendChild(search);
@@ -1677,17 +1728,33 @@ function renderCountryFilterMenu() {
       });
     }
   } else if (activeTab === "network") {
-    const networkTypes = Array.from(new Set(proxyResults.map(item => (item.candidate_network_type || "").trim()).filter(Boolean)))
-      .sort((a, b) => naturalCollator.compare(a, b));
-    if (proxyResults.some(item => !(item.candidate_network_type || "").trim())) networkTypes.push("__unknown__");
-    for (const network of networkTypes) {
-      const value = network === "__unknown__" ? "__unknown__" : network;
-      const labelText = network === "__unknown__" ? "未获取 / 未分类" : compactISPType(network) || network;
-      addOption(value, labelText, selectedProxyIPFacetFilters.network, checked => {
-        if (checked) selectedProxyIPFacetFilters.network.add(value); else selectedProxyIPFacetFilters.network.delete(value);
-      });
+    if (mode === "proxyip") {
+      const networkTypes = Array.from(new Set(proxyResults.map(item => (item.candidate_network_type || "").trim()).filter(Boolean)))
+        .sort((a, b) => naturalCollator.compare(a, b));
+      if (proxyResults.some(item => !(item.candidate_network_type || "").trim())) networkTypes.push("__unknown__");
+      for (const network of networkTypes) {
+        const value = network === "__unknown__" ? "__unknown__" : network;
+        const labelText = network === "__unknown__" ? "未获取 / 未分类" : compactISPType(network) || network;
+        addOption(value, labelText, selectedProxyIPFacetFilters.network, checked => {
+          if (checked) selectedProxyIPFacetFilters.network.add(value); else selectedProxyIPFacetFilters.network.delete(value);
+        });
+      }
+    } else {
+      const networkTypes = new Map<string, string>();
+      for (const item of cdnResults) {
+        const raw = (item.ispType || "").trim();
+        const key = raw.toLocaleLowerCase() || "__unknown__";
+        if (!networkTypes.has(key)) networkTypes.set(key, raw || "__unknown__");
+      }
+      const entries = Array.from(networkTypes.entries()).sort((a, b) => naturalCollator.compare(a[1], b[1]));
+      for (const [value, raw] of entries) {
+        const labelText = value === "__unknown__" ? "未获取 / 未分类" : compactISPType(raw) || displayISPType(raw) || raw;
+        addOption(value, labelText, selectedCDNFacetFilters.network, checked => {
+          if (checked) selectedCDNFacetFilters.network.add(value); else selectedCDNFacetFilters.network.delete(value);
+        });
+      }
     }
-  } else if (activeTab === "status") {
+  } else if (mode === "proxyip" && activeTab === "status") {
     const statusOptions: Array<[string, string]> = [
       ["valid", "可用"], ["invalid", "无效"], ["error", "异常 / 未检测"], ["skipped", "官方 IP（跳过）"],
     ];
@@ -1697,7 +1764,7 @@ function renderCountryFilterMenu() {
         if (checked) selectedProxyIPFacetFilters.status.add(value); else selectedProxyIPFacetFilters.status.delete(value);
       });
     }
-  } else if (activeTab === "stack") {
+  } else if (mode === "proxyip" && activeTab === "stack") {
     const stackOptions: Array<[string, string]> = [
       ["dual_stack", "双栈 IPv4 + IPv6"], ["ipv4_only", "仅 IPv4"], ["ipv6_only", "仅 IPv6"], ["unknown", "未知 / 未获取"],
     ];
@@ -1705,6 +1772,46 @@ function renderCountryFilterMenu() {
       if (!proxyResults.some(item => proxyIPFilterStack(item) === value)) continue;
       addOption(value, labelText, selectedProxyIPFacetFilters.stack, checked => {
         if (checked) selectedProxyIPFacetFilters.stack.add(value); else selectedProxyIPFacetFilters.stack.delete(value);
+      });
+    }
+  } else if (mode === "cdn" && activeTab === "proxyip") {
+    const statusOptions: Array<[string, string]> = [["valid", "可用"], ["invalid", "无效"], ["skipped", "官方 IP（跳过）"], ["untested", "未检测 / 异常"]];
+    for (const [value, labelText] of statusOptions) {
+      if (!cdnResults.some(item => cdnFilterProxyIPStatus(item) === value)) continue;
+      addOption(value, labelText, selectedCDNFacetFilters.proxyip, checked => {
+        if (checked) selectedCDNFacetFilters.proxyip.add(value); else selectedCDNFacetFilters.proxyip.delete(value);
+      });
+    }
+  } else if (mode === "cdn" && activeTab === "native") {
+    const nativeOptions: Array<[string, string]> = [["native", "原生 IP"], ["broadcast", "广播 IP"], ["unknown", "未知 / 未获取"]];
+    for (const [value, labelText] of nativeOptions) {
+      if (!cdnResults.some(item => cdnFilterNative(item) === value)) continue;
+      addOption(value, labelText, selectedCDNFacetFilters.native, checked => {
+        if (checked) selectedCDNFacetFilters.native.add(value); else selectedCDNFacetFilters.native.delete(value);
+      });
+    }
+  } else if (mode === "cdn" && activeTab === "official") {
+    const officialOptions: Array<[string, string]> = [["official", "Cloudflare 官方网段"], ["non_official", "非官方网段"], ["unknown", "未知 / 未获取"]];
+    for (const [value, labelText] of officialOptions) {
+      if (!cdnResults.some(item => cdnFilterOfficial(item) === value)) continue;
+      addOption(value, labelText, selectedCDNFacetFilters.official, checked => {
+        if (checked) selectedCDNFacetFilters.official.add(value); else selectedCDNFacetFilters.official.delete(value);
+      });
+    }
+  } else if (mode === "cdn" && activeTab === "speed") {
+    const speedOptions: Array<[string, string]> = [["qualified", "达标"], ["unqualified", "未达标"], ["untested", "未测速"]];
+    for (const [value, labelText] of speedOptions) {
+      if (!cdnResults.some(item => cdnFilterSpeed(item) === value)) continue;
+      addOption(value, labelText, selectedCDNFacetFilters.speed, checked => {
+        if (checked) selectedCDNFacetFilters.speed.add(value); else selectedCDNFacetFilters.speed.delete(value);
+      });
+    }
+  } else if (mode === "cdn" && activeTab === "tls") {
+    const tlsOptions: Array<[string, string]> = [["tls", "TLS"], ["no_tls", "非 TLS"]];
+    for (const [value, labelText] of tlsOptions) {
+      if (!cdnResults.some(item => (item.tls ? "tls" : "no_tls") === value)) continue;
+      addOption(value, labelText, selectedCDNFacetFilters.tls, checked => {
+        if (checked) selectedCDNFacetFilters.tls.add(value); else selectedCDNFacetFilters.tls.delete(value);
       });
     }
   } else if (activeTab === "unlock") {
@@ -1763,7 +1870,20 @@ function filteredResults(): ScanResult[] {
     if (resultFilter.value === "proxyip-invalid" && proxyIPStatus !== "invalid") return false;
     if (resultFilter.value === "proxyip-skipped" && proxyIPStatus !== "skipped") return false;
     if (resultFilter.value === "proxyip-untested" && proxyIPStatus !== "untested") return false;
-    return passesCountryFilter("cdn", item);
+    if (!passesCountryFilter("cdn", item)) return false;
+    const selectedNetwork = selectedCDNFacetFilters.network;
+    if (selectedNetwork.size && !selectedNetwork.has(cdnFilterNetwork(item))) return false;
+    const selectedProxyIP = selectedCDNFacetFilters.proxyip;
+    if (selectedProxyIP.size && !selectedProxyIP.has(cdnFilterProxyIPStatus(item))) return false;
+    const selectedNative = selectedCDNFacetFilters.native;
+    if (selectedNative.size && !selectedNative.has(cdnFilterNative(item))) return false;
+    const selectedOfficial = selectedCDNFacetFilters.official;
+    if (selectedOfficial.size && !selectedOfficial.has(cdnFilterOfficial(item))) return false;
+    const selectedSpeed = selectedCDNFacetFilters.speed;
+    if (selectedSpeed.size && !selectedSpeed.has(cdnFilterSpeed(item))) return false;
+    const selectedTLS = selectedCDNFacetFilters.tls;
+    if (selectedTLS.size && !selectedTLS.has(item.tls ? "tls" : "no_tls")) return false;
+    return true;
   });
 }
 
@@ -3673,13 +3793,16 @@ function renderSummary(summary: ScanSummary) {
     "proxyip-skipped": "官方 IP（已跳过）",
     "proxyip-untested": "ProxyIP 异常 / 未检测",
   };
-  byId<HTMLElement>("resultCount").textContent = resultFilter.value === "qualified"
-    ? `${items.length} 条达标 / ${summary.results.length} 条可用`
-    : proxyIPFilterLabels[resultFilter.value]
-      ? `${items.length} 条${proxyIPFilterLabels[resultFilter.value]} / ${summary.results.length} 条结果`
-      : `${items.length} 条可用`;
+  const cdnFacetCount = selectedResultFacetCount("cdn");
+  byId<HTMLElement>("resultCount").textContent = cdnFacetCount > 0
+    ? `${items.length} / ${summary.results.length} 条筛选结果`
+    : resultFilter.value === "qualified"
+      ? `${items.length} 条达标 / ${summary.results.length} 条可用`
+      : proxyIPFilterLabels[resultFilter.value]
+        ? `${items.length} 条${proxyIPFilterLabels[resultFilter.value]} / ${summary.results.length} 条结果`
+        : `${items.length} 条可用`;
   if (!items.length) {
-    const emptyMsg = resultFilter.value.startsWith("proxyip-") ? "没有符合当前 ProxyIP 状态的结果。" : summary.alive === 0 ? "没有发现可用节点" : resultFilter.value === "qualified" ? "没有达到速度阈值的节点；切换到「可用」可查看完整结果。" : "没有可展示的检测结果";
+    const emptyMsg = cdnFacetCount > 0 ? "没有符合当前多维筛选条件的结果；可以清除部分筛选条件。" : resultFilter.value.startsWith("proxyip-") ? "没有符合当前 ProxyIP 状态的结果。" : summary.alive === 0 ? "没有发现可用节点" : resultFilter.value === "qualified" ? "没有达到速度阈值的节点；切换到「可用」可查看完整结果。" : "没有可展示的检测结果";
     const row = resultBody.insertRow();
     const cell = row.insertCell();
     cell.colSpan = columns.length;

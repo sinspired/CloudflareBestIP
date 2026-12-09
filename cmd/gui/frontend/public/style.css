@@ -665,6 +665,7 @@ html.is-column-resizing, html.is-column-resizing * { cursor: col-resize !importa
 
 .result-country-menu { display: flex; flex-direction: column; gap: 8px; width: 224px; max-width: calc(100vw - 24px); max-height: 320px; padding: 11px; overflow: hidden; }
 .result-country-menu.proxyip-filter-menu { width: 292px; }
+.result-country-menu.cdn-filter-menu { width: 344px; }
 .country-filter-heading { display: flex; align-items: center; justify-content: space-between; }
 .country-filter-heading strong { font-size: 11px; }
 .country-filter-heading button { padding: 3px 7px; border: 0; border-radius: 6px; background: transparent; color: var(--accent); font-size: 10px; }
