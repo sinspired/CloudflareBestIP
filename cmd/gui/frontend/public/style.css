@@ -666,6 +666,10 @@ html.is-column-resizing, html.is-column-resizing * { cursor: col-resize !importa
 .result-country-menu { display: flex; flex-direction: column; gap: 8px; width: 224px; max-width: calc(100vw - 24px); max-height: 320px; padding: 11px; overflow: hidden; }
 .result-country-menu.proxyip-filter-menu { width: 292px; }
 .result-country-menu.cdn-filter-menu { width: 344px; }
+.result-country-menu.is-mobile-portaled {
+  position: fixed; z-index: 2147483000; right: auto; bottom: auto;
+  max-width: none; margin: 0; visibility: visible;
+}
 .country-filter-heading { display: flex; align-items: center; justify-content: space-between; }
 .country-filter-heading strong { font-size: 11px; }
 .country-filter-heading button { padding: 3px 7px; border: 0; border-radius: 6px; background: transparent; color: var(--accent); font-size: 10px; }
@@ -937,15 +941,16 @@ html[data-effective-theme="dark"] .log-line-success { background: rgba(121, 207,
   html.is-mobile .activity-panel { display: block; padding: 13px; border-radius: 16px; }
   html.is-mobile .activity-panel-title .result-hint { white-space: normal; font-size: 9.5px; }
 
-  /* Cohesive Mobile Result Toolbar: Row 1 = Count + 4 Icon Tools; Row 2 = Equal Grid Action Buttons */
+  /* Mobile result count on its own line; controls stay together below it. */
   html.is-mobile .result-heading {
-    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px;
+    display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch; justify-content: flex-start;
+    gap: 7px; margin-bottom: 10px;
   }
   html.is-mobile .result-heading-copy {
     position: static; width: auto; height: auto; overflow: visible; clip: auto; white-space: nowrap; flex: 0 0 auto;
   }
-  html.is-mobile .result-count-pill { font-size: 10.5px; color: var(--muted); }
-  html.is-mobile .result-tools { flex: 1 1 auto; width: auto; min-width: 0; }
+  html.is-mobile .result-count-pill { font-size: 10px; line-height: 1.35; color: var(--muted); }
+  html.is-mobile .result-tools { flex: 0 0 auto; width: 100%; min-width: 0; }
   html.is-mobile .result-toolbar-main {
     display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 7px;
   }
@@ -970,11 +975,10 @@ html[data-effective-theme="dark"] .log-line-success { background: rgba(121, 207,
   html.is-mobile .result-toolbar-group-actions { display: flex; justify-content: flex-end; }
   html.is-mobile .result-export-menu > summary { height: 34px; }
   html.is-mobile .result-export-menu-panel { right: 0; min-width: 158px; }
-  html.is-mobile .result-toolbar-group-actions[data-selection-active="true"] { display: block; }
-  html.is-mobile .result-selection-row { display: block; width: 100%; }
-  html.is-mobile .selection-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: 100%; }
-  html.is-mobile .selection-tools > span { margin-right: auto; font-size: 11px; }
-  html.is-mobile .selection-tools button { height: 32px; font-size: 11px; }
+  html.is-mobile .result-selection-row { display: flex; align-items: center; width: 100%; min-width: 0; }
+  html.is-mobile .selection-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: 100%; min-width: 0; }
+  html.is-mobile .selection-tools > span { margin-right: 4px; font-size: 11px; white-space: nowrap; }
+  html.is-mobile .selection-tools button { height: 30px; font-size: 10.5px; }
 
   html.is-mobile .activity-columns,
   html.is-mobile .result-section,
@@ -1287,4 +1291,75 @@ html[data-effective-theme="dark"] .subscription-editor { color-scheme: dark; }
 @media (max-width: 700px) {
   .mihomo-result-card > .result-card-fields:not(.result-card-detail-fields) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .mihomo-result-card > .result-card-fields:not(.result-card-detail-fields) > .result-card-field.wide { grid-column: 1 / -1; }
+}
+
+/* Mobile result toolbar: four compact controls on the left, task actions on the right. */
+@media (max-width: 760px) {
+  html.is-mobile .result-toolbar-main {
+    display: grid;
+    grid-template-columns: repeat(4, 34px) minmax(0, 1fr) auto auto;
+    align-items: center;
+    justify-content: stretch;
+    gap: 6px;
+    width: 100%;
+  }
+  html.is-mobile .result-toolbar-group-view,
+  html.is-mobile .result-toolbar-group-filter,
+  html.is-mobile .result-toolbar-group-actions,
+  html.is-mobile .mobile-sort-tools { display: contents; }
+  html.is-mobile #resultColumnSettings { grid-column: 1; grid-row: 1; }
+  html.is-mobile #mobileSortTools .custom-select-resultSortSelect,
+  html.is-mobile #resultSortSelect { grid-column: 2; grid-row: 1; }
+  html.is-mobile #resultFilter,
+  html.is-mobile .custom-select-resultFilter { grid-column: 3; grid-row: 1; }
+  html.is-mobile #resultCountryFilter { grid-column: 4; grid-row: 1; }
+  html.is-mobile #checkCdnProxyIPButton {
+    grid-column: 6; grid-row: 1;
+    width: auto; min-width: 0; max-width: 116px; height: 32px; min-height: 32px;
+    padding: 0 9px; border-radius: 9px; font-size: 10px; white-space: nowrap;
+  }
+  html.is-mobile #resultExportMenu { grid-column: 7; grid-row: 1; justify-self: end; }
+  html.is-mobile .result-export-menu > summary {
+    display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+    height: 32px; min-height: 32px; padding: 0 8px; border-radius: 9px; font-size: 10px;
+  }
+  html.is-mobile .result-export-menu > summary > svg:first-child { width: 13px; height: 13px; }
+  html.is-mobile .result-export-chevron { width: 10px; height: 10px; }
+  /* In selection mode hide only Export; ProxyIP recheck stays available. */
+  html.is-mobile #resultToolbarActions[data-selection-active="true"] #resultExportMenu { display: none !important; }
+  /* Keep the action group flattened in selection mode so its selection row
+     participates in the toolbar grid instead of being trapped in column 6. */
+  html.is-mobile .result-toolbar-group-actions[data-selection-active="true"] { display: contents; }
+  html.is-mobile .result-selection-row {
+    grid-column: 1 / -1; grid-row: 2;
+    display: flex; align-items: center; justify-self: stretch;
+    width: 100%; min-width: 0; margin-top: 1px;
+  }
+  html.is-mobile .selection-tools {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 5px;
+    width: 100%; min-width: 0; padding: 4px 6px;
+    border: 1px solid var(--line); border-radius: 9px;
+    background: var(--surface-inset);
+  }
+  html.is-mobile .selection-tools > span {
+    flex: 0 0 auto; margin: 0 5px 0 0; color: var(--muted);
+    font-size: 10px; font-weight: 650; white-space: nowrap;
+  }
+  /* Keep the selected-item count on the left and push selection actions right. */
+  html.is-mobile .selection-tools > #selectionCount { margin-right: auto; }
+  html.is-mobile .selection-tools button {
+    flex: 0 0 auto; min-width: 0; height: 28px; padding: 0 8px;
+    border-radius: 7px; font-size: 10px; line-height: 1;
+  }
+
+  html.is-mobile .result-skeleton {
+    min-height: 116px; padding: 18px 15px; border-style: solid;
+    border-radius: 13px; background: var(--surface-card);
+  }
+  html.is-mobile .result-skeleton-copy { width: 100%; max-width: none; gap: 11px; }
+  html.is-mobile .result-skeleton-indicator { width: 7px; height: 7px; flex-basis: 7px; margin-top: 5px; }
+  html.is-mobile .result-skeleton-message { gap: 5px; }
+  html.is-mobile .result-skeleton-message strong { font-size: 12px; }
+  html.is-mobile .result-skeleton-message small { max-width: 290px; font-size: 10px; line-height: 1.65; }
+  html.is-mobile .result-skeleton-preview { margin-top: 7px; }
 }

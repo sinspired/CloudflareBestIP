@@ -1610,6 +1610,7 @@ function renderCountryFilterMenu() {
   const proxyResults = mode === "proxyip" && lastProxyIPSummary ? (lastProxyIPSummary.results || []) : [];
   const totalSelected = selectedResultFacetCount(mode);
   details.hidden = mode === "proxyip" ? proxyResults.length === 0 : mode === "cdn" ? cdnResults.length === 0 : countries.length === 0;
+  if (details.hidden && details.open) details.open = false;
   count.hidden = totalSelected === 0;
   count.textContent = totalSelected ? String(totalSelected) : "";
   trigger.classList.toggle("active", totalSelected > 0);
@@ -1833,12 +1834,83 @@ function renderCountryFilterMenu() {
       option.hidden = Boolean(query) && (option.dataset.filterValue || "").indexOf(query) < 0;
     });
   });
+  if (details.open && menu.classList.contains("is-mobile-portaled")) {
+    window.requestAnimationFrame(positionResultCountryMenu);
+  }
 }
 
+const resultCountryFilter = byId<HTMLDetailsElement>("resultCountryFilter");
+const resultCountryFilterMenu = byId<HTMLElement>("resultCountryMenu");
+const resultCountryFilterTrigger = byId<HTMLElement>("resultCountryFilterTrigger");
+
+function restoreResultCountryMenu() {
+  if (resultCountryFilterMenu.parentElement !== resultCountryFilter) {
+    resultCountryFilter.appendChild(resultCountryFilterMenu);
+  }
+  resultCountryFilterMenu.classList.remove("is-mobile-portaled");
+  resultCountryFilterMenu.style.removeProperty("left");
+  resultCountryFilterMenu.style.removeProperty("top");
+  resultCountryFilterMenu.style.removeProperty("width");
+  resultCountryFilterMenu.style.removeProperty("max-width");
+  resultCountryFilterMenu.style.removeProperty("max-height");
+  resultCountryFilterMenu.style.removeProperty("visibility");
+}
+
+function positionResultCountryMenu() {
+  if (!resultCountryFilter.open || resultCountryFilter.hidden) return;
+  if (!document.documentElement.classList.contains("is-mobile")) return;
+
+  if (resultCountryFilterMenu.parentElement !== document.body) {
+    document.body.appendChild(resultCountryFilterMenu);
+  }
+  resultCountryFilterMenu.classList.add("is-mobile-portaled");
+  resultCountryFilterMenu.style.visibility = "hidden";
+
+  const viewport = window.visualViewport;
+  const viewportWidth = Math.max(1, (viewport && viewport.width) || window.innerWidth);
+  const viewportHeight = Math.max(1, (viewport && viewport.height) || window.innerHeight);
+  const offsetLeft = (viewport && viewport.offsetLeft) || 0;
+  const offsetTop = (viewport && viewport.offsetTop) || 0;
+  const edge = 10;
+  const availableWidth = Math.max(1, viewportWidth - edge * 2);
+  const preferredWidth = taskMode === "cdn" ? 344 : taskMode === "proxyip" ? 292 : 224;
+
+  resultCountryFilterMenu.style.width = `${Math.min(preferredWidth, availableWidth)}px`;
+  resultCountryFilterMenu.style.maxWidth = `${availableWidth}px`;
+  resultCountryFilterMenu.style.maxHeight = `${Math.max(80, Math.min(320, viewportHeight - edge * 2))}px`;
+  resultCountryFilterMenu.style.left = `${Math.round(offsetLeft + edge)}px`;
+  resultCountryFilterMenu.style.top = `${Math.round(offsetTop + edge)}px`;
+
+  const anchor = resultCountryFilterTrigger.getBoundingClientRect();
+  const menuRect = resultCountryFilterMenu.getBoundingClientRect();
+  const menuWidth = Math.min(menuRect.width || preferredWidth, availableWidth);
+  const menuHeight = Math.min(menuRect.height || 320, viewportHeight - edge * 2);
+  const minLeft = offsetLeft + edge;
+  const maxLeft = offsetLeft + viewportWidth - menuWidth - edge;
+  const left = Math.max(minLeft, Math.min(anchor.right - menuWidth, maxLeft));
+  const viewportBottom = offsetTop + viewportHeight - edge;
+  let top = anchor.bottom + 7;
+  if (top + menuHeight > viewportBottom) top = anchor.top - menuHeight - 7;
+  top = Math.max(offsetTop + edge, Math.min(top, viewportBottom - menuHeight));
+
+  resultCountryFilterMenu.style.left = `${Math.round(left)}px`;
+  resultCountryFilterMenu.style.top = `${Math.round(top)}px`;
+  resultCountryFilterMenu.style.visibility = "visible";
+}
+
+resultCountryFilter.addEventListener("toggle", () => {
+  if (resultCountryFilter.open && !resultCountryFilter.hidden && document.documentElement.classList.contains("is-mobile")) {
+    window.requestAnimationFrame(positionResultCountryMenu);
+  } else {
+    restoreResultCountryMenu();
+  }
+});
+
 const closeCountryFilterOutside = (event: Event) => {
-  const details = byId<HTMLDetailsElement>("resultCountryFilter");
-  if (details.open && event.target instanceof Node && !details.contains(event.target)) {
-    details.open = false;
+  if (!resultCountryFilter.open) return;
+  const target = event.target;
+  if (target instanceof Node && !resultCountryFilter.contains(target) && !resultCountryFilterMenu.contains(target)) {
+    resultCountryFilter.open = false;
   }
 };
 document.addEventListener("pointerdown", closeCountryFilterOutside, true);
@@ -1847,8 +1919,14 @@ if (typeof window.PointerEvent === "undefined") {
   document.addEventListener("touchstart", closeCountryFilterOutside, true);
 }
 document.addEventListener("keydown", event => {
-  if (event.key === "Escape") byId<HTMLDetailsElement>("resultCountryFilter").open = false;
+  if (event.key === "Escape" && resultCountryFilter.open) resultCountryFilter.open = false;
 });
+window.addEventListener("resize", positionResultCountryMenu);
+document.addEventListener("scroll", positionResultCountryMenu, true);
+if (window.visualViewport) {
+  window.visualViewport.addEventListener("resize", positionResultCountryMenu);
+  window.visualViewport.addEventListener("scroll", positionResultCountryMenu);
+}
 
 function rerenderFilteredResults() {
   if (taskMode === "cdn" && lastSummary) renderSummary(lastSummary);
@@ -3100,6 +3178,11 @@ byId<HTMLButtonElement>("resultViewList").addEventListener("click", () => setRes
 window.addEventListener("resize", scheduleResponsiveResultView);
 setResultView(resultView);
 
+function setResultCount(text: string, visible = true) {
+  byId<HTMLElement>("resultCount").textContent = text;
+  byId<HTMLElement>("resultHeadingCopy").hidden = !visible;
+}
+
 function setResultSkeleton(visible: boolean, phase: "idle" | "loading" = running ? "loading" : "idle") {
   resultSkeleton.hidden = !visible;
   resultCards.hidden = visible;
@@ -3111,7 +3194,7 @@ function setResultSkeleton(visible: boolean, phase: "idle" | "loading" = running
     title.textContent = loading ? "正在检测" : "等待开始检测";
     hint.textContent = loading
       ? "检测任务正在执行，结果准备好后会显示在这里。"
-      : "配置完成后，点击底部的开始按钮，检测结果会显示在这里。";
+      : "先在配置页完成设置，再点击底部开始检测。检测完成后，可在这里查看、筛选和导出结果。";
     resultSkeleton.classList.toggle("is-loading", loading);
     resultSkeleton.classList.toggle("is-idle", !loading);
     resultSkeleton.setAttribute("aria-label", `${title.textContent}。${hint.textContent}`);
@@ -3701,7 +3784,7 @@ function renderProxyIPSummary(summary: ProxyIPTaskSummary) {
   const invalidCount = summary.invalid ?? allResults.filter(item => !item.success && !item.runtime_error && !item.skipped).length;
   const skippedCount = summary.skipped ?? allResults.filter(item => Boolean(item.skipped)).length;
   const untestedCount = allResults.filter(item => Boolean(item.runtime_error)).length + Math.max(0, summary.total - allResults.length);
-  byId<HTMLElement>("resultCount").textContent = `${summary.success} 可用 · ${invalidCount} 无效 · ${skippedCount} 官方 IP · ${untestedCount} 异常 / 未检测 · ${allResults.length} 已返回`;
+  setResultCount(`${summary.success} 可用 · ${invalidCount} 无效 · ${skippedCount} 官方 IP · ${untestedCount} 异常 / 未检测 · ${allResults.length} 已返回`);
   if (!items.length) {
     const emptyText = summary.serviceError || (resultFilter.value === "proxy-valid" && summary.success === 0
       ? `未发现可用 ProxyIP。候选 ${summary.total} 个 · 无效 ${invalidCount} 个 · 官方 IP ${skippedCount} 个 · 异常/未检测 ${untestedCount} 个；可切换筛选查看详情。`
@@ -3794,13 +3877,13 @@ function renderSummary(summary: ScanSummary) {
     "proxyip-untested": "ProxyIP 异常 / 未检测",
   };
   const cdnFacetCount = selectedResultFacetCount("cdn");
-  byId<HTMLElement>("resultCount").textContent = cdnFacetCount > 0
+  setResultCount(cdnFacetCount > 0
     ? `${items.length} / ${summary.results.length} 条筛选结果`
     : resultFilter.value === "qualified"
       ? `${items.length} 条达标 / ${summary.results.length} 条可用`
       : proxyIPFilterLabels[resultFilter.value]
         ? `${items.length} 条${proxyIPFilterLabels[resultFilter.value]} / ${summary.results.length} 条结果`
-        : `${items.length} 条可用`;
+        : `${items.length} 条可用`);
   if (!items.length) {
     const emptyMsg = cdnFacetCount > 0 ? "没有符合当前多维筛选条件的结果；可以清除部分筛选条件。" : resultFilter.value.startsWith("proxyip-") ? "没有符合当前 ProxyIP 状态的结果。" : summary.alive === 0 ? "没有发现可用节点" : resultFilter.value === "qualified" ? "没有达到速度阈值的节点；切换到「可用」可查看完整结果。" : "没有可展示的检测结果";
     const row = resultBody.insertRow();
@@ -4336,7 +4419,7 @@ async function startScan() {
   setResultMode("cdn");
   resultFilter.value = "all";
   updateResultActions();
-  byId<HTMLElement>("resultCount").textContent = "等待检测结果";
+  setResultCount("等待检测结果", false);
   resetRunLogs();
   clearChildren(resultBody);
   setResultSkeleton(true, "loading");
@@ -4436,7 +4519,7 @@ async function startProxyIPScan() {
   setResultMode("proxyip");
   updateSortHeaders();
   resultFilter.value = "proxy-valid";
-  byId<HTMLElement>("resultCount").textContent = "等待有效 ProxyIP";
+  setResultCount("等待有效 ProxyIP", false);
   resetRunLogs();
   setResultSkeleton(true, "loading");
   byId<HTMLElement>("metricTotal").textContent = "—";
@@ -4583,7 +4666,7 @@ async function startMihomoScan() {
   resultFilter.value = "all";
   resetRunLogs();
   setResultSkeleton(true, "loading");
-  byId<HTMLElement>("resultCount").textContent = "等待 Mihomo 实测";
+  setResultCount("等待 Mihomo 实测", false);
   byId<HTMLElement>("metricTotal").textContent = "—";
   byId<HTMLElement>("metricAlive").textContent = "0";
   byId<HTMLElement>("metricQualified").textContent = "0";
@@ -4692,7 +4775,7 @@ function setTaskMode(mode: "cdn" | "proxyip" | "mihomo") {
   else if (mode === "mihomo" && lastMihomoSummary) renderMihomoSummary(lastMihomoSummary);
   else {
     setResultSkeleton(true, running ? "loading" : "idle");
-    byId<HTMLElement>("resultCount").textContent = "等待检测结果";
+    setResultCount("等待检测结果", false);
   }
   startButtonLabel.textContent = mode === "proxyip" ? "开始筛选" : mode === "mihomo" ? "开始代理实测" : "开始测速";
   byId<HTMLElement>("dockDetail").textContent = mode === "proxyip" ? "公共探针或自建 Worker · 默认候选可直接开始" : mode === "mihomo" ? (mihomoMode === "proxyip" ? "Worker ProxyIP 回退入口 · Cloudflare CDN 连通性实测" : mihomoMode === "server" ? "客户端 Server 地址替换 · Mihomo 并发实测" : "订阅原始节点 · 并发实测") : "配置参数后开始测速";
@@ -5819,7 +5902,7 @@ function renderMihomoSummary(summary: MihomoSummary) {
     : mode === "server"
       ? `${candidateSuccess}/${candidateTotal} 个 Server 替换组合通过 Google 204 测活`
       : `${candidateSuccess}/${candidateTotal} 个原节点通过 Google 204 测活`;
-  byId<HTMLElement>("resultCount").textContent = `${items.length} / ${summary.results.length} 项 · ${passLabel}${baselineInfo}`;
+  setResultCount(`${items.length} / ${summary.results.length} 项 · ${passLabel}${baselineInfo}`);
   byId<HTMLElement>("resultHint").textContent = mode === "proxyip"
     ? "ProxyIP API 仅作候选预筛；明确判无效的地址不会注入。最终以节点通过 Google 204 测活并成功取得 Cloudflare Trace 为准。"
     : mode === "server"
