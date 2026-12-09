@@ -182,17 +182,3 @@ Android 发布包需要配置固定签名文件和 GitHub Actions Secrets，步�
   第三方代码和数据分别适用其上游许可证及使用条款；Worker 上游代码的具体说明见 [`THIRD_PARTY_NOTICES.md`](deploy/proxyip-worker/THIRD_PARTY_NOTICES.md)。
 
 本工具用于网络连通性测试和学习研究。请仅检测你拥有或获准使用的 IP、Worker 和代理节点，并遵守所在地法律法规及相关服务条款。
-
-## v11 CDN 多维筛选
-
-基于 `CloudflareBestIP_ui-mihomo-proxyip-fixes-v10.zip` 增加 CDN 检测结果的多维筛选。筛选菜单采用与 ProxyIP Tab 一致的分标签结构，包含：
-
-- 地区
-- 网络类型
-- ProxyIP 状态（可用、无效、官方 IP 跳过、未检测 / 异常）
-- IP 属性（原生、广播、未知）
-- Cloudflare 官方网段归属（官方、非官方、未知）
-- 测速结果（达标、未达标、未测速）
-- TLS（TLS、非 TLS）
-
-不同筛选维度之间使用 AND 关系，同一维度内多选使用 OR 关系。筛选按钮计数汇总已选条件数量，单个标签页可独立清除对应条件。CDN 扫描不提供流媒体或 AI 解锁检测，因此没有增加无实际数据来源的“解锁”筛选项。
