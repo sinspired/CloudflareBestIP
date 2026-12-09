@@ -111,6 +111,62 @@ func TestBuiltInGitHubProxyGroup(t *testing.T) {
 
 const testEdgeTunnelXHTTPURI = "vless://123e4567-e89b-12d3-a456-426614174000@edge.example.com:443?encryption=none&security=tls&sni=origin.example.com&type=xhttp&host=cdn.example.com&path=%2Fupload&mode=packet-up#edge-01"
 
+func TestInspectMihomoSubscriptionPreservesOriginalURI(t *testing.T) {
+	info, err := inspectMihomoSubscription([]byte(testEdgeTunnelXHTTPURI), "inline")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(info.Nodes) != 1 {
+		t.Fatalf("node count = %d, want 1", len(info.Nodes))
+	}
+	node := info.Nodes[0]
+	if node.RawURI != testEdgeTunnelXHTTPURI {
+		t.Fatalf("raw URI was not preserved: got %q", node.RawURI)
+	}
+	if node.ShareURI != testEdgeTunnelXHTTPURI {
+		t.Fatalf("share URI should retain the original URI: got %q", node.ShareURI)
+	}
+	if strings.TrimSpace(node.ConfigYAML) == "" {
+		t.Fatal("parsed URI should also provide editable Mihomo YAML")
+	}
+}
+
+func TestInspectMihomoSubscriptionGeneratesURIForYAMLNode(t *testing.T) {
+	input := `proxies:
+  - name: yaml-node
+    type: vless
+    server: edge.example.com
+    port: 443
+    uuid: 123e4567-e89b-12d3-a456-426614174000
+    network: ws
+    tls: true
+    servername: origin.example.com
+    ws-opts:
+      path: /proxy
+      headers:
+        Host: cdn.example.com
+`
+	info, err := inspectMihomoSubscription([]byte(input), "inline")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(info.Nodes) != 1 {
+		t.Fatalf("node count = %d, want 1", len(info.Nodes))
+	}
+	node := info.Nodes[0]
+	if node.RawURI != "" {
+		t.Fatalf("YAML input should not be marked as original raw URI: %q", node.RawURI)
+	}
+	if !strings.HasPrefix(node.ShareURI, "vless://") {
+		t.Fatalf("YAML node should expose a generated editable URI, got %q", node.ShareURI)
+	}
+	for _, part := range []string{"edge.example.com:443", "type=ws", "path=%2Fproxy", "host=cdn.example.com"} {
+		if !strings.Contains(node.ShareURI, part) {
+			t.Errorf("generated URI %q does not contain %q", node.ShareURI, part)
+		}
+	}
+}
+
 func TestBuildMihomoTasksOriginalModeDoesNotInjectCandidates(t *testing.T) {
 	tasks, _, err := buildMihomoTasks([]byte(testEdgeTunnelXHTTPURI), "inline", []string{"8.8.8.8:443"}, "original")
 	if err != nil {

@@ -139,6 +139,7 @@ func mihomoProxyNodeDetails(mapping map[string]any) (network string, tlsEnabled,
 
 func mihomoCountryCode(result MihomoResult) string {
 	for _, candidate := range []string{
+		result.CFExitCountryCode,
 		result.CFLocation,
 		result.GoogleCountry,
 		strings.TrimSuffix(result.YouTube, "⁻"),

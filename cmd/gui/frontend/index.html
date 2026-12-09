@@ -227,7 +227,9 @@
                   </div>
                   <dialog class="subscription-editor" id="subscriptionNodeEditor" aria-labelledby="subscriptionNodeEditorTitle">
                     <form method="dialog" class="subscription-editor-form">
-                      <div class="subscription-editor-heading"><div><strong id="subscriptionNodeEditorTitle">编辑代理节点</strong><span>修改完整 Mihomo 节点配置，保存后立即用于本次检测</span></div><button class="subscription-editor-close" value="cancel" aria-label="关闭">×</button></div>
+                      <div class="subscription-editor-heading"><div><strong id="subscriptionNodeEditorTitle">编辑代理节点</strong><span>直接修改节点原始数据；保存前会重新解析校验</span></div><button class="subscription-editor-close" value="cancel" aria-label="关闭">×</button></div>
+                      <div class="subscription-editor-tabs" role="group" aria-label="编辑数据格式"><button type="button" data-subscription-editor-format="yaml" class="active" aria-pressed="true">Mihomo YAML</button><button type="button" data-subscription-editor-format="uri" aria-pressed="false">原始 URI</button></div>
+                      <p class="subscription-editor-format-hint" id="subscriptionEditorFormatHint">编辑 Mihomo YAML 节点配置；保存前会重新解析并校验。</p>
                       <textarea id="subscriptionNodeEditorInput" rows="18" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off"></textarea>
                       <div class="subscription-editor-actions"><button class="button button-secondary" value="cancel">取消</button><button class="button button-primary" id="saveSubscriptionNode" type="button">保存修改</button></div>
                     </form>
@@ -276,6 +278,7 @@
                       <input id="mihomoSpeedConcurrency" type="number" min="1" max="1000" step="1" value="2" />
                     </div>
                   </div>
+                  <p class="field-hint mihomo-concurrency-note">解锁检测使用独立的全局并发（80）；下载测速不会占用解锁检测队列。</p>
                 </section>
                 <div class="field-group proxyip-library-field mihomo-candidate-only"><label for="proxyipLibrarySelect">候选地址来源</label><select id="proxyipLibrarySelect">
                     <option value="default">默认组合：ProxyIPDB + BestProxy + EdgeTunnel 示例</option>
@@ -447,6 +450,7 @@
                               <summary aria-label="设置当前视图显示的信息" title="设置当前视图显示的信息"><svg viewBox="0 0 24 24" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="2" y1="14" x2="6" y2="14"></line><line x1="10" y1="8" x2="14" y2="8"></line><line x1="18" y1="16" x2="22" y2="16"></line></svg></summary>
                               <div class="result-column-menu" id="resultColumnMenu" aria-label="选择显示的信息"></div>
                             </details>
+                            <button id="resetMihomoColumnWidths" class="result-reset-widths" type="button" hidden title="恢复 Mihomo 列表的默认列宽">恢复列宽</button>
                           </div>
                           <div class="result-toolbar-group result-toolbar-group-filter">
                             <div class="mobile-sort-tools" id="mobileSortTools" aria-label="检测结果排序">
@@ -468,7 +472,7 @@
                             </select>
                             <details class="result-country-filter" id="resultCountryFilter">
                               <summary id="resultCountryFilterTrigger" aria-label="按国家筛选" title="按国家筛选"><svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon></svg><span class="country-filter-count" id="countryFilterCount" hidden></span></summary>
-                              <div class="result-country-menu" id="resultCountryMenu" aria-label="国家筛选条件"></div>
+                              <div class="result-country-menu" id="resultCountryMenu" aria-label="结果筛选条件"></div>
                             </details>
                           </div>
                           <div class="result-toolbar-group result-toolbar-group-actions" id="resultToolbarActions">

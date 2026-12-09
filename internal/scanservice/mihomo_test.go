@@ -193,3 +193,35 @@ func TestMihomoProxyIPFallbackCandidatesUsesSmallValidatedSet(t *testing.T) {
 		t.Fatalf("unexpected fallback order or Cloudflare official candidate: %v", got)
 	}
 }
+
+func TestMihomoProxyIPCandidateKeyNormalizesEndpoint(t *testing.T) {
+	tests := []struct {
+		left  string
+		right string
+	}{
+		{left: "168.138.212.80", right: "168.138.212.80:443"},
+		{left: "[2606:4700:20::ac43:4919]:443", right: "[2606:4700:20::ac43:4919]:443"},
+		{left: "EXAMPLE.COM", right: "example.com:443"},
+	}
+	for _, test := range tests {
+		if left, right := mihomoProxyIPCandidateKey(test.left), mihomoProxyIPCandidateKey(test.right); left != right {
+			t.Errorf("candidate keys differ for equivalent endpoints %q and %q: %q != %q", test.left, test.right, left, right)
+		}
+	}
+}
+
+func TestMihomoProxyIPFallbackCandidatesExcludesExplicitAPIRejections(t *testing.T) {
+	rejected := map[string]struct{}{
+		"23.141.4.185:443": {},
+		"23.141.4.186:443": {},
+	}
+	got := mihomoProxyIPFallbackCandidates(
+		context.Background(),
+		[]string{"23.141.4.185:443", "23.141.4.186:443", "23.141.4.187:443"},
+		[]string{"23.141.4.188:443"},
+		rejected,
+	)
+	if len(got) != 2 || got[0] != "23.141.4.187:443" || got[1] != "23.141.4.188:443" {
+		t.Fatalf("fallback must skip explicitly rejected candidates, got %v", got)
+	}
+}

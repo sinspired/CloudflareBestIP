@@ -44,6 +44,7 @@ export interface ProxyIPTaskSummary {
     "total": number;
     "success": number;
     "invalid": number;
+    "skipped": number;
     "runtimeErrors": number;
     "resolveErrors": number;
     "elapsedSeconds": number;
@@ -176,5 +177,7 @@ export interface SubscriptionNodeInfo {
     "serviceName"?: string;
     "path"?: string;
     "configYAML": string;
+    "rawURI"?: string;
+    "shareURI"?: string;
     "source"?: string;
 }

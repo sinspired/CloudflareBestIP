@@ -26,6 +26,7 @@ import (
 	"github.com/sinspired/CloudflareBestIP/internal/edgetunnel"
 	"github.com/sinspired/CloudflareBestIP/internal/githubproxy"
 	"github.com/sinspired/CloudflareBestIP/internal/mihomocheck"
+	"github.com/sinspired/CloudflareBestIP/task"
 )
 
 const (
@@ -78,6 +79,12 @@ type MihomoResult struct {
 	CFExitIP              string                       `json:"cfExitIP,omitempty"`
 	CFExitIPKnown         bool                         `json:"cfExitIPKnown"`
 	CFExitIPOfficial      bool                         `json:"cfExitIPOfficial"`
+	CFExitCountry         string                       `json:"cfExitCountry,omitempty"`
+	CFExitCountryCode     string                       `json:"cfExitCountryCode,omitempty"`
+	CFExitOrg             string                       `json:"cfExitOrg,omitempty"`
+	CFExitASN             string                       `json:"cfExitASN,omitempty"`
+	CFExitNetworkType     string                       `json:"cfExitNetworkType,omitempty"`
+	CFExitIPInfoSource    string                       `json:"cfExitIPInfoSource,omitempty"`
 	ChatGPT               bool                         `json:"chatGPT"`
 	ChatGPTSession        bool                         `json:"chatGPTSession"`
 	OpenAIWeb             bool                         `json:"openAIWeb"`
@@ -571,12 +578,28 @@ func proxyCheckLatencyMS(raw json.RawMessage) (float64, bool) {
 	return numeric, err == nil && numeric >= 0
 }
 
-// mihomoProxyIPFallbackCandidates keeps injection testing possible when the
-// remote prefilter is unavailable or returns no confirmed candidate. Resolved
-// candidates are already validated; raw inputs are validated locally here.
-func mihomoProxyIPFallbackCandidates(ctx context.Context, resolved, raw []string) []string {
+// mihomoProxyIPCandidateKey normalizes a candidate for comparisons across
+// API results, resolved addresses and raw input strings.
+func mihomoProxyIPCandidateKey(candidate string) string {
+	candidate = strings.TrimSpace(candidate)
+	if normalized, err := edgetunnel.NormalizeProxyEndpoint(candidate); err == nil {
+		return strings.ToLower(normalized)
+	}
+	return strings.ToLower(candidate)
+}
+
+// mihomoProxyIPFallbackCandidates only falls back to candidates that were not
+// explicitly rejected by the remote ProxyIP checker. Resolved candidates are
+// already locally validated; raw inputs are validated here before use.
+func mihomoProxyIPFallbackCandidates(ctx context.Context, resolved, raw []string, rejectedSets ...map[string]struct{}) []string {
 	selected := make([]string, 0, maxMihomoProxyIPCandidates)
 	seen := make(map[string]struct{}, maxMihomoProxyIPCandidates)
+	rejected := make(map[string]struct{})
+	for _, set := range rejectedSets {
+		for key := range set {
+			rejected[mihomoProxyIPCandidateKey(key)] = struct{}{}
+		}
+	}
 	add := func(candidate string, validate bool) {
 		if len(selected) >= maxMihomoProxyIPCandidates || ctx.Err() != nil {
 			return
@@ -592,7 +615,10 @@ func mihomoProxyIPFallbackCandidates(ctx context.Context, resolved, raw []string
 			}
 			candidate = validated
 		}
-		key := strings.ToLower(candidate)
+		key := mihomoProxyIPCandidateKey(candidate)
+		if _, explicitlyRejected := rejected[key]; explicitlyRejected {
+			return
+		}
 		if _, exists := seen[key]; exists {
 			return
 		}
@@ -757,6 +783,7 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 		}
 
 		apiResults := make([]edgetunnel.ProxyCheckResult, 0, len(resolvedCandidates))
+		rejectedCandidates := make(map[string]struct{})
 		if len(resolvedCandidates) > 0 && ctx.Err() == nil {
 			first, preflightErr := preflightProxyIPCandidate(ctx, checker, resolvedCandidates[0])
 			if preflightErr != nil {
@@ -805,11 +832,30 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 			}
 			return leftOK && left < right
 		})
+		submittedCandidates := make(map[string]struct{}, len(resolvedCandidates))
+		for _, candidate := range resolvedCandidates {
+			submittedCandidates[mihomoProxyIPCandidateKey(candidate)] = struct{}{}
+		}
+		seenAPIResults := make(map[string]struct{}, len(apiResults))
 		validCandidates := make([]string, 0, len(apiResults))
 		for index := range apiResults {
 			result := &apiResults[index]
 			edgetunnel.NormalizeProxyCheckResult(result)
-			if result.RuntimeError != "" {
+			key := mihomoProxyIPCandidateKey(result.Candidate)
+			// Only accept a response for an endpoint that was actually submitted.
+			// This prevents malformed or mismatched API payloads from injecting an
+			// unrelated address into the Mihomo configuration.
+			if _, submitted := submittedCandidates[key]; key == "" || !submitted {
+				summary.ProxyIPAPIErrors++
+				continue
+			}
+			if _, duplicate := seenAPIResults[key]; duplicate {
+				continue
+			}
+			seenAPIResults[key] = struct{}{}
+			// A response without a recognized schema or with a runtime error is
+			// unresolved, not an authoritative negative.
+			if result.RuntimeError != "" || strings.TrimSpace(result.ResponseFormat) == "" {
 				summary.ProxyIPAPIErrors++
 				continue
 			}
@@ -817,18 +863,26 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 				validCandidates = append(validCandidates, result.Candidate)
 				summary.ProxyIPAPIValid++
 			} else {
+				// Only a well-formed candidate-level negative is authoritative.
 				summary.ProxyIPAPIInvalid++
+				rejectedCandidates[key] = struct{}{}
 			}
 		}
 		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("远程筛选结果：有效 %d · 无效 %d · 未确认 %d。", summary.ProxyIPAPIValid, summary.ProxyIPAPIInvalid, summary.ProxyIPAPIErrors)})
 		if len(validCandidates) == 0 {
-			fallback := mihomoProxyIPFallbackCandidates(ctx, resolvedCandidates, candidates)
+			fallback := mihomoProxyIPFallbackCandidates(ctx, resolvedCandidates, candidates, rejectedCandidates)
 			if len(fallback) == 0 {
-				summary.ServiceError = "没有可用于 Mihomo 实测的公网 ProxyIP 候选。"
+				if len(rejectedCandidates) > 0 && summary.ProxyIPAPIErrors == 0 {
+					summary.ServiceError = "远程 ProxyIP 检测已明确判定候选无效，未继续注入这些地址。"
+				} else if len(rejectedCandidates) > 0 {
+					summary.ServiceError = "远程检测已排除明确无效的 ProxyIP；其余候选未取得可用结论，没有可安全继续实测的地址。"
+				} else {
+					summary.ServiceError = "没有可用于 Mihomo 实测的公网 ProxyIP 候选。"
+				}
 				s.emit("scan:error", ScanError{Message: summary.ServiceError})
 				return
 			}
-			s.emit("scan:log", ScanLog{Message: fmt.Sprintf("远程筛选未确认可用地址，改用 %d 个候选进行 Mihomo 实测。", len(fallback))})
+			s.emit("scan:log", ScanLog{Message: fmt.Sprintf("远程筛选未能确认候选；排除已明确无效的 %d 个地址后，使用 %d 个未判定候选进行 Mihomo 实测。", len(rejectedCandidates), len(fallback))})
 			candidates = fallback
 		} else {
 			if len(validCandidates) > maxMihomoProxyIPCandidates {
@@ -836,7 +890,7 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 				validCandidates = validCandidates[:maxMihomoProxyIPCandidates]
 			}
 			for _, candidate := range validCandidates {
-				apiValidatedCandidates[strings.ToLower(candidate)] = struct{}{}
+				apiValidatedCandidates[mihomoProxyIPCandidateKey(candidate)] = struct{}{}
 			}
 			candidates = validCandidates
 		}
@@ -859,7 +913,7 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 			if tasks[index].baseline {
 				continue
 			}
-			_, tasks[index].proxyIPAPIValidated = apiValidatedCandidates[strings.ToLower(tasks[index].proxyIP)]
+			_, tasks[index].proxyIPAPIValidated = apiValidatedCandidates[mihomoProxyIPCandidateKey(tasks[index].proxyIP)]
 		}
 	}
 	summary.Total = len(tasks)
@@ -927,7 +981,7 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 						}
 						s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[尝试备用 ProxyIP] %s | 首选地址未通过，正在测试 %s", baseTask.sourceName, fallback)})
 						retryTask, retryErr := buildMihomoProxyIPFallbackTask(baseTask, fallback, func() bool {
-							_, ok := apiValidatedCandidates[strings.ToLower(fallback)]
+							_, ok := apiValidatedCandidates[mihomoProxyIPCandidateKey(fallback)]
 							return ok
 						}())
 						if retryErr != nil {
@@ -1018,6 +1072,23 @@ feedLoop:
 	}
 	close(jobs)
 	wg.Wait()
+	if ctx.Err() == nil {
+		s.enrichMihomoExitMetadata(ctx, summary.Results, task.ISPAPIKeys{
+			IPAPI: options.IPInfoAPIKey, ProxyCheck: options.IPInfoAPIKeyProxyCheck,
+			IPLocate: options.IPInfoAPIKeyIPLocate, IPData: options.IPInfoAPIKeyIPData,
+		})
+	}
+	if ctx.Err() == nil {
+		// Rebuild names in source order after metadata enrichment so numbering is
+		// deterministic and country fallback information is reflected in YAML/URI.
+		nameCounters := make(map[string]int)
+		for i := range summary.Results {
+			if summary.Results[i].Name == "" && summary.Results[i].Server == "" {
+				continue
+			}
+			finalizeMihomoResultName(&summary.Results[i], nameCounters, nil)
+		}
+	}
 	if mihomoMode == "proxyip" {
 		compareProxyIPExitIPs(summary.Results)
 	}
@@ -2143,7 +2214,7 @@ func inspectMihomoSubscription(data []byte, source string) (SubscriptionInfo, er
 					Reality: len(reality) > 0, Fingerprint: mihomoFirstNonEmpty(mihomoMapString(tls, "fingerprint"), mihomoMapString(mapping, "client-fingerprint")),
 					Flow: mihomoMapString(mapping, "flow"), Cipher: mihomoMapString(mapping, "cipher"), ALPN: mihomoStringList(mapping["alpn"]),
 					ServiceName: mihomoMapString(grpc, "grpc-service-name"), Path: mihomoFirstNonEmpty(mihomoMapString(ws, "path"), mihomoMapString(mapping, "path")),
-					ConfigYAML: string(config), Source: source,
+					ConfigYAML: string(config), RawURI: node.URI, ShareURI: node.URI, Source: source,
 				})
 			}
 			return info, nil
@@ -2196,7 +2267,7 @@ func inspectMihomoSubscription(data []byte, source string) (SubscriptionInfo, er
 			HasUUID: uuid != "", SNI: mihomoFirstNonEmpty(mihomoMapString(mapping, "servername"), mihomoMapString(mapping, "sni"), mihomoMapString(tls, "servername"), mihomoMapString(tls, "sni")),
 			Host: host, Network: mihomoMapString(mapping, "network"), HasPath: path != "", TLS: tlsEnabled,
 			Reality: len(reality) > 0, Fingerprint: fingerprint, Flow: flow, Cipher: cipher, ALPN: alpn,
-			ServiceName: serviceName, Path: path, ConfigYAML: string(config), Source: source,
+			ServiceName: serviceName, Path: path, ConfigYAML: string(config), ShareURI: mihomoShareURI(mapping), Source: source,
 		})
 	}
 	return info, nil

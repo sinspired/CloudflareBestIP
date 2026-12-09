@@ -764,6 +764,8 @@ type SubscriptionNodeInfo struct {
 	ServiceName string `json:"serviceName,omitempty"`
 	Path        string `json:"path,omitempty"`
 	ConfigYAML  string `json:"configYAML"`
+	RawURI      string `json:"rawURI,omitempty"`
+	ShareURI    string `json:"shareURI,omitempty"`
 	Source      string `json:"source,omitempty"`
 }
 
