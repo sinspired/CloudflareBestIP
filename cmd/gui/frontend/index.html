@@ -282,8 +282,8 @@
                   </select>
                 </div>
                 <div class="proxyip-actions proxyip-import-actions mihomo-candidate-only"><button class="button button-secondary"
-                    id="loadProxyIPLibrary" type="button">导入候选</button><button class="button button-secondary"
-                    id="importScanResults" type="button">导入测速结果</button></div>
+                    id="loadProxyIPLibrary" type="button">追加地址库候选</button><button class="button button-secondary"
+                    id="importScanResults" type="button" disabled>追加 CDN 测速结果</button></div>
                 <div class="field-group proxyip-candidate-field mihomo-candidate-only"><label for="proxyipInput" id="mihomoCandidateLabel">候选地址
                     <em id="mihomoCandidateRequired">替换模式必填</em></label><textarea id="proxyipInput" rows="5" spellcheck="false"
                     autocapitalize="off" autocorrect="off" autocomplete="off" placeholder="每行一个 IP、[IPv6]、域名或 host:port"></textarea>
@@ -316,7 +316,7 @@
 
                 <div class="field-group">
                   <label for="directIP">直接检测 IP <em>可选 · 优先于地址库</em></label>
-                  <textarea id="directIP" name="directIP" rows="15"
+                  <textarea id="directIP" name="directIP" rows="5"
                     placeholder="1.1.1.1:443, 1.0.0.1 或每行一个 IP"></textarea>
                 </div>
 

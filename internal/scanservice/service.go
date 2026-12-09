@@ -1122,15 +1122,32 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 		}
 		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("默认候选库已准备：%d 个地址", len(inputs))})
 	} else if len(inputs) == 1 && strings.HasPrefix(inputs[0], "@library|") {
+		parts := strings.SplitN(strings.TrimPrefix(inputs[0], "@library|"), "|", 2)
+		sourceName := "所选地址库"
+		if len(parts) == 2 {
+			for _, library := range engine.AvailableIPLibraries() {
+				if strings.EqualFold(library.ID, strings.TrimSpace(parts[1])) {
+					sourceName = library.Label
+					break
+				}
+			}
+			if strings.EqualFold(strings.TrimSpace(parts[1]), "all") {
+				sourceName = "全部内置 IP 库"
+			} else if strings.EqualFold(strings.TrimSpace(parts[1]), "last") {
+				sourceName = "最近一次自定义地址库"
+			}
+		}
+		s.emit("scan:log", ScanLog{Message: "正在读取所选候选库：" + sourceName})
 		items, err := s.getProxyIPCandidates(inputs[0])
 		if err != nil {
-			summary.ServiceError = "候选库读取失败：" + err.Error()
+			summary.ServiceError = "候选库读取失败（" + sourceName + "）：" + err.Error()
 			return
 		}
 		inputs = make([]string, 0, len(items))
 		for _, item := range items {
 			inputs = append(inputs, item.Candidate)
 		}
+		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("所选候选库已准备：%s · %d 个地址", sourceName, len(inputs))})
 	}
 	if ctx.Err() != nil {
 		return
