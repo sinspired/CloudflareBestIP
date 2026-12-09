@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -1146,6 +1147,9 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 		resolveLabel = "Worker DNS"
 	}
 	s.emit("scan:log", ScanLog{Message: fmt.Sprintf("ProxyIP 任务开始：%d 个地址，使用 %s；候选连通性由远程检测服务判断", len(inputs), providerName)})
+	if checker.APIProvider() == edgetunnel.ProxyCheckProviderCloudflareBestIP {
+		s.emit("scan:log", ScanLog{Message: "[Worker 调度] 每个 /check 请求 3 个候选；最多 10 个请求并行；每个候选分别探测 IPv4、IPv6"})
+	}
 	candidateSet := make(map[string]struct{})
 	candidates := make([]string, 0)
 	resolveErrorSamples := make([]string, 0, 3)
@@ -1280,9 +1284,10 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 	batchSize := 12
 	switch checker.APIProvider() {
 	case edgetunnel.ProxyCheckProviderToiCF,
-		edgetunnel.ProxyCheckProviderWasmer, edgetunnel.ProxyCheckProviderOTC:
-		// These adapters already split requests into bounded batches and run
-		// at most three requests concurrently. Pass the full candidate set once.
+		edgetunnel.ProxyCheckProviderWasmer, edgetunnel.ProxyCheckProviderOTC,
+		edgetunnel.ProxyCheckProviderCloudflareBestIP:
+		// These adapters split requests into bounded batches and run their own
+		// bounded worker pools. Pass the full candidate set once.
 		batchSize = len(candidates)
 	}
 	if batchSize < 1 {
@@ -1302,6 +1307,12 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 				Phase: "proxyip", Done: progressDone, Total: summary.Total, Alive: summary.Success, Qualified: summary.Success,
 				Message: fmt.Sprintf("检测服务已完成 %d/%d 个候选", progressDone, summary.Total),
 			})
+			// The self-hosted Worker adapter internally submits groups of three
+			// candidates through a bounded concurrent pool. Show that real
+			// progress instead of a misleading outer 1/1 task batch.
+			if checker.APIProvider() == edgetunnel.ProxyCheckProviderCloudflareBestIP && (done == total || done%15 == 0) {
+				s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[Worker 探测进度] %d/%d 个候选已返回（每请求 3 个，最多 10 个请求并行）", done, total)})
+			}
 		})
 		batchValid, batchInvalid, batchErrors := 0, 0, 0
 		for index := range results {
@@ -1334,8 +1345,13 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 		} else if batchValid == 0 && batchInvalid > 0 {
 			marker = "批次无有效结果"
 		}
-		if checker.APIProvider() != edgetunnel.ProxyCheckProviderWasmer && checker.APIProvider() != edgetunnel.ProxyCheckProviderOTC {
+		if checker.APIProvider() != edgetunnel.ProxyCheckProviderWasmer && checker.APIProvider() != edgetunnel.ProxyCheckProviderOTC && checker.APIProvider() != edgetunnel.ProxyCheckProviderCloudflareBestIP {
 			s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[%s] %d/%d · 有效 %d · 无效 %d · 异常 %d", marker, batchNumber, batchCount, batchValid, batchInvalid, batchErrors)})
+		}
+		if checker.APIProvider() == edgetunnel.ProxyCheckProviderCloudflareBestIP && (batchInvalid > 0 || batchErrors > 0) {
+			if diagnostic := formatProxyIPWorkerFailureDiagnostics(results); diagnostic != "" {
+				s.emit("scan:log", ScanLog{Message: "[自建 Worker 探测诊断] " + diagnostic})
+			}
 		}
 		if checkErr != nil {
 			if ctx.Err() != nil {
@@ -1373,6 +1389,129 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 	} else {
 		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("ProxyIP 检测完成：有效 %d · 无效 %d · 共 %d 个候选", summary.Success, summary.Invalid, summary.Total)})
 	}
+}
+
+func formatProxyIPWorkerFailureDiagnostics(results []edgetunnel.ProxyCheckResult) string {
+	type failure struct {
+		count      int
+		totalMS    float64
+		timedCount int
+		sample     string
+	}
+	failures := make(map[string]*failure)
+	var runtimeCount int
+	runtimeSample := ""
+	var fallbackCount int
+	fallbackSample := ""
+
+	type probeFailure struct {
+		Stage     string  `json:"stage"`
+		Error     string  `json:"error"`
+		OK        bool    `json:"ok"`
+		ConnectMS float64 `json:"connect_ms"`
+		TLSMS     float64 `json:"tls_ms"`
+		HTTPMS    float64 `json:"http_ms"`
+	}
+	stageLabels := map[string]string{
+		"tcp_connect":   "TCP 连接",
+		"tls_handshake": "TLS 握手",
+		"http_write":    "HTTP 发送",
+		"http_read":     "HTTP 读取",
+		"http_parse":    "HTTP 解析",
+	}
+
+	for _, result := range results {
+		if result.Success {
+			continue
+		}
+		var probes map[string]probeFailure
+		if len(result.ProbeResults) > 0 && json.Unmarshal(result.ProbeResults, &probes) == nil {
+			for family, probe := range probes {
+				if probe.OK || strings.TrimSpace(probe.Error) == "" {
+					continue
+				}
+				label := stageLabels[probe.Stage]
+				if label == "" {
+					label = "未知阶段"
+				}
+				entry := failures[label]
+				if entry == nil {
+					entry = &failure{}
+					failures[label] = entry
+				}
+				entry.count++
+				duration := 0.0
+				switch probe.Stage {
+				case "tcp_connect":
+					duration = probe.ConnectMS
+				case "tls_handshake":
+					duration = probe.TLSMS
+				case "http_write", "http_read", "http_parse":
+					duration = probe.HTTPMS
+				}
+				if duration > 0 {
+					entry.totalMS += duration
+					entry.timedCount++
+				}
+				if entry.sample == "" {
+					entry.sample = fmt.Sprintf("%s (%s)：%s", result.Candidate, family, strings.TrimSpace(probe.Error))
+				}
+			}
+		}
+		if result.RuntimeError != "" {
+			runtimeCount++
+			if runtimeSample == "" {
+				runtimeSample = result.Candidate + "：" + result.RuntimeError
+			}
+			continue
+		}
+		if len(failures) == 0 && fallbackSample == "" && strings.TrimSpace(result.Message) != "" {
+			fallbackSample = result.Candidate + "：" + strings.TrimSpace(result.Message)
+		}
+		fallbackCount++
+	}
+
+	type namedFailure struct {
+		name string
+		item *failure
+	}
+	ordered := make([]namedFailure, 0, len(failures))
+	for name, item := range failures {
+		ordered = append(ordered, namedFailure{name: name, item: item})
+	}
+	sort.Slice(ordered, func(i, j int) bool {
+		if ordered[i].item.count == ordered[j].item.count {
+			return ordered[i].name < ordered[j].name
+		}
+		return ordered[i].item.count > ordered[j].item.count
+	})
+	parts := make([]string, 0, 4)
+	for _, item := range ordered {
+		timing := ""
+		if item.item.timedCount > 0 {
+			averageMS := item.item.totalMS / float64(item.item.timedCount)
+			timing = fmt.Sprintf("，平均 %.0fms", averageMS)
+		}
+		parts = append(parts, fmt.Sprintf("%s失败 %d 次%s（例：%s）", item.name, item.item.count, timing, truncateDiagnostic(item.item.sample, 150)))
+		if len(parts) == 3 {
+			break
+		}
+	}
+	if runtimeCount > 0 {
+		parts = append(parts, fmt.Sprintf("运行时/平台异常 %d 个（例：%s）", runtimeCount, truncateDiagnostic(runtimeSample, 150)))
+	}
+	if len(parts) == 0 && fallbackSample != "" {
+		parts = append(parts, fmt.Sprintf("失败结果 %d 个（例：%s）", fallbackCount, truncateDiagnostic(fallbackSample, 150)))
+	}
+	return strings.Join(parts, "；")
+}
+
+func truncateDiagnostic(value string, maxRunes int) string {
+	runes := []rune(strings.TrimSpace(value))
+	if len(runes) <= maxRunes {
+		return string(runes)
+	}
+	return string(runes[:maxRunes]) + "…"
 }
 
 func formatProxyIPSuccessLog(result edgetunnel.ProxyCheckResult) string {

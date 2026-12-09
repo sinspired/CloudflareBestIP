@@ -5,9 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build:dev": "vite build --minify false --mode development",
-    "build": "vite build --mode production",
-    "preview": "vite preview"
+    "build:dev": "node ../../../deploy/proxyip-worker/build-copy-worker.mjs && vite build --minify false --mode development",
+    "build": "node ../../../deploy/proxyip-worker/build-copy-worker.mjs && vite build --mode production",
+    "preview": "vite preview",
+    "predev": "node ../../../deploy/proxyip-worker/build-copy-worker.mjs"
   },
   "dependencies": {
     "@wailsio/runtime": "3.1.0"

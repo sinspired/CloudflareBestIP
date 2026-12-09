@@ -9,12 +9,14 @@ try {
         throw "未找到 npx。请先安装 Node.js 20 或更高版本。"
     }
 
-    if (-not (Test-Path "$PSScriptRoot/worker-api.js" -PathType Leaf) -or -not (Test-Path "$PSScriptRoot/wrangler.toml" -PathType Leaf)) {
-        throw "worker-api.js 或 wrangler.toml 不存在。"
+    if (-not (Test-Path "$PSScriptRoot/worker-api.js" -PathType Leaf) -or -not (Test-Path "$PSScriptRoot/tls-client.js" -PathType Leaf) -or -not (Test-Path "$PSScriptRoot/wrangler.toml" -PathType Leaf)) {
+        throw "worker-api.js、tls-client.js 或 wrangler.toml 不存在。"
     }
     if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
         throw "未找到 Node.js。请安装 Node.js 20 或更高版本。"
     }
+    node --check "$PSScriptRoot/tls-client.js"
+    if ($LASTEXITCODE -ne 0) { throw "tls-client.js 语法检查失败" }
     node --check "$PSScriptRoot/worker-api.js"
     if ($LASTEXITCODE -ne 0) {
         throw "Worker JavaScript 语法检查失败。"

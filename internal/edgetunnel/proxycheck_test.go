@@ -804,6 +804,73 @@ func TestProxyIPCheckerStopsAfterWorkerRateLimit(t *testing.T) {
 	}
 }
 
+func TestCloudflareBestIPBatchesRunConcurrentlyAndKeepInputOrder(t *testing.T) {
+	var active atomic.Int32
+	var maxActive atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/check" {
+			t.Errorf("path = %q, want /check", r.URL.Path)
+		}
+		current := active.Add(1)
+		for {
+			previous := maxActive.Load()
+			if current <= previous || maxActive.CompareAndSwap(previous, current) {
+				break
+			}
+		}
+		defer active.Add(-1)
+		time.Sleep(40 * time.Millisecond)
+
+		var payload struct {
+			ProxyIPs []string `json:"proxyips"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Errorf("decode request: %v", err)
+			return
+		}
+		rows := make([]ProxyCheckResult, 0, len(payload.ProxyIPs))
+		for _, candidate := range payload.ProxyIPs {
+			rows = append(rows, ProxyCheckResult{Candidate: candidate, Success: true})
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(rows)
+	}))
+	defer server.Close()
+
+	candidates := make([]string, 36)
+	for i := range candidates {
+		candidates[i] = fmt.Sprintf("203.0.113.%d:443", i+1)
+	}
+	checker := ProxyIPChecker{Endpoint: server.URL, Provider: string(ProxyCheckProviderCloudflareBestIP)}
+	var progressMu sync.Mutex
+	lastProgress := 0
+	results, err := checker.CheckBatchWithProgress(context.Background(), candidates, func(done, total int) {
+		progressMu.Lock()
+		defer progressMu.Unlock()
+		if total != len(candidates) || done < lastProgress {
+			t.Errorf("non-monotonic progress: done=%d total=%d previous=%d", done, total, lastProgress)
+		}
+		lastProgress = done
+	})
+	if err != nil {
+		t.Fatalf("CheckBatchWithProgress: %v", err)
+	}
+	if len(results) != len(candidates) {
+		t.Fatalf("got %d results, want %d", len(results), len(candidates))
+	}
+	if got := maxActive.Load(); got < 2 || got > 10 {
+		t.Fatalf("max concurrent requests = %d, want 2..10", got)
+	}
+	if lastProgress != len(candidates) {
+		t.Fatalf("final progress = %d, want %d", lastProgress, len(candidates))
+	}
+	for i, result := range results {
+		if result.Candidate != candidates[i] || !result.Success {
+			t.Fatalf("result[%d] = %+v, want candidate %q success", i, result, candidates[i])
+		}
+	}
+}
+
 func TestMarkCloudflareWorkerPlatformLimit(t *testing.T) {
 	cases := []struct {
 		name     string
@@ -1045,6 +1112,23 @@ func TestNormalizeProxyCheckResultTreatsUnsupportedTLSOptionAsRuntimeError(t *te
 	NormalizeProxyCheckResult(&result)
 	if result.RuntimeError == "" {
 		t.Fatalf("unsupported runtime option must not be classified as an invalid candidate: %#v", result)
+	}
+}
+
+func TestNormalizeProxyCheckResultTreatsCloudflareSocketErrorsAsRuntimeError(t *testing.T) {
+	cases := []string{
+		"proxy request failed, cannot connect to the specified address",
+		"cannot connect to the specified address",
+		"trying to connect to a HTTP-based service using TCP socket",
+	}
+	for _, message := range cases {
+		t.Run(message, func(t *testing.T) {
+			result := ProxyCheckResult{Candidate: "168.138.212.80:443", Message: message}
+			NormalizeProxyCheckResult(&result)
+			if result.RuntimeError == "" {
+				t.Fatalf("Cloudflare socket platform error must not be classified as invalid: %#v", result)
+			}
+		})
 	}
 }
 

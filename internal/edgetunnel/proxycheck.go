@@ -63,7 +63,11 @@ func NormalizeProxyCheckResult(result *ProxyCheckResult) {
 		return
 	}
 	message := strings.ToLower(strings.TrimSpace(result.Message))
-	for _, marker := range []string{"not implemented", "not available", "is not a function", "unsupported option", "module not found", "not supported by this runtime"} {
+	for _, marker := range []string{
+		"not implemented", "not available", "is not a function", "unsupported option", "module not found",
+		"not supported by this runtime", "proxy request failed", "cannot connect to the specified address",
+		"trying to connect to a http-based",
+	} {
 		if strings.Contains(message, marker) {
 			result.RuntimeError = strings.TrimSpace(result.Message)
 			return
@@ -248,6 +252,8 @@ func (c ProxyIPChecker) CheckMany(ctx context.Context, candidates []string) ([]P
 		return c.checkToiCFMany(ctx, candidates)
 	case ProxyCheckProviderWasmer, ProxyCheckProviderOTC:
 		return c.checkOTCMany(ctx, candidates, provider)
+	case ProxyCheckProviderCloudflareBestIP:
+		return c.checkCloudflareBestIPManyWithProgress(ctx, candidates, nil)
 	}
 	const batchSize = 12
 	clean := make([]string, 0, len(candidates))
@@ -551,6 +557,8 @@ func (c ProxyIPChecker) CheckBatchWithProgress(ctx context.Context, candidates [
 		return c.checkOTCManyWithProgress(ctx, candidates, provider, onProgress)
 	case ProxyCheckProviderToiCF:
 		return c.checkToiCFManyWithProgress(ctx, candidates, onProgress)
+	case ProxyCheckProviderCloudflareBestIP:
+		return c.checkCloudflareBestIPManyWithProgress(ctx, candidates, onProgress)
 	}
 	results, err := c.CheckBatch(ctx, candidates)
 	if onProgress != nil {

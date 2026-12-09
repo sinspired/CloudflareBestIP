@@ -1,10 +1,15 @@
 # Third-party notices
 
-`worker-api.js` 是 CloudflareBestIP 自行维护的 Worker 实现。本目录没有包含、复制或在部署时下载 CMLiu、ToiCF 或其它项目的 Worker 源码。
+## ToiCF / CF-Workers-CheckProxyIP
 
-实现参考了以下项目公开展示的检测行为和 API 结构：
+`tls-client.js` includes the TLSClientMini implementation from `Check_Proxy.js` in:
+<https://github.com/ToiCF/CF-Workers-CheckProxyIP>
 
-- CMLiu / CF-Workers-CheckProxyIP：<https://github.com/cmliu/CF-Workers-CheckProxyIP>
-- ToiCF / CF-Workers-CheckProxyIP：<https://github.com/ToiCF/CF-Workers-CheckProxyIP>
+The upstream repository's `LICENSE` declares GPL-3.0. The implementation is redistributed under those terms; the full license text is included as `GPL-3.0.txt`. CloudflareBestIP's modifications are dated in the source header.
 
-CloudflareBestIP 使用 Cloudflare Workers 官方提供的 `node:net` 和 `node:tls` 运行时 API 实现出站 TCP / TLS 探测；其中 `node:net` 底层使用 `cloudflare:sockets` 建立 TCP 连接。相关运行时能力及使用条件以 Cloudflare 文档为准：<https://developers.cloudflare.com/workers/runtime-apis/nodejs/net/>、<https://developers.cloudflare.com/workers/runtime-apis/nodejs/tls/>。
+## CMLiu / CF-Workers-CheckProxyIP
+
+The certificate SAN/CN hostname-matching logic and `/check` probe flow are adapted from:
+<https://github.com/cmliu/CF-Workers-CheckProxyIP>
+
+The repository's current `LICENSE` file also declares GPL-3.0 (the README's License paragraph says MIT, but the checked-in LICENSE file is authoritative). The adapted Worker and bundled copy-source file are marked GPL-3.0-only; the license text is included as `GPL-3.0.txt`.

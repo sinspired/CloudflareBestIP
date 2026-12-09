@@ -1,4 +1,11 @@
-import { connect as tlsConnect } from "node:tls";
+/*
+ * Modified ProxyIP Worker based on CMLiu/CF-Workers-CheckProxyIP and ToiCF/CF-Workers-CheckProxyIP.
+ * Modified by CloudflareBestIP on 2026-12-09: API-only routing, bounded concurrency,
+ * detailed stage diagnostics, and integration with the project's resolve/check contract.
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+import { connect } from "cloudflare:sockets";
+import { CertificateCheckingTlsClient } from "./tls-client.js";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -8,10 +15,11 @@ const CORS_HEADERS = {
 };
 
 const CHECK_BATCH_LIMIT = 12;
+// Keep each invocation at six outbound sockets at most (3 candidates x 2 probes).
 const CHECK_CONCURRENCY = 3;
 const RESOLVE_BATCH_LIMIT = 15;
 const MAX_BODY_BYTES = 64 * 1024;
-const DEFAULT_TIMEOUT_MS = 8000;
+const DEFAULT_TIMEOUT_MS = 5000;
 const DEFAULT_READ_LIMIT = 64 * 1024;
 const DNS_ENDPOINT = "https://cloudflare-dns.com/dns-query";
 
@@ -23,9 +31,15 @@ const HEADER_SEPARATOR = "\r\n\r\n";
 // real TCP connection to the candidate IP, a TLS handshake with explicit SNI,
 // and valid JSON containing the observed exit IP.
 const PROBE_TARGETS = [
-  { name: "ipv4", host: "ipv4.090227.xyz" },
-  { name: "ipv6", host: "ipv6.090227.xyz" },
-];
+  ["ipv4", "ipv4.090227.xyz", "/"],
+  ["ipv6", "ipv6.090227.xyz", "/"],
+].map(([name, host, path]) => ({
+  name,
+  host,
+  request: encoder.encode(
+    `GET ${path} HTTP/1.1\r\nHost: ${host}\r\nAccept: application/json, text/plain, */*\r\nAccept-Language: en-US,en;q=0.9\r\nUser-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n`,
+  ),
+}));
 
 function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), {
@@ -389,71 +403,18 @@ function getIPFamily(ip) {
   return "";
 }
 
-function waitForSocketEvent(socket, eventName, timeoutMs, label) {
-  return withTimeout(new Promise((resolve, reject) => {
-    const cleanup = () => {
-      socket.off(eventName, onEvent);
-      socket.off("error", onError);
-    };
-    const onEvent = (...args) => {
-      cleanup();
-      resolve(args[0]);
-    };
-    const onError = error => {
-      cleanup();
-      reject(error);
-    };
-    socket.once(eventName, onEvent);
-    socket.once("error", onError);
-  }), timeoutMs, label);
-}
-
-function readSocketResponse(socket, timeoutMs, readLimit) {
-  return withTimeout(new Promise((resolve, reject) => {
-    const chunks = [];
-    let total = 0;
-    let settled = false;
-    const cleanup = () => {
-      socket.off("data", onData);
-      socket.off("end", onEnd);
-      socket.off("error", onError);
-      socket.off("close", onClose);
-    };
-    const finish = (error, value) => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      if (error) reject(error);
-      else resolve(value);
-    };
-    const onData = chunk => {
-      const bytes = new Uint8Array(chunk);
-      const size = Math.min(bytes.byteLength, readLimit - total);
-      if (size > 0) {
-        chunks.push(bytes.subarray(0, size));
-        total += size;
-      }
-      const raw = concatBytes(chunks);
-      if (total >= readLimit || hasCompleteHTTPResponse(raw)) finish(null, raw);
-    };
-    const onEnd = () => finish(null, concatBytes(chunks));
-    const onError = error => finish(error);
-    const onClose = () => finish(null, concatBytes(chunks));
-    socket.on("data", onData);
-    socket.once("end", onEnd);
-    socket.once("error", onError);
-    socket.once("close", onClose);
-  }), timeoutMs, "http read");
-}
-
 async function probeTarget(candidate, target, timeoutMs, readLimit) {
-  let socket;
+  let socket = null;
+  let tlsClient = null;
+  let stage = "tcp_connect";
   let connectMs = null;
   let tlsMs = null;
   let httpMs = null;
   let statusCode = null;
+  let stageStartedAt = performance.now();
   const result = (ok, error = null, exit = null) => ({
     candidate: candidate.raw,
+    stage,
     connect_ms: connectMs,
     tls_ms: tlsMs,
     http_ms: httpMs,
@@ -464,58 +425,71 @@ async function probeTarget(candidate, target, timeoutMs, readLimit) {
   });
 
   try {
-    let startedAt = performance.now();
-    socket = tlsConnect({
-      host: candidate.host,
-      port: candidate.port,
-      servername: target.host,
-      rejectUnauthorized: true,
+    // Same transport as CMLiu: raw Cloudflare Socket + userland TLSClient.
+    // This preserves explicit SNI and avoids node:tls / startTls differences.
+    const hostAddr = candidate.host.includes(":") ? `[${candidate.host}]` : candidate.host;
+    socket = connect({ hostname: hostAddr, port: candidate.port });
+    await withTimeout(socket.opened, timeoutMs, "tcp connect");
+    connectMs = Math.round(performance.now() - stageStartedAt);
+
+    stage = "tls_handshake";
+    stageStartedAt = performance.now();
+    tlsClient = new CertificateCheckingTlsClient(socket, {
+      serverName: target.host,
+      timeout: timeoutMs,
     });
-    socket.setNoDelay(true);
-    await waitForSocketEvent(socket, "connect", timeoutMs, "tcp connect");
-    connectMs = Math.round(performance.now() - startedAt);
+    await withTimeout(tlsClient.handshake(), timeoutMs, "tls handshake");
+    tlsMs = Math.round(performance.now() - stageStartedAt);
 
-    startedAt = performance.now();
-    await waitForSocketEvent(socket, "secureConnect", timeoutMs, "tls handshake");
-    tlsMs = Math.round(performance.now() - startedAt);
+    stage = "http_write";
+    stageStartedAt = performance.now();
+    await withTimeout(tlsClient.write(target.request), timeoutMs, "http write");
 
-    startedAt = performance.now();
-    const request = [
-      "GET / HTTP/1.1",
-      `Host: ${target.host}`,
-      "Accept: application/json",
-      "Accept-Encoding: identity",
-      "User-Agent: CloudflareBestIP-Worker/1.0",
-      "Connection: close",
-      "",
-      "",
-    ].join("\r\n");
-    await withTimeout(new Promise((resolve, reject) => {
-      socket.write(request, error => error ? reject(error) : resolve());
-    }), timeoutMs, "http write");
-
-    const raw = await readSocketResponse(socket, timeoutMs, readLimit);
-    httpMs = Math.round(performance.now() - startedAt);
+    stage = "http_read";
+    const chunks = [];
+    let total = 0;
+    for (; total < readLimit;) {
+      const chunk = (await withTimeout(tlsClient.read(), timeoutMs, "http read"))
+        ?.subarray(0, readLimit - total);
+      if (!chunk?.length) break;
+      chunks.push(chunk);
+      total += chunk.length;
+      if (hasCompleteHTTPResponse(concatBytes(chunks))) break;
+    }
+    const raw = concatBytes(chunks);
+    httpMs = Math.round(performance.now() - stageStartedAt);
     if (!raw.length) return result(false, "empty HTTP response");
 
+    stage = "http_parse";
     const response = parseHTTPResponse(raw);
     statusCode = response.statusCode;
-    if (statusCode !== 200) return result(false, `unexpected HTTP status: ${statusCode}`);
+    if (statusCode !== 200) {
+      const bodyPreview = response.body ? ` body: ${response.body.slice(0, 120)}` : "";
+      return result(false, `unexpected HTTP status: ${statusCode}${bodyPreview}`);
+    }
 
     let payload;
     try {
       payload = JSON.parse(response.body);
-    } catch {
-      return result(false, "invalid JSON response");
+    } catch (error) {
+      return result(false, `invalid JSON response: ${String(error?.message || error)}`);
     }
-
     const exitIP = getExitIP(payload);
-    if (!exitIP) return result(false, "probe response missing a valid exit IP");
+    if (!exitIP) return result(false, "probe JSON missing a valid exit IP");
+
+    stage = "complete";
     return result(true, null, payload);
   } catch (error) {
+    const elapsed = Math.round(performance.now() - stageStartedAt);
+    if (stage === "tcp_connect" && connectMs === null) connectMs = elapsed;
+    if (stage === "tls_handshake" && tlsMs === null) tlsMs = elapsed;
+    if ((stage === "http_write" || stage === "http_read") && httpMs === null) httpMs = elapsed;
     return result(false, String(error?.message || error));
   } finally {
-    try { socket?.destroy(); } catch { }
+    try {
+      if (tlsClient) tlsClient.close();
+      else socket?.close();
+    } catch { }
   }
 }
 
@@ -537,10 +511,14 @@ async function probeCandidate(rawCandidate, env, colo) {
     ? Math.ceil(connectTimes.reduce((sum, value) => sum + value, 0) / connectTimes.length)
     : 0;
 
+  // Keep both family failures in probe_results; the Go client groups these by
+  // stage (TCP / TLS / HTTP) instead of collapsing every failure to "invalid".
   const probeErrors = [ipv4.error, ipv6.error].filter(Boolean);
-  const runtimeError = supportsIPv4 || supportsIPv6 ? "" : probeErrors.find(error =>
-    /not implemented|not available|is not a function|unsupported .*option|module .*not found/i.test(error),
-  ) || "";
+  const runtimeError = supportsIPv4 || supportsIPv6 ? "" : (
+    probeErrors.find(error =>
+      /not implemented|not available|is not a function|unsupported .*option|module .*not found|connect\(\) is not available|proxy request failed|cannot connect to the specified address|trying to connect to a HTTP-based/i.test(error),
+    ) || ""
+  );
 
   return {
     candidate: rawCandidate,
@@ -611,7 +589,11 @@ export default {
         ok: true,
         service: "CloudflareBestIP ProxyIP API",
         provider: "cloudflarebestip",
-        capabilities: ["tcp", "tls", "http", "ipv4", "ipv6", "dns", "txt"],
+        api_version: 3,
+        capabilities: ["tcp", "tls", "sni", "http", "ipv4", "ipv6", "dns", "txt", "probe_diagnostics", "certificate_san_cn"],
+        tls_transport: "cloudflare:sockets + TLSClientMini (CMLiu-compatible)",
+        probe_concurrency: CHECK_CONCURRENCY,
+        check_batch_limit: CHECK_BATCH_LIMIT,
         endpoints: ["/resolve", "/resolve-batch", "/check"],
       });
     }

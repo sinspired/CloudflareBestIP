@@ -85,6 +85,11 @@ tasks:
     sources:
       - "**/*"
       - exclude: node_modules/**/*
+      # The GUI serves the single-file Worker source from frontend/public.
+      # Rebuild it whenever either shared Worker module or its bundler changes.
+      - '{{.ROOT_DIR}}/deploy/proxyip-worker/worker-api.js'
+      - '{{.ROOT_DIR}}/deploy/proxyip-worker/tls-client.js'
+      - '{{.ROOT_DIR}}/deploy/proxyip-worker/build-copy-worker.mjs'
     generates:
       - dist/**/*
     deps:

@@ -223,6 +223,124 @@ func isCloudflareBestIPHealth(body []byte) bool {
 	return health.Provider == "" && hasCheck && hasResolve
 }
 
+// checkCloudflareBestIPManyWithProgress sends the self-hosted Worker's /check
+// requests in a bounded concurrent pool. Each request is aligned with the
+// Worker's three-candidate fan-out. Ten Worker invocations can progress in
+// parallel, keeping each invocation within its six-socket limit.
+func (c ProxyIPChecker) checkCloudflareBestIPManyWithProgress(ctx context.Context, candidates []string, onProgress func(done, total int)) ([]ProxyCheckResult, error) {
+	const (
+		// Keep each request aligned with the Worker's three-candidate fan-out.
+		// Ten parallel Worker invocations provide 30 in-flight candidates.
+		// Each Worker invocation probes three candidates x two families (six sockets).
+		batchSize       = 3
+		maxBatchWorkers = 10
+	)
+	clean := make([]string, 0, len(candidates))
+	seen := make(map[string]struct{}, len(candidates))
+	for _, candidate := range candidates {
+		candidate = strings.TrimSpace(candidate)
+		if candidate == "" {
+			continue
+		}
+		key := normalizeProxyCandidate(candidate)
+		if _, exists := seen[key]; exists {
+			continue
+		}
+		seen[key] = struct{}{}
+		clean = append(clean, candidate)
+	}
+	if len(clean) == 0 {
+		return []ProxyCheckResult{}, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	batches := make([][]string, 0, (len(clean)+batchSize-1)/batchSize)
+	for start := 0; start < len(clean); start += batchSize {
+		end := min(start+batchSize, len(clean))
+		batches = append(batches, clean[start:end])
+	}
+
+	var progressMu sync.Mutex
+	completed := 0
+	reportProgress := func(count int) {
+		if onProgress == nil || count <= 0 {
+			return
+		}
+		progressMu.Lock()
+		completed += count
+		onProgress(completed, len(clean))
+		progressMu.Unlock()
+	}
+
+	requestCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	batchResults := make([][]ProxyCheckResult, len(batches))
+	var fatalErr error
+	var fatalOnce sync.Once
+	jobs := make(chan int)
+	var wg sync.WaitGroup
+	for range min(maxBatchWorkers, len(batches)) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for index := range jobs {
+				if requestCtx.Err() != nil {
+					continue
+				}
+				batch := batches[index]
+				received, requestErr := c.checkBatch(requestCtx, batch)
+				if requestErr != nil {
+					if ctx.Err() != nil || errors.Is(requestErr, context.Canceled) && requestCtx.Err() != nil {
+						continue
+					}
+					if shouldStopOnWorkerStatus(requestErr) {
+						fatalOnce.Do(func() {
+							fatalErr = requestErr
+							cancel()
+						})
+						continue
+					}
+					rows := make([]ProxyCheckResult, 0, len(batch))
+					for _, candidate := range batch {
+						message := "CloudflareBestIP Worker /check 批次请求失败：" + requestErr.Error()
+						rows = append(rows, ProxyCheckResult{Candidate: candidate, RuntimeError: message, Message: requestErr.Error()})
+					}
+					batchResults[index] = rows
+					reportProgress(len(batch))
+					continue
+				}
+				batchResults[index] = correlateCheckBatch(batch, received)
+				reportProgress(len(batch))
+			}
+		}()
+	}
+
+feed:
+	for index := range batches {
+		select {
+		case <-requestCtx.Done():
+			break feed
+		case jobs <- index:
+		}
+	}
+	close(jobs)
+	wg.Wait()
+
+	all := make([]ProxyCheckResult, 0, len(clean))
+	for _, rows := range batchResults {
+		all = append(all, rows...)
+	}
+	if ctx.Err() != nil {
+		return all, ctx.Err()
+	}
+	if fatalErr != nil {
+		return all, fatalErr
+	}
+	return all, nil
+}
+
 // checkToiCFMany follows ToiCF's documented POST /probe batch API.
 // Each candidate probes two outbound targets; batches of three keep the
 // Worker-side fan-out within Cloudflare's per-request outgoing-connection cap.
