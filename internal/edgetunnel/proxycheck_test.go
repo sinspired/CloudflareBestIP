@@ -1214,3 +1214,23 @@ func TestProxyIPCheckerReportsSuccessfulProxyRoute(t *testing.T) {
 		t.Fatalf("reported route = %q, want 系统代理", usedRoute)
 	}
 }
+
+func TestIsCloudflareOfficialCandidate(t *testing.T) {
+	tests := []struct {
+		candidate string
+		want      bool
+	}{
+		{candidate: "172.64.41.44:443", want: true},
+		{candidate: "[2a06:98c0:3600::103]:443", want: true},
+		{candidate: "168.138.212.80:443", want: false},
+		{candidate: "150.230.63.93:443", want: false},
+		{candidate: "not-an-ip:443", want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.candidate, func(t *testing.T) {
+			if got := IsCloudflareOfficialCandidate(tt.candidate); got != tt.want {
+				t.Fatalf("IsCloudflareOfficialCandidate(%q) = %v, want %v", tt.candidate, got, tt.want)
+			}
+		})
+	}
+}

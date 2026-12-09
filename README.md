@@ -18,7 +18,7 @@ CloudflareBestIP 是一个使用 Go 编写的 Cloudflare IP 优选与代理检�
 
 - 使用内置 IP 地址库，也支持导入本地 TXT、ZIP、CIDR 文件或填写自定义下载地址。
 - 并发检测 TCP 连通性、TLS / HTTP 响应、延迟和下载速度。
-- 显示 Cloudflare 官方 IP 网段归属、机房位置、国家地区、ASN、ISP / Company 和网络类型等信息。
+- 显示 Cloudflare 官方公布的 CDN 网段归属、机房位置、国家地区、ASN、ISP / Company 和网络类型等信息。Cloudflare ASN 所有权与官方 CDN 网段是两种不同信息。
 - 支持国家筛选、延迟和速度门槛、并发控制及结果数量限制。
 - 可设置自有域名作为 TLS SNI；默认 HTTP Host 与 SNI 相同，探测路径为 `/`。EdgeTunnel 节点的 `host` 或 `path` 不同时，可在高级选项中分别填写 HTTP Host 和传输路径。
 - 自定义域名探测会直连候选 IP:端口，并检查 Cloudflare 响应。带 `CF-Ray` 的根路径 404 代表请求已到达 Cloudflare 边缘，不代表 EdgeTunnel 应用路径可用；需要验证具体隧道路径时，应填写订阅节点中的 `path`。
@@ -26,11 +26,11 @@ CloudflareBestIP 是一个使用 Go 编写的 Cloudflare IP 优选与代理检�
 
 ### Worker ProxyIP 筛选
 
-通过独立 Cloudflare Worker 或 OTC 公开 API 检查 ProxyIP 候选地址。检测服务只有两种操作模式：**自动**使用内置 Wasmer OTC API；**手动**填写一个 API 根地址，由程序并发识别本项目 Worker、ToiCF、CMLiu 兼容接口或通用 OTC `?ip=` 协议。已失效或未经验证的公共 API 不作为内置选项。CDN 结果可单独检测 ProxyIP 能力，并按有效、无效、异常 / 未检测筛选和排序。
+通过独立 Cloudflare Worker 或 OTC 公开 API 检查 ProxyIP 候选地址。检测服务只有两种操作模式：**自动**使用内置 Wasmer OTC API；**手动**填写一个 API 根地址，由程序并发识别本项目 Worker、ToiCF、CMLiu 兼容接口或通用 OTC `?ip=` 协议。已失效或未经验证的公共 API 不作为内置选项。CDN 结果可单独检测 ProxyIP 能力，并按可用、无效、跳过（官方 IP）和异常 / 未检测筛选和排序。只有命中 Cloudflare 公布的官方 CDN CIDR 才跳过；ASN 组织归属未知或显示为 Cloudflare，都不能替代 CIDR 匹配，也不会阻止实际探测。
 
 ProxyIP 预筛选不等于 EdgeTunnel 端到端验证。客户端访问 ProxyIP 检测 API 时，依次尝试系统代理、环境变量代理和直连；如果通过代理访问，会在日志中明确提示。这只影响 API 请求，不改变远端 Worker 对候选 IP 的直连探测。CDN、DNS 和 Mihomo 检测不共用这条代理链路。
 
-自建 Worker 使用 Cloudflare Workers 的 `node:tls` 建立候选 IP 的真实 TCP/TLS 连接，并显式设置 SNI；只执行 TCP/TLS 与 IPv4 / IPv6 出口探测，不包含 ChatGPT / Claude 专项检测。ChatGPT 等解锁检测仅保留在 Mihomo 节点检测中。Worker 应部署为 **Workers Module Worker**，不能部署成 Snippets。项目提供独立 API-only Worker 和部署脚本，详见 [`deploy/proxyip-worker/README.md`](deploy/proxyip-worker/README.md)。
+自建 Worker 使用 `cloudflare:sockets` 建立候选 IP 的原始 TCP 连接，并通过内嵌 TLSClientMini 在用户态完成带 SNI 的 TLS 握手；要求叶子证书可解析且 SAN/CN 与探针域名匹配、探针返回 HTTP 200 和有效公网出口 IP。这里检查证书主机名，但不验证 CA 链、签名或有效期；这不等于完整 PKI 信任验证。IPv4 或 IPv6 任一探针通过即判定候选可用。ASN、网络组织和出口位置属于补充情报，不参与有效性判定。只执行 TCP/TLS 与 IPv4 / IPv6 出口探测，不包含 ChatGPT / Claude 专项检测。ChatGPT 等解锁检测仅保留在 Mihomo 节点检测中。Worker 应部署为 **Workers Module Worker**，不能部署成 Snippets。项目提供独立 API-only Worker 和部署脚本，详见 [`deploy/proxyip-worker/README.md`](deploy/proxyip-worker/README.md)。
 
 ### Mihomo / EdgeTunnel 真实代理检测
 
@@ -42,7 +42,7 @@ ProxyIP 预筛选不等于 EdgeTunnel 端到端验证。客户端访问 ProxyIP 
 
 检测结果以代理链路、Cloudflare CDN 和服务解锁结论为主，详细请求状态和错误信息收纳在检测详情中。支持 ChatGPT / OpenAI、Google、YouTube、Netflix、Disney+、Gemini、TikTok 等目标，并可选测速。
 
-**ProxyIP 和 Server 不是同一个位置：** ProxyIP 是 Worker 访问 Cloudflare CDN 时使用的回退地址；Server 是客户端连接的入口地址。Cloudflare 官方 CDN IP 可以作为 Server 候选，但不应作为 ProxyIP 候选；ProxyIP 候选应使用非 Cloudflare 官方 CDN 地址。解锁标签反映检测端点返回的地区和可访问性信号，不保证账号登录、订阅权益或每项产品功能均可使用。
+**ProxyIP 和 Server 不是同一个位置：** ProxyIP 是 Worker 访问 Cloudflare CDN 时使用的回退地址；Server 是客户端连接的入口地址。Cloudflare 官方公布的 CDN IP 可以作为 Server 候选，但不应作为 ProxyIP 中转候选；ProxyIP 候选应使用非 Cloudflare 官方 CDN 地址。ASN 组织归属（例如某个 ASN 注册组织显示为 Cloudflare）与是否属于 Cloudflare 官方 CDN 前缀分别判断。解锁标签反映检测端点返回的地区和可访问性信号，不保证账号登录、订阅权益或每项产品功能均可使用。
 
 ## 下载
 
@@ -171,7 +171,7 @@ Android 发布包需要配置固定签名文件和 GitHub Actions Secrets，步�
 感谢以下项目和维护者提供 IP 数据、探测实现或基础组件：
 
 - **IP 数据**：[CMliu](https://github.com/cmliu)、[ymyuuu/IPDB](https://github.com/ymyuuu/IPDB)、[SVIP-S](https://github.com/svip-s/cloudflare_ip)、[LancelotRar](https://github.com/LancelotRar/best-cf-ips)、[CleanIP](https://cleanip.io/cf-best-ip) 和 [Cloudflare](https://www.cloudflare.com/)。
-- **ProxyIP 检测参考**：[CMLiu / CF-Workers-CheckProxyIP](https://github.com/cmliu/CF-Workers-CheckProxyIP) 和 [ToiCF / CF-Workers-CheckProxyIP](https://github.com/ToiCF/CF-Workers-CheckProxyIP)。本项目 Worker 为独立实现，不下载或导入上游源码；同时适配 OTC 公开检测 API。
+- **ProxyIP 检测实现**：[CMLiu / CF-Workers-CheckProxyIP](https://github.com/cmliu/CF-Workers-CheckProxyIP) 和 [ToiCF / CF-Workers-CheckProxyIP](https://github.com/ToiCF/CF-Workers-CheckProxyIP)。自建 Worker 复用 ToiCF 的 TLSClientMini，并按 CMLiu 的方式检查证书 SAN/CN 和执行真实 TCP/TLS/HTTP 探测；项目自行维护 API 路由、DNS 输入、并发调度和结果适配。
 - **机房位置数据**：[LufsX / Cloudflare-Data-Center-IATA-Code-list](https://github.com/LufsX/Cloudflare-Data-Center-IATA-Code-list)。
 - **代理协议实现**：[Mihomo](https://github.com/MetaCubeX/mihomo)；桌面及移动应用框架：[Wails](https://github.com/wailsapp/wails)。
 

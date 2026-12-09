@@ -128,12 +128,12 @@ function hostNameMatchesPattern(host, pattern) {
   return Boolean(label) && !label.includes(".");
 }
 function certificateMatchesHost(certificate, serverName) {
-  if (!certificate) return true;
+  if (!certificate) return false;
   const host = normalizeHostName(serverName);
-  if (!host || isIpLiteralHost(host)) return true;
+  if (!host || isIpLiteralHost(host)) return false;
   const patterns = certificate.dnsNames.slice();
   if (!patterns.length && /^[a-z0-9*._-]+$/i.test(certificate.commonName)) patterns.push(certificate.commonName);
-  if (!patterns.length) return true;
+  if (!patterns.length) return false;
   return patterns.some(pattern => hostNameMatchesPattern(host, pattern));
 }
 function describeCertificateNames(certificate) {
@@ -158,8 +158,10 @@ class CertificateCheckingTlsClient extends TlsClient {
   async acceptCertificate(certificate) {
     await super.acceptCertificate(certificate);
     const leaf = parseTlsCertificateMessage(this.certificateMessageBody, this.isTls13 === true);
-    if (!leaf || certificateMatchesHost(leaf, this.serverName)) return;
-    throw new Error(`证书与 ${this.serverName} 不匹配（证书 SAN/CN: ${describeCertificateNames(leaf)}）`);
+    if (!leaf) throw new Error(`无法解析 ${this.serverName} 的 TLS 叶子证书`);
+    if (!certificateMatchesHost(leaf, this.serverName)) {
+      throw new Error(`证书与 ${this.serverName} 不匹配（证书 SAN/CN: ${describeCertificateNames(leaf)}）`);
+    }
   }
 }
 

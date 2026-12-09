@@ -19,6 +19,7 @@ import (
 
 	"github.com/sinspired/CloudflareBestIP/internal/edgetunnel"
 	"github.com/sinspired/CloudflareBestIP/internal/engine"
+	"github.com/sinspired/CloudflareBestIP/task"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -858,6 +859,7 @@ type ProxyIPTaskSummary struct {
 	Total              int                           `json:"total"`
 	Success            int                           `json:"success"`
 	Invalid            int                           `json:"invalid"`
+	Skipped            int                           `json:"skipped"`
 	RuntimeErrors      int                           `json:"runtimeErrors"`
 	ResolveErrors      int                           `json:"resolveErrors"`
 	ElapsedSeconds     float64                       `json:"elapsedSeconds"`
@@ -1183,7 +1185,15 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 
 	// Resolve only a small first chunk, then perform a real one-candidate API
 	// request and inspect its JSON before spending time on the full candidate set.
-	for processedInputs < len(inputs) && len(candidates) == 0 {
+	hasCheckableCandidate := func() bool {
+		for _, candidate := range candidates {
+			if !edgetunnel.IsCloudflareOfficialCandidate(candidate) {
+				return true
+			}
+		}
+		return false
+	}
+	for processedInputs < len(inputs) && !hasCheckableCandidate() {
 		if ctx.Err() != nil {
 			return
 		}
@@ -1223,12 +1233,36 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 		return
 	}
 
-	// Validate the live API response with one real candidate before resolving
-	// and submitting the remaining inputs. This result is reused, not repeated.
+	// Official Cloudflare CDN/company ranges are not third-party ProxyIP relay
+	// candidates. Skip them before preflight so they cannot become a false
+	// positive and cannot make a valid API look unavailable.
+	filterOfficialCandidates := func(values []string) []string {
+		checkable := make([]string, 0, len(values))
+		for _, candidate := range values {
+			if edgetunnel.IsCloudflareOfficialCandidate(candidate) {
+				result := edgetunnel.ProxyCheckResult{Candidate: candidate, Skipped: true, SkipReason: "Cloudflare 官方网段不是第三方 ProxyIP 中转地址，已跳过检测"}
+				edgetunnel.ClassifyProxyIPResult(&result)
+				summary.Results = append(summary.Results, result)
+				summary.Skipped++
+				continue
+			}
+			checkable = append(checkable, candidate)
+		}
+		return checkable
+	}
+	candidates = filterOfficialCandidates(candidates)
+	if len(candidates) == 0 {
+		summary.Total = len(summary.Results)
+		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("ProxyIP 检测已跳过：%d 个候选属于 Cloudflare 官方网段，不作为第三方中转地址。", summary.Skipped)})
+		return
+	}
+
+	// Validate the live API response with one non-Cloudflare candidate before
+	// resolving and submitting the remaining inputs. This result is reused.
 	s.emit("scan:log", ScanLog{Message: "正在确认检测服务可用性…"})
 	preflight, preflightErr := preflightProxyIPCandidate(ctx, checker, candidates[0])
 	if preflightErr != nil {
-		summary.Total = len(candidates)
+		summary.Total = len(candidates) + len(summary.Results)
 		summary.ServiceError = "检测服务不可用：" + preflightErr.Error()
 		s.emit("scan:log", ScanLog{Message: "[检测服务不可用] " + preflightErr.Error()})
 		s.emit("scan:error", ScanError{Message: summary.ServiceError})
@@ -1250,6 +1284,7 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 	// validity so ordinary users do not mistake one for the other.
 	s.emit("scan:log", ScanLog{Message: "[检测服务已就绪] 连接正常，继续检测。"})
 	if isProxyIPAPICapabilityError(preflight.RuntimeError) {
+		summary.Total = len(candidates) + len(summary.Results) - 1
 		summary.ServiceError = "API 可访问且 JSON 格式正常，但服务端缺少必要的探测能力：" + preflight.RuntimeError
 		s.emit("scan:error", ScanError{Message: summary.ServiceError})
 		return
@@ -1273,6 +1308,10 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 			message += "；示例：" + strings.Join(resolveErrorSamples, "；")
 		}
 		s.emit("scan:log", ScanLog{Message: message})
+	}
+	candidates = filterOfficialCandidates(candidates)
+	if summary.Skipped > 0 {
+		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[候选过滤] 跳过 %d 个 Cloudflare 官方网段地址；它们不是第三方 ProxyIP 中转节点。", summary.Skipped)})
 	}
 	summary.Total = len(candidates) + len(summary.Results)
 	s.emit("scan:progress", ScanProgress{Phase: "resolve", Done: processedInputs, Total: len(inputs), Message: fmt.Sprintf("%s 已处理 %d/%d 个输入，解析为 %d 个唯一候选", resolveLabel, processedInputs, len(inputs), summary.Total)})
@@ -1322,6 +1361,10 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 		}
 		summary.Results = append(summary.Results, results...)
 		for _, result := range results {
+			if result.Skipped {
+				summary.Skipped++
+				continue
+			}
 			if result.RuntimeError != "" {
 				summary.RuntimeErrors++
 				batchErrors++
@@ -1378,14 +1421,22 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 		}
 	}
 
+	if ctx.Err() == nil {
+		settings := s.GetDefaults()
+		s.enrichProxyIPMetadata(ctx, summary.Results, task.ISPAPIKeys{
+			IPAPI: settings.IPInfoAPIKey, ProxyCheck: settings.IPInfoAPIKeyProxyCheck,
+			IPLocate: settings.IPInfoAPIKeyIPLocate, IPData: settings.IPInfoAPIKeyIPData,
+		})
+	}
+
 	if ctx.Err() != nil {
 		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("ProxyIP 检测已停止：已收到 %d/%d 个候选结果，保留已完成结果", len(summary.Results), summary.Total)})
 	} else if summary.Success == 0 && summary.Invalid > 0 {
-		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[ProxyIP 无有效结果] 有效 %d · 明确无效 %d · 异常/未检测 %d · 解析失败 %d", summary.Success, summary.Invalid, summary.RuntimeErrors, summary.ResolveErrors)})
-	} else if summary.Success == 0 && (summary.RuntimeErrors > 0 || summary.ResolveErrors > 0) {
-		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[ProxyIP 未获得有效结论] 有效 %d · 明确无效 %d · 异常/未检测 %d · 解析失败 %d", summary.Success, summary.Invalid, summary.RuntimeErrors, summary.ResolveErrors)})
-	} else if summary.RuntimeErrors > 0 || summary.ResolveErrors > 0 {
-		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("ProxyIP 检测完成：有效 %d · 无效 %d · 异常/未检测 %d · 解析失败 %d", summary.Success, summary.Invalid, summary.RuntimeErrors, summary.ResolveErrors)})
+		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[ProxyIP 无有效结果] 有效 %d · 明确无效 %d · 跳过 %d · 异常/未检测 %d · 解析失败 %d", summary.Success, summary.Invalid, summary.Skipped, summary.RuntimeErrors, summary.ResolveErrors)})
+	} else if summary.Success == 0 && (summary.RuntimeErrors > 0 || summary.ResolveErrors > 0 || summary.Skipped > 0) {
+		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[ProxyIP 未获得有效结论] 有效 %d · 明确无效 %d · 跳过 %d · 异常/未检测 %d · 解析失败 %d", summary.Success, summary.Invalid, summary.Skipped, summary.RuntimeErrors, summary.ResolveErrors)})
+	} else if summary.RuntimeErrors > 0 || summary.ResolveErrors > 0 || summary.Skipped > 0 {
+		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("ProxyIP 检测完成：有效 %d · 无效 %d · 跳过 %d · 异常/未检测 %d · 解析失败 %d", summary.Success, summary.Invalid, summary.Skipped, summary.RuntimeErrors, summary.ResolveErrors)})
 	} else {
 		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("ProxyIP 检测完成：有效 %d · 无效 %d · 共 %d 个候选", summary.Success, summary.Invalid, summary.Total)})
 	}

@@ -8,9 +8,9 @@
 
 1. 使用 `cloudflare:sockets` 的 `connect({ hostname, port })` 建立到候选 IP:PORT 的原始 TCP Socket。
 2. 使用内嵌 `TLSClientMini` 在 Worker 用户态完成 TLS 握手，在 ClientHello 中发送指定 SNI；不调用 `node:tls`，也不调用 `Socket.startTls()`。
-3. 读取叶子证书，仅检查 SAN（没有 SAN 时回退 subject.CN）是否匹配 SNI；不验证 CA 链、签名、证书有效期、CT 或 OCSP。这与 CMLiu 检测策略一致，避免过期或自签证书造成误杀。
-4. 通过同一 TLS 会话发送 HTTP/1.1 请求，分别访问 `ipv4.090227.xyz` 与 `ipv6.090227.xyz`，解析真实出口 IP。
-5. 至少一个探针返回有效出口 IP，候选才会标记为可用；两个探针的失败阶段、耗时、HTTP 状态和错误都保存在 `probe_results` 中。
+3. 读取叶子证书，必须成功解析，并检查 SAN（没有 DNS SAN 时回退 subject.CN）是否匹配 SNI；解析失败或名称不匹配直接判定该探针失败。此处不验证 CA 链、签名、证书有效期、CT 或 OCSP，因此是主机名匹配，不等于完整的公钥基础设施（PKI）信任验证。
+4. 通过同一 TLS 会话发送 HTTP/1.1 请求，分别访问 `ipv4.090227.xyz` 与 `ipv6.090227.xyz`，要求 HTTP 200、合法 JSON，并且出口地址是公网 IPv4 / IPv6。
+5. 至少一个探针返回符合对应地址族的有效公网出口 IP，候选才会标记为可用；两个探针的失败阶段、耗时、HTTP 状态和错误都保存在 `probe_results` 中。
 
 `tls-client.js` 包含 ToiCF 的 TLSClientMini 核心；`worker-api.js` 通过 ES module 导入它。GUI 的“复制 Worker 源码”使用 `cmd/gui/frontend/public/worker-api.js`，该文件是把相同 TLSClient 源码内嵌后的单文件版本，不依赖额外文件。两种入口由同一构建步骤生成，避免检测逻辑分叉。
 
@@ -25,7 +25,7 @@
 
 ## API
 
-- `GET /health` 或 `GET /`：服务健康状态和能力版本。当前返回 `api_version: 3`、`tls_transport: cloudflare:sockets + TLSClientMini (CMLiu-compatible)`、`probe_concurrency: 3`、`check_batch_limit: 12`。
+- `GET /health` 或 `GET /`：服务健康状态和能力版本。当前返回 `api_version: 4`、`tls_transport: cloudflare:sockets + TLSClientMini (CMLiu-compatible)`、`probe_concurrency: 3`、`check_batch_limit: 12`。
 - `GET /resolve?proxyip=域名或IP[:端口]`：解析单个目标。
 - `POST /resolve-batch`：批量解析，最多 15 个输入。
 - `GET /check?proxyip=IP:PORT`：检测单个候选。
@@ -49,7 +49,7 @@
 
 `/check` 只接受公网 IPv4 `IP:PORT` 或 IPv6 `[IP]:PORT` 字面量。域名由 `/resolve` 或 `/resolve-batch` 通过 Cloudflare DNS over HTTPS 展开 A、AAAA、TXT 记录。
 
-结果保留 `candidate`、`success`、`proxyIP`、`portRemote`、`inferred_stack`、`supports_ipv4`、`supports_ipv6`、`dual_stack`、`responseTime`、`colo`、`timeStamp`、`probe_results`、`message` 和 `runtime_error`。Worker 平台拒绝连接、TLS 模块能力缺失等环境故障会返回 `runtime_error`，不会被伪装成明确无效。
+结果保留 `candidate`、`success`、`proxyIP`、`portRemote`、`inferred_stack`、`supports_ipv4`、`supports_ipv6`、`dual_stack`、`responseTime`、`colo`、`timeStamp`、`probe_results`、`message` 和 `runtime_error`。`responseTime` 是成功探针的 TCP 建连耗时均值，只统计完成整条探测链路的 IPv4 / IPv6 探针，不把另一地址族的超时叠加进去；它表示 Worker 到中转地址的建连时间，不是用户本机延迟。`colo` 是 Worker 实际执行检测的 Cloudflare POP，不是出口 IP 的地理位置。Worker 平台拒绝连接、TLS 模块能力缺失等环境故障会返回 `runtime_error`，不会被伪装成明确无效。
 
 ## 部署
 
@@ -79,7 +79,7 @@ macOS / Linux：
 Invoke-RestMethod "https://你的Worker域名/health" | Format-List api_version,tls_transport,probe_concurrency,check_batch_limit
 ```
 
-必须看到 `api_version: 3` 和 `tls_transport: cloudflare:sockets + TLSClientMini (CMLiu-compatible)`。如果还是 v2 或 node:tls，说明线上仍是旧 Worker。
+必须看到 `api_version: 4` 和 `tls_transport: cloudflare:sockets + TLSClientMini (CMLiu-compatible)`。如果还是 v2 或旧版本号，说明线上仍是旧 Worker。
 
 ## Token
 

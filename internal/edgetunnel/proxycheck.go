@@ -36,6 +36,8 @@ type ProxyCheckResult struct {
 	CandidateASN       string          `json:"candidate_asn,omitempty"`
 	CandidateOrg       string          `json:"candidate_org,omitempty"`
 	Success            bool            `json:"success"`
+	Skipped            bool            `json:"skipped,omitempty"`
+	SkipReason         string          `json:"skip_reason,omitempty"`
 	ProxyIP            string          `json:"proxyIP"`
 	PortRemote         int             `json:"portRemote"`
 	InferredStack      string          `json:"inferred_stack"`
@@ -73,6 +75,18 @@ func NormalizeProxyCheckResult(result *ProxyCheckResult) {
 			return
 		}
 	}
+}
+
+// IsCloudflareOfficialCandidate reports whether a resolved candidate IP belongs
+// to Cloudflare's published CDN/company ranges. It is used to exclude official
+// Cloudflare addresses from ProxyIP relay candidates before probing.
+func IsCloudflareOfficialCandidate(candidate string) bool {
+	addr := parseCandidateIP(candidate)
+	if !addr.IsValid() {
+		return false
+	}
+	known, official := cloudflareip.CheckAddr(addr)
+	return known && official
 }
 
 func ClassifyProxyIPResult(result *ProxyCheckResult) {

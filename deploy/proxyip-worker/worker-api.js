@@ -394,13 +394,19 @@ function getExitIP(payload) {
   const value = payload?.ip ?? payload?.ipAddress;
   if (typeof value !== "string") return "";
   const ip = value.trim();
-  return parseIPv4(ip) || parseIPv6(ip) ? ip : "";
+  return isGloballyRoutableIP(ip) ? ip : "";
 }
 
 function getIPFamily(ip) {
   if (parseIPv4(ip)) return "ipv4";
   if (parseIPv6(ip)) return "ipv6";
   return "";
+}
+
+function isGloballyRoutableIP(ip) {
+  if (parseIPv4(ip)) return isGloballyRoutableCandidate(`${ip}:443`);
+  if (parseIPv6(ip)) return isGloballyRoutableCandidate(`[${ip}]:443`);
+  return false;
 }
 
 async function probeTarget(candidate, target, timeoutMs, readLimit) {
@@ -506,7 +512,11 @@ async function probeCandidate(rawCandidate, env, colo) {
   const inferredStack = supportsIPv4 && supportsIPv6
     ? "dual_stack"
     : supportsIPv4 ? "ipv4_only" : supportsIPv6 ? "ipv6_only" : "unknown";
-  const connectTimes = [ipv4.connect_ms, ipv6.connect_ms].filter(Number.isFinite);
+  // responseTime represents mean TCP setup time for successful family probes.
+  // Failed-family timeouts must not inflate the displayed latency of a usable relay.
+  const connectTimes = [ipv4, ipv6]
+    .filter(probe => probe.ok && Number.isFinite(probe.connect_ms))
+    .map(probe => probe.connect_ms);
   const responseTime = connectTimes.length
     ? Math.ceil(connectTimes.reduce((sum, value) => sum + value, 0) / connectTimes.length)
     : 0;
@@ -589,8 +599,8 @@ export default {
         ok: true,
         service: "CloudflareBestIP ProxyIP API",
         provider: "cloudflarebestip",
-        api_version: 3,
-        capabilities: ["tcp", "tls", "sni", "http", "ipv4", "ipv6", "dns", "txt", "probe_diagnostics", "certificate_san_cn"],
+        api_version: 4,
+        capabilities: ["tcp", "tls", "sni", "http", "ipv4", "ipv6", "dns", "txt", "probe_diagnostics", "certificate_san_cn", "public_exit_ip"],
         tls_transport: "cloudflare:sockets + TLSClientMini (CMLiu-compatible)",
         probe_concurrency: CHECK_CONCURRENCY,
         check_batch_limit: CHECK_BATCH_LIMIT,

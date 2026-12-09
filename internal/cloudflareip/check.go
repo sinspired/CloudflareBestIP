@@ -1,5 +1,6 @@
-// Package cloudflareip classifies IP addresses using Cloudflare's published CDN
-// ranges and the additional Cloudflare company ranges reported by ipinfo.
+// Package cloudflareip classifies IP addresses using Cloudflare's published
+// CDN/proxy prefixes. ASN ownership is separate metadata and is not enough to
+// classify an address as an official Cloudflare CDN IP.
 package cloudflareip
 
 import (
@@ -86,8 +87,9 @@ func parsePrefix(value string) (netip.Prefix, error) {
 	return netip.PrefixFrom(addr, addr.BitLen()), nil
 }
 
-// Check reports whether ip is valid and whether it belongs to the embedded
-// Cloudflare CDN/company ranges. A valid IP outside those ranges is known but
+// Check reports whether ip is valid and whether it belongs to Cloudflare's
+// published CDN/proxy prefixes. Cloudflare ASN ownership alone is not treated
+// as an official CDN address. A valid IP outside those prefixes is known but
 // not matched; malformed input remains unknown.
 func Check(ip string) (known, cloudflare bool) {
 	addr, err := netip.ParseAddr(strings.TrimSpace(ip))
