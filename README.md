@@ -10,7 +10,12 @@ CloudflareBestIP 是一个使用 Go 编写的 Cloudflare IP 优选与代理检�
 
 ## 📸 预览
 
-![preview](./docs/img/gui.png)
+### 💻 桌面端
+![desktop](./docs/img/gui.png)
+
+### 📱 移动端
+
+![mobile](./docs/img/mobile.png)
 
 ## 功能
 
