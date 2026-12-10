@@ -31,6 +31,8 @@ tasks:
       # Auto-detect CGO: if CGO_ENABLED=1, use Docker; otherwise use native Go cross-compile
       - task: '{{if and (ne OS "windows") (eq .CGO_ENABLED "1")}}build:docker{{else}}build:native{{end}}'
         vars:
+          GUI_VERSION:
+            ref: .GUI_VERSION
           ARCH: '{{.ARCH}}'
           DEV: '{{.DEV}}'
           EXTRA_TAGS: '{{.EXTRA_TAGS}}'
@@ -47,6 +49,8 @@ tasks:
       - task: common:go:mod:tidy
       - task: common:build:frontend
         vars:
+          GUI_VERSION:
+            ref: .GUI_VERSION
           BUILD_FLAGS:
             ref: .BUILD_FLAGS
           OBFUSCATED:
@@ -83,6 +87,8 @@ tasks:
     deps:
       - task: common:build:frontend
         vars:
+          GUI_VERSION:
+            ref: .GUI_VERSION
           OBFUSCATED:
             ref: .OBFUSCATED
       - task: common:generate:icons
@@ -117,6 +123,8 @@ tasks:
     cmds:
       - task: '{{if eq (.FORMAT | default "nsis") "msix"}}create:msix:package{{else}}create:nsis:installer{{end}}'
         vars:
+          GUI_VERSION:
+            ref: .GUI_VERSION
           INSTALL_SCOPE: '{{.INSTALL_SCOPE | default "machine"}}'
     vars:
       FORMAT: '{{.FORMAT | default "nsis"}}'
@@ -143,9 +151,9 @@ tasks:
       - wails3 generate webview2bootstrapper -dir "{{.ROOT_DIR}}/build/windows/nsis"
       - |
         {{if eq OS "windows"}}
-        makensis {{if eq .INSTALL_SCOPE "user"}}-DWAILS_INSTALL_SCOPE=user -DREQUEST_EXECUTION_LEVEL=user {{end}}-DINFO_PRODUCTNAME="{{.APP_DISPLAY_NAME}}" -DINFO_PRODUCTVERSION="{{.GUI_VERSION_STR}}" -DINFO_PRODUCTVERSION_NUMERIC="{{.GUI_VERSION_NUMERIC}}" -DARG_WAILS_{{.ARG_FLAG}}_BINARY="{{.ROOT_DIR}}\{{.BIN_DIR}}\{{.APP_NAME}}.exe" project.nsi
+        makensis {{if eq .INSTALL_SCOPE "user"}}-DWAILS_INSTALL_SCOPE=user -DREQUEST_EXECUTION_LEVEL=user {{end}}-DINFO_PRODUCTNAME="{{.APP_DISPLAY_NAME | default "Cloudflare Best IP"}}" -DINFO_PRODUCTVERSION="{{.GUI_VERSION_STR}}" -DINFO_PRODUCTVERSION_NUMERIC="{{.GUI_VERSION_NUMERIC}}" -DARG_WAILS_{{.ARG_FLAG}}_BINARY="{{.ROOT_DIR}}\{{.BIN_DIR}}\{{.APP_NAME}}.exe" project.nsi
         {{else}}
-        makensis {{if eq .INSTALL_SCOPE "user"}}-DWAILS_INSTALL_SCOPE=user -DREQUEST_EXECUTION_LEVEL=user {{end}}-DINFO_PRODUCTNAME="{{.APP_DISPLAY_NAME}}" -DINFO_PRODUCTVERSION="{{.GUI_VERSION_STR}}" -DINFO_PRODUCTVERSION_NUMERIC="{{.GUI_VERSION_NUMERIC}}" -DARG_WAILS_{{.ARG_FLAG}}_BINARY="{{.ROOT_DIR}}/{{.BIN_DIR}}/{{.APP_NAME}}.exe" project.nsi
+        makensis {{if eq .INSTALL_SCOPE "user"}}-DWAILS_INSTALL_SCOPE=user -DREQUEST_EXECUTION_LEVEL=user {{end}}-DINFO_PRODUCTNAME="{{.APP_DISPLAY_NAME | default "Cloudflare Best IP"}}" -DINFO_PRODUCTVERSION="{{.GUI_VERSION_STR}}" -DINFO_PRODUCTVERSION_NUMERIC="{{.GUI_VERSION_NUMERIC}}" -DARG_WAILS_{{.ARG_FLAG}}_BINARY="{{.ROOT_DIR}}/{{.BIN_DIR}}/{{.APP_NAME}}.exe" project.nsi
         {{end}}
     vars:
       ARCH: '{{.ARCH | default ARCH}}'

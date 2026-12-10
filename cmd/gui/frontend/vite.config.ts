@@ -9,6 +9,9 @@ export default defineConfig({
     strictPort: true,
   },
   plugins: [wails("./bindings")],
+  define: {
+    __APP_VERSION__: JSON.stringify(process.env.VITE_APP_VERSION || "dev"),
+  },
   build: {
     // Preserve the project's ES2019 syntax baseline; runtime APIs need explicit fallbacks.
     target: ["es2019", "chrome70"],

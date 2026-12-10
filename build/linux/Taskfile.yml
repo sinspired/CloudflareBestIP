@@ -7,6 +7,7 @@ includes:
       APP_DIR: ../../cmd/gui
 
 vars:
+  GUI_VERSION: '{{.GUI_VERSION | default "v0.1.0"}}'
   # Signing configuration - edit these values for your project
   # PGP_KEY: "path/to/signing-key.asc"
   # SIGN_ROLE: "builder"  # Options: origin, maint, archive, builder
@@ -24,6 +25,8 @@ tasks:
       # the Go toolchain directly on every host and architecture.
       - task: '{{if or (ne .CGO_ENABLED "1") (and (eq OS "linux") (eq .HAS_CC "true") (eq .TARGET_ARCH ARCH))}}build:native{{else}}build:docker{{end}}'
         vars:
+          GUI_VERSION:
+            ref: .GUI_VERSION
           ARCH: '{{.ARCH}}'
           DEV: '{{.DEV}}'
           OUTPUT: '{{.OUTPUT}}'
@@ -48,6 +51,8 @@ tasks:
       - task: common:go:mod:tidy
       - task: common:build:frontend
         vars:
+          GUI_VERSION:
+            ref: .GUI_VERSION
           BUILD_FLAGS:
             ref: .BUILD_FLAGS
           OBFUSCATED:
@@ -79,6 +84,8 @@ tasks:
     deps:
       - task: common:build:frontend
         vars:
+          GUI_VERSION:
+            ref: .GUI_VERSION
           OBFUSCATED:
             ref: .OBFUSCATED
       - task: common:generate:icons
@@ -91,7 +98,7 @@ tasks:
           Docker image '{{.CROSS_IMAGE}}' not found.
           Build it first: wails3 task setup:docker
     cmds:
-      - docker run --rm -v "{{.ROOT_DIR}}:/app" {{.DOCKER_MOUNTS}} -e APP_NAME="{{.APP_NAME}}" {{if .EXTRA_TAGS}}-e EXTRA_TAGS="{{.EXTRA_TAGS}}"{{end}} {{if eq .OBFUSCATED "true"}}-e OBFUSCATED=true{{end}} {{if .GARBLE_ARGS}}-e GARBLE_ARGS="{{.GARBLE_ARGS}}"{{end}} "{{.CROSS_IMAGE}}" linux {{.DOCKER_ARCH}}
+      - docker run --rm -v "{{.ROOT_DIR}}:/app" {{.DOCKER_MOUNTS}} -e APP_NAME="{{.APP_NAME}}" -e GUI_VERSION="{{.GUI_VERSION}}" {{if .EXTRA_TAGS}}-e EXTRA_TAGS="{{.EXTRA_TAGS}}"{{end}} {{if eq .OBFUSCATED "true"}}-e OBFUSCATED=true{{end}} {{if .GARBLE_ARGS}}-e GARBLE_ARGS="{{.GARBLE_ARGS}}"{{end}} "{{.CROSS_IMAGE}}" linux {{.DOCKER_ARCH}}
       - cmd: docker run --rm -v "{{.ROOT_DIR}}:/app" alpine chown -R $(id -u):$(id -g) /app/bin
         platforms: [linux, darwin]
       - mkdir -p {{.BIN_DIR}}

@@ -7,6 +7,7 @@ includes:
       APP_DIR: ../../cmd/gui
 
 vars:
+  GUI_VERSION: '{{.GUI_VERSION | default "v0.1.0"}}'
   # Docker image for cross-compilation (used when building on non-macOS)
   CROSS_IMAGE: wails-cross
 
@@ -19,6 +20,8 @@ tasks:
       # cross-compile through Docker.
       - task: '{{if or (eq OS "darwin") (has "purego" (splitList "," (.EXTRA_TAGS | default "")))}}build:native{{else}}build:docker{{end}}'
         vars:
+          GUI_VERSION:
+            ref: .GUI_VERSION
           ARCH: '{{.ARCH}}'
           DEV: '{{.DEV}}'
           OUTPUT: '{{.OUTPUT}}'
@@ -36,6 +39,8 @@ tasks:
       - task: common:go:mod:tidy
       - task: common:build:frontend
         vars:
+          GUI_VERSION:
+            ref: .GUI_VERSION
           BUILD_FLAGS:
             ref: .BUILD_FLAGS
           OBFUSCATED:
@@ -70,6 +75,8 @@ tasks:
     deps:
       - task: common:build:frontend
         vars:
+          GUI_VERSION:
+            ref: .GUI_VERSION
           OBFUSCATED:
             ref: .OBFUSCATED
       - task: common:generate:icons
@@ -81,7 +88,7 @@ tasks:
           Docker image '{{.CROSS_IMAGE}}' not found.
           Build it first: wails3 task setup:docker
     cmds:
-      - docker run --rm -v "{{.ROOT_DIR}}:/app" {{.DOCKER_MOUNTS}} -e APP_NAME="{{.APP_NAME}}" {{if .EXTRA_TAGS}}-e EXTRA_TAGS="{{.EXTRA_TAGS}}"{{end}} {{if eq .OBFUSCATED "true"}}-e OBFUSCATED=true{{end}} {{if .GARBLE_ARGS}}-e GARBLE_ARGS="{{.GARBLE_ARGS}}"{{end}} {{.CROSS_IMAGE}} darwin {{.DOCKER_ARCH}}
+      - docker run --rm -v "{{.ROOT_DIR}}:/app" {{.DOCKER_MOUNTS}} -e APP_NAME="{{.APP_NAME}}" -e GUI_VERSION="{{.GUI_VERSION}}" {{if .EXTRA_TAGS}}-e EXTRA_TAGS="{{.EXTRA_TAGS}}"{{end}} {{if eq .OBFUSCATED "true"}}-e OBFUSCATED=true{{end}} {{if .GARBLE_ARGS}}-e GARBLE_ARGS="{{.GARBLE_ARGS}}"{{end}} {{.CROSS_IMAGE}} darwin {{.DOCKER_ARCH}}
       - cmd: docker run --rm -v "{{.ROOT_DIR}}:/app" alpine chown -R $(id -u):$(id -g) /app/bin
         platforms: [linux, darwin]
       - mkdir -p {{.BIN_DIR}}

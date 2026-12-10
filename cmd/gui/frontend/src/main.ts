@@ -29,6 +29,15 @@ const isWindowsDesktop = /Windows NT/i.test(navigator.userAgent) && !isMobileRun
 document.documentElement.classList.toggle("is-mobile", isMobileRuntime);
 document.documentElement.classList.toggle("is-desktop", !isMobileRuntime);
 
+const appVersion = typeof __APP_VERSION__ !== "undefined" && __APP_VERSION__ ? __APP_VERSION__ : "dev";
+const appVersionLabel = appVersion === "dev" || appVersion === "unknown"
+  ? appVersion
+  : (appVersion.charAt(0) === "v" ? appVersion : `v${appVersion}`);
+document.querySelectorAll<HTMLElement>("[data-app-version]").forEach(element => {
+  element.textContent = appVersionLabel;
+  element.title = appVersion;
+});
+
 function setupWindowControls() {
   if (isMobileRuntime) return;
   const minimiseButtons = document.querySelectorAll<HTMLButtonElement>("[data-window-action='minimise']");

@@ -15,13 +15,19 @@ var semverPattern = regexp.MustCompile(`^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]
 
 func main() {
 	if len(os.Args) < 3 {
-		fatal("usage: verinfo numeric|android-code <version> | gen-syso <info.json> <manifest.xml> <info-out.json> <manifest-out.xml> <version>")
+		fatal("usage: verinfo numeric|ios-version|android-code <version> | gen-syso <info.json> <manifest.xml> <info-out.json> <manifest-out.xml> <version>")
 	}
 	var err error
 	switch os.Args[1] {
 	case "numeric":
 		var v string
 		v, err = windowsVersion(os.Args[2])
+		if err == nil {
+			fmt.Println(v)
+		}
+	case "ios-version":
+		var v string
+		v, err = iosVersion(os.Args[2])
 		if err == nil {
 			fmt.Println(v)
 		}
@@ -105,6 +111,17 @@ func windowsVersion(value string) (string, error) {
 		return "", err
 	}
 	return fmt.Sprintf("%d.%d.%d.%d", v.major, v.minor, v.patch, preReleaseStage(v.pre)), nil
+}
+
+// iosVersion returns the numeric MAJOR.MINOR.PATCH form required by iOS
+// bundle version fields. SemVer prerelease/build metadata is kept in GuiVersion
+// but omitted from the native bundle version.
+func iosVersion(value string) (string, error) {
+	v, err := parseVersion(value)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%d.%d.%d", v.major, v.minor, v.patch), nil
 }
 
 func androidVersionCode(value string) (string, error) {

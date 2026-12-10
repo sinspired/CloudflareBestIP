@@ -515,12 +515,38 @@ jobs:
           (cd bin/release-assets && zip -qry CloudflareBestIP-ios-device-unsigned.ipa Payload)
           rm -rf bin/release-assets/Payload
           cat > bin/release-assets/IOS-SIGNING-REQUIRED.txt <<'TXT'
-          This is an ad-hoc-signed device IPA archive.
-          It is not installable on a physical iPhone/iPad until it is re-signed
-          with an Apple Distribution/Development certificate and matching
-          provisioning profile. Configure the IOS_* GitHub Actions secrets
-          to produce CloudflareBestIP-ios-device.ipa as a signed release IPA.
+          This device IPA cannot be installed directly. The project does not
+          provide an Apple signing identity or provisioning profile.
+
+          Install it with a sideloading tool using your own Apple ID/certificate,
+          or use a compatible method such as TrollStore. For Ad Hoc signing,
+          the provisioning profile must include the target device UDID.
+
+          Bundle ID: com.sinspired.cloudflarebestip
+          iOS version fields are populated from the Git tag during packaging.
+          See docs/ios-signing.md for installation options.
           TXT
+
+      - name: Verify iOS IPA version metadata
+        shell: bash
+        run: |
+          expected_version="$(go run ./build/tools/verinfo ios-version "$GITHUB_REF_NAME")"
+          ipa="$(find bin/release-assets -maxdepth 1 -type f -name '*.ipa' -print -quit)"
+          test -n "$ipa" || { echo 'iOS IPA was not generated.' >&2; exit 1; }
+
+          extracted="$RUNNER_TEMP/ios-ipa-version-check"
+          mkdir -p "$extracted"
+          unzip -q "$ipa" -d "$extracted"
+          plist="$(find "$extracted/Payload" -maxdepth 2 -name Info.plist -print -quit)"
+          test -n "$plist" || { echo 'Info.plist was not found inside the IPA.' >&2; exit 1; }
+
+          short_version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")
+          bundle_version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")
+          if [ "$short_version" != "$expected_version" ] || [ "$bundle_version" != "$expected_version" ]; then
+            echo "iOS version mismatch: expected $expected_version, got short=$short_version bundle=$bundle_version" >&2
+            exit 1
+          fi
+          echo "Verified iOS IPA version: $short_version ($bundle_version)"
 
       - name: Upload iOS artifact
         uses: actions/upload-artifact@v7

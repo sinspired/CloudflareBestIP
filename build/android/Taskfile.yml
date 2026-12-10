@@ -52,6 +52,8 @@ tasks:
       - task: generate:android:overlay
       - task: common:build:frontend
         vars:
+          GUI_VERSION:
+            ref: .GUI_VERSION
           BUILD_FLAGS:
             ref: .BUILD_FLAGS
           PRODUCTION:

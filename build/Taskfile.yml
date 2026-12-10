@@ -104,6 +104,8 @@ tasks:
       - task: frontend:run
         vars:
           SCRIPT: '{{if eq .DEV "true"}}build:dev{{else}}build{{end}}'
+          GUI_VERSION:
+            ref: .GUI_VERSION
     env:
       PRODUCTION: '{{if eq .DEV "true"}}false{{else}}true{{end}}'
 
@@ -113,11 +115,15 @@ tasks:
       - task: frontend:run:{{.PACKAGE_MANAGER}}
         vars:
           SCRIPT: "{{.SCRIPT}}"
+          GUI_VERSION:
+            ref: .GUI_VERSION
     vars:
       SCRIPT: "{{.SCRIPT}}"
 
   frontend:run:npm:
     dir: '{{.APP_DIR}}/frontend'
+    env:
+      VITE_APP_VERSION: '{{.GUI_VERSION | default "dev"}}'
     cmds:
       - npm run {{.SCRIPT}} -q
     vars:
@@ -125,6 +131,8 @@ tasks:
 
   frontend:run:yarn:
     dir: '{{.APP_DIR}}/frontend'
+    env:
+      VITE_APP_VERSION: '{{.GUI_VERSION | default "dev"}}'
     cmds:
       - yarn {{.SCRIPT}}
     vars:
@@ -132,6 +140,8 @@ tasks:
 
   frontend:run:pnpm:
     dir: '{{.APP_DIR}}/frontend'
+    env:
+      VITE_APP_VERSION: '{{.GUI_VERSION | default "dev"}}'
     cmds:
       - pnpm run {{.SCRIPT}}
     vars:
@@ -139,6 +149,8 @@ tasks:
 
   frontend:run:bun:
     dir: '{{.APP_DIR}}/frontend'
+    env:
+      VITE_APP_VERSION: '{{.GUI_VERSION | default "dev"}}'
     cmds:
       - bun run {{.SCRIPT}}
     vars:

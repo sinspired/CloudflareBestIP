@@ -20,6 +20,8 @@ vars:
   BUNDLE_ID: '{{.BUNDLE_ID | default "com.sinspired.cloudflarebestip"}}'
   IOS_PLATFORM: '{{.IOS_PLATFORM | default "simulator"}}'
   GUI_VERSION: '{{.GUI_VERSION | default "v0.1.0"}}'
+  IOS_APP_VERSION:
+    sh: 'go run ./build/tools/verinfo ios-version "{{.GUI_VERSION}}"'
   GIT_COMMIT:
     sh: git rev-parse --short HEAD
   MIN_IOS_VERSION: '{{.MIN_IOS_VERSION | default "15.0"}}'
@@ -54,6 +56,8 @@ tasks:
       - task: common:go:mod:tidy
       - task: common:build:frontend
         vars:
+          GUI_VERSION:
+            ref: .GUI_VERSION
           BUILD_FLAGS:
             ref: .BUILD_FLAGS
           PRODUCTION:
@@ -169,10 +173,17 @@ tasks:
           fi
         fi
       - |
-        # Sign the bundle. Ad-hoc ("-") works on the simulator only; device
-        # builds need a real identity (and usually entitlements + profile).
-        # Entitlements are only applied to device builds - simulator bundles
-        # must not carry them (SpringBoard refuses to launch the app).
+        # The linker version is used by the Go app, but iOS reads the version
+        # shown in Settings from Info.plist. Update it after all plist merges.
+        PLIST="{{.BIN_DIR}}/{{.APP_NAME}}.app/Info.plist"
+        /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString {{.IOS_APP_VERSION}}" "$PLIST"
+        /usr/libexec/PlistBuddy -c "Set :CFBundleVersion {{.IOS_APP_VERSION}}" "$PLIST"
+        plutil -lint "$PLIST"
+      - |
+        # Ad-hoc signing allows packaging without project signing credentials.
+        # Physical-device installation still requires a matching Apple
+        # signing identity and provisioning profile. Device entitlements are
+        # omitted from simulator bundles because SpringBoard rejects them.
         if [ "{{.IOS_PLATFORM}}" = "device" ] && [ -f "{{.ENTITLEMENTS_FILE}}" ]; then
           codesign --force --sign "{{.CODESIGN_IDENTITY}}" --entitlements "{{.ENTITLEMENTS_FILE}}" "{{.BIN_DIR}}/{{.APP_NAME}}.app"
         else

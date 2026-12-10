@@ -155,6 +155,7 @@ html.is-keyboard-navigation [tabindex]:focus { outline: 2px solid var(--accent);
 }
 .desktop-titlebar-brand { display: inline-flex; align-items: center; gap: 8px; min-width: 0; color: var(--muted); font-size: 11px; font-weight: 600; white-space: nowrap; pointer-events: none; }
 .desktop-titlebar-brand img { display: block; width: 18px; height: 18px; border-radius: 5px; }
+.desktop-titlebar-name { color: var(--muted); }
 .desktop-titlebar-drag-space { flex: 1 1 auto; min-width: 20px; height: 100%; --wails-draggable: drag; -webkit-app-region: drag; }
 .window-controls { display: flex; flex: 0 0 auto; align-items: center; gap: 2px; height: 100%; -webkit-app-region: no-drag; --wails-draggable: no-drag; }
 .window-control { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 28px; padding: 0; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--muted); transition: background-color 0.14s ease, color 0.14s ease; }
@@ -169,7 +170,9 @@ html.is-keyboard-navigation [tabindex]:focus { outline: 2px solid var(--accent);
 .brand { display: inline-flex; align-items: center; gap: 10px; min-width: 0; color: inherit; text-decoration: none; }
 .brand-icon { width: 32px; height: 32px; flex: 0 0 32px; border-radius: 9px; box-shadow: 0 2px 8px var(--shadow-soft); }
 .brand-copy { min-width: 0; }
-.brand-copy strong { display: block; color: var(--ink); font-size: 13px; font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.brand-copy strong { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--ink); font-size: 13px; font-weight: 700; line-height: 1.2; white-space: nowrap; }
+.brand-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.app-version { display: inline-flex; align-items: center; flex: 0 0 auto; max-width: 96px; padding: 2px 5px; overflow: hidden; border: 1px solid var(--line); border-radius: 5px; background: var(--surface-hover); color: var(--muted); font-size: 9px; font-weight: 600; line-height: 1.2; letter-spacing: 0; white-space: nowrap; text-overflow: ellipsis; }
 .brand-copy small { display: block; margin-top: 2px; color: var(--muted); font-size: 9px; font-weight: 600; letter-spacing: 0.4px; }
 .topbar-status { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; -webkit-app-region: no-drag; --wails-draggable: no-drag; }
 .topbar .window-controls { margin-left: 6px; padding-left: 8px; border-left: 1px solid var(--line); }
@@ -843,7 +846,8 @@ html[data-effective-theme="dark"] .log-line-success { background: rgba(121, 207,
     border-bottom: 0; background: var(--surface-chrome);
   }
   html.is-mobile .brand-icon { width: 26px; height: 26px; flex-basis: 26px; border-radius: 7px; }
-  html.is-mobile .brand-copy strong { font-size: 13px; }
+  html.is-mobile .brand-copy strong { gap: 5px; font-size: 13px; }
+  html.is-mobile .app-version { max-width: 78px; padding: 2px 4px; font-size: 9px; }
   html.is-mobile .brand-copy small { display: none; }
   html.is-mobile .main-content { display: block; height: auto; padding: 10px 12px 12px; overflow: visible; }
   html.is-mobile .workspace-shell, html.is-mobile .workspace-content { display: block; height: auto; }
@@ -1065,6 +1069,8 @@ html[data-effective-theme="dark"] .log-line-success { background: rgba(121, 207,
    Legacy WebView Fallback (No Flexbox Gap - Chrome < 84)
    ========================================================================== */
 .no-flex-gap .brand > * + * { margin-left: 10px; }
+.no-flex-gap .desktop-titlebar-brand > * + * { margin-left: 8px; }
+.no-flex-gap .brand-copy strong > * + * { margin-left: 5px; }
 .no-flex-gap .topbar-status > * + * { margin-left: 6px; }
 .no-flex-gap .task-mode-switch > * + * { margin-top: 6px; }
 .no-flex-gap .rail-bottom > * + * { margin-top: 8px; }

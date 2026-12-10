@@ -32,11 +32,17 @@ tasks:
     summary: Builds the application
     cmds:
       - task: "{{.GOOS}}:build"
+        vars:
+          GUI_VERSION:
+            ref: .GUI_VERSION
 
   package:
     summary: Packages a production build of the application
     cmds:
       - task: "{{.GOOS}}:package"
+        vars:
+          GUI_VERSION:
+            ref: .GUI_VERSION
 
   run:
     summary: Runs the application

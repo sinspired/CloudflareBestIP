@@ -38,6 +38,10 @@ Unicode true
 !ifndef INFO_PRODUCTNAME
     !define INFO_PRODUCTNAME "Cloudflare Best IP"
 !endif
+!if "${INFO_PRODUCTNAME}" == ""
+    !undef INFO_PRODUCTNAME
+    !define INFO_PRODUCTNAME "Cloudflare Best IP"
+!endif
 
 ## Include the wails tools
 ####

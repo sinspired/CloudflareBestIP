@@ -57,10 +57,10 @@ ProxyIP 预筛选不等于 EdgeTunnel 端到端验证。客户端访问 ProxyIP 
 | Linux         | `CloudflareBestIP-linux-*.tar.gz`          | 通用压缩包；桌面环境需要 GTK 4 和 WebKitGTK 6.0                   |
 | Android       | `CloudflareBestIP-android-universal.apk`   | 通用 APK，可直接安装                                              |
 | Android       | `CloudflareBestIP-android-universal.aab`   | Android App Bundle，用于应用商店发布                              |
-| iOS           | `CloudflareBestIP-ios-device*.ipa`         | 是否可直接安装取决于发布包是否已使用有效 Apple 证书和描述文件签名 |
+| iOS           | `CloudflareBestIP-ios-device-unsigned.ipa` | 设备版 IPA；默认未提供可直接安装的签名，需自行侧载或使用兼容方案 |
 | CLI           | `CloudflareBestIP-cli_*`                   | Windows、Linux、macOS 多架构命令行程序                            |
 
-Windows 免安装版仍需要 WebView2 Runtime。Linux 压缩包需要系统提供 GTK 4 和 WebKitGTK 6.0。macOS 首次运行可能受到 Gatekeeper 提示；当前发布包没有 Developer ID 签名和公证。Android APK 可直接安装，AAB 主要用于应用商店。iOS 设备安装需要有效签名和匹配的描述文件。
+Windows 免安装版仍需要 WebView2 Runtime。安装版默认安装到 `%LOCALAPPDATA%\Programs\Cloudflare Best IP` 子目录。Linux 压缩包需要系统提供 GTK 4 和 WebKitGTK 6.0。macOS 首次运行可能受到 Gatekeeper 提示；当前发布包没有 Developer ID 签名和公证。Android APK 可直接安装，AAB 主要用于应用商店。iOS 默认发布包不能直接安装，需自行签名侧载；也可根据系统版本选择巨魔、常规侧载或越狱环境中的安装方式。说明见 [iOS 安装指南](docs/ios-signing.md)。
 
 Release 中的 `checksums-cli.txt` 和 `checksums-platform.txt` 可用于校验下载文件。
 
