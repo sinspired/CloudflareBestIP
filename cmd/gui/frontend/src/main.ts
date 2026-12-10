@@ -1544,7 +1544,9 @@ function updateProgress(p: ScanProgress) {
   );
   let percent = p.total > 0 ? Math.min(100, Math.round(p.done / p.total * 100)) : 0;
   if (speedReachedTarget) {
-    percent = 99;
+    percent = 90;
+  } else if (isIPInfoPhase) {
+    percent = p.total > 0 ? 90 + Math.min(9, Math.round(p.done / p.total * 9)) : 90;
   }
   if (taskMode === "proxyip" || (taskMode === "cdn" && lastSummary !== null)) {
     if (p.phase === "prepare") percent = 0;
@@ -1595,7 +1597,7 @@ function updateProgress(p: ScanProgress) {
     byId<HTMLElement>("dockDetail").textContent = `已检测 ${p.done.toLocaleString()} / ${p.total.toLocaleString()} · 存活 ${p.alive.toLocaleString()} 个`;
   } else if (isIPInfoPhase) {
     const progressText = p.total > 0 ? `已查询 ${p.done.toLocaleString()} / ${p.total.toLocaleString()} 个节点` : "正在查询节点归属与运营商";
-    byId<HTMLElement>("dockDetail").textContent = p.message ? `${progressText} · ${p.message}` : progressText;
+    byId<HTMLElement>("dockDetail").textContent = p.message || progressText;
   } else if (p.phase === "speed") {
     byId<HTMLElement>("dockDetail").textContent = speedReachedTarget
       ? `测速已完成（达标 ${p.qualified.toLocaleString()} 个），正在查询节点归属与运营商…`
@@ -3656,7 +3658,7 @@ function cloudflareIPBadge(item: ScanResult): HTMLElement {
   const badge = cloudflareStatusBadge(item.cloudflareIPKnown, item.cloudflareOfficial);
   if (item.proxyIPStatus === "valid") {
     badge.classList.add("proxyip-valid");
-    badge.insertAdjacentHTML("beforeend", '<svg class="cf-cloud-proxyip" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="4.55" fill="currentColor" stroke="var(--surface-card)" stroke-width=".7"/><path d="M4 7.45V2.55h1.7a1.45 1.45 0 0 1 0 2.9H4" fill="none" stroke="#fff" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/></svg>');
+    badge.insertAdjacentHTML("beforeend", '<svg class="cf-cloud-proxyip" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="5.35" fill="currentColor" stroke="var(--surface-card)" stroke-width=".8"/><path d="M4.55 9V3h2.05a1.75 1.75 0 1 1 0 3.5H4.55" fill="none" stroke="#fff" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/></svg>');
     badge.title += "；ProxyIP 检测可用";
     badge.setAttribute("aria-label", `${badge.getAttribute("aria-label") || ""}；ProxyIP 检测可用`);
   }

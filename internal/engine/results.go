@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/sinspired/CloudflareBestIP/task"
@@ -906,6 +907,14 @@ func enrichTopISPInfo(ctx context.Context) {
 	}
 
 	printf("正在查询 %d 个候选 IP 的运营商信息（达标 IP 全部优先，其他候选按延迟补充；免费接口默认启用，API Key 可补充 VPN、代理等分类）\n", len(targets))
+	var queried atomic.Int32
+	var progressMu sync.Mutex
+	total := len(targets)
+	reportProgress := func(message string) {
+		done := int(queried.Load())
+		emitProgress(Progress{Phase: "isp", Done: done, Total: total, Alive: countAlive, Qualified: len(completedQualified), Message: message})
+	}
+	reportProgress("正在连接运营商信息服务")
 	keys := task.ISPAPIKeys{
 		IPAPI: config.IPInfoAPIKey, ProxyCheck: config.IPInfoAPIKeyProxyCheck,
 		IPLocate: config.IPInfoAPIKeyIPLocate, IPData: config.IPInfoAPIKeyIPData,
@@ -917,10 +926,24 @@ func enrichTopISPInfo(ctx context.Context) {
 	// normal per-provider fallback below.
 	if strings.TrimSpace(keys.IPAPI) != "" && strings.TrimSpace(keys.ProxyCheck) == "" &&
 		strings.TrimSpace(keys.IPLocate) == "" && strings.TrimSpace(keys.IPData) == "" {
-		batchInfo, batchErr := task.GetIPAPIIsBatchContext(ctx, targets, keys.IPAPI)
-		for ip, info := range batchInfo {
-			if info != nil {
-				ispInfoCache.Store(ip, info)
+		batchInfo := make(map[string]*task.ISPInfo, len(targets))
+		var batchErr error
+		// The provider accepts at most 100 IPs per request. Run the chunks here
+		// so the UI can report progress instead of appearing idle for the whole batch.
+		for start := 0; start < len(targets); start += 100 {
+			end := min(start+100, len(targets))
+			chunkInfo, err := task.GetIPAPIIsBatchContext(ctx, targets[start:end], keys.IPAPI)
+			for ip, info := range chunkInfo {
+				if info != nil {
+					ispInfoCache.Store(ip, info)
+					batchInfo[ip] = info
+				}
+			}
+			queried.Store(int32(len(batchInfo)))
+			reportProgress(fmt.Sprintf("批量查询已返回 %d/%d 个节点", len(batchInfo), total))
+			if err != nil {
+				batchErr = err
+				break
 			}
 		}
 		if batchErr != nil {
@@ -939,6 +962,7 @@ func enrichTopISPInfo(ctx context.Context) {
 			}
 		}
 		if len(missing) == 0 {
+			reportProgress(fmt.Sprintf("运营商信息查询完成 %d/%d", total, total))
 			return
 		}
 		printf("ipapi.is 批量响应缺少 %d 个 IP，回退查询缺失项\n", len(missing))
@@ -953,17 +977,18 @@ func enrichTopISPInfo(ctx context.Context) {
 		go func() {
 			defer wg.Done()
 			for ip := range jobs {
-				if _, ok := ispInfoCache.Load(ip); ok {
-					continue
+				if _, ok := ispInfoCache.Load(ip); !ok {
+					info, err := task.GetISPInfoContext(ctx, ip, keys)
+					if err != nil {
+						printf("查询 IP 信息失败 %s: %v\n", ip, err)
+					} else if info != nil {
+						ispInfoCache.Store(ip, info)
+					}
 				}
-				info, err := task.GetISPInfoContext(ctx, ip, keys)
-				if err != nil {
-					printf("查询 IP 信息失败 %s: %v\n", ip, err)
-					continue
-				}
-				if info != nil {
-					ispInfoCache.Store(ip, info)
-				}
+				progressMu.Lock()
+				done := int(queried.Add(1))
+				reportProgress(fmt.Sprintf("正在查询运营商信息 %d/%d", done, total))
+				progressMu.Unlock()
 			}
 		}()
 	}
@@ -975,6 +1000,7 @@ func enrichTopISPInfo(ctx context.Context) {
 	}
 	close(jobs)
 	wg.Wait()
+	reportProgress(fmt.Sprintf("运营商信息查询完成 %d/%d", int(queried.Load()), total))
 }
 
 func getIPTag(ip, dataCenterCountry, tag string) string {
