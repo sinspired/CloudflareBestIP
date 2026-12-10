@@ -84,7 +84,7 @@ func DefaultOptions() Options {
 		SpeedTestURL: "speed.cloudflare.com/__down?bytes=200000000", EnableTLS: true,
 		TCPAttempts: 4, SpeedTestRounds: 1,
 		MultipleNum: 1, TCPLimit: 2000, HTTPLimit: 9999, LossLimit: 0.5,
-		CIDRSamples: 64, MaxCandidates: 5000, RequestNum: 6,
+		CIDRSamples: 64, MaxCandidates: 5000, RequestNum: 100,
 	}
 }
 

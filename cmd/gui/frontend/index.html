@@ -508,7 +508,7 @@
                     id="metricTotal">—</strong><small id="metricTotalHint">候选 IP</small></article>
                 <article class="metric-card"><span id="metricAliveLabel">可用</span><strong
                     id="metricAlive">—</strong><small id="metricAliveHint">通过连接检测</small></article>
-                <article class="metric-card"><span id="metricQualifiedLabel">达标</span><strong
+                <article class="metric-card"><div class="metric-card-head"><span id="metricQualifiedLabel">达标</span><span class="metric-limit-pill" id="metricQualifiedLimit" hidden>达上限</span></div><strong
                     id="metricQualified">—</strong><small id="metricQualifiedHint">达到速度阈值</small></article>
                 <article class="metric-card"><span>本次耗时</span><strong id="metricTime">—</strong><small
                     id="metricOutput">等待运行</small></article>
@@ -517,7 +517,7 @@
                 <div class="panel-heading activity-panel-heading">
                   <div class="activity-panel-title">
                     <h2>检测结果</h2>
-                    <small class="result-hint" id="resultHint">TXT 使用 IP:端口#名称格式；名称简洁标记地区、机房、TLS、IP 属性、速度和延迟。</small>
+                    <small class="result-hint" id="resultHint">TXT 格式：IP:端口#名称；备注包含地区、机房、速度和延迟。</small>
                   </div>
                   <div class="activity-heading-status"><span class="run-state" id="runState">待命</span></div>
                 </div>
@@ -538,7 +538,6 @@
                               <summary aria-label="设置当前视图显示的信息" title="设置当前视图显示的信息"><svg viewBox="0 0 24 24" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="2" y1="14" x2="6" y2="14"></line><line x1="10" y1="8" x2="14" y2="8"></line><line x1="18" y1="16" x2="22" y2="16"></line></svg></summary>
                               <div class="result-column-menu" id="resultColumnMenu" aria-label="选择显示的信息"></div>
                             </details>
-                            <button id="resetMihomoColumnWidths" class="result-reset-widths" type="button" hidden title="恢复 Mihomo 列表的默认列宽">恢复列宽</button>
                           </div>
                           <div class="result-toolbar-group result-toolbar-group-filter">
                             <div class="mobile-sort-tools" id="mobileSortTools" aria-label="检测结果排序">

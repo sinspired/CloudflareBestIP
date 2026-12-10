@@ -24,17 +24,13 @@ CloudflareBestIP 是一个使用 Go 编写的 Cloudflare IP 优选与代理检�
 
 ### Worker ProxyIP 筛选
 
-通过独立 Cloudflare Worker 或 OTC API 检查 ProxyIP 候选地址。**自动**模式可在内置 Wasmer API 与 OTC 分享的四个服务节点之间切换：`https://llllllll.loc.cc`、`https://proxyip.otc.xyz.ci`、`https://proxyip.otc.kz.ci`、`https://proxyip.otc.pvf.cc`。自定义 API 地址优先级最高：自动模式下只要填写了自定义地址，就优先使用该地址；留空才使用下拉框选择的服务。**手动**模式必须填写自定义 API 地址，并自动识别协议。
+通过 Cloudflare Worker 或 OTC API 检查 ProxyIP 候选。自动模式使用内置服务，也可填写自定义 API 地址；自定义地址优先。手动模式必须填写 API 地址，程序会自动识别接口协议。
 
-目前适配本项目 Worker 的 `/check`、`/resolve-batch`，ToiCF 的 `/probe`，CMLiu 的 `/check?proxyip=`，OTC 分享服务的 `/api/resolve`、`/api/check`，以及旧版 OTC / Wasmer 的根路径 `?ip=` 接口。OTC 分享 API 会通过 `/api/resolve` 展开域名的 A / AAAA 地址及 `txtTargets`，再逐个调用 `/api/check`；检测结论以 JSON 的 `ok` 字段为准，HTTP 200 不代表候选有效。`kind` 表示反代检测类型，`alsoYouxuan` 单独表示该候选是否同时属于有效优选。触发 `walled` 时会按接口约定追加一次 `retry=1` 重试。
+支持本项目 Worker、ToiCF、CMLiu、OTC 分享接口及旧版 OTC / Wasmer API。检测以接口返回的有效性字段为准，HTTP 200 不代表候选可用。域名会由程序解析，无需手动填写 IP。超时、临时错误或响应格式异常会标记为“异常 / 未检测”，不会直接判为无效。
 
-ProxyIP 后端地址支持 HTTP(S) 域名和 IP。填写域名时，Go HTTP 客户端通过本机系统 DNS 解析后建立连接，并保留原始域名用于 HTTP Host 与 TLS SNI；无需用户手动填写解析后的 IP。
+CDN 结果可单独检测 ProxyIP，并按可用、无效、官方 IP 和异常 / 未检测筛选。只有命中 Cloudflare 官方 CDN 网段才会跳过；ASN 显示为 Cloudflare 不代表地址属于官方网段。本机 Cloudflare Trace 最多 48 路并发，只检查可达性，不测速。
 
-ProxyIP API 请求会统一携带浏览器常用请求头，并以当前 API 主机根地址作为 `Referer`；POST JSON 请求会设置 `Content-Type: application/json`。单个候选预检发生超时、上游临时错误或非 JSON 响应时，会将该候选保留为异常 / 未检测并继续批量任务；只有明确返回了不符合 OTC 协议的 JSON 结构时，才判定协议不匹配。CDN 结果可单独检测 ProxyIP 能力，并按可用、无效、跳过（官方 IP）和异常 / 未检测筛选和排序。只有命中 Cloudflare 公布的官方 CDN CIDR 才跳过；ASN 组织归属未知或显示为 Cloudflare，都不能替代 CIDR 匹配，也不会阻止实际探测。本机 Cloudflare Trace 检测最多 48 路并发，仅验证可达性，不测速。
-
-ProxyIP 预筛选不等于 EdgeTunnel 端到端验证。客户端访问 ProxyIP 检测 API 时，依次尝试系统代理、环境变量代理和直连；如果通过代理访问，会在日志中明确提示。这只影响 API 请求，不改变远端 Worker 对候选 IP 的直连探测。CDN、DNS 和 Mihomo 检测不共用这条代理链路。
-
-自建 Worker 使用 `cloudflare:sockets` 建立候选 IP 的原始 TCP 连接，并通过内嵌 TLSClientMini 在用户态完成带 SNI 的 TLS 握手；要求叶子证书可解析且 SAN/CN 与探针域名匹配、探针返回 HTTP 200 和有效公网出口 IP。这里检查证书主机名，但不验证 CA 链、签名或有效期；这不等于完整 PKI 信任验证。IPv4 或 IPv6 任一探针通过即判定候选可用。ASN、网络组织和出口位置属于补充情报，不参与有效性判定。只执行 TCP/TLS 与 IPv4 / IPv6 出口探测，不包含 ChatGPT / Claude 专项检测。ChatGPT 等解锁检测仅保留在 Mihomo 节点检测中。Worker 应部署为 **Workers Module Worker**，不能部署成 Snippets。项目提供独立 API-only Worker 和部署脚本，详见 [`deploy/proxyip-worker/README.md`](deploy/proxyip-worker/README.md)。
+ProxyIP 预筛不等于代理端到端验证。客户端访问检测 API 时会依次尝试系统代理、环境代理和直连；远程 Worker 仍独立探测候选地址。自建 Worker 使用真实 TCP/TLS/HTTP 探测，IPv4 或 IPv6 任一探针通过即判为可用；证书只检查主机名，不验证完整 CA 信任链。Worker 需部署为 **Workers Module Worker**，不能部署为 Snippets。部署方法见 [`deploy/proxyip-worker/README.md`](deploy/proxyip-worker/README.md)。
 
 ### Mihomo / EdgeTunnel 真实代理检测
 
@@ -46,9 +42,9 @@ ProxyIP 预筛选不等于 EdgeTunnel 端到端验证。客户端访问 ProxyIP 
 
 CDN 扫描设置提供「下载测速」开关：关闭后仍执行 TCP / TLS / HTTP 连通性检测，但跳过下载采样，保留未测速结果，便于大批量候选先筛选再决定是否测速；「扫描后自动检测 ProxyIP」可独立关闭，关闭后扫描结束不会自动请求远程 API，仍可在结果区手动触发。两个开关默认开启，关闭状态会保存；旧版设置文件首次升级时会迁移为开启。
 
-检测结果以代理链路、Cloudflare CDN 和服务解锁结论为主，详细请求状态和错误信息收纳在检测详情中。支持 ChatGPT / OpenAI、Google、YouTube、Netflix、Disney+、Gemini、TikTok 等目标，并可选测速。
+结果重点显示代理测活、Cloudflare CDN 和平台可用性；详细状态与失败原因可在卡片详情中查看。支持 ChatGPT / OpenAI、Google、YouTube、Netflix、Disney+、Gemini 和 TikTok，并可选测速。
 
-**ProxyIP 和 Server 不是同一个位置：** ProxyIP 是 Worker 访问 Cloudflare CDN 时使用的回退地址；Server 是客户端连接的入口地址。Cloudflare 官方公布的 CDN IP 可以作为 Server 候选，但不应作为 ProxyIP 中转候选；ProxyIP 候选应使用非 Cloudflare 官方 CDN 地址。ASN 组织归属（例如某个 ASN 注册组织显示为 Cloudflare）与是否属于 Cloudflare 官方 CDN 前缀分别判断。解锁标签反映检测端点返回的地区和可访问性信号，不保证账号登录、订阅权益或每项产品功能均可使用。
+**ProxyIP 是回退中转地址，Server 是客户端连接入口。** Cloudflare 官方 CDN IP 可作为 Server 候选，不应作为 ProxyIP 候选。ASN 组织名称不能代替官方网段判断。平台标签仅表示检测端点返回的地区和可访问性，不保证账号权益或全部功能可用。
 
 ## 下载
 

@@ -185,6 +185,8 @@ let settingsSaveTimer: number | undefined;
 let settingsReady = false;
 let effectiveTheme: "light" | "dark" = "light";
 let lastSummary: ScanSummary | null = null;
+let lastScanRequestNum = 0;
+let lastScanDownloadTestAll = false;
 
 const logHistory: string[] = [];
 const maxLogHistory = 10000;
@@ -432,7 +434,7 @@ const defaultMihomoSpeedTestURL = "https://cachefly.cachefly.net/50mb.test";
 
 const fallbackOptions: ScanOptions = {
   inputFile: "all", directIP: "", port: 443, maxThreads: 200,
-  speedTestThreads: 1, speedLimit: 1, requestNum: 6, enableTLS: true,
+  speedTestThreads: 1, speedLimit: 1, requestNum: 100, enableTLS: true,
   tcpLimit: 2000, httpLimit: 9999, lossLimit: 0.5,
   speedTestURL: "speed.cloudflare.com/__down?bytes=200000000", sniDomain: "", httpHost: "", probePath: "", tcpAttempts: 4, speedTestRounds: 1,
   multipleNum: 1, countries: "", excludedCountries: "", cidrSamples: 64, maxCandidates: 5000,
@@ -442,6 +444,9 @@ const fallbackOptions: ScanOptions = {
 };
 
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+
+// Compact icon + label; text-only fallback is not needed because the SVG is inline.
+
 const value = (id: string) => byId<HTMLInputElement>(id).value;
 const setValue = (id: string, v: string | number) => { byId<HTMLInputElement>(id).value = String(v); };
 const checked = (id: string) => byId<HTMLInputElement>(id).checked;
@@ -543,7 +548,6 @@ function updateModeToolbar() {
     button.title = running ? "检测期间不能切换模式" : `切换到${label} · ${shortcut}`;
   });
   byId<HTMLElement>("taskModeToolbar").dataset.mode = taskMode;
-  syncMihomoColumnResetButton();
 }
 
 function setMobileTab(tab: "config" | "results", moveFocus = false) {
@@ -611,13 +615,30 @@ function firstInvalidCDNOption(): { id: string; label: string; reason: string } 
   return null;
 }
 
+function setCDNProxyIPButtonState(state: "check" | "recheck" | "loading") {
+  const button = byId<HTMLButtonElement>("checkCdnProxyIPButton");
+  const label = state === "loading" ? "检测中" : "ProxyIP";
+  const title = state === "recheck" ? "重新检测 ProxyIP" : state === "loading" ? "正在检测 ProxyIP" : "检测 ProxyIP";
+  const icon = state === "recheck"
+    ? '<path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.6 9a7 7 0 0 1 11.6-2L20 12M4 12l2.8 5a7 7 0 0 0 11.6-2"/>'
+    : state === "loading"
+      ? '<path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/>'
+      : '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4M8.5 11h5M11 8.5v5"/>';
+  button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg><span>${label}</span>`;
+  button.title = title;
+  button.setAttribute("aria-label", title);
+  button.dataset.state = state;
+}
+
+setCDNProxyIPButtonState("check");
+
 function setRunning(next: boolean, preparing = false) {
   running = next;
   starting = next && preparing;
   if (!next) stopping = false;
   startButton.disabled = next;
   byId<HTMLButtonElement>("checkCdnProxyIPButton").disabled = next;
-  if (!next && byId<HTMLButtonElement>("checkCdnProxyIPButton").textContent === "检测中…") byId<HTMLButtonElement>("checkCdnProxyIPButton").textContent = "检测 ProxyIP";
+  if (!next && byId<HTMLButtonElement>("checkCdnProxyIPButton").dataset.state === "loading") setCDNProxyIPButtonState("check");
   startButton.dataset.running = String(next);
   mobileDockPercent.hidden = !next;
   startButton.setAttribute("aria-busy", String(starting));
@@ -1495,6 +1516,12 @@ function addToast(message: string, kind: "error" | "success" | "warning") {
 
 function addLog(message: string) {
   storeLogMessage(message);
+  if (running && taskMode === "cdn" && lastSummary === null && /正在查询.*(?:运营商|归属|IP\s*信息|IPInfo|ASN)/i.test(message)) {
+    const title = "IP 归属与运营商查询";
+    byId<HTMLElement>("dockState").textContent = title;
+    if (isCompactWorkspace()) startButtonLabel.textContent = title;
+    byId<HTMLElement>("dockDetail").textContent = message;
+  }
   if (logDrawerBackdrop.hidden) {
     unreadLogCount++;
     const level = classifyUnreadLogLevel(message);
@@ -1510,7 +1537,15 @@ function addLog(message: string) {
 }
 
 function updateProgress(p: ScanProgress) {
+  const isIPInfoPhase = p.phase === "ipinfo" || p.phase === "isp" || p.phase === "geoip" || p.phase === "enrich";
+  const speedReachedTarget = taskMode === "cdn" && p.phase === "speed" && (
+    (p.total > 0 && p.done >= p.total) ||
+    (!lastScanDownloadTestAll && lastScanRequestNum > 0 && p.qualified >= lastScanRequestNum)
+  );
   let percent = p.total > 0 ? Math.min(100, Math.round(p.done / p.total * 100)) : 0;
+  if (speedReachedTarget) {
+    percent = 99;
+  }
   if (taskMode === "proxyip" || (taskMode === "cdn" && lastSummary !== null)) {
     if (p.phase === "prepare") percent = 0;
     else if (p.phase === "resolve") percent = Math.round(percent * 0.15);
@@ -1530,7 +1565,11 @@ function updateProgress(p: ScanProgress) {
   const phaseTitles: Record<string, string> = {
     prepare: taskMode === "proxyip" ? "准备 ProxyIP 检测任务" : taskMode === "mihomo" ? "准备 Mihomo 节点" : "准备测速任务",
     latency: "TCP / HTTP 延迟检测",
-    speed: "下载速度测试",
+    speed: speedReachedTarget ? "IP 归属与运营商查询" : "下载速度测试",
+    ipinfo: "IP 归属与运营商查询",
+    isp: "IP 归属与运营商查询",
+    geoip: "IP 归属与运营商查询",
+    enrich: "IP 归属与运营商查询",
     resolve: "候选 DNS 解析",
     proxyip: isCDNPostProxyCheck ? "CDN ProxyIP 检测中" : "ProxyIP 检测",
     mihomo: "Mihomo 真实代理检测",
@@ -1554,8 +1593,13 @@ function updateProgress(p: ScanProgress) {
     byId<HTMLElement>("dockDetail").textContent = p.message || "正在读取 IP 数据";
   } else if (p.phase === "latency") {
     byId<HTMLElement>("dockDetail").textContent = `已检测 ${p.done.toLocaleString()} / ${p.total.toLocaleString()} · 存活 ${p.alive.toLocaleString()} 个`;
+  } else if (isIPInfoPhase) {
+    const progressText = p.total > 0 ? `已查询 ${p.done.toLocaleString()} / ${p.total.toLocaleString()} 个节点` : "正在查询节点归属与运营商";
+    byId<HTMLElement>("dockDetail").textContent = p.message ? `${progressText} · ${p.message}` : progressText;
   } else if (p.phase === "speed") {
-    byId<HTMLElement>("dockDetail").textContent = `已测速 ${p.done.toLocaleString()} / ${p.total.toLocaleString()} · 存活 ${p.alive.toLocaleString()} · 达标 ${p.qualified.toLocaleString()} 个`;
+    byId<HTMLElement>("dockDetail").textContent = speedReachedTarget
+      ? `测速已完成（达标 ${p.qualified.toLocaleString()} 个），正在查询节点归属与运营商…`
+      : `已测速 ${p.done.toLocaleString()} / ${p.total.toLocaleString()} · 存活 ${p.alive.toLocaleString()} · 达标 ${p.qualified.toLocaleString()} 个`;
   } else if (p.phase === "resolve" || p.phase === "proxyip" || p.phase === "mihomo-resolve" || p.phase === "mihomo-preflight") {
     byId<HTMLElement>("dockDetail").textContent = p.message || `${p.done.toLocaleString()} / ${p.total.toLocaleString()}`;
   } else if (p.phase === "complete") {
@@ -1568,6 +1612,7 @@ function updateProgress(p: ScanProgress) {
   // 仅在各自模式的主检测阶段更新顶部统计，避免 CDN 附带的 ProxyIP 检测或准备阶段覆盖结果计数
   if (taskMode === "cdn") {
     if (lastSummary === null) {
+      byId<HTMLElement>("metricQualifiedLimit").hidden = true;
       if (p.phase === "latency") {
         byId<HTMLElement>("metricTotal").textContent = p.total.toLocaleString();
         byId<HTMLElement>("metricAlive").textContent = p.alive.toLocaleString();
@@ -2450,7 +2495,6 @@ function updateResultSortOptions() {
 }
 
 function renderResultTableHead() {
-  syncMihomoColumnResetButton();
   resultSection.dataset.visibleColumnCount = String(visibleResultColumnCount());
   if (taskMode === "cdn") {
     renderCDNTableHead();
@@ -2472,37 +2516,36 @@ function renderResultTableHead() {
   scheduleResponsiveColumnVisibility();
 }
 
-const tableColumnWidthsStorageKey = "cloudflare-best-ip.table-column-widths.v4";
-const legacyTableColumnWidthsStorageKeys = ["cloudflare-best-ip.table-column-widths.v3", "cloudflare-best-ip.table-column-widths.v2"];
+const tableColumnWidthsStorageKey = "cloudflare-best-ip.table-column-widths.v7";
+const legacyTableColumnWidthsStorageKeys = ["cloudflare-best-ip.table-column-widths.v6", "cloudflare-best-ip.table-column-widths.v5", "cloudflare-best-ip.table-column-widths.v4", "cloudflare-best-ip.table-column-widths.v3", "cloudflare-best-ip.table-column-widths.v2"];
 type TableColumnWidths = Record<string, number>;
 let tableColumnWidths: TableColumnWidths = {};
 try {
   const current = window.localStorage.getItem(tableColumnWidthsStorageKey);
   let legacy: string | null = null;
+  let legacyKeyMatched = "";
   if (!current) {
     for (const legacyKey of legacyTableColumnWidthsStorageKeys) {
       legacy = window.localStorage.getItem(legacyKey);
-      if (legacy) break;
+      if (legacy) { legacyKeyMatched = legacyKey; break; }
     }
   }
   const stored = current || legacy;
   if (stored) {
     const parsed: unknown = JSON.parse(stored);
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const keepMihomo = legacyKeyMatched === "cloudflare-best-ip.table-column-widths.v6" || legacyKeyMatched === "cloudflare-best-ip.table-column-widths.v5";
       for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
         if (typeof value === "number" && Number.isFinite(value) && value >= 1 && value <= 900) {
-          if (!key.startsWith("mihomo:")) tableColumnWidths[key] = Math.round(value);
+          if (current || (!key.startsWith("cdn:") && (keepMihomo || !key.startsWith("mihomo:")))) {
+            tableColumnWidths[key] = Math.round(value);
+          }
         }
       }
       if (!current && legacy) window.localStorage.setItem(tableColumnWidthsStorageKey, JSON.stringify(tableColumnWidths));
     }
   }
 } catch { /* ignore malformed local preferences */ }
-
-const cdnDefaultColumnWeights: Record<CDNColumnKey, number> = {
-  endpoint: 30, proxyip: 7, location: 16, type: 8, native: 7, tcp: 7,
-  http: 8, speed: 10, status: 7, tls: 5, company: 14, asn: 8,
-};
 
 const mihomoDefaultColumnWeights: Record<string, number> = {
   name: 18, proxy: 8, transport: 9, cloudflare: 7, chatgpt: 7,
@@ -2511,6 +2554,10 @@ const mihomoDefaultColumnWeights: Record<string, number> = {
 const mihomoMinimumColumnWidths: Record<string, number> = {
   name: 112, proxy: 62, transport: 76, cloudflare: 70, chatgpt: 64,
   platforms: 84, exit: 92, exitType: 74, exitNetwork: 84, latency: 72, speed: 72,
+};
+const cdnDefaultColumnWidths: Record<CDNColumnKey, number> = {
+  endpoint: 176, proxyip: 62, location: 110, type: 66, native: 64,
+  tcp: 54, http: 54, speed: 72, status: 48, tls: 48, company: 92, asn: 66,
 };
 
 function tableColumnWidthKey(columnKey: string): string {
@@ -2532,28 +2579,10 @@ function mihomoResizeMinimums(headers: HTMLTableCellElement[], tableWidth: numbe
   return desired;
 }
 
-function resetMihomoColumnWidths(showToast = true) {
-  for (const column of mihomoColumnSpecs) delete tableColumnWidths[`mihomo:${column.key}`];
-  saveTableColumnWidths();
-  if (taskMode === "mihomo") applySavedTableColumnWidths();
-  if (showToast) addToast("已恢复 Mihomo 列表默认列宽", "success");
-}
-
-function syncMihomoColumnResetButton() {
-  const button = document.getElementById("resetMihomoColumnWidths") as HTMLButtonElement | null;
-  if (button) button.hidden = taskMode !== "mihomo" || resultView !== "list";
-}
-
-const mihomoColumnResetButton = document.getElementById("resetMihomoColumnWidths") as HTMLButtonElement | null;
-mihomoColumnResetButton?.addEventListener("click", () => resetMihomoColumnWidths());
-
 function applySavedTableColumnWidths() {
   const table = resultTableWrap.querySelector<HTMLTableElement>("table");
   if (!table) return;
   const headers = Array.from(resultHead.querySelectorAll<HTMLTableCellElement>("th[data-column-key]"));
-  const cdnWeightTotal = taskMode === "cdn"
-    ? headers.reduce((sum, header) => sum + (cdnDefaultColumnWeights[header.dataset.columnKey as CDNColumnKey] || 0), 0)
-    : 0;
   const mihomoWeights = taskMode === "mihomo"
     ? headers.map(header => {
         const key = header.dataset.columnKey || "";
@@ -2564,8 +2593,8 @@ function applySavedTableColumnWidths() {
   if (taskMode === "mihomo") {
     table.style.width = "100%";
     table.style.minWidth = "100%";
-    table.style.maxWidth = "100%";
-    table.style.tableLayout = "fixed";
+    table.style.maxWidth = "";
+    table.style.tableLayout = "auto";
     let colgroup = table.querySelector<HTMLTableColElement>("colgroup");
     if (!colgroup) {
       colgroup = document.createElement("colgroup") as HTMLTableColElement;
@@ -2582,22 +2611,82 @@ function applySavedTableColumnWidths() {
       colgroup!.appendChild(column);
       header.style.width = `${percent.toFixed(4)}%`;
     });
+  } else if (taskMode === "cdn") {
+    const widths = headers.map(header => {
+      const key = header.dataset.columnKey as CDNColumnKey;
+      return tableColumnWidths[tableColumnWidthKey(key)] || cdnDefaultColumnWidths[key] || 64;
+    });
+    const baseTotal = widths.reduce((sum, width) => sum + width, 0);
+    const availableWidth = Math.max(0, resultTableWrap.clientWidth - 2);
+    if (availableWidth > 0 && baseTotal < availableWidth) {
+      let flexIndex = headers.findIndex(header => header.dataset.columnKey === "company" && !tableColumnWidths[tableColumnWidthKey("company")]);
+      if (flexIndex < 0) {
+        for (let i = headers.length - 1; i >= 0; i--) {
+          const key = headers[i].dataset.columnKey || "";
+          if (!tableColumnWidths[tableColumnWidthKey(key)]) {
+            flexIndex = i;
+            break;
+          }
+        }
+      }
+      if (flexIndex >= 0) widths[flexIndex] += availableWidth - baseTotal;
+    }
+    const totalWidth = widths.reduce((sum, width) => sum + width, 0);
+    const tableWidth = availableWidth > 0 ? Math.max(availableWidth, totalWidth) : totalWidth;
+    table.style.width = `${tableWidth}px`;
+    table.style.minWidth = availableWidth > 0 ? "100%" : `${tableWidth}px`;
+    table.style.maxWidth = "none";
+    table.style.tableLayout = "fixed";
+    let colgroup = table.querySelector<HTMLTableColElement>("colgroup");
+    if (!colgroup) {
+      colgroup = document.createElement("colgroup") as HTMLTableColElement;
+      table.insertBefore(colgroup, table.firstChild);
+    }
+    clearChildren(colgroup);
+    headers.forEach((header, index) => {
+      const key = header.dataset.columnKey as CDNColumnKey;
+      const column = document.createElement("col");
+      column.dataset.columnKey = key;
+      column.style.width = `${widths[index]}px`;
+      colgroup!.appendChild(column);
+      header.style.width = `${widths[index]}px`;
+    });
   } else {
-    table.style.width = taskMode === "cdn" ? "100%" : "";
-    table.style.minWidth = taskMode === "cdn" ? "100%" : "";
-    table.style.maxWidth = "";
-    table.style.tableLayout = taskMode === "cdn" ? "fixed" : "";
-    table.querySelector("colgroup")?.remove();
+    const hasCustomWidth = headers.some(header => Boolean(tableColumnWidths[tableColumnWidthKey(header.dataset.columnKey || "")]));
+    if (hasCustomWidth) {
+      let colgroup = table.querySelector<HTMLTableColElement>("colgroup");
+      if (!colgroup) {
+        colgroup = document.createElement("colgroup") as HTMLTableColElement;
+        table.insertBefore(colgroup, table.firstChild);
+      }
+      clearChildren(colgroup);
+      let sum = 0;
+      headers.forEach(header => {
+        const key = header.dataset.columnKey || "";
+        const width = tableColumnWidths[tableColumnWidthKey(key)] || Math.max(64, Math.round(header.getBoundingClientRect().width) || 96);
+        sum += width;
+        const column = document.createElement("col");
+        column.dataset.columnKey = key;
+        column.style.width = `${width}px`;
+        colgroup!.appendChild(column);
+        header.style.width = `${width}px`;
+      });
+      table.style.width = `${sum}px`;
+      table.style.minWidth = "100%";
+      table.style.maxWidth = "none";
+      table.style.tableLayout = "fixed";
+    } else {
+      table.style.width = "";
+      table.style.minWidth = "";
+      table.style.maxWidth = "";
+      table.style.tableLayout = "";
+      table.querySelector("colgroup")?.remove();
+      headers.forEach(header => { header.style.width = ""; });
+    }
   }
   for (let index = 0; index < headers.length; index++) {
     const header = headers[index];
     const key = header.dataset.columnKey || "";
-    if (taskMode === "cdn" && cdnWeightTotal > 0) {
-      const weight = cdnDefaultColumnWeights[key as CDNColumnKey] || 0;
-      header.style.width = `${(weight / cdnWeightTotal * 100).toFixed(3)}%`;
-    } else if (taskMode !== "mihomo") {
-      header.style.width = "";
-    }
     const isLastMihomoColumn = taskMode === "mihomo" && index === headers.length - 1;
     let handle = header.querySelector<HTMLElement>(".table-column-resize");
     if (isLastMihomoColumn) {
@@ -2613,13 +2702,13 @@ function applySavedTableColumnWidths() {
       const columnLabel = resultColumnSpecs().find(column => column.key === key)?.label || key;
       handle.setAttribute("aria-label", `调整${columnLabel}列宽`);
       handle.tabIndex = 0;
-      handle.title = "拖动调整本列和右侧列宽；双击恢复本列默认宽度";
+      handle.title = taskMode === "mihomo" ? "拖动调整本列和右侧列宽；双击恢复本列默认宽度" : "拖动调整列宽；双击恢复本列默认宽度";
       header.appendChild(handle);
     }
   }
 }
 
-let activeColumnResize: { header: HTMLTableCellElement; key: string; nextHeader?: HTMLTableCellElement; pointerId: number; startX: number; startWidth: number; nextWidth?: number; startWidths?: Record<string, number> } | null = null;
+let activeColumnResize: { header: HTMLTableCellElement; key: string; nextHeader?: HTMLTableCellElement; pointerId: number; startX: number; startWidth: number; currentWidth?: number; nextWidth?: number; startWidths?: Record<string, number> } | null = null;
 function saveTableColumnWidths() {
   try { window.localStorage.setItem(tableColumnWidthsStorageKey, JSON.stringify(tableColumnWidths)); } catch { /* ignore storage quota */ }
 }
@@ -2637,13 +2726,15 @@ function beginTableColumnResize(event: PointerEvent, handle: HTMLElement) {
   if (taskMode === "mihomo") {
     for (const item of headers) startWidths[item.dataset.columnKey || ""] = item.getBoundingClientRect().width;
   }
+  const initialWidth = Math.round(header.getBoundingClientRect().width);
   activeColumnResize = {
     header,
     key: header.dataset.columnKey || "",
     nextHeader,
     pointerId: event.pointerId,
     startX: event.clientX,
-    startWidth: Math.round(header.getBoundingClientRect().width),
+    startWidth: initialWidth,
+    currentWidth: initialWidth,
     nextWidth: nextHeader ? Math.round(nextHeader.getBoundingClientRect().width) : undefined,
     startWidths: taskMode === "mihomo" ? startWidths : undefined,
   };
@@ -2703,14 +2794,27 @@ document.addEventListener("pointermove", event => {
     applyMihomoResizePreview(preview);
     return;
   }
-  const maxWidth = Math.max(180, Math.min(900, (resultTableWrap.clientWidth || window.innerWidth) * 0.72));
-  const width = Math.round(Math.min(maxWidth, Math.max(48, activeColumnResize.startWidth + delta)));
+  const width = Math.round(Math.min(900, Math.max(40, activeColumnResize.startWidth + delta)));
+  activeColumnResize.currentWidth = width;
   activeColumnResize.header.style.width = `${width}px`;
+  const table = resultTableWrap.querySelector<HTMLTableElement>("table");
+  if (table) {
+    const col = table.querySelector<HTMLTableColElement>(`colgroup col[data-column-key="${activeColumnResize.key}"]`);
+    if (col) col.style.width = `${width}px`;
+    if (taskMode === "cdn") {
+      const cols = Array.from(table.querySelectorAll<HTMLTableColElement>("colgroup col"));
+      const sum = cols.reduce((acc, item) => acc + (parseFloat(item.style.width) || item.getBoundingClientRect().width || 60), 0);
+      const available = Math.max(0, resultTableWrap.clientWidth - 2);
+      const targetWidth = Math.max(available, Math.round(sum));
+      table.style.width = `${targetWidth}px`;
+      table.style.minWidth = available > 0 ? "100%" : `${targetWidth}px`;
+    }
+  }
 });
 
 function finishTableColumnResize() {
   if (!activeColumnResize) return;
-  const { header, key } = activeColumnResize;
+  const { header, key, currentWidth } = activeColumnResize;
   const handle = header.querySelector<HTMLElement>(".table-column-resize");
   handle?.classList.remove("dragging");
   if (taskMode === "mihomo") {
@@ -2719,12 +2823,12 @@ function finishTableColumnResize() {
       tableColumnWidths[tableColumnWidthKey(item.dataset.columnKey || "")] = Math.max(1, Math.round(item.getBoundingClientRect().width));
     }
   } else {
-    tableColumnWidths[tableColumnWidthKey(key)] = Math.round(header.getBoundingClientRect().width);
+    tableColumnWidths[tableColumnWidthKey(key)] = currentWidth || Math.round(header.getBoundingClientRect().width);
   }
   saveTableColumnWidths();
   activeColumnResize = null;
   document.documentElement.classList.remove("is-column-resizing");
-  if (taskMode === "mihomo") applySavedTableColumnWidths();
+  applySavedTableColumnWidths();
 }
 document.addEventListener("pointerup", finishTableColumnResize);
 document.addEventListener("pointercancel", finishTableColumnResize);
@@ -2779,11 +2883,11 @@ resultHead.addEventListener("keydown", event => {
     applySavedTableColumnWidths();
     return;
   }
-  const current = Math.round(header.getBoundingClientRect().width);
-  const width = Math.max(48, current + (event.key === "ArrowRight" ? 12 : -12));
-  header.style.width = `${width}px`;
+  const current = tableColumnWidths[tableColumnWidthKey(header.dataset.columnKey || "")] || Math.round(header.getBoundingClientRect().width);
+  const width = Math.min(900, Math.max(40, current + (event.key === "ArrowRight" ? 12 : -12)));
   tableColumnWidths[tableColumnWidthKey(header.dataset.columnKey || "")] = width;
   saveTableColumnWidths();
+  applySavedTableColumnWidths();
 });
 
 let responsiveColumnFrame = 0;
@@ -2791,6 +2895,9 @@ function applyResponsiveColumnVisibility() {
   const width = Math.floor(resultSection.clientWidth || resultTableWrap.clientWidth || window.innerWidth);
   if (!width) return;
   resultTableWrap.dataset.density = width < 650 ? "compact" : width < 900 ? "balanced" : "comfortable";
+  if (taskMode === "cdn" && resultView === "list" && !activeColumnResize) {
+    applySavedTableColumnWidths();
+  }
 }
 
 function scheduleResponsiveColumnVisibility() {
@@ -2816,10 +2923,9 @@ function renderResultColumnSettings() {
   const activeView: ResultView = resultView;
   const viewLabel = activeView === "cards" ? "卡片" : "列表";
   hint.textContent = taskMode === "mihomo" && activeView === "list"
-    ? "拖动表头分隔线调整相邻两列；双击分隔线恢复该列默认宽度。也可用“恢复列宽”一次重置全部列。"
+    ? "拖动表头分隔线调整列宽；双击分隔线恢复默认宽度。"
     : `仅设置${viewLabel}视图显示的信息；切换视图后可单独配置另一组字段。`;
   menu.appendChild(hint);
-  syncMihomoColumnResetButton();
   const specs = resultColumnSpecs();
   const visible = visibleResultColumnKeys(taskMode, activeView);
   const summary = byId<HTMLElement>("resultColumnSettings").querySelector("summary");
@@ -3077,6 +3183,7 @@ function updateSelectionUI() {
   for (const key of Array.from(selectedResultKeys)) if (visible.indexOf(key) < 0) selectedResultKeys.delete(key);
   const count = selectedResultKeys.size;
   if (count === 0) mobileSelectionMode = false;
+  byId<HTMLElement>("resultToolbarMain").dataset.selectionActive = String(count > 0);
   byId<HTMLElement>("resultToolbarActions").dataset.selectionActive = String(count > 0);
   tools.hidden = count === 0;
   byId<HTMLElement>("resultSelectionRow").hidden = count === 0;
@@ -3831,20 +3938,21 @@ function setResultMode(mode: "cdn" | "proxyip" | "mihomo", resetFilter = true) {
   byId<HTMLElement>("metricTotalLabel").textContent = isProxy ? "候选地址" : isMihomo ? "代理节点" : "检测地址";
   byId<HTMLElement>("metricTotalHint").textContent = isProxy ? "检测服务解析后" : isMihomo ? "Mihomo 解析节点" : "候选 IP";
   byId<HTMLElement>("metricAliveLabel").textContent = isProxy ? "有效" : proxyIPMode ? "CDN 可达" : isMihomo ? "测活通过" : "可用";
-  byId<HTMLElement>("metricAliveHint").textContent = isProxy ? "远程 API 探测确认可用" : proxyIPMode ? "Cloudflare Trace 返回有效出口 IP" : isMihomo ? "Google generate_204 必须返回 HTTP 204" : "通过连接检测";
+  byId<HTMLElement>("metricAliveHint").textContent = isProxy ? "远程 API 确认" : proxyIPMode ? "Trace 获取有效出口 IP" : isMihomo ? "Google 204 测活通过" : "连接检测通过";
+  if (isProxy || isMihomo) byId<HTMLElement>("metricQualifiedLimit").hidden = true;
   byId<HTMLElement>("metricQualifiedLabel").textContent = isProxy ? "双栈" : proxyIPMode ? "GPT 可用" : isMihomo ? "服务项通过" : "达标";
-  byId<HTMLElement>("metricQualifiedHint").textContent = isProxy ? "有效候选中同时支持 IPv4 + IPv6" : proxyIPMode ? "GPT⁺ 两项通过；GPT 至少一项通过" : isMihomo ? "至少一项服务自身检测通过；不代表所有平台均已解锁" : "达到速度阈值";
+  byId<HTMLElement>("metricQualifiedHint").textContent = isProxy ? "同时支持 IPv4 和 IPv6" : proxyIPMode ? "GPT⁺ 两项通过；GPT 至少一项通过" : isMihomo ? "至少一项服务检测通过" : "达到最低速度";
   const resultHint = byId<HTMLElement>("resultHint");
   const fullHint = isProxy
-    ? "远程 API 独立判断 ProxyIP 可用性；状态分为可用、无效、官方 IP 和异常 / 未检测。橙色云朵表示命中 Cloudflare 官方公布网段；云朵上的绿色对号表示本机直连该候选并通过 Cloudflare Trace，可作为优选 IP。该轻量检测不测速，也不改变远程 API 的有效性结论。ASN 只表示网络注册组织，不用于判断官方 IP。"
+    ? "状态由远程 API 判定；官方 CDN IP 会跳过。此检测不测速。"
     : isMihomo
-      ? "Google generate_204 必须返回 HTTP 204，才会继续下载测速和平台解锁；测活失败立即停止该节点的后续请求。出口国家、ASN、网络组织和网络类型复用 CDN / ProxyIP 的 IP 情报接口，仅用于展示，不参与可用性判定。ProxyIP 注入模式先用 ProxyIP API 预筛，再由 Mihomo 实际代理链路复核。"
-      : "ProxyIP 状态独立于 CDN 连通性：有效、无效或未检测；检测异常及 API 不支持的 IP 类型均保留为未检测。";
+      ? "先通过 Google 204 测活，再测速和检测平台可用性；出口 IP 信息仅供参考。"
+      : "ProxyIP 状态独立于 CDN 连通性；异常或不支持的地址显示为未检测。";
   resultHint.textContent = isProxy
-    ? "ProxyIP 有效性 · 出口协议栈 · IPv4 / IPv6 · ASN / 机房"
+    ? "远程 API 判定有效性 · 显示出口协议栈与 ASN"
     : isMihomo
-      ? "列表显示测活、解锁、出口位置、ASN 与网络类型；卡片可查看代理参数、出口 IP 情报及各项检测依据"
-      : "TXT：IP:端口#名称 · 地区/机房：Cloudflare POP · 网络类型及 ISP 信息来自 IP 情报 · ProxyIP 状态独立检测";
+      ? "查看测活、平台检测、出口位置和网络信息；卡片内可查看详情"
+      : "TXT：IP:端口#名称 · 显示机房、网络类型、速度和延迟";
   resultHint.title = fullHint;
   clearChildren(resultFilter);
   const all = document.createElement("option"); all.value = "all"; all.textContent = isProxy ? "全部候选" : isMihomo ? "全部节点" : "可用";
@@ -4017,7 +4125,7 @@ function renderProxyIPSummary(summary: ProxyIPTaskSummary) {
   if (summary.serviceError) addLog(`检测服务错误：${summary.serviceError}`);
   if (summary.provider) {
     const providerLabel = proxyCheckProviderLabel(summary.provider);
-    byId<HTMLElement>("resultHint").textContent = `${providerLabel}：中转地址是被检测的 IP:端口；出口 IP 是远程探针经该地址访问后观察到的公网源 IP。黄色云朵表示命中 Cloudflare 官方公布网段；云朵上的绿色对号表示本机直连该候选并通过 Cloudflare Trace，可作为优选 IP。此 CDN 检测独立于远程 API 的 ProxyIP 有效性判定，不测速。出口位置与探测机房（CF POP）是不同信息；ASN / 网络组织只用于描述 IP 归属。中转 TCP 建连均值是远程探针到候选地址的建连耗时。`;
+    byId<HTMLElement>("resultHint").textContent = `${providerLabel}：中转地址是被测 IP；出口 IP 是探针观察到的公网地址。黄色云朵表示官方 CDN 网段，绿色对号表示本机 Trace 检测通过。此项检测不测速；出口位置、CF 机房和 ASN 分别展示。`;
     const summaryStatus = summary.serviceError || (summary.stopped ? "任务已停止" : `可用 ${summary.success} · 无效 ${invalidCount} · 跳过 ${skippedCount} · 异常/未检测 ${untestedCount}`);
     byId<HTMLElement>("metricOutput").textContent = `${providerLabel} · ${summaryStatus}`;
   }
@@ -4092,13 +4200,23 @@ function renderSummary(summary: ScanSummary) {
   const proxyCheckButton = byId<HTMLButtonElement>("checkCdnProxyIPButton");
   proxyCheckButton.hidden = taskMode !== "cdn" || summary.results.length === 0;
   proxyCheckButton.disabled = running;
-  if (!running) proxyCheckButton.textContent = summary.results.some(item => item.proxyIPStatus) ? "重新检测 ProxyIP" : "检测 ProxyIP";
+  if (!running) setCDNProxyIPButtonState(summary.results.some(item => item.proxyIPStatus) ? "recheck" : "check");
   renderCountryFilterMenu();
   const speedNotRun = summary.alive > 0 && summary.results.length > 0 && !summary.results.some(item => item.speedTested);
+  const requestLimit = lastScanRequestNum > 0 ? lastScanRequestNum : Number(value("requestNum"));
+  const downloadAll = lastScanRequestNum > 0 ? lastScanDownloadTestAll : checked("downloadTestAll");
+  const reachedLimit = !summary.stopped && !speedNotRun && !downloadAll && requestLimit > 0 && summary.qualified >= requestLimit;
+  const limitBadge = byId<HTMLElement>("metricQualifiedLimit");
+  limitBadge.hidden = !reachedLimit;
+  limitBadge.title = reachedLimit ? `已达到优选数量上限（${requestLimit} 个），测速提前结束` : "";
   byId<HTMLElement>("metricTotal").textContent = summary.total.toLocaleString();
   byId<HTMLElement>("metricAlive").textContent = summary.alive.toLocaleString();
   byId<HTMLElement>("metricQualifiedLabel").textContent = speedNotRun ? "测速状态" : "达标";
-  byId<HTMLElement>("metricQualifiedHint").textContent = speedNotRun ? "下载测速未执行，仅完成连通性检测" : "达到速度阈值";
+  byId<HTMLElement>("metricQualifiedHint").textContent = speedNotRun
+    ? "下载测速未执行，仅完成连通性检测"
+    : reachedLimit
+      ? `已达优选上限（${requestLimit}）`
+      : "达到速度阈值";
   byId<HTMLElement>("metricQualified").textContent = speedNotRun ? "未测速" : summary.qualified.toLocaleString();
   byId<HTMLElement>("metricTime").textContent = `${summary.elapsedSeconds.toFixed(1)}s`;
   byId<HTMLElement>("metricOutput").textContent = summary.outputFile || "请使用下方下载按钮导出结果";
@@ -4607,6 +4725,9 @@ async function startScan() {
     return;
   }
   lastSummary = null;
+  lastScanRequestNum = options.requestNum;
+  lastScanDownloadTestAll = options.downloadTestAll;
+  byId<HTMLElement>("metricQualifiedLimit").hidden = true;
   setResultMode("cdn");
   resultFilter.value = "all";
   updateResultActions();
@@ -4771,12 +4892,12 @@ async function startCDNProxyIPCheck(automatic = false) {
     byId<HTMLElement>("dockState").textContent = "CDN ProxyIP 检测中";
     byId<HTMLElement>("dockDetail").textContent = `正在检测 ${candidates.length} 个 CDN 地址的反代能力`;
     byId<HTMLElement>("metricOutput").textContent = "ProxyIP 检测进行中";
-    byId<HTMLButtonElement>("checkCdnProxyIPButton").textContent = "检测中…";
+    setCDNProxyIPButtonState("loading");
     addLog(`${automatic ? "CDN 扫描完成，自动" : "手动"}检测 ProxyIP 能力：${candidates.length} 个候选（仅跳过 Cloudflare 官方公布网段；归属未知的地址仍会检测），API：${detectProxyCheckProvider(endpointURL)}。`);
     await ScanService.CheckProxyIPInput(`@start|${JSON.stringify({ endpoint, token, provider: "auto", input: candidates.join("\n"), mode: "cdn" })}`);
   } catch (error) {
     setRunning(false);
-    byId<HTMLButtonElement>("checkCdnProxyIPButton").textContent = "检测 ProxyIP";
+    setCDNProxyIPButtonState("check");
     addLog(`CDN ProxyIP 检测启动失败：${String(error)}`);
   }
 }
@@ -6256,10 +6377,8 @@ function renderMihomoSummary(summary: MihomoSummary) {
       : `${candidateSuccess}/${candidateTotal} 个原节点通过 Google 204 测活`;
   setResultCount(`${items.length} / ${summary.results.length} 项 · ${passLabel}${baselineInfo}`);
   byId<HTMLElement>("resultHint").textContent = mode === "proxyip"
-    ? "ProxyIP API 仅作候选预筛；明确判无效的地址不会注入。最终以节点通过 Google 204 测活并成功取得 Cloudflare Trace 为准。"
-    : mode === "server"
-      ? "测活必须通过 Google generate_204（HTTP 204）；失败节点不会继续测速或解锁。出口 IP 情报只作补充展示，不影响测活结论。"
-      : "测活必须通过 Google generate_204（HTTP 204）；失败节点不会继续测速或解锁。出口 IP 的国家、ASN、网络组织和网络类型复用 CDN / ProxyIP 情报接口，只作补充展示。";
+    ? "ProxyIP API 仅作预筛；最终以 Google 204 测活和 Cloudflare Trace 结果为准。"
+    : "Google 204 测活通过后才继续测速和平台检测；出口 IP 信息仅供参考。";
   if (!items.length) {
     const emptyMsg = summary.serviceError || "没有可展示的 Mihomo 检测结果。";
     const row = resultBody.insertRow(); const cell = row.insertCell(); cell.colSpan = visibleResultColumnCount("mihomo"); cell.className = "table-empty";
@@ -6492,7 +6611,7 @@ try {
       const invalid = lastSummary.results.filter(item => item.proxyIPStatus === "invalid").length;
       const skipped = lastSummary.results.filter(item => item.proxyIPStatus === "skipped").length;
       const untested = lastSummary.results.filter(item => item.proxyIPStatus === "untested").length;
-      byId<HTMLButtonElement>("checkCdnProxyIPButton").textContent = "重新检测 ProxyIP";
+      setCDNProxyIPButtonState("recheck");
       byId<HTMLElement>("dockState").textContent = summary.serviceError ? "ProxyIP 检测异常 · 原结果已保留" : "CDN ProxyIP 检测完成";
       byId<HTMLElement>("dockDetail").textContent = `有效 ${valid} · 无效 ${invalid} · 异常 ${untested} · 跳过 ${skipped} · ${summary.elapsedSeconds.toFixed(1)} 秒`;
       byId<HTMLElement>("metricOutput").textContent = `ProxyIP：有效 ${valid} / 无效 ${invalid} / 异常 ${untested} / 跳过 ${skipped}`;

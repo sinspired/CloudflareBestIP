@@ -1,6 +1,6 @@
 # CloudflareBestIP ProxyIP Worker
 
-本目录提供纯 API 的 Cloudflare Workers Module Worker，不提供网页前端。`/check` 的探测核心直接复用 ToiCF 的 TLSClientMini，并采用 CMLiu 的证书 SAN/CN 主机名检查和探测流程；项目自己的 DNS 输入、API Token、结果字段和 Go 客户端接口保持不变。
+本目录提供纯 API 的 Cloudflare Workers Module Worker。探测使用 ToiCF 的 TLSClientMini，并参考 CMLiu 的 SAN/CN 主机名检查；DNS 输入、Token、返回字段和 Go 客户端接口保持项目原有格式。
 
 ## 检测实现
 
@@ -21,7 +21,7 @@
 - Go 客户端每次请求提交 3 个候选，最多并发 10 个 Worker 请求，理论上最多 30 个候选在途。
 - TCP、TLS、HTTP 写入和每次 HTTP 读取分别受 `PROBE_TIMEOUT_MS` 限制，默认 5000ms（与 ToiCF 的默认超时一致）；响应读取默认最多 64 KiB。
 
-这是有界并发，不会像直接 `Promise.all` 143 个候选那样在单个 Worker 调用里同时创建数百条出站连接。它仍比旧版逐批串行更快，并避免触发 Workers 的并发 Socket 和 CPU 资源限制。
+并发数量有明确上限，避免单次请求创建大量出站连接，同时比逐批串行检测更快。
 
 ## API
 

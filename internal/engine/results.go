@@ -472,9 +472,10 @@ func runSpeedTests(ctx context.Context, candidates []latencyTestResult) ([]speed
 		if passed {
 			if _, exists := qualifiedNetworks[network]; !exists {
 				qualifiedNetworks[network] = struct{}{}
-				if config.DownloadTestAll || len(results) < config.RequestNum {
-					results = append(results, speedTestResult{latencyTestResult: outcome.job.result, downloadSpeed: speed, speedPartial: outcome.partial, speedError: speedErr})
-				}
+				// Keep every successful result from work already in flight. The
+				// target stops dispatching new network groups; it is not a hard
+				// truncation limit for concurrent jobs that have already started.
+				results = append(results, speedTestResult{latencyTestResult: outcome.job.result, downloadSpeed: speed, speedPartial: outcome.partial, speedError: speedErr})
 			}
 			groupDone = true
 		} else {
