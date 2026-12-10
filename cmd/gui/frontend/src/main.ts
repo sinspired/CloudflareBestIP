@@ -1511,7 +1511,7 @@ function addLog(message: string) {
 
 function updateProgress(p: ScanProgress) {
   let percent = p.total > 0 ? Math.min(100, Math.round(p.done / p.total * 100)) : 0;
-  if (taskMode === "proxyip") {
+  if (taskMode === "proxyip" || (taskMode === "cdn" && lastSummary !== null)) {
     if (p.phase === "prepare") percent = 0;
     else if (p.phase === "resolve") percent = Math.round(percent * 0.15);
     else if (p.phase === "proxyip") percent = 15 + Math.round(percent * 0.85);
@@ -1526,21 +1526,22 @@ function updateProgress(p: ScanProgress) {
   mobileDockPercent.textContent = `${percent}%`;
   byId<HTMLElement>("dockPercent").textContent = `${percent}%`;
 
+  const isCDNPostProxyCheck = taskMode === "cdn" && lastSummary !== null && (p.phase === "resolve" || p.phase === "proxyip");
   const phaseTitles: Record<string, string> = {
     prepare: taskMode === "proxyip" ? "准备 ProxyIP 检测任务" : taskMode === "mihomo" ? "准备 Mihomo 节点" : "准备测速任务",
     latency: "TCP / HTTP 延迟检测",
     speed: "下载速度测试",
     resolve: "候选 DNS 解析",
-    proxyip: "ProxyIP 检测",
+    proxyip: isCDNPostProxyCheck ? "CDN ProxyIP 检测中" : "ProxyIP 检测",
     mihomo: "Mihomo 真实代理检测",
     "mihomo-resolve": "准备 ProxyIP 候选",
     "mihomo-preflight": "筛选 ProxyIP 候选",
     complete: taskMode === "proxyip" ? "ProxyIP 检测完成" : taskMode === "mihomo" ? "Mihomo 实测完成" : "测速完成",
   };
   const isLocalDNS = p.message && p.message.indexOf("本机 DNS") === 0;
-  const title = p.phase === "resolve" && taskMode === "proxyip" && isLocalDNS
+  const title = p.phase === "resolve" && (taskMode === "proxyip" || isCDNPostProxyCheck) && isLocalDNS
     ? "本机 DNS 解析"
-    : p.phase === "resolve" && taskMode === "proxyip"
+    : p.phase === "resolve" && (taskMode === "proxyip" || isCDNPostProxyCheck)
       ? "Worker DNS 解析"
       : phaseTitles[p.phase] || (taskMode === "proxyip" ? "检测服务进行中" : taskMode === "mihomo" ? "Mihomo 检测进行中" : "测速进行中");
   byId<HTMLElement>("dockState").textContent = title;
@@ -1564,11 +1565,32 @@ function updateProgress(p: ScanProgress) {
     byId<HTMLElement>("dockPercent").textContent = "100%";
   }
 
-  if (p.phase === "latency" || (taskMode === "proxyip" && p.phase === "proxyip") || (taskMode === "mihomo" && p.phase === "mihomo")) byId<HTMLElement>("metricTotal").textContent = p.total.toLocaleString();
-  byId<HTMLElement>("metricAlive").textContent = p.alive.toLocaleString();
-  const speedNotRun = p.phase === "complete" && taskMode === "cdn" && lastSummary !== null &&
-    lastSummary.alive > 0 && lastSummary.results.length > 0 && !lastSummary.results.some(item => item.speedTested);
-  byId<HTMLElement>("metricQualified").textContent = speedNotRun ? "未测速" : p.qualified.toLocaleString();
+  // 仅在各自模式的主检测阶段更新顶部统计，避免 CDN 附带的 ProxyIP 检测或准备阶段覆盖结果计数
+  if (taskMode === "cdn") {
+    if (lastSummary === null) {
+      if (p.phase === "latency") {
+        byId<HTMLElement>("metricTotal").textContent = p.total.toLocaleString();
+        byId<HTMLElement>("metricAlive").textContent = p.alive.toLocaleString();
+        byId<HTMLElement>("metricQualified").textContent = checked("downloadTestEnabled") ? p.qualified.toLocaleString() : "未测速";
+      } else if (p.phase === "speed") {
+        byId<HTMLElement>("metricAlive").textContent = p.alive.toLocaleString();
+        byId<HTMLElement>("metricQualified").textContent = p.qualified.toLocaleString();
+      }
+    } else if (p.phase === "complete") {
+      const speedNotRun = lastSummary.alive > 0 && lastSummary.results.length > 0 && !lastSummary.results.some(item => item.speedTested);
+      byId<HTMLElement>("metricTotal").textContent = lastSummary.total.toLocaleString();
+      byId<HTMLElement>("metricAlive").textContent = lastSummary.alive.toLocaleString();
+      byId<HTMLElement>("metricQualified").textContent = speedNotRun ? "未测速" : lastSummary.qualified.toLocaleString();
+    }
+  } else if (taskMode === "proxyip" && p.phase === "proxyip") {
+    byId<HTMLElement>("metricTotal").textContent = p.total.toLocaleString();
+    byId<HTMLElement>("metricAlive").textContent = p.alive.toLocaleString();
+    byId<HTMLElement>("metricQualified").textContent = p.qualified.toLocaleString();
+  } else if (taskMode === "mihomo" && p.phase === "mihomo") {
+    byId<HTMLElement>("metricTotal").textContent = p.total.toLocaleString();
+    byId<HTMLElement>("metricAlive").textContent = p.alive.toLocaleString();
+    byId<HTMLElement>("metricQualified").textContent = p.qualified.toLocaleString();
+  }
 }
 
 const selectedCountryFilters = new Map<ResultMode, Set<string>>();
@@ -5208,29 +5230,29 @@ function createThemeRoles(seedHex: string, isDark: boolean, explicitHue?: number
   const surfaceS = isNeutral
     ? (isDark ? 0.014 : 0.005)
     : isDark
-      ? clamp(seed.s * 0.12, 0.026, 0.088)
+      ? clamp(seed.s * 0.13, 0.028, 0.092)
       : clamp(seed.s * 0.052, 0.008, 0.042);
 
-  const bgRgb = hslToRgb(hue, surfaceS * 0.80, isDark ? 0.092 : 0.960);
+  const bgRgb = hslToRgb(hue, surfaceS * 0.85, isDark ? 0.084 : 0.955);
 
   const surface = isDark ? {
-    bg: hsl(surfaceS * 0.80, 0.092),
-    panel: hsl(surfaceS * 0.85, 0.126),
-    panel2: hsl(surfaceS * 0.95, 0.162),
-    inset: hsl(surfaceS * 0.75, 0.104),
-    toolbar: hsl(surfaceS * 0.90, 0.148),
-    stage: hsl(surfaceS * 0.88, 0.145),
-    hover: hsl(surfaceS * 1.05, 0.196),
-    chrome: hsla(surfaceS * 0.82, 0.094, 0.94),
-    sidebar: hsla(surfaceS * 0.82, 0.112, 0.96),
-    dock: hsla(surfaceS * 0.82, 0.112, 0.94),
-    floating: hsl(surfaceS * 0.88, 0.175),
-    selected: hsl(surfaceS * 1.05, 0.180),
-    line: hsl(surfaceS * 0.90, 0.235),
+    bg: hsl(surfaceS * 0.85, 0.084),
+    panel: hsl(surfaceS * 0.92, 0.126),
+    panel2: hsl(surfaceS * 1.00, 0.162),
+    inset: hsl(surfaceS * 0.80, 0.098),
+    toolbar: hsl(surfaceS * 0.95, 0.148),
+    stage: hsl(surfaceS * 0.98, 0.148),
+    hover: hsl(surfaceS * 1.08, 0.198),
+    chrome: hsla(surfaceS * 0.90, 0.092, 0.94),
+    sidebar: hsla(surfaceS * 0.85, 0.112, 0.96),
+    dock: hsla(surfaceS * 0.90, 0.118, 0.94),
+    floating: hsl(surfaceS * 0.95, 0.185),
+    selected: hsl(surfaceS * 1.08, 0.182),
+    line: hsl(surfaceS * 0.95, 0.235),
     ink: hsl(Math.min(surfaceS * 0.7, 0.04), 0.935),
     muted: hsl(Math.min(surfaceS * 0.7, 0.04), 0.665),
   } : {
-    bg: hsl(surfaceS * 0.65, 0.960),
+    bg: hsl(surfaceS * 0.65, 0.955),
     panel: hsl(surfaceS * 0.35, 0.994),
     panel2: hsl(surfaceS * 0.85, 0.948),
     inset: hsl(surfaceS * 0.75, 0.936),
@@ -5247,7 +5269,7 @@ function createThemeRoles(seedHex: string, isDark: boolean, explicitHue?: number
     muted: hsl(Math.min(surfaceS * 1.1, 0.045), 0.430),
   };
 
-  const panelLum = relativeLuminance(hslToRgb(hue, surfaceS * (isDark ? 0.85 : 0.35), isDark ? 0.126 : 0.994));
+  const panelLum = relativeLuminance(hslToRgb(hue, surfaceS * (isDark ? 0.92 : 0.35), isDark ? 0.126 : 0.994));
   const textS = isNeutral ? 0.12 : (isDark ? clamp(seed.s * 0.82, 0.28, 0.82) : clamp(seed.s * 0.88, 0.26, 0.86));
   let textL = isDark ? clamp(seed.l * 0.42 + 0.44, 0.62, 0.78) : clamp(seed.l * 0.72, 0.28, 0.44);
   for (let i = 0; i < 36; i++) {
@@ -5287,10 +5309,10 @@ function createThemeRoles(seedHex: string, isDark: boolean, explicitHue?: number
   const btnHoverL = clamp(btnL + (isTruePastel ? (isDark ? 0.04 : -0.04) : (isDark ? 0.05 : -0.045)), 0.16, 0.88);
   const accentSoft = `rgba(${accentRgbText}, ${isDark ? 0.15 : 0.10})`;
   const accentBorder = `rgba(${accentRgbText}, ${isDark ? 0.32 : 0.26})`;
-  const accentGlow = `rgba(${accentRgbText}, ${isDark ? 0.07 : 0.055})`;
-  const ambientGlow = `rgba(${accentRgbText}, ${isDark ? 0.030 : 0.025})`;
+  const accentGlow = `rgba(${accentRgbText}, ${isDark ? 0.09 : 0.075})`;
+  const ambientGlow = `rgba(${accentRgbText}, ${isDark ? 0.05 : 0.045})`;
 
-  const topGlowRatio = isDark ? 0.028 : 0.015;
+  const topGlowRatio = isDark ? 0.04 : 0.025;
   const statusBarRgb: [number, number, number] = [
     Math.round(bgRgb[0] * (1 - topGlowRatio) + accentRgb[0] * topGlowRatio),
     Math.round(bgRgb[1] * (1 - topGlowRatio) + accentRgb[1] * topGlowRatio),
@@ -5305,10 +5327,14 @@ function createThemeRoles(seedHex: string, isDark: boolean, explicitHue?: number
     "--surface-selected": surface.selected, "--surface-header": surface.chrome, "--surface-chrome": surface.chrome,
     "--surface-titlebar": surface.chrome, "--surface-sidebar": surface.sidebar, "--surface-rail": surface.sidebar,
     "--surface-dock": surface.dock, "--surface-floating": surface.floating, "--surface-modal": surface.floating,
-    "--surface-chrome-glass": hsla(surfaceS * (isDark ? 0.82 : 0.50), isDark ? 0.094 : 0.974, isDark ? 0.86 : 0.82),
-    "--surface-dock-glass": hsla(surfaceS * (isDark ? 0.85 : 0.45), isDark ? 0.135 : 0.985, isDark ? 0.80 : 0.80),
-    "--surface-card-glass": hsla(surfaceS * (isDark ? 0.80 : 0.40), isDark ? 0.126 : 0.992, isDark ? 0.94 : 0.88),
-    "--glass-edge": isDark ? hsla(surfaceS * 0.90, 0.28, 0.68) : hsla(surfaceS * 0.90, 0.84, 0.62),
+    "--surface-chrome-glass": hsla(surfaceS * (isDark ? 0.90 : 0.50), isDark ? 0.092 : 0.980, isDark ? 0.86 : 0.78),
+    "--surface-dock-glass": hsla(surfaceS * (isDark ? 1.00 : 0.45), isDark ? 0.130 : 0.990, isDark ? 0.84 : 0.76),
+    "--surface-card-glass": isDark ? surface.panel : hsla(surfaceS * 0.40, 0.995, 0.76),
+    "--surface-stage-glass": isDark ? surface.stage : hsla(surfaceS * 0.75, 0.955, 0.80),
+    "--glass-edge": isDark ? surface.line : "rgba(255, 255, 255, 0.86)",
+    "--glass-rim-shadow": isDark
+      ? "0 4px 16px rgba(0, 0, 0, 0.30)"
+      : `0 0 0 1px rgba(18, 28, 45, 0.075), 0 6px 20px rgba(18, 28, 45, 0.065), 0 1px 4px rgba(${accentRgbText}, 0.06)`,
     "--line": surface.line, "--ink": surface.ink, "--text": surface.ink, "--muted": surface.muted, "--text-secondary": surface.muted,
     "--accent-seed": seedHex,
     "--accent": hsl(textS, textL),
