@@ -2,6 +2,8 @@ package scanservice
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -19,6 +21,7 @@ func TestSettingsPersistAcrossServiceInstances(t *testing.T) {
 	settings.WorkerEndpoint = "https://my-checker.workers.dev"
 	settings.WorkerToken = "worker-secret"
 	settings.WorkerProvider = "manual"
+	settings.WorkerAPIChoice = "otc-pvf"
 	settings.ProxyIPCandidates = "1.1.1.1:443\n2.2.2.2:443"
 	settings.SubscriptionInput = "vless://private-subscription"
 	settings.TaskMode = "mihomo"
@@ -27,6 +30,8 @@ func TestSettingsPersistAcrossServiceInstances(t *testing.T) {
 	settings.MihomoMode = "proxyip"
 	settings.MihomoConcurrency = 12
 	settings.StatusBarTheme = "dark"
+	settings.DownloadTestEnabled = false
+	settings.AutoProxyIPCheck = false
 
 	payload, err := json.Marshal(settings)
 	if err != nil {
@@ -41,11 +46,14 @@ func TestSettingsPersistAcrossServiceInstances(t *testing.T) {
 	if loaded.IPInfoAPIKey != settings.IPInfoAPIKey || loaded.IPInfoAPIKeyProxyCheck != settings.IPInfoAPIKeyProxyCheck {
 		t.Fatalf("API keys were not restored: %#v", loaded)
 	}
-	if loaded.WorkerEndpoint != settings.WorkerEndpoint || loaded.WorkerToken != settings.WorkerToken || loaded.WorkerProvider != settings.WorkerProvider {
+	if loaded.WorkerEndpoint != settings.WorkerEndpoint || loaded.WorkerToken != settings.WorkerToken || loaded.WorkerProvider != settings.WorkerProvider || loaded.WorkerAPIChoice != settings.WorkerAPIChoice {
 		t.Fatalf("Worker settings were not restored: %#v", loaded)
 	}
 	if loaded.ProxyIPCandidates != settings.ProxyIPCandidates || loaded.SubscriptionInput != settings.SubscriptionInput || loaded.TaskMode != "mihomo" || loaded.MihomoMediaCheck != settings.MihomoMediaCheck || loaded.MihomoSpeedTest != settings.MihomoSpeedTest || loaded.MihomoMode != settings.MihomoMode || loaded.MihomoConcurrency != settings.MihomoConcurrency || loaded.StatusBarTheme != "dark" {
 		t.Fatalf("ProxyIP settings were not restored: %#v", loaded)
+	}
+	if loaded.DownloadTestEnabled || loaded.AutoProxyIPCheck {
+		t.Fatalf("disabled scan toggles were not restored: download=%t autoProxyIP=%t", loaded.DownloadTestEnabled, loaded.AutoProxyIPCheck)
 	}
 }
 
@@ -62,11 +70,17 @@ func TestDefaultsIncludeZeroConfigurationProxyIP(t *testing.T) {
 	if settings.WorkerProvider != "auto" {
 		t.Fatalf("default Worker provider = %q, want auto", settings.WorkerProvider)
 	}
+	if settings.WorkerAPIChoice != "wasmer" {
+		t.Fatalf("default Worker API choice = %q, want wasmer", settings.WorkerAPIChoice)
+	}
 	if settings.ProxyIPLibrary != "default" {
 		t.Fatalf("default ProxyIP library = %q", settings.ProxyIPLibrary)
 	}
 	if !settings.MihomoMediaCheck {
 		t.Fatal("Mihomo media checks should be enabled by default")
+	}
+	if !settings.DownloadTestEnabled || !settings.AutoProxyIPCheck {
+		t.Fatal("download testing and automatic ProxyIP checks should be enabled by default")
 	}
 	if settings.StatusBarTheme != "light" {
 		t.Fatalf("default status bar theme = %q, want light", settings.StatusBarTheme)
@@ -158,5 +172,47 @@ func TestSettingsMigrateRetiredProxyIPAPIToAuto(t *testing.T) {
 	}
 	if loaded.WorkerEndpoint != defaultProxyIPWorkerEndpoint {
 		t.Fatalf("retired API endpoint = %q, want built-in %q", loaded.WorkerEndpoint, defaultProxyIPWorkerEndpoint)
+	}
+}
+
+func TestSettingsMigrateMissingScanTogglesToEnabled(t *testing.T) {
+	configDir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", configDir)
+	t.Setenv("APPDATA", configDir)
+	t.Setenv("AppData", configDir)
+	t.Setenv("HOME", configDir)
+
+	service := New(nil)
+	payload, err := json.Marshal(service.defaultScanOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(payload, &fields); err != nil {
+		t.Fatal(err)
+	}
+	delete(fields, "downloadTestEnabled")
+	delete(fields, "autoProxyIPCheck")
+	payload, err = json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := service.settingsFilePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	loaded, err := service.loadSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !loaded.DownloadTestEnabled || !loaded.AutoProxyIPCheck {
+		t.Fatalf("legacy settings should migrate both toggles to enabled: download=%t autoProxyIP=%t", loaded.DownloadTestEnabled, loaded.AutoProxyIPCheck)
 	}
 }

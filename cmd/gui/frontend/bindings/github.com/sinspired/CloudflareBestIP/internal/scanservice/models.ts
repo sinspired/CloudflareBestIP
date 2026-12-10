@@ -47,6 +47,8 @@ export interface ProxyIPTaskSummary {
     "skipped": number;
     "runtimeErrors": number;
     "resolveErrors": number;
+    "cdnChecked": number;
+    "cdnReachable": number;
     "elapsedSeconds": number;
     "results": edgetunnel$0.ProxyCheckResult[] | null;
     "serviceError"?: string;
@@ -84,6 +86,8 @@ export interface ScanOptions {
     "cidrSamples": number;
     "maxCandidates": number;
     "downloadTestAll": boolean;
+    "downloadTestEnabled": boolean;
+    "autoProxyIPCheck": boolean;
     "ipInfoAPIKey": string;
     "ipInfoAPIKeyProxyCheck": string;
     "ipInfoAPIKeyIPLocate": string;
@@ -91,6 +95,7 @@ export interface ScanOptions {
     "workerEndpoint": string;
     "workerToken": string;
     "workerProvider": string;
+    "workerAPIChoice": string;
     "proxyIPCandidates": string;
     "subscriptionInput": string;
     "proxyIPLibrary": string;

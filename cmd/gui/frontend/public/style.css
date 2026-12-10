@@ -261,6 +261,10 @@ html.is-keyboard-navigation [tabindex]:focus { outline: 2px solid var(--accent);
 .field-group input:disabled, .field-group textarea:disabled, .field-group select:disabled { opacity: 0.62; cursor: not-allowed; }
 .field-hint { margin: 3px 0 0; color: var(--muted); font-size: 8px; line-height: 1.36; word-break: break-word; }
 .field-hint a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.proxyip-api-credits { margin-top: 5px; padding-top: 4px; border-top: 1px solid var(--line); }
+.proxyip-api-credits > summary { color: var(--muted); font-size: 8.5px; font-weight: 620; cursor: pointer; }
+.proxyip-api-credits[open] > summary { margin-bottom: 4px; }
+.proxyip-api-credits .field-hint { margin-top: 3px; }
 
 .source-row { display: grid; grid-template-columns: minmax(0, 1fr) 72px; grid-gap: 6px; gap: 6px; align-items: center; }
 .source-custom-details, .sni-routing-details { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line); }
@@ -1422,3 +1426,8 @@ html.subscription-editor-open, html.subscription-editor-open body { overflow: hi
 .no-flex-gap .subscription-editor-heading > * + * { margin-left: 12px; }
 .no-flex-gap .subscription-editor-tabs > * + * { margin-left: 3px; }
 .no-flex-gap .subscription-editor-actions > * + * { margin-left: 7px; }
+
+/* A green check overlays the existing Cloudflare cloud only when the local
+   lightweight Trace probe confirms that this candidate can serve as a CDN IP. */
+.cf-ip-badge { position: relative; }
+.cf-cloud-check { position: absolute; top: -3px; right: -3px; width: 9px; height: 9px; color: var(--success); filter: drop-shadow(0 0 1px var(--surface-card)); }

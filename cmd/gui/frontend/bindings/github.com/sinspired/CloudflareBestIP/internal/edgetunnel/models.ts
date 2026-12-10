@@ -27,6 +27,8 @@ export interface ProxyCheckResult {
     "responseTime": json$0.RawMessage;
     "colo": string;
     "message": string;
+    "kind"?: string;
+    "alsoYouxuan"?: boolean | null;
     "timeStamp": string;
 
     /**
@@ -38,4 +40,7 @@ export interface ProxyCheckResult {
     "candidate_ip_family"?: string;
     "cloudflare_ip_known": boolean;
     "cloudflare_official": boolean;
+    "cloudflare_cdn_checked"?: boolean;
+    "cloudflare_cdn_ok"?: boolean;
+    "cloudflare_cdn_colo"?: string;
 }

@@ -946,7 +946,7 @@ func TestOTCWasmerBatchMapsChineseResponse(t *testing.T) {
 		if got := r.URL.Query().Get("ip"); got != "1.1.1.1:443,2.2.2.2:443" {
 			t.Fatalf("ip query = %q", got)
 		}
-		if r.Header.Get("Accept") != "application/json" {
+		if r.Header.Get("Accept") != "*/*" {
 			t.Fatalf("Accept = %q", r.Header.Get("Accept"))
 		}
 		w.Header().Set("Content-Type", "application/json")

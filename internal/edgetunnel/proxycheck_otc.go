@@ -32,7 +32,9 @@ func (p ProxyCheckProvider) Label() string {
 	case ProxyCheckProviderToiCF:
 		return "ToiCF Worker"
 	case ProxyCheckProviderWasmer:
-		return "Wasmer OTC API"
+		return "内置 Wasmer OTC API"
+	case ProxyCheckProviderOTCAPI:
+		return "OTC 共享 API"
 	case ProxyCheckProviderCloudflareBestIP:
 		return "自建 CloudflareBestIP Worker"
 	case ProxyCheckProviderOTC:
@@ -54,7 +56,7 @@ func (c ProxyIPChecker) otcEndpoint(provider ProxyCheckProvider) (string, error)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" {
 		return "", fmt.Errorf("无效的 OTC API 地址 %q", base)
 	}
-	// OTC APIs use the root `?ip=` endpoint. Remove known Worker routes and
+	// Legacy OTC / Wasmer APIs use the root `?ip=` endpoint. Remove known routes and
 	// discard sample candidate parameters from a pasted test URL.
 	for _, route := range []string{"/check", "/probe", "/resolve", "/resolve-batch"} {
 		if strings.HasSuffix(strings.TrimRight(u.Path, "/"), route) {
@@ -248,8 +250,7 @@ func (c ProxyIPChecker) checkOTCBatch(ctx context.Context, endpoint string, prov
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "CloudflareBestIP/1.1 (+https://github.com/sinspired/CloudflareBestIP)")
+	applyProxyCheckHeaders(req)
 	if c.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}

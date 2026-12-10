@@ -54,6 +54,8 @@ type ScanOptions struct {
 	CIDRSamples            int     `json:"cidrSamples"`
 	MaxCandidates          int     `json:"maxCandidates"`
 	DownloadTestAll        bool    `json:"downloadTestAll"`
+	DownloadTestEnabled    bool    `json:"downloadTestEnabled"`
+	AutoProxyIPCheck       bool    `json:"autoProxyIPCheck"`
 	IPInfoAPIKey           string  `json:"ipInfoAPIKey"`
 	IPInfoAPIKeyProxyCheck string  `json:"ipInfoAPIKeyProxyCheck"`
 	IPInfoAPIKeyIPLocate   string  `json:"ipInfoAPIKeyIPLocate"`
@@ -61,6 +63,7 @@ type ScanOptions struct {
 	WorkerEndpoint         string  `json:"workerEndpoint"`
 	WorkerToken            string  `json:"workerToken"`
 	WorkerProvider         string  `json:"workerProvider"`
+	WorkerAPIChoice        string  `json:"workerAPIChoice"`
 	ProxyIPCandidates      string  `json:"proxyIPCandidates"`
 	SubscriptionInput      string  `json:"subscriptionInput"`
 	ProxyIPLibrary         string  `json:"proxyIPLibrary"`
@@ -322,6 +325,15 @@ func (s *ScanService) SaveResults(content, filename, format string) (string, err
 
 const defaultProxyIPWorkerEndpoint = edgetunnel.FallbackProxyCheckEndpoint
 
+func isValidProxyIPAPIChoice(choice string) bool {
+	switch strings.ToLower(strings.TrimSpace(choice)) {
+	case "wasmer", "otc-loc", "otc-xyz", "otc-kz", "otc-pvf":
+		return true
+	default:
+		return false
+	}
+}
+
 func isRetiredProxyCheckEndpoint(raw string) bool {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil {
@@ -376,10 +388,16 @@ func (s *ScanService) loadSettings() (ScanOptions, error) {
 	var savedFields map[string]json.RawMessage
 	_ = json.Unmarshal(data, &savedFields)
 	mergeScanOptions(&defaults, saved)
+	if _, exists := savedFields["downloadTestEnabled"]; !exists {
+		defaults.DownloadTestEnabled = true
+	}
+	if _, exists := savedFields["autoProxyIPCheck"]; !exists {
+		defaults.AutoProxyIPCheck = true
+	}
 	if _, exists := savedFields["mihomoMediaCheck"]; !exists {
 		defaults.MihomoMediaCheck = true
 	}
-	if strings.TrimSpace(defaults.WorkerEndpoint) == "" {
+	if strings.TrimSpace(defaults.WorkerEndpoint) == "" && strings.ToLower(strings.TrimSpace(defaults.WorkerProvider)) != "manual" {
 		defaults.WorkerEndpoint = defaultProxyIPWorkerEndpoint
 	}
 	endpoint := strings.TrimRight(strings.TrimSpace(defaults.WorkerEndpoint), "/")
@@ -411,6 +429,9 @@ func (s *ScanService) loadSettings() (ScanOptions, error) {
 		} else {
 			defaults.WorkerProvider = "manual"
 		}
+	}
+	if !isValidProxyIPAPIChoice(defaults.WorkerAPIChoice) {
+		defaults.WorkerAPIChoice = "wasmer"
 	}
 	if defaults.ProxyIPLibrary == "" {
 		defaults.ProxyIPLibrary = "default"
@@ -452,12 +473,12 @@ func (s *ScanService) saveSettings(settings ScanOptions) error {
 	if err != nil {
 		return err
 	}
-	if strings.TrimSpace(settings.WorkerEndpoint) == "" {
-		settings.WorkerEndpoint = defaultProxyIPWorkerEndpoint
-	}
 	settings.WorkerProvider = strings.ToLower(strings.TrimSpace(settings.WorkerProvider))
 	if settings.WorkerProvider != "manual" {
 		settings.WorkerProvider = "auto"
+	}
+	if !isValidProxyIPAPIChoice(settings.WorkerAPIChoice) {
+		settings.WorkerAPIChoice = "wasmer"
 	}
 	if settings.ProxyIPLibrary == "" {
 		settings.ProxyIPLibrary = "default"
@@ -582,7 +603,8 @@ func (s *ScanService) defaultScanOptions() ScanOptions {
 		HTTPLimit: o.HTTPLimit, LossLimit: o.LossLimit, SpeedTestURL: o.SpeedTestURL,
 		SNIDomain: o.SNIDomain, HTTPHost: o.HTTPHost, ProbePath: o.ProbePath, TCPAttempts: o.TCPAttempts, SpeedTestRounds: o.SpeedTestRounds,
 		MultipleNum: o.MultipleNum, CIDRSamples: o.CIDRSamples, MaxCandidates: o.MaxCandidates,
-		WorkerEndpoint: defaultProxyIPWorkerEndpoint, WorkerProvider: "auto", ProxyIPLibrary: "default", TaskMode: "cdn",
+		WorkerEndpoint: defaultProxyIPWorkerEndpoint, WorkerProvider: "auto", WorkerAPIChoice: "wasmer", ProxyIPLibrary: "default", TaskMode: "cdn",
+		DownloadTestEnabled: true, AutoProxyIPCheck: true,
 		MihomoMediaCheck: true, MihomoMode: "original", MihomoConcurrency: defaultMihomoConcurrency,
 		MihomoSpeedTestURL: defaultMihomoSpeedTestURL, MihomoSpeedConcurrency: defaultMihomoSpeedConcurrency, StatusBarTheme: "light",
 	}
@@ -670,6 +692,9 @@ func (s *ScanService) run(ctx context.Context, options ScanOptions) {
 	o.DefaultPort = options.Port
 	o.MaxThreads = options.MaxThreads
 	o.SpeedTestThreads = options.SpeedTestThreads
+	if !options.DownloadTestEnabled {
+		o.SpeedTestThreads = 0
+	}
 	o.SpeedLimit = options.SpeedLimit
 	o.RequestNum = options.RequestNum
 	o.EnableTLS = options.EnableTLS
@@ -694,6 +719,9 @@ func (s *ScanService) run(ctx context.Context, options ScanOptions) {
 	o.IPInfoAPIKeyIPData = options.IPInfoAPIKeyIPData
 	o.Interactive = false
 	o.SkipNetworkCheck = true
+	if !options.DownloadTestEnabled {
+		s.emit("scan:log", ScanLog{Message: "[下载测速已关闭] 本次仅执行 TCP / TLS / HTTP 连通性检测，保留可用结果且不进行文件下载。"})
+	}
 
 	writer := &scanOutputWriter{emit: func(message string) {
 		s.emit("scan:log", ScanLog{Message: message})
@@ -904,6 +932,8 @@ type ProxyIPTaskSummary struct {
 	Skipped            int                           `json:"skipped"`
 	RuntimeErrors      int                           `json:"runtimeErrors"`
 	ResolveErrors      int                           `json:"resolveErrors"`
+	CDNChecked         int                           `json:"cdnChecked"`
+	CDNReachable       int                           `json:"cdnReachable"`
 	ElapsedSeconds     float64                       `json:"elapsedSeconds"`
 	Results            []edgetunnel.ProxyCheckResult `json:"results"`
 	ServiceError       string                        `json:"serviceError,omitempty"`
@@ -1134,6 +1164,9 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 	summary := ProxyIPTaskSummary{Mode: mode, Provider: string(checker.APIProvider()), Results: make([]edgetunnel.ProxyCheckResult, 0)}
 	summary.Total = len(inputs)
 	defer func() {
+		if mode == "proxyip" && ctx.Err() == nil && len(summary.Results) > 0 {
+			summary.CDNChecked, summary.CDNReachable = s.checkProxyIPCDN(ctx, summary.Results)
+		}
 		summary.Stopped = errors.Is(ctx.Err(), context.Canceled)
 		if !summary.Stopped {
 			total := summary.Total
@@ -1148,7 +1181,11 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 			if summary.Stopped {
 				title = "ProxyIP 检测已停止"
 			}
-			body := fmt.Sprintf("候选 %d 个：有效 %d、无效 %d、跳过 %d、探测异常 %d、解析失败 %d；耗时 %.1f 秒。", summary.Total, summary.Success, summary.Invalid, summary.Skipped, summary.RuntimeErrors, summary.ResolveErrors, summary.ElapsedSeconds)
+			cdnSummary := ""
+			if summary.CDNChecked > 0 {
+				cdnSummary = fmt.Sprintf("；本机 CDN 通过 %d/%d", summary.CDNReachable, summary.CDNChecked)
+			}
+			body := fmt.Sprintf("候选 %d 个：有效 %d、无效 %d、跳过 %d、探测异常 %d、解析失败 %d%s；耗时 %.1f 秒。", summary.Total, summary.Success, summary.Invalid, summary.Skipped, summary.RuntimeErrors, summary.ResolveErrors, cdnSummary, summary.ElapsedSeconds)
 			s.notifyOS(title, body)
 		}
 		s.mu.Lock()
@@ -1214,10 +1251,14 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 	resolveLabel := "本机 DNS"
 	if checker.APIProvider() == edgetunnel.ProxyCheckProviderCloudflareBestIP {
 		resolveLabel = "Worker DNS"
+	} else if checker.APIProvider() == edgetunnel.ProxyCheckProviderOTCAPI {
+		resolveLabel = "OTC API DNS"
 	}
 	s.emit("scan:log", ScanLog{Message: fmt.Sprintf("ProxyIP 任务开始：%d 个地址，使用 %s；候选连通性由远程检测服务判断", len(inputs), providerName)})
 	if checker.APIProvider() == edgetunnel.ProxyCheckProviderCloudflareBestIP {
 		s.emit("scan:log", ScanLog{Message: "[Worker 调度] 每个 /check 请求 3 个候选；最多 10 个请求并行；每个候选分别探测 IPv4、IPv6"})
+	} else if checker.APIProvider() == edgetunnel.ProxyCheckProviderOTCAPI {
+		s.emit("scan:log", ScanLog{Message: "[OTC 并发] 单目标检测最多 10 路、域名解析最多 8 路；复用 HTTP 长连接减少重复建连。"})
 	}
 	candidateSet := make(map[string]struct{})
 	candidates := make([]string, 0)
@@ -1290,8 +1331,10 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 				summary.ServiceError = "CloudflareBestIP Worker 没有解析出任何 ProxyIP 候选；检查输入、Worker DNS 和 /resolve-batch 响应。"
 			case edgetunnel.ProxyCheckProviderToiCF:
 				summary.ServiceError = "ToiCF /probe 没有可检测的 IP:PORT 候选；域名仅通过本机 DNS 查询 A / AAAA，不展开 TXT 记录。"
-			case edgetunnel.ProxyCheckProviderWasmer:
-				summary.ServiceError = "OTC API 没有可检测的 IP:PORT 候选；域名仅通过本机 DNS 查询 A / AAAA，不展开 TXT 记录。"
+			case edgetunnel.ProxyCheckProviderWasmer, edgetunnel.ProxyCheckProviderOTC:
+				summary.ServiceError = "旧版 OTC API 没有可检测的 IP:PORT 候选；域名仅通过本机 DNS 查询 A / AAAA，不展开 TXT 记录。"
+			case edgetunnel.ProxyCheckProviderOTCAPI:
+				summary.ServiceError = "OTC 共享 API 没有可检测的 IP:PORT 候选；请检查 /api/resolve 返回的 ips 和 txtTargets。"
 			default:
 				summary.ServiceError = "检测 API 没有解析出任何 ProxyIP 候选；检查 API 格式、输入内容和 DNS 解析。"
 			}
@@ -1336,7 +1379,7 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 		return
 	}
 	summary.APIResponseFormat = preflight.ResponseFormat
-	summary.APIPreflightPassed = true
+	summary.APIPreflightPassed = preflight.RuntimeError == ""
 	summary.Results = append(summary.Results, preflight)
 	if preflight.RuntimeError != "" {
 		summary.RuntimeErrors++
@@ -1347,9 +1390,12 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 		summary.Invalid++
 	}
 	// The first real candidate response doubles as the API check and is
-	// reused below. Keep service readiness separate from that candidate's
-	// validity so ordinary users do not mistake one for the other.
-	s.emit("scan:log", ScanLog{Message: "[检测服务已就绪] 连接正常，继续检测。"})
+	// reused below. A transient candidate failure must not reject the whole API.
+	if preflight.RuntimeError != "" {
+		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[预检候选异常] %s 未取得检测结果，已保留为未检测；继续检测其余候选。原因：%s", preflight.Candidate, preflight.RuntimeError)})
+	} else {
+		s.emit("scan:log", ScanLog{Message: "[检测服务已就绪] 已收到符合协议的检测结果，继续检测。"})
+	}
 	if isProxyIPAPICapabilityError(preflight.RuntimeError) {
 		summary.Total = len(candidates) + len(summary.Results) - 1
 		summary.ServiceError = "API 可访问且 JSON 格式正常，但服务端缺少必要的探测能力：" + preflight.RuntimeError
@@ -1390,7 +1436,7 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 	batchSize := 12
 	switch checker.APIProvider() {
 	case edgetunnel.ProxyCheckProviderToiCF,
-		edgetunnel.ProxyCheckProviderWasmer, edgetunnel.ProxyCheckProviderOTC,
+		edgetunnel.ProxyCheckProviderWasmer, edgetunnel.ProxyCheckProviderOTC, edgetunnel.ProxyCheckProviderOTCAPI,
 		edgetunnel.ProxyCheckProviderCloudflareBestIP:
 		// These adapters split requests into bounded batches and run their own
 		// bounded worker pools. Pass the full candidate set once.
@@ -1455,7 +1501,7 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 		} else if batchValid == 0 && batchInvalid > 0 {
 			marker = "批次无有效结果"
 		}
-		if checker.APIProvider() != edgetunnel.ProxyCheckProviderWasmer && checker.APIProvider() != edgetunnel.ProxyCheckProviderOTC && checker.APIProvider() != edgetunnel.ProxyCheckProviderCloudflareBestIP {
+		if checker.APIProvider() != edgetunnel.ProxyCheckProviderWasmer && checker.APIProvider() != edgetunnel.ProxyCheckProviderOTC && checker.APIProvider() != edgetunnel.ProxyCheckProviderOTCAPI && checker.APIProvider() != edgetunnel.ProxyCheckProviderCloudflareBestIP {
 			s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[%s] %d/%d · 有效 %d · 无效 %d · 异常 %d", marker, batchNumber, batchCount, batchValid, batchInvalid, batchErrors)})
 		}
 		if checker.APIProvider() == edgetunnel.ProxyCheckProviderCloudflareBestIP && (batchInvalid > 0 || batchErrors > 0) {

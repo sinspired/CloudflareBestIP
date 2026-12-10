@@ -24,10 +24,21 @@ func preflightProxyIPCandidate(ctx context.Context, checker edgetunnel.ProxyIPCh
 	result := results[0]
 	result.Candidate = candidate
 	edgetunnel.NormalizeProxyCheckResult(&result)
-	if strings.TrimSpace(result.ResponseFormat) == "" {
-		return result, errors.New("API 返回了结果，但未能识别 JSON 字段结构")
-	}
 	edgetunnel.ClassifyProxyIPResult(&result)
+	// A single candidate can time out, be blocked, or produce a transient
+	// upstream error even while the API itself is usable. Preserve that row
+	// as an untested candidate and let the remaining batch continue. A valid
+	// JSON response missing the OTC protocol's required `ok` field is different:
+	// it proves this endpoint does not speak the selected API protocol.
+	if result.RuntimeError != "" {
+		if strings.Contains(result.RuntimeError, "缺少 ok 字段") {
+			return result, fmt.Errorf("API 返回了 JSON，但缺少 OTC 检测协议要求的 ok 字段：%s", result.RuntimeError)
+		}
+		return result, nil
+	}
+	if strings.TrimSpace(result.ResponseFormat) == "" {
+		return result, errors.New("API 响应缺少可识别的检测结果字段")
+	}
 	return result, nil
 }
 

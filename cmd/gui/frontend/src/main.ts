@@ -115,8 +115,9 @@ type ScanOptions = {
   speedLimit: number; requestNum: number; enableTLS: boolean; tcpLimit: number; httpLimit: number;
   lossLimit: number; speedTestURL: string; sniDomain: string; httpHost: string; probePath: string; tcpAttempts: number; speedTestRounds: number;
   multipleNum: number; countries: string; excludedCountries: string; cidrSamples: number; maxCandidates: number;
-  downloadTestAll: boolean; ipInfoAPIKey: string; ipInfoAPIKeyProxyCheck: string; ipInfoAPIKeyIPLocate: string; ipInfoAPIKeyIPData: string;
-  workerEndpoint?: string; workerToken?: string; workerProvider?: "auto" | "manual"; proxyIPCandidates?: string; subscriptionInput?: string; proxyIPLibrary?: string; taskMode?: "cdn" | "proxyip" | "mihomo"; mihomoMediaCheck?: boolean; mihomoSpeedTest?: boolean; mihomoSpeedTestURL?: string; mihomoSpeedConcurrency?: number; mihomoMode: "original" | "proxyip" | "server"; mihomoConcurrency: number; statusBarTheme?: "light" | "dark";
+  downloadTestAll: boolean; downloadTestEnabled: boolean; autoProxyIPCheck: boolean;
+  ipInfoAPIKey: string; ipInfoAPIKeyProxyCheck: string; ipInfoAPIKeyIPLocate: string; ipInfoAPIKeyIPData: string;
+  workerEndpoint?: string; workerToken?: string; workerProvider?: "auto" | "manual"; workerAPIChoice?: "wasmer" | "otc-loc" | "otc-xyz" | "otc-kz" | "otc-pvf"; proxyIPCandidates?: string; subscriptionInput?: string; proxyIPLibrary?: string; taskMode?: "cdn" | "proxyip" | "mihomo"; mihomoMediaCheck?: boolean; mihomoSpeedTest?: boolean; mihomoSpeedTestURL?: string; mihomoSpeedConcurrency?: number; mihomoMode: "original" | "proxyip" | "server"; mihomoConcurrency: number; statusBarTheme?: "light" | "dark";
 };
 type IPLibraryInfo = { id: string; label: string; description: string; format: string };
 type AppUpdateInfo = {
@@ -134,9 +135,9 @@ type AppUpdateInfo = {
 type ProxyIPCheckItem = { source: string; candidate: string; success: boolean; error?: string };
 type WorkerExitInfo = { ip?: string; ipType?: string; colo?: string; asn?: number | string; asOrganization?: string; country?: string; countryCode?: string; region?: string; city?: string; loc?: string; ipInfoSource?: string };
 type WorkerProbeResult = { exit?: WorkerExitInfo; error?: string; status_code?: number; connect_ms?: number | null; tls_ms?: number | null; http_ms?: number | null; target?: string };
-type ProxyIPWorkerResult = { candidate: string; candidate_asn?: string; candidate_org?: string; candidate_network_type?: string; success: boolean; skipped?: boolean; skip_reason?: string; proxyIP?: string; portRemote?: number; inferred_stack?: string; supports_ipv4?: boolean; supports_ipv6?: boolean; dual_stack?: boolean; responseTime?: number | string; colo?: string; message?: string; probe_results?: Record<string, WorkerProbeResult>; runtime_error?: string; candidate_ip_family?: string; cloudflare_ip_known?: boolean; cloudflare_official?: boolean };
+type ProxyIPWorkerResult = { candidate: string; candidate_asn?: string; candidate_org?: string; candidate_network_type?: string; success: boolean; skipped?: boolean; skip_reason?: string; proxyIP?: string; portRemote?: number; inferred_stack?: string; supports_ipv4?: boolean; supports_ipv6?: boolean; dual_stack?: boolean; responseTime?: number | string; colo?: string; message?: string; kind?: string; alsoYouxuan?: boolean; probe_results?: Record<string, WorkerProbeResult>; runtime_error?: string; candidate_ip_family?: string; cloudflare_ip_known?: boolean; cloudflare_official?: boolean; cloudflare_cdn_checked?: boolean; cloudflare_cdn_ok?: boolean; cloudflare_cdn_colo?: string };
 
-type ProxyIPTaskSummary = { mode?: "cdn" | "proxyip"; provider?: string; apiResponseFormat?: string; apiPreflightPassed?: boolean; stopped: boolean; total: number; success: number; invalid?: number; skipped?: number; runtimeErrors?: number; resolveErrors?: number; elapsedSeconds: number; results: ProxyIPWorkerResult[] | null; serviceError?: string };
+type ProxyIPTaskSummary = { mode?: "cdn" | "proxyip"; provider?: string; apiResponseFormat?: string; apiPreflightPassed?: boolean; stopped: boolean; total: number; success: number; invalid?: number; skipped?: number; runtimeErrors?: number; resolveErrors?: number; cdnChecked?: number; cdnReachable?: number; elapsedSeconds: number; results: ProxyIPWorkerResult[] | null; serviceError?: string };
 type SubscriptionNode = { name: string; scheme: string; server: string; port: number; proxyIP?: string; rawURI?: string; shareURI?: string; hasUUID: boolean; sni?: string; host?: string; network?: string; hasPath: boolean; tls?: boolean; reality?: boolean; fingerprint?: string; flow?: string; cipher?: string; alpn?: string; serviceName?: string; path?: string; configYAML: string; source?: string };
 type SubscriptionInfo = { nodeCount: number; nodes: SubscriptionNode[] };
 type MihomoMode = "original" | "proxyip" | "server";
@@ -313,7 +314,7 @@ function loadSharedColumns(specs: SharedColumnSpec[], storageKey: string, legacy
   };
   try {
     const current = parseStored(storageKey);
-    if (current) return Array.from(new Set([...locked, ...current]));
+    if (current) return Array.from(new Set([...locked, ...current, ...migrationAppend]));
     let legacy: string[] | null = null;
     for (let i = 0; i < legacyStorageKeys.length; i++) {
       const candidate = parseStored(legacyStorageKeys[i]);
@@ -376,7 +377,7 @@ function loadCardColumns(mode: ResultMode, specs: SharedColumnSpec[], storageKey
   };
   const locked = specs.filter(item => item.locked).map(item => item.key);
   const current = parse(storageKey);
-  if (current) return Array.from(new Set([...locked, ...current]));
+  if (current) return Array.from(new Set([...locked, ...current, ...migrationAppend]));
   const legacy = legacyStorageKey ? parse(legacyStorageKey) : null;
   if (legacy) {
     const migrated = Array.from(new Set([...locked, ...legacy, ...migrationAppend]));
@@ -415,6 +416,16 @@ if (isMobileRuntime) {
 }
 
 const defaultProxyIPWorkerEndpoint = "https://proxyip.wasmer.app";
+const proxyIPAPIChoices: Record<NonNullable<ScanOptions["workerAPIChoice"]>, string> = {
+  wasmer: defaultProxyIPWorkerEndpoint,
+  "otc-loc": "https://llllllll.loc.cc",
+  "otc-xyz": "https://proxyip.otc.xyz.ci",
+  "otc-kz": "https://proxyip.otc.kz.ci",
+  "otc-pvf": "https://proxyip.otc.pvf.cc",
+};
+const otcSharedAPIHosts = new Set([
+  "llllllll.loc.cc", "proxyip.otc.xyz.ci", "proxyip.otc.kz.ci", "proxyip.otc.pvf.cc",
+]);
 const edgeTunnelExampleProxyIP = "proxyip.cmliussss.net:443";
 
 const defaultMihomoSpeedTestURL = "https://cachefly.cachefly.net/50mb.test";
@@ -425,7 +436,8 @@ const fallbackOptions: ScanOptions = {
   tcpLimit: 2000, httpLimit: 9999, lossLimit: 0.5,
   speedTestURL: "speed.cloudflare.com/__down?bytes=200000000", sniDomain: "", httpHost: "", probePath: "", tcpAttempts: 4, speedTestRounds: 1,
   multipleNum: 1, countries: "", excludedCountries: "", cidrSamples: 64, maxCandidates: 5000,
-  downloadTestAll: false, ipInfoAPIKey: "", ipInfoAPIKeyProxyCheck: "", ipInfoAPIKeyIPLocate: "", ipInfoAPIKeyIPData: "",
+  downloadTestAll: false, downloadTestEnabled: true, autoProxyIPCheck: true,
+  ipInfoAPIKey: "", ipInfoAPIKeyProxyCheck: "", ipInfoAPIKeyIPLocate: "", ipInfoAPIKeyIPData: "",
   mihomoMode: "original", mihomoConcurrency: 100, mihomoSpeedConcurrency: 2, mihomoSpeedTestURL: defaultMihomoSpeedTestURL,
 };
 
@@ -436,6 +448,20 @@ const checked = (id: string) => byId<HTMLInputElement>(id).checked;
 
 const mihomoSpeedPreset = byId<HTMLSelectElement>("mihomoSpeedTestPreset");
 const mihomoSpeedURLInput = byId<HTMLInputElement>("mihomoSpeedTestURL");
+
+function syncCDNTestOptionsUI() {
+  const enabled = checked("downloadTestEnabled");
+  const controls = ["speedTestThreads", "speedLimit", "requestNum", "speedTestRounds", "multipleNum", "speedTestURL", "downloadTestAll"];
+  for (const id of controls) byId<HTMLInputElement>(id).disabled = running || !enabled;
+  byId<HTMLInputElement>("downloadTestEnabled").disabled = running;
+  byId<HTMLInputElement>("autoProxyIPCheck").disabled = running;
+}
+
+byId<HTMLInputElement>("downloadTestEnabled").addEventListener("change", () => {
+  syncCDNTestOptionsUI();
+  scheduleSettingsSave();
+});
+byId<HTMLInputElement>("autoProxyIPCheck").addEventListener("change", scheduleSettingsSave);
 
 function syncMihomoSpeedTargetUI() {
   const speedEnabled = checked("mihomoSpeedTest");
@@ -567,6 +593,7 @@ function firstInvalidCDNOption(): { id: string; label: string; reason: string } 
     { id: "cidrSamples", label: "CIDR 随机抽样数", min: 1, max: 100000, integer: true },
   ];
   for (const rule of rules) {
+    if (!checked("downloadTestEnabled") && ["speedTestThreads", "speedLimit", "requestNum", "speedTestRounds", "multipleNum"].includes(rule.id)) continue;
     const raw = value(rule.id).trim();
     const blankMeansZero = rule.min === 0 && !rule.exclusiveMin;
     const number = raw === "" && blankMeansZero ? 0 : Number(raw);
@@ -602,6 +629,7 @@ function setRunning(next: boolean, preparing = false) {
   document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTMLButtonElement>(
     "#configurationPanel input, #configurationPanel textarea, #configurationPanel select, #configurationPanel button",
   ).forEach(control => { control.disabled = next; });
+  syncCDNTestOptionsUI();
   if (!next) syncMihomoSpeedTargetUI();
   const completed = !next && (taskMode === "cdn" ? lastSummary !== null : taskMode === "proxyip" ? lastProxyIPSummary !== null : lastMihomoSummary !== null);
   const stoppedResult = taskMode === "cdn" ? Boolean(lastSummary && lastSummary.stopped) : taskMode === "proxyip" ? Boolean(lastProxyIPSummary && lastProxyIPSummary.stopped) : Boolean(lastMihomoSummary && lastMihomoSummary.stopped);
@@ -1538,7 +1566,9 @@ function updateProgress(p: ScanProgress) {
 
   if (p.phase === "latency" || (taskMode === "proxyip" && p.phase === "proxyip") || (taskMode === "mihomo" && p.phase === "mihomo")) byId<HTMLElement>("metricTotal").textContent = p.total.toLocaleString();
   byId<HTMLElement>("metricAlive").textContent = p.alive.toLocaleString();
-  byId<HTMLElement>("metricQualified").textContent = p.qualified.toLocaleString();
+  const speedNotRun = p.phase === "complete" && taskMode === "cdn" && lastSummary !== null &&
+    lastSummary.alive > 0 && lastSummary.results.length > 0 && !lastSummary.results.some(item => item.speedTested);
+  byId<HTMLElement>("metricQualified").textContent = speedNotRun ? "未测速" : p.qualified.toLocaleString();
 }
 
 const selectedCountryFilters = new Map<ResultMode, Set<string>>();
@@ -3391,15 +3421,19 @@ function workerExitByFamily(item: ProxyIPWorkerResult, family: "IPv4" | "IPv6"):
     .join(" / ") || "未获取";
 }
 
-function cloudflareStatusBadge(known: boolean, official: boolean): HTMLElement {
+function cloudflareStatusBadge(known: boolean, official: boolean, cdnChecked?: boolean, cdnOK = false, cdnColo = ""): HTMLElement {
   const state = !known ? "unknown" : official ? "official" : "nonofficial";
   const badge = document.createElement("span");
-  badge.className = `cf-ip-badge ${state}`;
-  const description = !known ? "无法确认是否属于 Cloudflare 官方公布的 CDN 网段" : official ? "已匹配 Cloudflare 官方公布的 CDN 网段" : "未匹配 Cloudflare 官方公布的 CDN 网段";
+  badge.className = `cf-ip-badge ${state}${cdnOK ? " cdn-ok" : ""}`;
+  const ownership = !known ? "无法确认是否属于 Cloudflare 官方公布的 CDN 网段" : official ? "已匹配 Cloudflare 官方公布的 CDN 网段" : "未匹配 Cloudflare 官方公布的 CDN 网段";
+  const cdnStatus = typeof cdnChecked === "boolean"
+    ? cdnChecked ? cdnOK ? `本机 Cloudflare CDN 检测通过，可作为优选 IP${cdnColo ? ` · ${cdnColo}` : ""}` : "本机 Cloudflare CDN 检测未通过；不影响远程 ProxyIP 有效性判定" : "本机 Cloudflare CDN 检测未执行"
+    : "";
+  const description = cdnStatus ? `${ownership}；${cdnStatus}` : ownership;
   badge.title = description;
   badge.setAttribute("role", "img");
   badge.setAttribute("aria-label", description);
-  badge.innerHTML = '<svg class="cf-cloud-icon" viewBox="0 0 24 18" aria-hidden="true"><path d="M19.2 8.1a5.1 5.1 0 0 0-9.8-1.7 4.2 4.2 0 0 0-.8-.1 4.1 4.1 0 0 0 0 8.2h10.5a3.2 3.2 0 0 0 .1-6.4Z" fill="currentColor" stroke="currentColor" stroke-width=".7" stroke-linejoin="round"/></svg>';
+  badge.innerHTML = '<svg class="cf-cloud-icon" viewBox="0 0 24 18" aria-hidden="true"><path d="M19.2 8.1a5.1 5.1 0 0 0-9.8-1.7 4.2 4.2 0 0 0-.8-.1 4.1 4.1 0 0 0 0 8.2h10.5a3.2 3.2 0 0 0 .1-6.4Z" fill="currentColor" stroke="currentColor" stroke-width=".7" stroke-linejoin="round"/></svg>' + (cdnOK ? '<svg class="cf-cloud-check" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="4.5" fill="currentColor"/><path d="m2.6 5.1 1.5 1.5 3.3-3.4" fill="none" stroke="#fff" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/></svg>' : "");
   return badge;
 }
 
@@ -3490,7 +3524,10 @@ function renderProxyIPCard(item: ProxyIPWorkerResult, container: ParentNode = re
   const relayFamily = item.candidate_ip_family || ipFamilyLabel(item.candidate);
   const card = createResultCard(key, item.candidate || "未知候选", `${relayFamily} · 中转地址`, verdict.label, verdict.tone);
   const identity = card.card.querySelector(".result-card-identity");
-  prependCloudflareCardMark(identity, cloudflareStatusBadge(item.cloudflare_ip_known === true, item.cloudflare_official === true));
+  prependCloudflareCardMark(identity, cloudflareStatusBadge(
+    item.cloudflare_ip_known === true, item.cloudflare_official === true,
+    item.cloudflare_cdn_checked === true, item.cloudflare_cdn_ok === true, item.cloudflare_cdn_colo || "",
+  ));
   const exits = workerExitRecords(item);
   const exitLocation = exits.map(exit => [exit.country, exit.region, exit.city].filter(Boolean).join(" / ")).filter(Boolean)[0] || "未获取";
   const colo = item.colo || exits.map(exit => exit.colo).find(Boolean) || "未获取";
@@ -3684,7 +3721,7 @@ function setResultMode(mode: "cdn" | "proxyip" | "mihomo", resetFilter = true) {
   byId<HTMLElement>("metricQualifiedHint").textContent = isProxy ? "有效候选中同时支持 IPv4 + IPv6" : proxyIPMode ? "GPT⁺ 两项通过；GPT 至少一项通过" : isMihomo ? "至少一项服务自身检测通过；不代表所有平台均已解锁" : "达到速度阈值";
   const resultHint = byId<HTMLElement>("resultHint");
   const fullHint = isProxy
-    ? "独立判断 ProxyIP 可用性；状态分为可用、无效、官方 IP 和异常 / 未检测。黄色云朵表示命中 Cloudflare 官方网段并自动跳过；ASN 只表示网络注册组织，不用于判断官方 IP。"
+    ? "远程 API 独立判断 ProxyIP 可用性；状态分为可用、无效、官方 IP 和异常 / 未检测。橙色云朵表示命中 Cloudflare 官方公布网段；云朵上的绿色对号表示本机直连该候选并通过 Cloudflare Trace，可作为优选 IP。该轻量检测不测速，也不改变远程 API 的有效性结论。ASN 只表示网络注册组织，不用于判断官方 IP。"
     : isMihomo
       ? "Google generate_204 必须返回 HTTP 204，才会继续下载测速和平台解锁；测活失败立即停止该节点的后续请求。出口国家、ASN、网络组织和网络类型复用 CDN / ProxyIP 的 IP 情报接口，仅用于展示，不参与可用性判定。ProxyIP 注入模式先用 ProxyIP API 预筛，再由 Mihomo 实际代理链路复核。"
       : "ProxyIP 状态独立于 CDN 连通性：有效、无效或未检测；检测异常及 API 不支持的 IP 类型均保留为未检测。";
@@ -3742,13 +3779,15 @@ function proxyCheckProviderLabel(provider: string): string {
     case "wasmer": return "内置 Wasmer OTC API";
     case "cloudflarebestip": return "自建 CloudflareBestIP Worker";
     case "toicf": return "ToiCF Worker";
-    case "otc": return "自定义 OTC API";
+    case "otc": return "自定义旧版 OTC API";
+    case "otc-api": return "OTC 共享 API";
     default: return "自动识别 API";
   }
 }
 
 function detectProxyCheckProvider(endpoint: URL | null): string {
   if (!endpoint || endpoint.hostname.toLowerCase() === "proxyip.wasmer.app") return "内置 Wasmer OTC API";
+  if (otcSharedAPIHosts.has(endpoint.hostname.toLowerCase())) return "OTC 共享 API";
   if (endpoint.pathname.replace(/\/+$/, "").endsWith("/probe") || endpoint.searchParams.has("candidate") || endpoint.searchParams.has("candidates")) {
     return "ToiCF Worker（按接口路径识别）";
   }
@@ -3805,7 +3844,8 @@ function renderProxyIPSummary(summary: ProxyIPTaskSummary) {
   const invalidCount = summary.invalid ?? allResults.filter(item => !item.success && !item.runtime_error && !item.skipped).length;
   const skippedCount = summary.skipped ?? allResults.filter(item => Boolean(item.skipped)).length;
   const untestedCount = allResults.filter(item => Boolean(item.runtime_error)).length + Math.max(0, summary.total - allResults.length);
-  setResultCount(`${summary.success} 可用 · ${invalidCount} 无效 · ${skippedCount} 官方 IP · ${untestedCount} 异常 / 未检测 · ${allResults.length} 已返回`);
+  const cdnSummary = (summary.cdnChecked || 0) > 0 ? ` · CDN 通过 ${summary.cdnReachable || 0}/${summary.cdnChecked}` : "";
+  setResultCount(`${summary.success} 可用 · ${invalidCount} 无效 · ${skippedCount} 官方 IP · ${untestedCount} 异常 / 未检测${cdnSummary} · ${allResults.length} 已返回`);
   if (!items.length) {
     const emptyText = summary.serviceError || (resultFilter.value === "proxy-valid" && summary.success === 0
       ? `未发现可用 ProxyIP。候选 ${summary.total} 个 · 无效 ${invalidCount} 个 · 官方 IP ${skippedCount} 个 · 异常/未检测 ${untestedCount} 个；可切换筛选查看详情。`
@@ -3827,7 +3867,10 @@ function renderProxyIPSummary(summary: ProxyIPTaskSummary) {
       candidateValue.className = "result-endpoint-value proxyip-endpoint-value";
       const candidateText = document.createElement("span");
       candidateText.textContent = item.candidate || "—";
-      candidateValue.append(cloudflareStatusBadge(officialKnown, item.cloudflare_official === true), candidateText);
+      candidateValue.append(cloudflareStatusBadge(
+        officialKnown, item.cloudflare_official === true,
+        item.cloudflare_cdn_checked === true, item.cloudflare_cdn_ok === true, item.cloudflare_cdn_colo || "",
+      ), candidateText);
       appendModeCell(row, "candidate", candidateValue, item.candidate || "");
       appendModeCell(row, "status", proxyIPStatusPill(item), item.runtime_error || item.skip_reason || item.message || verdict.label);
       appendModeCell(row, "family", item.candidate_ip_family || ipFamilyLabel(item.candidate));
@@ -3856,7 +3899,7 @@ function renderProxyIPSummary(summary: ProxyIPTaskSummary) {
   if (summary.serviceError) addLog(`检测服务错误：${summary.serviceError}`);
   if (summary.provider) {
     const providerLabel = proxyCheckProviderLabel(summary.provider);
-    byId<HTMLElement>("resultHint").textContent = `${providerLabel}：中转地址是被检测的 IP:端口；出口 IP 是探针经该地址访问后观察到的公网源 IP。黄色云朵表示中转地址命中 Cloudflare 官方 CDN 网段并自动跳过。出口位置与探测机房（CF POP）是不同信息；ASN / 网络组织只用于描述 IP 归属。中转 TCP 建连均值是 Worker 到候选地址的建连耗时，不是你本机的连接延迟。`;
+    byId<HTMLElement>("resultHint").textContent = `${providerLabel}：中转地址是被检测的 IP:端口；出口 IP 是远程探针经该地址访问后观察到的公网源 IP。黄色云朵表示命中 Cloudflare 官方公布网段；云朵上的绿色对号表示本机直连该候选并通过 Cloudflare Trace，可作为优选 IP。此 CDN 检测独立于远程 API 的 ProxyIP 有效性判定，不测速。出口位置与探测机房（CF POP）是不同信息；ASN / 网络组织只用于描述 IP 归属。中转 TCP 建连均值是远程探针到候选地址的建连耗时。`;
     const summaryStatus = summary.serviceError || (summary.stopped ? "任务已停止" : `可用 ${summary.success} · 无效 ${invalidCount} · 跳过 ${skippedCount} · 异常/未检测 ${untestedCount}`);
     byId<HTMLElement>("metricOutput").textContent = `${providerLabel} · ${summaryStatus}`;
   }
@@ -3865,12 +3908,13 @@ function renderProxyIPSummary(summary: ProxyIPTaskSummary) {
 }
 
 function proxyIPCSV(items: ProxyIPWorkerResult[]): string {
-  const rows: (string | number | boolean)[][] = [["中转地址", "检测状态", "中转 IP 版本", "中转网络类型", "Cloudflare 官方 CDN 网段", "中转网络 / ASN", "出口能力", "出口 IPv4", "出口 IPv6", "出口网络", "出口 ASN", "出口位置", "探测机房（CF POP）", "中转 TCP 建连均值", "分阶段耗时", "说明"]];
+  const rows: (string | number | boolean)[][] = [["中转地址", "ProxyIP 状态", "本机 CDN 检测", "CDN 机房", "中转 IP 版本", "中转网络类型", "Cloudflare 官方 CDN 网段", "中转网络 / ASN", "出口能力", "出口 IPv4", "出口 IPv6", "出口网络", "出口 ASN", "出口位置", "探测机房（CF POP）", "中转 TCP 建连均值", "分阶段耗时", "说明"]];
   for (const item of items) {
     const known = item.cloudflare_ip_known === true;
     const status = item.skipped ? "跳过（官方 IP）" : item.runtime_error ? "异常 / 未检测" : item.success ? "可用" : "无效";
     const exits = workerExitRecords(item);
-    rows.push([item.candidate, status, item.candidate_ip_family || ipFamilyLabel(item.candidate), item.candidate_network_type || "未获取", known ? item.cloudflare_official ? "官方网段" : "非官方网段" : "未知", [item.candidate_org || "", item.candidate_asn ? (/^as/i.test(item.candidate_asn) ? item.candidate_asn.toUpperCase() : `AS${item.candidate_asn}`) : ""].filter(Boolean).join(" · "), item.inferred_stack || "", workerExitByFamily(item, "IPv4"), workerExitByFamily(item, "IPv6"), workerExitCompanySummary(item), workerExitASNDetails(item), exits.map(exit => [exit.country, exit.region, exit.city].filter(Boolean).join(" / ")).filter(Boolean).join("; "), item.colo || "", workerRTT(item.responseTime), workerStageSummary(item), item.skip_reason || item.runtime_error || item.message || ""]);
+    const cdnStatus = !item.cloudflare_cdn_checked ? "未检测" : item.cloudflare_cdn_ok ? "可达（可作为优选 IP）" : "未通过";
+    rows.push([item.candidate, status, cdnStatus, item.cloudflare_cdn_colo || "", item.candidate_ip_family || ipFamilyLabel(item.candidate), item.candidate_network_type || "未获取", known ? item.cloudflare_official ? "官方网段" : "非官方网段" : "未知", [item.candidate_org || "", item.candidate_asn ? (/^as/i.test(item.candidate_asn) ? item.candidate_asn.toUpperCase() : `AS${item.candidate_asn}`) : ""].filter(Boolean).join(" · "), item.inferred_stack || "", workerExitByFamily(item, "IPv4"), workerExitByFamily(item, "IPv6"), workerExitCompanySummary(item), workerExitASNDetails(item), exits.map(exit => [exit.country, exit.region, exit.city].filter(Boolean).join(" / ")).filter(Boolean).join("; "), item.colo || "", workerRTT(item.responseTime), workerStageSummary(item), item.skip_reason || item.runtime_error || item.message || ""]);
   }
   return "\uFEFF" + rows.map(row => row.map(csvCell).join(",")).join("\r\n");
 }
@@ -3882,9 +3926,12 @@ function renderSummary(summary: ScanSummary) {
   proxyCheckButton.disabled = running;
   if (!running) proxyCheckButton.textContent = summary.results.some(item => item.proxyIPStatus) ? "重新检测 ProxyIP" : "检测 ProxyIP";
   renderCountryFilterMenu();
+  const speedNotRun = summary.alive > 0 && summary.results.length > 0 && !summary.results.some(item => item.speedTested);
   byId<HTMLElement>("metricTotal").textContent = summary.total.toLocaleString();
   byId<HTMLElement>("metricAlive").textContent = summary.alive.toLocaleString();
-  byId<HTMLElement>("metricQualified").textContent = summary.qualified.toLocaleString();
+  byId<HTMLElement>("metricQualifiedLabel").textContent = speedNotRun ? "测速状态" : "达标";
+  byId<HTMLElement>("metricQualifiedHint").textContent = speedNotRun ? "下载测速未执行，仅完成连通性检测" : "达到速度阈值";
+  byId<HTMLElement>("metricQualified").textContent = speedNotRun ? "未测速" : summary.qualified.toLocaleString();
   byId<HTMLElement>("metricTime").textContent = `${summary.elapsedSeconds.toFixed(1)}s`;
   byId<HTMLElement>("metricOutput").textContent = summary.outputFile || "请使用下方下载按钮导出结果";
   clearChildren(resultBody);
@@ -3901,12 +3948,12 @@ function renderSummary(summary: ScanSummary) {
   setResultCount(cdnFacetCount > 0
     ? `${items.length} / ${summary.results.length} 条筛选结果`
     : resultFilter.value === "qualified"
-      ? `${items.length} 条达标 / ${summary.results.length} 条可用`
+      ? speedNotRun ? `${items.length} 条测速达标结果（本次未测速）` : `${items.length} 条达标 / ${summary.results.length} 条可用`
       : proxyIPFilterLabels[resultFilter.value]
         ? `${items.length} 条${proxyIPFilterLabels[resultFilter.value]} / ${summary.results.length} 条结果`
         : `${items.length} 条可用`);
   if (!items.length) {
-    const emptyMsg = cdnFacetCount > 0 ? "没有符合当前多维筛选条件的结果；可以清除部分筛选条件。" : resultFilter.value.startsWith("proxyip-") ? "没有符合当前 ProxyIP 状态的结果。" : summary.alive === 0 ? "没有发现可用节点" : resultFilter.value === "qualified" ? "没有达到速度阈值的节点；切换到「可用」可查看完整结果。" : "没有可展示的检测结果";
+    const emptyMsg = cdnFacetCount > 0 ? "没有符合当前多维筛选条件的结果；可以清除部分筛选条件。" : resultFilter.value.startsWith("proxyip-") ? "没有符合当前 ProxyIP 状态的结果。" : summary.alive === 0 ? "没有发现可用节点" : resultFilter.value === "qualified" ? speedNotRun ? "本次已关闭下载测速，没有进行优选达标判定；切换到「可用」查看连通性结果。" : "没有达到速度阈值的节点；切换到「可用」可查看完整结果。" : "没有可展示的检测结果";
     const row = resultBody.insertRow();
     const cell = row.insertCell();
     cell.colSpan = columns.length;
@@ -4228,7 +4275,8 @@ function readOptions(): ScanOptions {
     lossLimit: Number(value("lossLimit")), speedTestURL: value("speedTestURL").trim(),
     multipleNum: Number(value("multipleNum")), countries: value("countries").trim(),
     excludedCountries: value("excludedCountries").trim(), cidrSamples: Number(value("cidrSamples")), maxCandidates: Number(value("maxCandidates")),
-    downloadTestAll: checked("downloadTestAll"), ipInfoAPIKey: value("ipInfoAPIKey").trim(),
+    downloadTestAll: checked("downloadTestAll"), downloadTestEnabled: checked("downloadTestEnabled"),
+    autoProxyIPCheck: checked("autoProxyIPCheck"), ipInfoAPIKey: value("ipInfoAPIKey").trim(),
     ipInfoAPIKeyProxyCheck: value("ipInfoAPIKeyProxyCheck").trim(),
     ipInfoAPIKeyIPLocate: value("ipInfoAPIKeyIPLocate").trim(),
     ipInfoAPIKeyIPData: value("ipInfoAPIKeyIPData").trim(),
@@ -4337,6 +4385,9 @@ function applyDefaults(defaults: ScanOptions) {
   setValue("directIP", defaults.directIP || "");
   byId<HTMLInputElement>("enableTLS").checked = defaults.enableTLS;
   byId<HTMLInputElement>("downloadTestAll").checked = defaults.downloadTestAll;
+  byId<HTMLInputElement>("downloadTestEnabled").checked = defaults.downloadTestEnabled !== false;
+  byId<HTMLInputElement>("autoProxyIPCheck").checked = defaults.autoProxyIPCheck !== false;
+  syncCDNTestOptionsUI();
 }
 
 async function loadAppSettings() {
@@ -4357,6 +4408,8 @@ async function loadAppSettings() {
     const mode = savedMode === "manual" || (!isBuiltInEndpoint && savedMode !== "auto") || (!isBuiltInEndpoint && !savedMode) ? "manual" : "auto";
     const preserveEndpoint = !isBuiltInEndpoint || savedMode === "manual";
     byId<HTMLSelectElement>("workerProvider").value = mode;
+    const savedAPIChoice = settings.workerAPIChoice && settings.workerAPIChoice in proxyIPAPIChoices ? settings.workerAPIChoice : "wasmer";
+    byId<HTMLSelectElement>("workerAPIChoice").value = savedAPIChoice;
     setValue("workerEndpoint", preserveEndpoint ? savedEndpoint : "");
     setValue("workerToken", preserveEndpoint ? (settings.workerToken || "") : "");
     syncWorkerEndpointVisibility();
@@ -4382,6 +4435,7 @@ async function loadAppSettings() {
   } catch (error) {
     applyDefaults(fallbackOptions);
     byId<HTMLSelectElement>("workerProvider").value = "auto";
+    byId<HTMLSelectElement>("workerAPIChoice").value = "wasmer";
     setValue("workerEndpoint", "");
     setValue("workerToken", "");
     syncWorkerEndpointVisibility();
@@ -4393,9 +4447,10 @@ async function loadAppSettings() {
 function collectAppSettings(): ScanOptions {
   return {
     ...readOptions(),
-    workerEndpoint: selectedProxyCheckEndpoint(),
-    workerToken: selectedProxyCheckToken(),
+    workerEndpoint: workerEndpointInput.value.trim(),
+    workerToken: workerEndpointInput.value.trim() ? workerTokenInput.value.trim() : "",
     workerProvider: workerProviderSelect.value as ScanOptions["workerProvider"],
+    workerAPIChoice: workerAPIChoiceSelect.value as ScanOptions["workerAPIChoice"],
     proxyIPCandidates: byId<HTMLTextAreaElement>("proxyipInput").value,
     subscriptionInput: byId<HTMLTextAreaElement>("subscriptionInput").value,
     proxyIPLibrary: proxyipLibrarySelect.value || savedProxyIPLibrary || "default",
@@ -4474,7 +4529,7 @@ async function startProxyIPScan() {
   const endpoint = selectedProxyCheckEndpoint();
   const token = selectedProxyCheckToken();
   if (workerProviderSelect.value === "manual" && !endpoint) {
-    addLog("手动模式需要填写 API 地址；切换到自动模式可使用内置 Wasmer API。");
+    addLog("手动模式需要填写自定义 API 地址；自动模式可从 API 服务下拉框选择服务。");
     focusMobileControl("workerEndpoint");
     return;
   }
@@ -4576,7 +4631,7 @@ async function startCDNProxyIPCheck(automatic = false) {
   const endpoint = selectedProxyCheckEndpoint();
   const token = selectedProxyCheckToken();
   if (workerProviderSelect.value === "manual" && !endpoint) {
-    addLog("手动模式需要填写 API 地址，已跳过 CDN ProxyIP 检测。");
+    addLog("手动模式需要填写自定义 API 地址，已跳过 CDN ProxyIP 检测。");
     return;
   }
   let endpointURL: URL | null = null;
@@ -4643,6 +4698,12 @@ async function loadSelectedMihomoCandidates(): Promise<string[]> {
 
 async function startMihomoScan() {
   if (running) return;
+  const proxyIPEndpoint = selectedProxyCheckEndpoint();
+  if (mihomoMode === "proxyip" && workerProviderSelect.value === "manual" && !proxyIPEndpoint) {
+    addLog("手动模式需要填写 ProxyIP 检测 API 地址。");
+    focusMobileControl("workerEndpoint");
+    return;
+  }
   const subscription = subscriptionInput.value.trim();
   if (!subscription) {
     addLog("请先填写订阅 URL、节点 URI、Base64 或 Mihomo YAML。");
@@ -4707,6 +4768,7 @@ async function startMihomoScan() {
   try {
     const options = collectAppSettings();
     options.taskMode = "mihomo";
+    options.workerEndpoint = proxyIPEndpoint;
     if (subscriptionNodes.length && subscriptionParsedInput === subscriptionInput.value.trim()) {
       // 原始分享 URI 必须直接交给后端：前端先前把所有已识别节点统一
       // 序列化成 Mihomo YAML，导致原始 vless://、trojan://、ss:// 丢失，
@@ -6155,11 +6217,14 @@ try {
     saveCachedSummary("cdn", summary);
     setRunning(false);
     renderSummary(summary);
+    const speedNotRun = summary.alive > 0 && summary.results.length > 0 && !summary.results.some(item => item.speedTested);
     addLog(summary.stopped
       ? `已停止：共检测 ${summary.total} 个 IP，发现 ${summary.alive} 个可用节点，保留 ${summary.results.length} 条结果。`
-      : `完成：${summary.alive}/${summary.total} 个可用，${summary.qualified} 个达标。`);
-    byId<HTMLElement>("dockState").textContent = summary.stopped ? "已停止 · 结果已保留" : "测速完成";
-    byId<HTMLElement>("dockDetail").textContent = `${summary.results.length} 条结果 · ${summary.elapsedSeconds.toFixed(1)} 秒`;
+      : speedNotRun
+        ? `完成：${summary.alive}/${summary.total} 个可用；已关闭下载测速。`
+        : `完成：${summary.alive}/${summary.total} 个可用，${summary.qualified} 个达标。`);
+    byId<HTMLElement>("dockState").textContent = summary.stopped ? "已停止 · 结果已保留" : speedNotRun ? "连通性检测完成" : "测速完成";
+    byId<HTMLElement>("dockDetail").textContent = `${summary.results.length} 条结果 · ${summary.elapsedSeconds.toFixed(1)} 秒${speedNotRun ? " · 未测速" : ""}`;
     byId<HTMLElement>("metricOutput").textContent = summary.outputFile || "尚未生成结果文件";
     if (!summary.stopped) updateProgress({ phase: "complete", done: 1, total: 1, alive: summary.alive, qualified: summary.qualified });
     activateResultsView(true);
@@ -6178,8 +6243,12 @@ try {
         }
       }
       const eligibleCount = summary.results.filter(item => !(item.cloudflareIPKnown && item.cloudflareOfficial)).length;
-      if (eligibleCount > 0) void startCDNProxyIPCheck(true);
-      else renderSummary(summary);
+      if (eligibleCount > 0 && checked("autoProxyIPCheck")) {
+        void startCDNProxyIPCheck(true);
+      } else {
+        if (eligibleCount > 0) addLog("已关闭扫描完成后自动检测 ProxyIP；可在结果区手动启动检测。");
+        renderSummary(summary);
+      }
     }
   });
   Events.On("proxyip:complete", event => {
@@ -6223,17 +6292,18 @@ try {
     renderProxyIPSummary(summary);
     setRunning(false);
     const checkedCount = summary.results ? summary.results.length : 0;
+    const cdnInfo = (summary.cdnChecked || 0) > 0 ? `；本机 CDN 通过 ${summary.cdnReachable || 0}/${summary.cdnChecked}` : "";
     addLog(summary.serviceError
       ? `检测服务请求异常：已收到 ${checkedCount}/${summary.total} 个候选结果。原因：${summary.serviceError}`
       : summary.stopped
-        ? `ProxyIP 检测已停止：已完成 ${checkedCount}/${summary.total} 个候选，其中 ${summary.success} 个可用；跳过 ${summary.skipped || 0} 个官方 IP。`
+        ? `ProxyIP 检测已停止：已完成 ${checkedCount}/${summary.total} 个候选，其中 ${summary.success} 个可用；跳过 ${summary.skipped || 0} 个官方 IP。${cdnInfo}`
         : (summary.runtimeErrors || summary.resolveErrors || summary.skipped)
-          ? `ProxyIP 检测已完成：${checkedCount}/${summary.total} 个候选已返回；可用 ${summary.success}、无效 ${summary.invalid || 0}、跳过 ${summary.skipped || 0}、异常 ${summary.runtimeErrors || 0}、解析失败 ${summary.resolveErrors || 0}。`
-          : `ProxyIP 检测完成：${summary.success}/${summary.total} 个候选可用。`);
+          ? `ProxyIP 检测已完成：${checkedCount}/${summary.total} 个候选已返回；可用 ${summary.success}、无效 ${summary.invalid || 0}、跳过 ${summary.skipped || 0}、异常 ${summary.runtimeErrors || 0}、解析失败 ${summary.resolveErrors || 0}${cdnInfo}。`
+          : `ProxyIP 检测完成：${summary.success}/${summary.total} 个候选可用${cdnInfo}。`);
     byId<HTMLElement>("dockState").textContent = summary.serviceError ? "检测服务异常 · 结果已保留" : summary.stopped ? "已停止 · 结果已保留" : "ProxyIP 检测完成";
-    byId<HTMLElement>("dockDetail").textContent = `${checkedCount}/${summary.total} 个候选${summary.skipped ? ` · 跳过 ${summary.skipped}` : ""}${summary.runtimeErrors ? ` · 探测异常 ${summary.runtimeErrors}` : ""}${summary.resolveErrors ? ` · 解析失败 ${summary.resolveErrors}` : ""} · ${summary.elapsedSeconds.toFixed(1)} 秒`;
+    byId<HTMLElement>("dockDetail").textContent = `${checkedCount}/${summary.total} 个候选${summary.skipped ? ` · 跳过 ${summary.skipped}` : ""}${summary.runtimeErrors ? ` · 探测异常 ${summary.runtimeErrors}` : ""}${summary.resolveErrors ? ` · 解析失败 ${summary.resolveErrors}` : ""}${summary.cdnChecked ? ` · CDN 通过 ${summary.cdnReachable || 0}/${summary.cdnChecked}` : ""} · ${summary.elapsedSeconds.toFixed(1)} 秒`;
     byId<HTMLElement>("metricOutput").textContent = summary.serviceError || ((summary.runtimeErrors || summary.resolveErrors || summary.skipped) ? `可用 ${summary.success} · 无效 ${summary.invalid || 0} · 跳过 ${summary.skipped || 0} · 异常 ${summary.runtimeErrors || 0} · 解析失败 ${summary.resolveErrors || 0}` : "ProxyIP 检测完成");
-    byId<HTMLElement>("proxyipStatus").textContent = summary.serviceError || (summary.stopped ? "ProxyIP 检测已停止，已保留已完成结果。" : (summary.runtimeErrors || summary.resolveErrors || summary.skipped) ? `检测完成：可用 ${summary.success}、无效 ${summary.invalid || 0}、跳过官方 IP ${summary.skipped || 0}、探测异常 ${summary.runtimeErrors || 0}、解析失败 ${summary.resolveErrors || 0}；异常项未计为无效。` : `ProxyIP 检测完成：${summary.success}/${summary.total} 个候选可用。`);
+    byId<HTMLElement>("proxyipStatus").textContent = summary.serviceError || (summary.stopped ? `ProxyIP 检测已停止，已保留已完成结果。${cdnInfo}` : (summary.runtimeErrors || summary.resolveErrors || summary.skipped) ? `检测完成：可用 ${summary.success}、无效 ${summary.invalid || 0}、跳过官方 IP ${summary.skipped || 0}、探测异常 ${summary.runtimeErrors || 0}、解析失败 ${summary.resolveErrors || 0}；异常项未计为无效${cdnInfo}。` : `ProxyIP 检测完成：${summary.success}/${summary.total} 个候选可用${cdnInfo}。`);
     const percent = summary.total > 0 ? Math.round(checkedCount / summary.total * 100) : (summary.stopped ? 0 : 100);
     byId<HTMLElement>("dockProgress").style.width = `${percent}%`;
     startButton.style.setProperty("--scan-progress", `${percent}%`);
@@ -6297,6 +6367,7 @@ let subscriptionParsedInput = "";
 let subscriptionParsePromise: Promise<void> = Promise.resolve();
 let editingSubscriptionNodeIndex = -1;
 const workerProviderSelect = byId<HTMLSelectElement>("workerProvider");
+const workerAPIChoiceSelect = byId<HTMLSelectElement>("workerAPIChoice");
 const workerEndpointInput = byId<HTMLInputElement>("workerEndpoint");
 const workerTokenInput = byId<HTMLInputElement>("workerToken");
 function sameProxyCheckEndpoint(left: string, right: string): boolean {
@@ -6310,19 +6381,23 @@ function sameProxyCheckEndpoint(left: string, right: string): boolean {
   }
 }
 function selectedProxyCheckEndpoint(): string {
-  return value("workerEndpoint").trim();
+  const customEndpoint = workerEndpointInput.value.trim();
+  if (customEndpoint) return customEndpoint;
+  if (workerProviderSelect.value === "manual") return "";
+  return proxyIPAPIChoices[workerAPIChoiceSelect.value as NonNullable<ScanOptions["workerAPIChoice"]>] || defaultProxyIPWorkerEndpoint;
 }
 function selectedProxyCheckToken(): string {
-  return selectedProxyCheckEndpoint() ? value("workerToken").trim() : "";
+  return workerEndpointInput.value.trim() ? workerTokenInput.value.trim() : "";
 }
 function syncWorkerEndpointVisibility(): void {
   byId<HTMLElement>("workerEndpointField").hidden = false;
+  byId<HTMLElement>("workerAPIChoiceField").hidden = workerProviderSelect.value !== "auto";
   byId<HTMLElement>("workerAdvanced").hidden = !workerEndpointInput.value.trim();
   const hint = byId<HTMLElement>("workerProviderHint");
   if (hint) {
     hint.textContent = workerProviderSelect.value === "manual"
-      ? "手动模式需要填写 API 地址；程序仍会自动识别接口协议。切换模式不会清空地址。"
-      : "自动模式留空使用内置 Wasmer API；填写自己的 API 地址后，程序会自动识别接口协议。切换模式不会清空地址。";
+      ? "手动模式必须填写自定义 API 地址；程序会自动识别接口协议。填写的地址始终优先于自动 API 选择。"
+      : "自动模式使用下方选择的 API；填写自定义 API 地址后会优先使用该地址。留空则使用下拉选择的服务。";
   }
 }
 workerProviderSelect.addEventListener("change", () => {
@@ -6330,6 +6405,7 @@ workerProviderSelect.addEventListener("change", () => {
   if (workerProviderSelect.value === "manual") workerEndpointInput.focus();
   scheduleSettingsSave();
 });
+workerAPIChoiceSelect.addEventListener("change", scheduleSettingsSave);
 const copyWorkerSourceButton = byId<HTMLButtonElement>("copyWorkerSource");
 copyWorkerSourceButton.addEventListener("click", async () => {
   copyWorkerSourceButton.disabled = true;
@@ -6846,6 +6922,7 @@ updateSortHeaders();
 applyDefaults(fallbackOptions);
 setResultSkeleton(true, "idle");
 byId<HTMLSelectElement>("workerProvider").value = "auto";
+byId<HTMLSelectElement>("workerAPIChoice").value = "wasmer";
 setValue("workerEndpoint", "");
 syncWorkerEndpointVisibility();
 void (async () => {

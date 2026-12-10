@@ -18,14 +18,14 @@ import (
 	"github.com/sinspired/CloudflareBestIP/internal/cloudflareip"
 )
 
-// FallbackProxyCheckEndpoint is the only built-in public ProxyIP API. Users
+// FallbackProxyCheckEndpoint is the default built-in public ProxyIP API. Users
 // may enter a custom endpoint; its protocol is detected before checking.
 const FallbackProxyCheckEndpoint = "https://proxyip.wasmer.app"
 
 // LegacyFallbackProxyCheckEndpoint is migrated when loading older settings.
 const LegacyFallbackProxyCheckEndpoint = "https://check.proxyip.cmliussss.net"
 
-// DefaultProxyCheckEndpoint is used when the user has not configured a custom Worker.
+// DefaultProxyCheckEndpoint is used when no custom or preset API endpoint is selected.
 const DefaultProxyCheckEndpoint = FallbackProxyCheckEndpoint
 
 // ProxyCheckResult is the normalized result shared by CloudflareBestIP, CMLiu, ToiCF and OTC APIs.
@@ -49,6 +49,8 @@ type ProxyCheckResult struct {
 	ResponseFormat       string          `json:"-"`
 	Colo                 string          `json:"colo"`
 	Message              string          `json:"message"`
+	Kind                 string          `json:"kind,omitempty"`
+	AlsoYouxuan          *bool           `json:"alsoYouxuan,omitempty"`
 	TimeStamp            string          `json:"timeStamp"`
 	Timestamp            string          `json:"timestamp"` // compatibility with older deployments
 	ProbeResults         json.RawMessage `json:"probe_results"`
@@ -56,6 +58,9 @@ type ProxyCheckResult struct {
 	CandidateIPFamily    string          `json:"candidate_ip_family,omitempty"`
 	CloudflareIPKnown    bool            `json:"cloudflare_ip_known"`
 	CloudflareOfficial   bool            `json:"cloudflare_official"`
+	CloudflareCDNChecked bool            `json:"cloudflare_cdn_checked,omitempty"`
+	CloudflareCDNOK      bool            `json:"cloudflare_cdn_ok,omitempty"`
+	CloudflareCDNColo    string          `json:"cloudflare_cdn_colo,omitempty"`
 }
 
 // ClassifyProxyIPResult identifies whether the tested candidate belongs to
@@ -149,7 +154,7 @@ func parseCandidateIP(value string) netip.Addr {
 type ProxyIPChecker struct {
 	Endpoint string
 	Token    string
-	Provider string // auto, cloudflarebestip, cmliu, toicf, wasmer, or otc
+	Provider string // auto, cloudflarebestip, cmliu, toicf, wasmer, otc-api, or otc
 	Client   *http.Client
 	// OnNetworkRoute reports the route used to reach the remote ProxyIP API.
 	OnNetworkRoute func(route string)
@@ -223,8 +228,7 @@ func (c ProxyIPChecker) Check(ctx context.Context, candidate string) (ProxyCheck
 	if err != nil {
 		return ProxyCheckResult{}, err
 	}
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "CloudflareBestIP/1.1 (+https://github.com/sinspired/CloudflareBestIP)")
+	applyProxyCheckHeaders(req)
 	if c.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}
@@ -265,6 +269,8 @@ func (c ProxyIPChecker) CheckMany(ctx context.Context, candidates []string) ([]P
 		return c.checkCMLiuMany(ctx, candidates)
 	case ProxyCheckProviderToiCF:
 		return c.checkToiCFMany(ctx, candidates)
+	case ProxyCheckProviderOTCAPI:
+		return c.checkOTCAPIManyWithProgress(ctx, candidates, nil)
 	case ProxyCheckProviderWasmer, ProxyCheckProviderOTC:
 		return c.checkOTCMany(ctx, candidates, provider)
 	case ProxyCheckProviderCloudflareBestIP:
@@ -381,9 +387,7 @@ func (c ProxyIPChecker) checkBatch(ctx context.Context, candidates []string) ([]
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "CloudflareBestIP/1.1 (+https://github.com/sinspired/CloudflareBestIP)")
+	applyProxyCheckHeaders(req)
 	if c.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}
@@ -442,6 +446,9 @@ func (c ProxyIPChecker) ResolveMany(ctx context.Context, inputs []string) ([]Pro
 	provider := c.apiProvider()
 	if provider == ProxyCheckProviderToiCF {
 		return resolveToiCFInputs(ctx, inputs)
+	}
+	if provider == ProxyCheckProviderOTCAPI {
+		return c.resolveOTCAPIInputs(ctx, inputs)
 	}
 	if provider == ProxyCheckProviderWasmer || provider == ProxyCheckProviderOTC {
 		return resolveOTCInputs(ctx, inputs)
@@ -524,9 +531,7 @@ func (c ProxyIPChecker) resolveBatch(ctx context.Context, inputs []string) ([]Pr
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "CloudflareBestIP/1.1 (+https://github.com/sinspired/CloudflareBestIP)")
+	applyProxyCheckHeaders(req)
 	if c.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}
@@ -568,6 +573,8 @@ func (c ProxyIPChecker) CheckBatch(ctx context.Context, candidates []string) ([]
 func (c ProxyIPChecker) CheckBatchWithProgress(ctx context.Context, candidates []string, onProgress func(done, total int)) ([]ProxyCheckResult, error) {
 	provider := c.apiProvider()
 	switch provider {
+	case ProxyCheckProviderOTCAPI:
+		return c.checkOTCAPIManyWithProgress(ctx, candidates, onProgress)
 	case ProxyCheckProviderWasmer, ProxyCheckProviderOTC:
 		return c.checkOTCManyWithProgress(ctx, candidates, provider, onProgress)
 	case ProxyCheckProviderToiCF:
@@ -595,7 +602,7 @@ func (c ProxyIPChecker) endpointURL(path string) (string, error) {
 	// containing a sample candidate. Strip known API routes before building
 	// the selected provider's route, and never replay sample query parameters.
 	trimmedPath := strings.TrimRight(u.Path, "/")
-	for _, route := range []string{"/probe", "/check", "/resolve-batch", "/resolve", "/locations"} {
+	for _, route := range []string{"/api/check", "/api/resolve", "/probe", "/check", "/resolve-batch", "/resolve", "/locations"} {
 		if strings.HasSuffix(trimmedPath, route) {
 			trimmedPath = strings.TrimSuffix(trimmedPath, route)
 			break
@@ -672,8 +679,8 @@ func newProxyCheckTransport(proxy func(*http.Request) (*url.URL, error)) *http.T
 		DialContext:         (&net.Dialer{Timeout: 8 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 		ForceAttemptHTTP2:   true,
 		TLSHandshakeTimeout: 12 * time.Second,
-		MaxIdleConns:        24,
-		MaxIdleConnsPerHost: 6,
+		MaxIdleConns:        36,
+		MaxIdleConnsPerHost: 12,
 		IdleConnTimeout:     45 * time.Second,
 	}
 }

@@ -24,7 +24,11 @@ CloudflareBestIP 是一个使用 Go 编写的 Cloudflare IP 优选与代理检�
 
 ### Worker ProxyIP 筛选
 
-通过独立 Cloudflare Worker 或 OTC 公开 API 检查 ProxyIP 候选地址。检测服务只有两种操作模式：**自动**使用内置 Wasmer OTC API；**手动**填写一个 API 根地址，由程序并发识别本项目 Worker、ToiCF、CMLiu 兼容接口或通用 OTC `?ip=` 协议。已失效或未经验证的公共 API 不作为内置选项。CDN 结果可单独检测 ProxyIP 能力，并按可用、无效、跳过（官方 IP）和异常 / 未检测筛选和排序。只有命中 Cloudflare 公布的官方 CDN CIDR 才跳过；ASN 组织归属未知或显示为 Cloudflare，都不能替代 CIDR 匹配，也不会阻止实际探测。
+通过独立 Cloudflare Worker 或 OTC API 检查 ProxyIP 候选地址。**自动**模式可在内置 Wasmer API 与 OTC 分享的四个服务节点之间切换：`https://llllllll.loc.cc`、`https://proxyip.otc.xyz.ci`、`https://proxyip.otc.kz.ci`、`https://proxyip.otc.pvf.cc`。自定义 API 地址优先级最高：自动模式下只要填写了自定义地址，就优先使用该地址；留空才使用下拉框选择的服务。**手动**模式必须填写自定义 API 地址，并自动识别协议。
+
+目前适配本项目 Worker 的 `/check`、`/resolve-batch`，ToiCF 的 `/probe`，CMLiu 的 `/check?proxyip=`，OTC 分享服务的 `/api/resolve`、`/api/check`，以及旧版 OTC / Wasmer 的根路径 `?ip=` 接口。OTC 分享 API 会通过 `/api/resolve` 展开域名的 A / AAAA 地址及 `txtTargets`，再逐个调用 `/api/check`；检测结论以 JSON 的 `ok` 字段为准，HTTP 200 不代表候选有效。`kind` 表示反代检测类型，`alsoYouxuan` 单独表示该候选是否同时属于有效优选。触发 `walled` 时会按接口约定追加一次 `retry=1` 重试。
+
+ProxyIP API 请求会统一携带浏览器常用请求头，并以当前 API 主机根地址作为 `Referer`；POST JSON 请求会设置 `Content-Type: application/json`。单个候选预检发生超时、上游临时错误或非 JSON 响应时，会将该候选保留为异常 / 未检测并继续批量任务；只有明确返回了不符合 OTC 协议的 JSON 结构时，才判定协议不匹配。CDN 结果可单独检测 ProxyIP 能力，并按可用、无效、跳过（官方 IP）和异常 / 未检测筛选和排序。只有命中 Cloudflare 公布的官方 CDN CIDR 才跳过；ASN 组织归属未知或显示为 Cloudflare，都不能替代 CIDR 匹配，也不会阻止实际探测。本机 Cloudflare Trace 检测最多 48 路并发，仅验证可达性，不测速。
 
 ProxyIP 预筛选不等于 EdgeTunnel 端到端验证。客户端访问 ProxyIP 检测 API 时，依次尝试系统代理、环境变量代理和直连；如果通过代理访问，会在日志中明确提示。这只影响 API 请求，不改变远端 Worker 对候选 IP 的直连探测。CDN、DNS 和 Mihomo 检测不共用这条代理链路。
 
@@ -37,6 +41,8 @@ ProxyIP 预筛选不等于 EdgeTunnel 端到端验证。客户端访问 ProxyIP 
 - **原节点检测**：验证原始节点的代理链路。
 - **ProxyIP 注入**：在 EdgeTunnel 节点 Path 中注入 ProxyIP，检查 Worker 出口及 Cloudflare CDN 访问情况。
 - **Server 替换**：替换客户端连接的 Server 地址，验证候选入口是否可用。
+
+CDN 扫描设置提供「下载测速」开关：关闭后仍执行 TCP / TLS / HTTP 连通性检测，但跳过下载采样，保留未测速结果，便于大批量候选先筛选再决定是否测速；「扫描后自动检测 ProxyIP」可独立关闭，关闭后扫描结束不会自动请求远程 API，仍可在结果区手动触发。两个开关默认开启，关闭状态会保存；旧版设置文件首次升级时会迁移为开启。
 
 检测结果以代理链路、Cloudflare CDN 和服务解锁结论为主，详细请求状态和错误信息收纳在检测详情中。支持 ChatGPT / OpenAI、Google、YouTube、Netflix、Disney+、Gemini、TikTok 等目标，并可选测速。
 
@@ -92,7 +98,7 @@ ZIP 文件可以包含多个 TXT / CIDR 文件。单独 IP、`IP:端口`、带 `
 
 ### Worker ProxyIP
 
-在 **ProxyIP** 页面选择「自动」或「手动」。自动模式使用内置 Wasmer API；手动模式填写 API 根地址，程序会识别本项目 Worker、ToiCF、CMLiu 兼容接口或通用 OTC 格式。地址留空时仍使用内置 Wasmer API。CDN 测速完成后，也可在结果区单独执行 ProxyIP 检测。需要自建 Worker 时，按照 [`Worker 部署说明`](deploy/proxyip-worker/README.md) 操作。
+在 **ProxyIP** 页面选择「自动」或「手动」。自动模式可从内置 Wasmer API 和 OTC 分享的四个服务节点中选择；自定义 API 地址优先于下拉选择，留空才使用所选服务。手动模式必须填写自定义 API 根地址，程序会自动识别本项目 Worker、ToiCF、CMLiu、OTC 新接口或旧版 OTC `?ip=` 协议。OTC 新接口会分别显示反代检测结果与是否同时为有效优选。CDN 测速完成后，也可在结果区单独执行 ProxyIP 检测。需要自建 Worker 时，按照 [`Worker 部署说明`](deploy/proxyip-worker/README.md) 操作。
 
 ### Mihomo / EdgeTunnel
 
@@ -169,7 +175,8 @@ Android 发布包需要配置固定签名文件和 GitHub Actions Secrets，步�
 感谢以下项目和维护者提供 IP 数据、探测实现或基础组件：
 
 - **IP 数据**：[CMliu](https://github.com/cmliu)、[ymyuuu/IPDB](https://github.com/ymyuuu/IPDB)、[SVIP-S](https://github.com/svip-s/cloudflare_ip)、[LancelotRar](https://github.com/LancelotRar/best-cf-ips)、[CleanIP](https://cleanip.io/cf-best-ip) 和 [Cloudflare](https://www.cloudflare.com/)。
-- **ProxyIP 检测实现**：[CMLiu / CF-Workers-CheckProxyIP](https://github.com/cmliu/CF-Workers-CheckProxyIP) 和 [ToiCF / CF-Workers-CheckProxyIP](https://github.com/ToiCF/CF-Workers-CheckProxyIP)。自建 Worker 复用 ToiCF 的 TLSClientMini，并按 CMLiu 的方式检查证书 SAN/CN 和执行真实 TCP/TLS/HTTP 探测；项目自行维护 API 路由、DNS 输入、并发调度和结果适配。
+- **实际使用的 OTC 分享 API**：服务节点为 [`llllllll.loc.cc`](https://llllllll.loc.cc)、[`proxyip.otc.xyz.ci`](https://proxyip.otc.xyz.ci)、[`proxyip.otc.kz.ci`](https://proxyip.otc.kz.ci) 和 [`proxyip.otc.pvf.cc`](https://proxyip.otc.pvf.cc)，相关分享与维护信息见 [OTC Telegram 频道](https://t.me/otcfxq)。目前未找到能够确认属于该 API 服务的公开 GitHub 源码仓库，因此不将其他第三方仓库误标为其源码。
+- **兼容的 ProxyIP API**：[CMLiu / CF-Workers-CheckProxyIP](https://github.com/cmliu/CF-Workers-CheckProxyIP)（[Telegram 频道](https://t.me/CMLiussss_channel)）、[ToiCF / CF-Workers-CheckProxyIP](https://github.com/ToiCF/CF-Workers-CheckProxyIP)（[Telegram 频道](https://t.me/Enkelte_notif)）。项目兼容其公开 API 协议；自建 Worker 复用 ToiCF 的 TLSClientMini，并参考 CMLiu 的证书 SAN/CN 检查与真实 TCP/TLS/HTTP 探测方式。API 路由、DNS 输入、并发调度和结果适配由本项目维护。
 - **机房位置数据**：[LufsX / Cloudflare-Data-Center-IATA-Code-list](https://github.com/LufsX/Cloudflare-Data-Center-IATA-Code-list)。
 - **代理协议实现**：[Mihomo](https://github.com/MetaCubeX/mihomo)；桌面及移动应用框架：[Wails](https://github.com/wailsapp/wails)。
 

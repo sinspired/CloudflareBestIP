@@ -25,11 +25,12 @@ const (
 	ProxyCheckProviderCloudflareBestIP ProxyCheckProvider = "cloudflarebestip"
 	ProxyCheckProviderToiCF            ProxyCheckProvider = "toicf"
 	ProxyCheckProviderOTC              ProxyCheckProvider = "otc"
+	ProxyCheckProviderOTCAPI           ProxyCheckProvider = "otc-api"
 	ProxyCheckProviderWasmer           ProxyCheckProvider = "wasmer"
 )
 
-// apiProvider recognizes the built-in Wasmer endpoint and known Worker routes.
-// Unknown custom endpoints are probed by DetectAPI; OTC is the fallback.
+// apiProvider recognizes built-in service hosts and known Worker routes.
+// Unknown custom endpoints are probed by DetectAPI; legacy OTC remains the fallback.
 // APIProvider reports the selected wire protocol after auto-detection.
 func (c ProxyIPChecker) APIProvider() ProxyCheckProvider { return c.apiProvider() }
 
@@ -37,7 +38,7 @@ func (c ProxyIPChecker) apiProvider() ProxyCheckProvider {
 	provider := ProxyCheckProvider(strings.ToLower(strings.TrimSpace(c.Provider)))
 	switch provider {
 	case ProxyCheckProviderCMLiu, ProxyCheckProviderCloudflareBestIP, ProxyCheckProviderToiCF,
-		ProxyCheckProviderWasmer, ProxyCheckProviderOTC:
+		ProxyCheckProviderWasmer, ProxyCheckProviderOTC, ProxyCheckProviderOTCAPI:
 		return provider
 	}
 	if strings.TrimSpace(c.Endpoint) == "" {
@@ -46,6 +47,9 @@ func (c ProxyIPChecker) apiProvider() ProxyCheckProvider {
 	u, err := url.Parse(strings.TrimSpace(c.Endpoint))
 	if err == nil {
 		host := strings.ToLower(u.Hostname())
+		if isOTCSharedAPIHost(host) {
+			return ProxyCheckProviderOTCAPI
+		}
 		if host == "proxyip.wasmer.app" {
 			return ProxyCheckProviderWasmer
 		}
@@ -60,9 +64,10 @@ func (c ProxyIPChecker) apiProvider() ProxyCheckProvider {
 }
 
 // DetectAPI identifies the protocol of a manually configured endpoint. It
-// probes the project health document, ToiCF's empty batch endpoint, and
-// CMLiu's missing-candidate response in parallel. No candidate is tested
-// during protocol detection. Unknown APIs use the OTC `?ip=` contract.
+// probes the project health document, ToiCF's empty batch endpoint, CMLiu's
+// missing-candidate response, and OTC's missing-target response in parallel.
+// No candidate is tested during protocol detection. Unknown APIs use the
+// legacy OTC `?ip=` contract.
 func (c ProxyIPChecker) DetectAPI(ctx context.Context) ProxyIPChecker {
 	provider := c.apiProvider()
 	if provider != ProxyCheckProviderOTC {
@@ -80,7 +85,7 @@ func (c ProxyIPChecker) DetectAPI(ctx context.Context) ProxyIPChecker {
 	type probeResult struct {
 		provider ProxyCheckProvider
 	}
-	results := make(chan probeResult, 4)
+	results := make(chan probeResult, 5)
 	var wg sync.WaitGroup
 	probe := func(method, path string, body []byte, detect func(int, []byte) bool, provider ProxyCheckProvider) {
 		defer wg.Done()
@@ -92,11 +97,7 @@ func (c ProxyIPChecker) DetectAPI(ctx context.Context) ProxyIPChecker {
 		if requestErr != nil {
 			return
 		}
-		req.Header.Set("Accept", "application/json")
-		req.Header.Set("User-Agent", "CloudflareBestIP/1.1 (+https://github.com/sinspired/CloudflareBestIP)")
-		if len(body) > 0 {
-			req.Header.Set("Content-Type", "application/json")
-		}
+		applyProxyCheckHeaders(req)
 		if c.Token != "" {
 			req.Header.Set("Authorization", "Bearer "+c.Token)
 		}
@@ -111,7 +112,7 @@ func (c ProxyIPChecker) DetectAPI(ctx context.Context) ProxyIPChecker {
 		}
 	}
 
-	wg.Add(4)
+	wg.Add(5)
 	go probe(http.MethodGet, "/", nil, func(status int, body []byte) bool {
 		return status == http.StatusOK && isCloudflareBestIPHealth(body)
 	}, ProxyCheckProviderCloudflareBestIP)
@@ -120,27 +121,45 @@ func (c ProxyIPChecker) DetectAPI(ctx context.Context) ProxyIPChecker {
 	}, ProxyCheckProviderCloudflareBestIP)
 	go probe(http.MethodPost, "/probe", []byte(`{"candidates":[]}`), isToiCFProbeResponse, ProxyCheckProviderToiCF)
 	go probe(http.MethodGet, "/check", nil, isCMLiuCheckResponse, ProxyCheckProviderCMLiu)
+	go probe(http.MethodGet, "/api/check", nil, isOTCAPIProbeResponse, ProxyCheckProviderOTCAPI)
 	wg.Wait()
 	close(results)
 
-	// Prefer this project's own health contract, then recognize the known
-	// Worker protocols. Unknown JSON/query APIs use the OTC `?ip=` fallback.
+	// Prefer this project's own health contract, then the documented Worker
+	// protocols, then OTC's /api/check contract. Unknown JSON/query APIs retain
+	// compatibility with the legacy OTC `?ip=` protocol.
+	detected := make(map[ProxyCheckProvider]bool, 5)
 	for result := range results {
-		if result.provider == ProxyCheckProviderCloudflareBestIP {
-			c.Provider = string(ProxyCheckProviderCloudflareBestIP)
-			return c
-		}
-		if result.provider == ProxyCheckProviderToiCF || result.provider == ProxyCheckProviderCMLiu {
-			if c.Provider == string(ProxyCheckProviderOTC) || result.provider == ProxyCheckProviderToiCF {
-				c.Provider = string(result.provider)
-			}
-		}
+		detected[result.provider] = true
 	}
-	if c.Provider == string(ProxyCheckProviderToiCF) || c.Provider == string(ProxyCheckProviderCMLiu) {
-		return c
+	switch {
+	case detected[ProxyCheckProviderCloudflareBestIP]:
+		c.Provider = string(ProxyCheckProviderCloudflareBestIP)
+	case detected[ProxyCheckProviderToiCF]:
+		c.Provider = string(ProxyCheckProviderToiCF)
+	case detected[ProxyCheckProviderCMLiu]:
+		c.Provider = string(ProxyCheckProviderCMLiu)
+	case detected[ProxyCheckProviderOTCAPI]:
+		c.Provider = string(ProxyCheckProviderOTCAPI)
+	default:
+		c.Provider = string(ProxyCheckProviderOTC)
 	}
-	c.Provider = string(ProxyCheckProviderOTC)
 	return c
+}
+
+func isOTCAPIProbeResponse(status int, body []byte) bool {
+	if status != http.StatusBadRequest && status != http.StatusUnprocessableEntity {
+		return false
+	}
+	var response struct {
+		Error string `json:"error"`
+	}
+	if json.Unmarshal(body, &response) != nil {
+		return false
+	}
+	message := strings.ToLower(strings.TrimSpace(response.Error))
+	return strings.Contains(message, "target") &&
+		(strings.Contains(message, "missing") || strings.Contains(message, "required") || strings.Contains(message, "缺少"))
 }
 
 func isCMLiuCheckResponse(status int, body []byte) bool {
@@ -189,7 +208,7 @@ func proxyAPIBaseURL(raw string) (string, error) {
 		return "", errors.New("invalid ProxyIP API URL")
 	}
 	path := strings.TrimRight(u.Path, "/")
-	for _, route := range []string{"/health", "/check", "/resolve-batch", "/resolve", "/probe"} {
+	for _, route := range []string{"/api/check", "/api/resolve", "/api/logout", "/health", "/check", "/resolve-batch", "/resolve", "/probe"} {
 		if strings.HasSuffix(path, route) {
 			path = strings.TrimSuffix(path, route)
 			break
@@ -598,9 +617,7 @@ func newWorkerJSONRequest(ctx context.Context, endpoint string, payload []byte, 
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "CloudflareBestIP/1.1 (+https://github.com/sinspired/CloudflareBestIP)")
+	applyProxyCheckHeaders(req)
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
