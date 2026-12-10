@@ -1542,11 +1542,15 @@ function updateProgress(p: ScanProgress) {
     (p.total > 0 && p.done >= p.total) ||
     (!lastScanDownloadTestAll && lastScanRequestNum > 0 && p.qualified >= lastScanRequestNum)
   );
+  // CDN 的测速与运营商查询是两个独立阶段：测速阶段结束时到 100%，
+  // 后端切换到 ISP 阶段后，进度从 0% 重新计算，不做跨阶段权重合并。
   let percent = p.total > 0 ? Math.min(100, Math.round(p.done / p.total * 100)) : 0;
   if (speedReachedTarget) {
-    percent = 90;
+    // 达到优选数量即视为测速阶段完成，即使没有测速剩余候选也不再派发。
+    percent = 100;
   } else if (isIPInfoPhase) {
-    percent = p.total > 0 ? 90 + Math.min(9, Math.round(p.done / p.total * 9)) : 90;
+    // 运营商查询按真实已完成数量独立显示 0%–100%。批量 API 仍按批次返回进度。
+    percent = p.total > 0 ? Math.min(100, Math.round(p.done / p.total * 100)) : 0;
   }
   if (taskMode === "proxyip" || (taskMode === "cdn" && lastSummary !== null)) {
     if (p.phase === "prepare") percent = 0;
@@ -1567,7 +1571,7 @@ function updateProgress(p: ScanProgress) {
   const phaseTitles: Record<string, string> = {
     prepare: taskMode === "proxyip" ? "准备 ProxyIP 检测任务" : taskMode === "mihomo" ? "准备 Mihomo 节点" : "准备测速任务",
     latency: "TCP / HTTP 延迟检测",
-    speed: speedReachedTarget ? "IP 归属与运营商查询" : "下载速度测试",
+    speed: speedReachedTarget ? "下载测速已完成" : "下载速度测试",
     ipinfo: "IP 归属与运营商查询",
     isp: "IP 归属与运营商查询",
     geoip: "IP 归属与运营商查询",
@@ -1600,7 +1604,7 @@ function updateProgress(p: ScanProgress) {
     byId<HTMLElement>("dockDetail").textContent = p.message || progressText;
   } else if (p.phase === "speed") {
     byId<HTMLElement>("dockDetail").textContent = speedReachedTarget
-      ? `测速已完成（达标 ${p.qualified.toLocaleString()} 个），正在查询节点归属与运营商…`
+      ? `测速阶段已完成 · 达标 ${p.qualified.toLocaleString()} 个 · 进度 100%`
       : `已测速 ${p.done.toLocaleString()} / ${p.total.toLocaleString()} · 存活 ${p.alive.toLocaleString()} · 达标 ${p.qualified.toLocaleString()} 个`;
   } else if (p.phase === "resolve" || p.phase === "proxyip" || p.phase === "mihomo-resolve" || p.phase === "mihomo-preflight") {
     byId<HTMLElement>("dockDetail").textContent = p.message || `${p.done.toLocaleString()} / ${p.total.toLocaleString()}`;

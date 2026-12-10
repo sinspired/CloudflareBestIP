@@ -920,18 +920,17 @@ func enrichTopISPInfo(ctx context.Context) {
 		IPLocate: config.IPInfoAPIKeyIPLocate, IPData: config.IPInfoAPIKeyIPData,
 	}
 
-	// ipapi.is supports a keyed bulk POST (up to 100 IPs). When it is the only
-	// configured provider, use one request instead of six parallel GETs. Any
-	// partial response is cached and only missing IPs proceed through the
-	// normal per-provider fallback below.
-	if strings.TrimSpace(keys.IPAPI) != "" && strings.TrimSpace(keys.ProxyCheck) == "" &&
-		strings.TrimSpace(keys.IPLocate) == "" && strings.TrimSpace(keys.IPData) == "" {
+	// ipapi.is supports keyed bulk POST requests of up to 100 IPs. Always
+	// prefer this endpoint whenever its key is configured, even when other
+	// provider keys are also present. This avoids turning a fast bulk lookup
+	// into hundreds of individual requests just to make progress look smoother.
+	if strings.TrimSpace(keys.IPAPI) != "" {
 		batchInfo := make(map[string]*task.ISPInfo, len(targets))
 		var batchErr error
-		// The provider accepts at most 100 IPs per request. Run the chunks here
-		// so the UI can report progress instead of appearing idle for the whole batch.
-		for start := 0; start < len(targets); start += 100 {
+		batchCount := (len(targets) + 99) / 100
+		for start, batchIndex := 0, 1; start < len(targets); start, batchIndex = start+100, batchIndex+1 {
 			end := min(start+100, len(targets))
+			reportProgress(fmt.Sprintf("正在批量查询运营商信息（第 %d/%d 批，每批最多 100 个）", batchIndex, batchCount))
 			chunkInfo, err := task.GetIPAPIIsBatchContext(ctx, targets[start:end], keys.IPAPI)
 			for ip, info := range chunkInfo {
 				if info != nil {
@@ -952,8 +951,6 @@ func enrichTopISPInfo(ctx context.Context) {
 			} else {
 				printf("ipapi.is 批量查询部分成功（%d/%d），保留成功结果，其余候选改用其他渠道：%v\n", len(batchInfo), len(targets), batchErr)
 			}
-			// Avoid repeating the same failed keyed endpoint once per IP.
-			keys.IPAPI = ""
 		}
 		missing := make([]string, 0, len(targets)-len(batchInfo))
 		for _, ip := range targets {
@@ -965,7 +962,11 @@ func enrichTopISPInfo(ctx context.Context) {
 			reportProgress(fmt.Sprintf("运营商信息查询完成 %d/%d", total, total))
 			return
 		}
-		printf("ipapi.is 批量响应缺少 %d 个 IP，回退查询缺失项\n", len(missing))
+		// The keyed bulk endpoint has already been tried for these IPs. Do not
+		// repeat it with one request per address; only use other configured/free
+		// providers for missing records.
+		keys.IPAPI = ""
+		printf("ipapi.is 批量响应缺少 %d 个 IP，改用其他渠道补查\n", len(missing))
 		targets = missing
 	}
 
