@@ -2386,8 +2386,6 @@ const countryEnglishDisplayNames = (() => {
 })();
 
 function compactCDNLocation(item: ScanResult): string {
-  // 按信息层级从稳定、短小的信息开始展示：国家码/POP → 城市 → 国家名称。
-  // 地区列使用单行省略，列宽增加时自然逐步露出后面的层级。
   const countryCode = (item.country || "").trim().toUpperCase();
   const pop = (item.dataCenter || "").trim().toUpperCase();
   const city = (item.city || "").trim();
@@ -2471,8 +2469,6 @@ try {
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
       for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
         if (typeof value === "number" && Number.isFinite(value) && value >= 1 && value <= 900) {
-          // Previous Mihomo drag logic stored detached pixel widths. Rebuild its
-          // proportions from defaults; keep CDN and ProxyIP preferences intact.
           if (!key.startsWith("mihomo:")) tableColumnWidths[key] = Math.round(value);
         }
       }
@@ -2486,9 +2482,6 @@ const cdnDefaultColumnWeights: Record<CDNColumnKey, number> = {
   http: 8, speed: 10, status: 7, tls: 5, company: 14, asn: 8,
 };
 
-// Mihomo has more result fields than the CDN table. Keep the list inside the
-// available viewport and let long values ellipsize instead of forcing a
-// max-content table and horizontal scrolling.
 const mihomoDefaultColumnWeights: Record<string, number> = {
   name: 18, proxy: 8, transport: 9, cloudflare: 7, chatgpt: 7,
   platforms: 13, exit: 12, exitType: 8, exitNetwork: 10, latency: 8, speed: 8,
@@ -2948,7 +2941,6 @@ document.addEventListener("keydown", event => {
 });
 window.addEventListener("resize", positionResultColumnMenu);
 document.addEventListener("scroll", positionResultColumnMenu, true);
-
 const ispTypeLabels: Record<string, string> = {
   anycast: "任播网络", datacenter: "机房", hosting: "机房", mobile: "移动网络",
   vpn: "VPN 出口", proxy: "公开代理", tor: "Tor 出口", satellite: "卫星网络",
@@ -3078,7 +3070,6 @@ function updateSelectionUI() {
   }
   const selectedURIButton = byId<HTMLButtonElement>("copySelectedURIs");
   selectedURIButton.hidden = taskMode !== "mihomo";
-  // URI 按钮不依赖 shareURI 是否已生成；无法转换时由复制处理函数给出具体提示。
   selectedURIButton.disabled = count === 0;
   const mainURIButton = byId<HTMLButtonElement>("copyMihomoURIs");
   if (mainURIButton) {
@@ -3152,8 +3143,6 @@ function updateResultActions() {
   const copyURIButton = byId<HTMLButtonElement>("copyMihomoURIs");
   if (copyURIButton) {
     copyURIButton.hidden = taskMode !== "mihomo";
-    // 不用 shareURI 字段决定按钮状态：后端未返回 URI 时也允许点击，
-    // 由 copyMihomoURIs 显示不支持协议或没有可转换节点的原因。
     copyURIButton.disabled = taskMode !== "mihomo" || filteredMihomoResults().length === 0;
   }
   byId<HTMLButtonElement>("downloadTxt").disabled = !hasExportable;
@@ -3219,7 +3208,120 @@ function setResultCount(text: string, visible = true) {
   byId<HTMLElement>("resultHeadingCopy").hidden = !visible;
 }
 
+/* --------------------------------------------------------------------------
+   Incremental / Lazy Batch Result Renderer (Smooth Mobile & Large-List Scroll)
+   -------------------------------------------------------------------------- */
+const RESULT_RENDER_BATCH = 40;
+type PendingResultRender = {
+  items: ResultItem[];
+  rendered: number;
+  view: ResultView;
+  colSpan: number;
+  renderSlice: (start: number, end: number) => void;
+};
+let pendingResultRender: PendingResultRender | null = null;
+let resultLoadObserver: IntersectionObserver | null = null;
+
+function clearPendingResultRender() {
+  if (resultLoadObserver) {
+    resultLoadObserver.disconnect();
+    resultLoadObserver = null;
+  }
+  resultCards.querySelectorAll(".result-load-more-wrap").forEach(el => el.parentNode?.removeChild(el));
+  resultBody.querySelectorAll(".result-table-more-row").forEach(el => el.parentNode?.removeChild(el));
+  pendingResultRender = null;
+}
+
+function appendNextResultBatch() {
+  const state = pendingResultRender;
+  if (!state) return;
+  if (resultLoadObserver) {
+    resultLoadObserver.disconnect();
+    resultLoadObserver = null;
+  }
+  resultCards.querySelectorAll(".result-load-more-wrap").forEach(el => el.parentNode?.removeChild(el));
+  resultBody.querySelectorAll(".result-table-more-row").forEach(el => el.parentNode?.removeChild(el));
+
+  const start = state.rendered;
+  const end = Math.min(state.items.length, start + RESULT_RENDER_BATCH);
+  if (start < end) {
+    state.renderSlice(start, end);
+    state.rendered = end;
+  }
+  if (state.rendered >= state.items.length) {
+    pendingResultRender = null;
+    return;
+  }
+
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "result-load-more-btn";
+  button.textContent = `加载更多（已显示 ${state.rendered} / ${state.items.length} 条）`;
+  button.addEventListener("click", () => appendNextResultBatch());
+
+  let sentinel: HTMLElement;
+  if (state.view === "cards") {
+    const wrap = document.createElement("div");
+    wrap.className = "result-load-more-wrap";
+    wrap.appendChild(button);
+    resultCards.appendChild(wrap);
+    sentinel = wrap;
+  } else {
+    const row = resultBody.insertRow();
+    row.className = "result-table-more-row";
+    const cell = row.insertCell();
+    cell.colSpan = Math.max(1, state.colSpan);
+    cell.className = "result-table-more-cell";
+    cell.appendChild(button);
+    sentinel = row;
+  }
+
+  if (typeof IntersectionObserver !== "undefined") {
+    const observerRoot = state.view === "list"
+      ? resultTableWrap
+      : isCompactWorkspace() ? null : resultCards;
+    resultLoadObserver = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) {
+        appendNextResultBatch();
+      }
+    }, { root: observerRoot, rootMargin: "320px 0px" });
+    resultLoadObserver.observe(sentinel);
+  }
+}
+
+function ensureResultKeyRendered(key: string) {
+  if (!pendingResultRender || !key) return;
+  const targetIndex = pendingResultRender.items.findIndex(item => resultKey(item) === key);
+  if (targetIndex < 0) return;
+  while (pendingResultRender && pendingResultRender.rendered <= targetIndex) {
+    appendNextResultBatch();
+  }
+}
+
+function startIncrementalResultRender<T extends ResultItem>(
+  items: T[],
+  view: ResultView,
+  colSpan: number,
+  renderItem: (item: T, container: ParentNode) => void,
+) {
+  clearPendingResultRender();
+  pendingResultRender = {
+    items,
+    rendered: 0,
+    view,
+    colSpan,
+    renderSlice: (start, end) => {
+      const fragment = document.createDocumentFragment();
+      for (let index = start; index < end; index++) renderItem(items[index], fragment);
+      if (view === "cards") resultCards.appendChild(fragment);
+      else resultBody.appendChild(fragment);
+    },
+  };
+  appendNextResultBatch();
+}
+
 function setResultSkeleton(visible: boolean, phase: "idle" | "loading" = running ? "loading" : "idle") {
+  if (visible) clearPendingResultRender();
   resultSkeleton.hidden = !visible;
   resultCards.hidden = visible;
   resultTableWrap.hidden = visible;
@@ -3268,7 +3370,6 @@ function workerRTT(val: number | string | undefined): string {
   const numeric = Number(val);
   return Number.isFinite(numeric) ? `${numeric.toFixed(1)} ms` : val;
 }
-
 
 function workerExitCompanySummary(item: ProxyIPWorkerResult): string {
   const exits = workerExitRecords(item);
@@ -3539,7 +3640,6 @@ function renderProxyIPCard(item: ProxyIPWorkerResult, container: ParentNode = re
   if (isCardFieldVisible("company")) appendCardField(card.fields, "出口网络", workerExitCompanySummary(item), "wide");
   if (isCardFieldVisible("asn")) appendCardField(card.fields, "出口 ASN", workerExitASNDetails(item));
   if (isCardFieldVisible("tcp")) appendCardField(card.fields, "中转 TCP 建连均值", workerRTT(item.responseTime), "metric");
-
 
   const stage = document.createElement("footer");
   stage.className = "result-card-footer result-card-stage";
@@ -3821,7 +3921,44 @@ function compactProxyIPMessage(message: string): string {
   return compact;
 }
 
+function renderProxyIPRow(item: ProxyIPWorkerResult, container: ParentNode) {
+  const row = document.createElement("tr");
+  attachResultRow(row, item);
+  const officialKnown = item.cloudflare_ip_known === true;
+  const verdict = proxyIPVerdict(item);
+  const candidateValue = document.createElement("span");
+  candidateValue.className = "result-endpoint-value proxyip-endpoint-value";
+  const candidateText = document.createElement("span");
+  candidateText.textContent = item.candidate || "—";
+  candidateValue.append(cloudflareStatusBadge(
+    officialKnown, item.cloudflare_official === true,
+    item.cloudflare_cdn_checked === true, item.cloudflare_cdn_ok === true, item.cloudflare_cdn_colo || "",
+  ), candidateText);
+  appendModeCell(row, "candidate", candidateValue, item.candidate || "");
+  appendModeCell(row, "status", proxyIPStatusPill(item), item.runtime_error || item.skip_reason || item.message || verdict.label);
+  appendModeCell(row, "family", item.candidate_ip_family || ipFamilyLabel(item.candidate));
+  appendModeCell(row, "candidateNetworkType", compactISPType(item.candidate_network_type) || item.candidate_network_type || "未获取", item.candidate_network_type || "中转 IP 网络类型来自 IP 情报分类；未获取时不推断");
+  const relayNetwork = [item.candidate_org, item.candidate_asn ? (/^as/i.test(item.candidate_asn) ? item.candidate_asn.toUpperCase() : `AS${item.candidate_asn}`) : ""].filter(Boolean).join(" · ");
+  appendModeCell(row, "candidateOrg", relayNetwork || "未获取", relayNetwork || "中转地址的 IP 情报未获取；不影响有效性判定");
+  appendModeCell(row, "stack", ({ dual_stack: "双栈", ipv4_only: "仅 IPv4", ipv6_only: "仅 IPv6" } as Record<string, string>)[item.inferred_stack || ""] || "未知");
+  appendModeCell(row, "ipv4", workerExitByFamily(item, "IPv4"));
+  appendModeCell(row, "ipv6", workerExitByFamily(item, "IPv6"));
+  const exits = workerExitRecords(item);
+  const exitLocations = exits.map(exit => [exit.country, exit.region, exit.city].filter(Boolean).join(" / ")).filter(Boolean);
+  const locationValue = Array.from(new Set(exitLocations)).join("; ") || "未获取";
+  appendModeCell(row, "location", locationValue, locationValue);
+  appendModeCell(row, "colo", item.colo || "未获取", item.colo ? `执行检测的 Cloudflare Worker 机房（POP）：${item.colo}` : "Worker 未返回机房代码");
+  const companyValue = workerExitCompanySummary(item);
+  appendModeCell(row, "company", companyValue, companyValue);
+  const asnValue = workerExitASNDetails(item);
+  appendModeCell(row, "asn", asnValue, asnValue);
+  appendModeCell(row, "tcp", workerRTT(item.responseTime));
+  appendRowCopyButton(row, resultKey(item));
+  container.appendChild(row);
+}
+
 function renderProxyIPSummary(summary: ProxyIPTaskSummary) {
+  clearPendingResultRender();
   setResultSkeleton(false);
   lastProxyIPSummary = summary;
   setResultMode("proxyip", false);
@@ -3848,46 +3985,12 @@ function renderProxyIPSummary(summary: ProxyIPTaskSummary) {
     const row = resultBody.insertRow(); const cell = row.insertCell(); cell.colSpan = visibleResultColumnCount("proxyip"); cell.className = "table-empty";
     cell.textContent = emptyText;
   } else {
-    const cardFragment = document.createDocumentFragment();
-    const rowFragment = document.createDocumentFragment();
-    for (const item of items) {
-      if (resultView === "cards") { renderProxyIPCard(item, cardFragment); continue; }
-      const row = document.createElement("tr");
-      attachResultRow(row, item);
-      const officialKnown = item.cloudflare_ip_known === true;
-      const verdict = proxyIPVerdict(item);
-      const candidateValue = document.createElement("span");
-      candidateValue.className = "result-endpoint-value proxyip-endpoint-value";
-      const candidateText = document.createElement("span");
-      candidateText.textContent = item.candidate || "—";
-      candidateValue.append(cloudflareStatusBadge(
-        officialKnown, item.cloudflare_official === true,
-        item.cloudflare_cdn_checked === true, item.cloudflare_cdn_ok === true, item.cloudflare_cdn_colo || "",
-      ), candidateText);
-      appendModeCell(row, "candidate", candidateValue, item.candidate || "");
-      appendModeCell(row, "status", proxyIPStatusPill(item), item.runtime_error || item.skip_reason || item.message || verdict.label);
-      appendModeCell(row, "family", item.candidate_ip_family || ipFamilyLabel(item.candidate));
-      appendModeCell(row, "candidateNetworkType", compactISPType(item.candidate_network_type) || item.candidate_network_type || "未获取", item.candidate_network_type || "中转 IP 网络类型来自 IP 情报分类；未获取时不推断");
-      const relayNetwork = [item.candidate_org, item.candidate_asn ? (/^as/i.test(item.candidate_asn) ? item.candidate_asn.toUpperCase() : `AS${item.candidate_asn}`) : ""].filter(Boolean).join(" · ");
-      appendModeCell(row, "candidateOrg", relayNetwork || "未获取", relayNetwork || "中转地址的 IP 情报未获取；不影响有效性判定");
-      appendModeCell(row, "stack", ({ dual_stack: "双栈", ipv4_only: "仅 IPv4", ipv6_only: "仅 IPv6" } as Record<string, string>)[item.inferred_stack || ""] || "未知");
-      appendModeCell(row, "ipv4", workerExitByFamily(item, "IPv4"));
-      appendModeCell(row, "ipv6", workerExitByFamily(item, "IPv6"));
-      const exits = workerExitRecords(item);
-      const exitLocations = exits.map(exit => [exit.country, exit.region, exit.city].filter(Boolean).join(" / ")).filter(Boolean);
-      const locationValue = Array.from(new Set(exitLocations)).join("; ") || "未获取";
-      appendModeCell(row, "location", locationValue, locationValue);
-      appendModeCell(row, "colo", item.colo || "未获取", item.colo ? `执行检测的 Cloudflare Worker 机房（POP）：${item.colo}` : "Worker 未返回机房代码");
-      const companyValue = workerExitCompanySummary(item);
-      appendModeCell(row, "company", companyValue, companyValue);
-      const asnValue = workerExitASNDetails(item);
-      appendModeCell(row, "asn", asnValue, asnValue);
-      appendModeCell(row, "tcp", workerRTT(item.responseTime));
-      appendRowCopyButton(row, resultKey(item));
-      rowFragment.appendChild(row);
-    }
-    if (cardFragment.childNodes.length) resultCards.appendChild(cardFragment);
-    if (rowFragment.childNodes.length) resultBody.appendChild(rowFragment);
+    startIncrementalResultRender(
+      items,
+      resultView,
+      visibleResultColumnCount("proxyip"),
+      resultView === "cards" ? renderProxyIPCard : renderProxyIPRow,
+    );
   }
   if (summary.serviceError) addLog(`检测服务错误：${summary.serviceError}`);
   if (summary.provider) {
@@ -3912,7 +4015,57 @@ function proxyIPCSV(items: ProxyIPWorkerResult[]): string {
   return "\uFEFF" + rows.map(row => row.map(csvCell).join(",")).join("\r\n");
 }
 
+function renderCDNRow(item: ScanResult, columns: CDNColumnSpec[], container: ParentNode) {
+  const row = document.createElement("tr");
+  attachResultRow(row, item);
+  const endpoint = formatEndpoint(item);
+  const locationCompact = compactCDNLocation(item);
+  const nativeLabel = item.ipNativeKnown ? (item.ipNative ? "原生" : "广播") : "未知";
+  const speed = createSpeedValue(item);
+
+  for (const column of columns) {
+    switch (column.key) {
+      case "endpoint": {
+        const valEl = document.createElement("span");
+        valEl.className = "result-endpoint-value";
+        const address = document.createElement("span");
+        address.textContent = endpoint;
+        valEl.append(cloudflareIPBadge(item), address);
+        appendCDNCell(row, "endpoint", valEl, `${endpoint} · ${!item.cloudflareIPKnown ? "官方 CDN 网段归属未知" : item.cloudflareOfficial ? "已匹配 Cloudflare 官方 CDN 网段" : "未匹配 Cloudflare 官方 CDN 网段"}`);
+        break;
+      }
+      case "proxyip": appendCDNCell(row, "proxyip", proxyIPStatusLabel(item), item.proxyIPMessage || "ProxyIP 尚未检测"); break;
+      case "location": {
+        const locationValue = document.createElement("span");
+        locationValue.className = "result-location-value";
+        locationValue.textContent = locationCompact;
+        const fullLocation = [locationCompact, item.region].filter(Boolean).join(" · ");
+        appendCDNCell(row, "location", locationValue, fullLocation || "地区信息未获取");
+        break;
+      }
+      case "type": appendCDNCell(row, "type", compactISPType(item.ispType) || displayISPType(item.ispType) || "未知", item.ispSource ? `来源：${item.ispSource}` : "网络类型未查询"); break;
+      case "native": appendCDNCell(row, "native", nativeLabel, item.ipNativeKnown
+        ? `${item.ispSource ? `来源：${item.ispSource}；` : ""}IP 位置国家与 ASN 注册国家${item.ipNative ? "一致" : "不一致"}`
+        : "缺少 IP 位置国家或 ASN 注册国家信息"); break;
+      case "tcp": appendCDNCell(row, "tcp", `${item.tcpLatencyMs} ms`); break;
+      case "http": appendCDNCell(row, "http", `${item.latencyMs} ms`); break;
+      case "speed": appendCDNCell(row, "speed", speed); break;
+      case "status": {
+        const cell = appendCDNCell(row, "status", item.qualified ? "达标" : "可用");
+        if (cell) cell.className = item.qualified ? "status-success" : "status-neutral";
+        break;
+      }
+      case "tls": appendCDNCell(row, "tls", item.tls ? "TLS" : "NoTLS"); break;
+      case "company": appendCDNCell(row, "company", item.ispOrg || "—", item.ispOrg || "Company 未查询"); break;
+      case "asn": appendCDNCell(row, "asn", item.ispAsn || "—", item.ispAsn || "ASN 未查询"); break;
+    }
+  }
+  appendRowCopyButton(row, resultKey(item));
+  container.appendChild(row);
+}
+
 function renderSummary(summary: ScanSummary) {
+  clearPendingResultRender();
   setResultSkeleton(false);
   const proxyCheckButton = byId<HTMLButtonElement>("checkCdnProxyIPButton");
   proxyCheckButton.hidden = taskMode !== "cdn" || summary.results.length === 0;
@@ -3957,59 +4110,12 @@ function renderSummary(summary: ScanSummary) {
     updateResultActions();
     return;
   }
-  const cardFragment = document.createDocumentFragment();
-  const rowFragment = document.createDocumentFragment();
-  for (const item of items) {
-    if (resultView === "cards") { renderCDNCard(item, cardFragment); continue; }
-    const row = document.createElement("tr");
-    attachResultRow(row, item);
-    const endpoint = formatEndpoint(item);
-    const locationCompact = compactCDNLocation(item);
-    const nativeLabel = item.ipNativeKnown ? (item.ipNative ? "原生" : "广播") : "未知";
-    const speed = createSpeedValue(item);
-
-    for (const column of columns) {
-      switch (column.key) {
-        case "endpoint": {
-          const valEl = document.createElement("span");
-          valEl.className = "result-endpoint-value";
-          const address = document.createElement("span");
-          address.textContent = endpoint;
-          valEl.append(cloudflareIPBadge(item), address);
-          appendCDNCell(row, "endpoint", valEl, `${endpoint} · ${!item.cloudflareIPKnown ? "官方 CDN 网段归属未知" : item.cloudflareOfficial ? "已匹配 Cloudflare 官方 CDN 网段" : "未匹配 Cloudflare 官方 CDN 网段"}`);
-          break;
-        }
-        case "proxyip": appendCDNCell(row, "proxyip", proxyIPStatusLabel(item), item.proxyIPMessage || "ProxyIP 尚未检测"); break;
-        case "location": {
-          const locationValue = document.createElement("span");
-          locationValue.className = "result-location-value";
-          locationValue.textContent = locationCompact;
-          const fullLocation = [locationCompact, item.region].filter(Boolean).join(" · ");
-          appendCDNCell(row, "location", locationValue, fullLocation || "地区信息未获取");
-          break;
-        }
-        case "type": appendCDNCell(row, "type", compactISPType(item.ispType) || displayISPType(item.ispType) || "未知", item.ispSource ? `来源：${item.ispSource}` : "网络类型未查询"); break;
-        case "native": appendCDNCell(row, "native", nativeLabel, item.ipNativeKnown
-          ? `${item.ispSource ? `来源：${item.ispSource}；` : ""}IP 位置国家与 ASN 注册国家${item.ipNative ? "一致" : "不一致"}`
-          : "缺少 IP 位置国家或 ASN 注册国家信息"); break;
-        case "tcp": appendCDNCell(row, "tcp", `${item.tcpLatencyMs} ms`); break;
-        case "http": appendCDNCell(row, "http", `${item.latencyMs} ms`); break;
-        case "speed": appendCDNCell(row, "speed", speed); break;
-        case "status": {
-          const cell = appendCDNCell(row, "status", item.qualified ? "达标" : "可用");
-          if (cell) cell.className = item.qualified ? "status-success" : "status-neutral";
-          break;
-        }
-        case "tls": appendCDNCell(row, "tls", item.tls ? "TLS" : "NoTLS"); break;
-        case "company": appendCDNCell(row, "company", item.ispOrg || "—", item.ispOrg || "Company 未查询"); break;
-        case "asn": appendCDNCell(row, "asn", item.ispAsn || "—", item.ispAsn || "ASN 未查询"); break;
-      }
-    }
-    appendRowCopyButton(row, resultKey(item));
-    rowFragment.appendChild(row);
-  }
-  if (cardFragment.childNodes.length) resultCards.appendChild(cardFragment);
-  if (rowFragment.childNodes.length) resultBody.appendChild(rowFragment);
+  startIncrementalResultRender(
+    items,
+    resultView,
+    columns.length,
+    resultView === "cards" ? renderCDNCard : (item, container) => renderCDNRow(item, columns, container),
+  );
   updateResultActions();
   scheduleResponsiveColumnVisibility();
 }
@@ -4179,8 +4285,6 @@ async function copyMihomoEndpoints() {
 }
 
 async function copyMihomoURIs(items: MihomoResult[], label = "节点 URI") {
-  // URI 导出不受检测结果、国家筛选或“仅合格节点”筛选影响。
-  // 原始 URI 由后端透传，前端不重新解析或序列化。
   const supported = items.map(item => (item.shareURI || "").trim()).filter(Boolean);
   if (!supported.length) {
     const message = `URI 复制失败：收到 ${items.length} 个检测结果，但其中 0 个包含 shareURI。请检查后端任务构建及结果回传；详情见日志。`;
@@ -4200,7 +4304,6 @@ async function copyMihomoURIs(items: MihomoResult[], label = "节点 URI") {
 }
 
 function selectedMihomoResults(): MihomoResult[] {
-  // 不走 filteredMihomoResults：结果筛选只影响显示，不应影响 URI 导出。
   const items = lastMihomoSummary?.results || [];
   if (!selectedResultKeys.size) return items;
   const keys = new Set(selectedResultKeys);
@@ -4416,9 +4519,6 @@ async function loadAppSettings() {
     syncMihomoSpeedTargetUI();
     setMihomoMode(settings.mihomoMode === "proxyip" || settings.mihomoMode === "server" ? settings.mihomoMode : "original", false);
     savedProxyIPLibrary = settings.proxyIPLibrary || "default";
-    // loadAppSettings() and loadLibraries() run concurrently; apply the saved
-    // source immediately when the library options already exist. If not, the
-    // later loadLibraries() pass will select it after populating the options.
     if (Array.from(proxyipLibrarySelect.options).some(option => option.value === savedProxyIPLibrary)) {
       proxyipLibrarySelect.value = savedProxyIPLibrary;
     }
@@ -4567,7 +4667,6 @@ async function startProxyIPScan() {
         } else if (source === "__local") {
           throw new Error("未找到可读取的自定义 IP 文件路径。");
         } else {
-          // Pass the selected library ID to Go. Do not silently fall back to @default.
           input = `@library|${port}|${source}`;
         }
       }
@@ -4638,8 +4737,6 @@ async function startCDNProxyIPCheck(automatic = false) {
       return;
     }
   }
-  // Only exact matches in the published Cloudflare CDN prefixes are skipped.
-  // Unknown ASN/ownership metadata must not silently suppress a real probe.
   const eligible = lastSummary.results.filter(item => !(item.cloudflareIPKnown && item.cloudflareOfficial));
   const candidates = Array.from(new Set(eligible.map(formatEndpoint)));
   if (!candidates.length) {
@@ -4714,7 +4811,6 @@ async function startMihomoScan() {
     focusMobileControl("subscriptionInput");
     return;
   }
-  // 空白候选框表示使用当前选择的后端地址库；仅在手动输入时覆盖地址库。
   if (mihomoMode !== "original" && !byId<HTMLTextAreaElement>("proxyipInput").value.trim()) {
     try {
       await loadSelectedMihomoCandidates();
@@ -4763,9 +4859,6 @@ async function startMihomoScan() {
     options.taskMode = "mihomo";
     options.workerEndpoint = proxyIPEndpoint;
     if (subscriptionNodes.length && subscriptionParsedInput === subscriptionInput.value.trim()) {
-      // 原始分享 URI 必须直接交给后端：前端先前把所有已识别节点统一
-      // 序列化成 Mihomo YAML，导致原始 vless://、trojan://、ss:// 丢失，
-      // 后端自然无法在结果中保留 shareURI。URI 输入由后端直接解析并原样保存。
       const hasRawProxyURI = /(?:vless|trojan|ss):\/\//i.test(subscription);
       if (!hasRawProxyURI) {
         options.subscriptionInput = `proxies:\n${subscriptionNodes.map(node => node.configYAML.split("\n").map(line => `  ${line}`).join("\n")).join("\n")}`;
@@ -4881,6 +4974,11 @@ function updateThemeControls(mode: ThemeMode) {
     if (icon) icon.innerHTML = featherThemeIcons[mode];
     button.dataset.themeMode = mode;
   }
+  document.querySelectorAll<HTMLButtonElement>(".theme-mode-chip[data-theme-option]").forEach(btn => {
+    const active = btn.dataset.themeOption === mode;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-pressed", String(active));
+  });
 }
 
 const themeMetaEl = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
@@ -4929,6 +5027,7 @@ byId<HTMLButtonElement>("themeToggle").addEventListener("click", cycleTheme);
 byId<HTMLButtonElement>("mobileThemeToggle").addEventListener("click", cycleTheme);
 window.addEventListener("resize", () => updateThemeControls(themeMode));
 
+let lastResultResizeWidth = window.innerWidth;
 let resultResizeTimer = 0;
 let resultResizeFrame = 0;
 window.addEventListener("resize", () => {
@@ -4937,6 +5036,8 @@ window.addEventListener("resize", () => {
     resultResizeFrame = 0;
     resultSection.style.setProperty("--result-content-width", `${resultSection.clientWidth}px`);
   });
+  if (window.innerWidth === lastResultResizeWidth) return;
+  lastResultResizeWidth = window.innerWidth;
   window.clearTimeout(resultResizeTimer);
   resultResizeTimer = setTimeout(() => {
     if (running || resultSkeleton.hidden === false) return;
@@ -5045,7 +5146,6 @@ function hslToRgb(h: number, s: number, l: number): [number, number, number] {
   return [Math.round((rgb[0] + m) * 255), Math.round((rgb[1] + m) * 255), Math.round((rgb[2] + m) * 255)];
 }
 
-// 真正的 HSV 色彩空间转换：与背景渐变方框 (0..100% Saturation x 0..100% Value) 1:1 匹配
 function hexToHsv(hex: string): { h: number; s: number; v: number } {
   const rgb = hexToRgb(hex);
   const r = rgb[0] / 255;
@@ -5105,30 +5205,28 @@ function createThemeRoles(seedHex: string, isDark: boolean, explicitHue?: number
   const hsl = (s: number, l: number) => `hsl(${hue.toFixed(1)}, ${(s * 100).toFixed(1)}%, ${(l * 100).toFixed(1)}%)`;
   const hsla = (s: number, l: number, a: number) => `hsla(${hue.toFixed(1)}, ${(s * 100).toFixed(1)}%, ${(l * 100).toFixed(1)}%, ${a})`;
 
-  // 让桌面/移动表面色温真实但温和地响应主题色，同时限制深色上限避免过浓
   const surfaceS = isNeutral
-    ? (isDark ? 0.012 : 0.005)
+    ? (isDark ? 0.014 : 0.005)
     : isDark
-      ? clamp(seed.s * 0.075, 0.014, 0.056)
+      ? clamp(seed.s * 0.12, 0.026, 0.088)
       : clamp(seed.s * 0.052, 0.008, 0.042);
 
-  const bgRgb = hslToRgb(hue, surfaceS * 0.65, isDark ? 0.088 : 0.960);
-  const bgHex = rgbToHex(bgRgb);
+  const bgRgb = hslToRgb(hue, surfaceS * 0.80, isDark ? 0.092 : 0.960);
 
   const surface = isDark ? {
-    bg: hsl(surfaceS * 0.65, 0.088),
-    panel: hsl(surfaceS * 0.80, 0.126),
+    bg: hsl(surfaceS * 0.80, 0.092),
+    panel: hsl(surfaceS * 0.85, 0.126),
     panel2: hsl(surfaceS * 0.95, 0.162),
-    inset: hsl(surfaceS * 0.70, 0.102),
+    inset: hsl(surfaceS * 0.75, 0.104),
     toolbar: hsl(surfaceS * 0.90, 0.148),
-    stage: hsl(surfaceS * 0.85, 0.145),
+    stage: hsl(surfaceS * 0.88, 0.145),
     hover: hsl(surfaceS * 1.05, 0.196),
-    chrome: hsla(surfaceS * 0.60, 0.102, 0.92),
-    sidebar: hsla(surfaceS * 0.65, 0.112, 0.96),
-    dock: hsla(surfaceS * 0.60, 0.112, 0.94),
-    floating: hsl(surfaceS * 0.85, 0.175),
+    chrome: hsla(surfaceS * 0.82, 0.094, 0.94),
+    sidebar: hsla(surfaceS * 0.82, 0.112, 0.96),
+    dock: hsla(surfaceS * 0.82, 0.112, 0.94),
+    floating: hsl(surfaceS * 0.88, 0.175),
     selected: hsl(surfaceS * 1.05, 0.180),
-    line: hsl(surfaceS * 0.85, 0.235),
+    line: hsl(surfaceS * 0.90, 0.235),
     ink: hsl(Math.min(surfaceS * 0.7, 0.04), 0.935),
     muted: hsl(Math.min(surfaceS * 0.7, 0.04), 0.665),
   } : {
@@ -5149,7 +5247,7 @@ function createThemeRoles(seedHex: string, isDark: boolean, explicitHue?: number
     muted: hsl(Math.min(surfaceS * 1.1, 0.045), 0.430),
   };
 
-  const panelLum = relativeLuminance(hslToRgb(hue, surfaceS * (isDark ? 0.80 : 0.35), isDark ? 0.126 : 0.994));
+  const panelLum = relativeLuminance(hslToRgb(hue, surfaceS * (isDark ? 0.85 : 0.35), isDark ? 0.126 : 0.994));
   const textS = isNeutral ? 0.12 : (isDark ? clamp(seed.s * 0.82, 0.28, 0.82) : clamp(seed.s * 0.88, 0.26, 0.86));
   let textL = isDark ? clamp(seed.l * 0.42 + 0.44, 0.62, 0.78) : clamp(seed.l * 0.72, 0.28, 0.44);
   for (let i = 0; i < 36; i++) {
@@ -5189,8 +5287,16 @@ function createThemeRoles(seedHex: string, isDark: boolean, explicitHue?: number
   const btnHoverL = clamp(btnL + (isTruePastel ? (isDark ? 0.04 : -0.04) : (isDark ? 0.05 : -0.045)), 0.16, 0.88);
   const accentSoft = `rgba(${accentRgbText}, ${isDark ? 0.15 : 0.10})`;
   const accentBorder = `rgba(${accentRgbText}, ${isDark ? 0.32 : 0.26})`;
-  const accentGlow = `rgba(${accentRgbText}, ${isDark ? 0.10 : 0.07})`;
-  const ambientGlow = `rgba(${accentRgbText}, ${isDark ? 0.055 : 0.042})`;
+  const accentGlow = `rgba(${accentRgbText}, ${isDark ? 0.07 : 0.055})`;
+  const ambientGlow = `rgba(${accentRgbText}, ${isDark ? 0.030 : 0.025})`;
+
+  const topGlowRatio = isDark ? 0.028 : 0.015;
+  const statusBarRgb: [number, number, number] = [
+    Math.round(bgRgb[0] * (1 - topGlowRatio) + accentRgb[0] * topGlowRatio),
+    Math.round(bgRgb[1] * (1 - topGlowRatio) + accentRgb[1] * topGlowRatio),
+    Math.round(bgRgb[2] * (1 - topGlowRatio) + accentRgb[2] * topGlowRatio),
+  ];
+  const bgHex = rgbToHex(statusBarRgb);
 
   const vars: Record<string, string> = {
     "--bg": surface.bg, "--panel": surface.panel, "--panel2": surface.panel2,
@@ -5199,6 +5305,10 @@ function createThemeRoles(seedHex: string, isDark: boolean, explicitHue?: number
     "--surface-selected": surface.selected, "--surface-header": surface.chrome, "--surface-chrome": surface.chrome,
     "--surface-titlebar": surface.chrome, "--surface-sidebar": surface.sidebar, "--surface-rail": surface.sidebar,
     "--surface-dock": surface.dock, "--surface-floating": surface.floating, "--surface-modal": surface.floating,
+    "--surface-chrome-glass": hsla(surfaceS * (isDark ? 0.82 : 0.50), isDark ? 0.094 : 0.974, isDark ? 0.86 : 0.82),
+    "--surface-dock-glass": hsla(surfaceS * (isDark ? 0.85 : 0.45), isDark ? 0.135 : 0.985, isDark ? 0.80 : 0.80),
+    "--surface-card-glass": hsla(surfaceS * (isDark ? 0.80 : 0.40), isDark ? 0.126 : 0.992, isDark ? 0.94 : 0.88),
+    "--glass-edge": isDark ? hsla(surfaceS * 0.90, 0.28, 0.68) : hsla(surfaceS * 0.90, 0.84, 0.62),
     "--line": surface.line, "--ink": surface.ink, "--text": surface.ink, "--muted": surface.muted, "--text-secondary": surface.muted,
     "--accent-seed": seedHex,
     "--accent": hsl(textS, textL),
@@ -5263,7 +5373,6 @@ let seedFrameId = 0;
 
 function syncHsvStateFromHex(hex: string) {
   const hsv = hexToHsv(hex);
-  // 若滑到纯黑/白/灰边界（饱和度极低），保留用户当前的色相环位置，不再突变回 0° 红色
   if (hsv.s > 0.02 && hsv.v > 0.02) pickerHue = hsv.h;
   pickerHsvS = hsv.s;
   pickerHsvV = hsv.v;
@@ -5406,13 +5515,13 @@ function positionAccentPanel(binding: AccentPickerBinding) {
   const availableWidth = Math.max(1, viewportWidth - edge * 2);
   const availableHeight = Math.max(80, viewportHeight - edge * 2);
   panel.classList.toggle("is-compact", availableWidth < 268);
-  panel.style.width = `${Math.min(280, availableWidth)}px`;
+  panel.style.width = `${Math.min(276, availableWidth)}px`;
   panel.style.maxWidth = `${availableWidth}px`;
   panel.style.maxHeight = `${availableHeight}px`;
 
   const panelRect = panel.getBoundingClientRect();
   const triggerRect = trigger.getBoundingClientRect();
-  const panelWidth = Math.max(1, Math.min(panelRect.width || 280, viewportWidth - edge * 2));
+  const panelWidth = Math.max(1, Math.min(panelRect.width || 276, viewportWidth - edge * 2));
   const panelHeight = Math.max(1, Math.min(panelRect.height || 240, viewportHeight - edge * 2));
   let left: number;
   let top: number;
@@ -5543,6 +5652,96 @@ document.querySelectorAll<HTMLElement>(".accent-picker").forEach(picker => {
     });
   }
 });
+
+/* --------------------------------------------------------------------------
+   Font Scale & In-Popover Theme Mode Sync (Desktop Large Screen + Mobile)
+   -------------------------------------------------------------------------- */
+const FONT_SCALE_MIN = 0.85;
+const FONT_SCALE_MAX = 1.35;
+const FONT_SCALE_STEP = 0.05;
+const FONT_SCALE_STORAGE_KEY = isMobileRuntime
+  ? "cfbestip.fontScale.mobile.v1"
+  : "cfbestip.fontScale.desktop.v1";
+const defaultFontScale = 1.0;
+
+function normalizeFontScale(raw: number): number {
+  if (!Number.isFinite(raw)) return defaultFontScale;
+  const clamped = Math.max(FONT_SCALE_MIN, Math.min(FONT_SCALE_MAX, raw));
+  const steps = Math.round(clamped / FONT_SCALE_STEP);
+  return Number((steps * FONT_SCALE_STEP).toFixed(2));
+}
+
+const fontReadouts = Array.from(document.querySelectorAll<HTMLElement>(".font-scale-readout"));
+const fontRanges = Array.from(document.querySelectorAll<HTMLInputElement>(".font-scale-range"));
+const fontSteps = Array.from(document.querySelectorAll<HTMLButtonElement>(".font-scale-step[data-font-delta]"));
+const fontPresets = Array.from(document.querySelectorAll<HTMLButtonElement>(".font-scale-preset[data-font-scale]"));
+const fontResets = Array.from(document.querySelectorAll<HTMLButtonElement>(".font-scale-reset"));
+
+let currentFontScale = defaultFontScale;
+try {
+  const savedScale = localStorage.getItem(FONT_SCALE_STORAGE_KEY);
+  if (savedScale) currentFontScale = normalizeFontScale(Number(savedScale));
+} catch { /* ignore */ }
+
+function applyFontScale(scale: number, persist = true) {
+  currentFontScale = normalizeFontScale(scale);
+  const percent = Math.round(currentFontScale * 100);
+  document.documentElement.style.fontSize = percent === 100 ? "" : `${percent}%`;
+  document.documentElement.dataset.fontScale = String(percent);
+
+  for (const el of fontReadouts) el.textContent = `${percent}%`;
+  for (const input of fontRanges) input.value = String(percent);
+  for (const btn of fontPresets) {
+    const presetPercent = Math.round(Number(btn.dataset.fontScale || "1") * 100);
+    btn.setAttribute("aria-pressed", String(presetPercent === percent));
+  }
+  for (const btn of fontSteps) {
+    const delta = Number(btn.dataset.fontDelta || "0");
+    btn.disabled = delta < 0 ? currentFontScale <= FONT_SCALE_MIN + 0.001 : currentFontScale >= FONT_SCALE_MAX - 0.001;
+  }
+  const isDefault = Math.abs(currentFontScale - defaultFontScale) < 0.001;
+  for (const btn of fontResets) btn.hidden = isDefault;
+
+  if (persist) {
+    try { localStorage.setItem(FONT_SCALE_STORAGE_KEY, String(currentFontScale)); } catch { /* ignore */ }
+  }
+  scheduleResponsiveColumnVisibility();
+  if (activeAccentPicker) {
+    window.requestAnimationFrame(() => {
+      if (activeAccentPicker) positionAccentPanel(activeAccentPicker);
+    });
+  }
+}
+
+for (const input of fontRanges) {
+  input.addEventListener("input", () => applyFontScale(Number(input.value) / 100, false));
+  input.addEventListener("change", () => applyFontScale(Number(input.value) / 100, true));
+}
+for (const btn of fontSteps) {
+  btn.addEventListener("click", () => {
+    applyFontScale(currentFontScale + Number(btn.dataset.fontDelta || "0"), true);
+  });
+}
+for (const btn of fontPresets) {
+  btn.addEventListener("click", () => {
+    applyFontScale(Number(btn.dataset.fontScale || "1"), true);
+  });
+}
+for (const btn of fontResets) {
+  btn.addEventListener("click", () => applyFontScale(defaultFontScale, true));
+}
+document.querySelectorAll<HTMLButtonElement>(".theme-mode-chip[data-theme-option]").forEach(btn => {
+  btn.addEventListener("click", () => {
+    const next = btn.dataset.themeOption;
+    if (next === "system" || next === "light" || next === "dark") {
+      themeMode = next;
+      applyTheme(themeMode);
+    }
+  });
+});
+
+applyFontScale(currentFontScale, false);
+updateThemeControls(themeMode);
 
 const closeAccentPickerOutside = (event: Event) => {
   if (!activeAccentPicker) return;
@@ -5783,6 +5982,7 @@ resultBody.addEventListener("click", event => {
 
 function openResultCardForRow(key: string) {
   setResultView("cards");
+  ensureResultKeyRendered(key);
   const card = Array.from(resultCards.querySelectorAll<HTMLElement>("[data-result-key]"))
     .find(item => item.dataset.resultKey === key);
   if (!card) return;
@@ -5946,7 +6146,57 @@ window.addEventListener("resize", () => {
 });
 updateMobileNavigationDensity();
 
+function renderMihomoRow(item: MihomoResult, container: ParentNode) {
+  const row = document.createElement("tr");
+  attachResultRow(row, item);
+  const nameLabel = document.createElement("span");
+  nameLabel.textContent = item.name || `${item.server}:${item.port}`;
+  appendModeCell(row, "name", nameLabel, `${item.protocol} ${item.server}:${item.port}`);
+  const proxyCell = appendModeCell(row, "proxy", item.baseline ? "原节点基准" : item.serverOverride ? `Server ${mihomoServerEndpoint(item)}` : item.proxyIP ? `Worker ProxyIP ${item.proxyIP}` : "原订阅节点");
+  if (proxyCell && item.proxyIPAPIValidated) {
+    const apiTag = mihomoResultChip("API ✓", "success", "远程 ProxyIP API 已确认该候选有效；不代表当前订阅节点的实际注入链路一定成功");
+    apiTag.classList.add("mihomo-api-precheck-tag");
+    proxyCell.appendChild(apiTag);
+  }
+  const transportText = mihomoTransportListText(item);
+  const transportTitle = mihomoTransportTitle(item);
+  const transportTone = item.transportStatus === "connected" ? "success" : item.transportStatus === "failed" || item.transportStatus === "error" ? "failed" : "unknown";
+  appendModeCell(row, "transport", mihomoResultChip(transportText, transportTone, transportTitle), transportTitle);
+  const cloudflareText = item.cloudflare ? "CDN 可达"
+    : !item.cloudflareChecked ? "未验证" : item.cloudflareStatusCode ? `HTTP ${item.cloudflareStatusCode} · 未通过` : "Trace 未通过";
+  const cloudflareTone = item.cloudflare ? "success" : item.cloudflareChecked ? "failed" : "unknown";
+  const cloudflareChip = mihomoResultChip(cloudflareText, cloudflareTone, cloudflareText);
+  cloudflareChip.classList.add("mihomo-cloudflare-status");
+  appendModeCell(row, "cloudflare", cloudflareChip, cloudflareText);
+  const openAITag = mihomoOpenAITag(item);
+  const openAITagTone = openAITag === "GPT⁺" ? "success" : openAITag === "GPT" ? "partial" : openAITag === "GPT ×" ? "failed" : "unknown";
+  const openAITagTitle = `ChatGPT 状态：${openAITag}`;
+  appendModeCell(row, "chatgpt", mihomoResultChip(openAITag, openAITagTone, openAITagTitle), openAITagTitle);
+  const platformTags = mihomoServiceTags(item).filter(tag => tag.text.indexOf("Cloudflare") !== 0 && tag.text.indexOf("ChatGPT") !== 0);
+  const platformContainer = document.createElement("div");
+  platformContainer.className = "mihomo-list-tags";
+  for (const tag of platformTags) {
+    const chip = document.createElement("span");
+    chip.className = `result-service-tag ${tag.tone}`;
+    chip.textContent = tag.text;
+    chip.title = tag.title;
+    platformContainer.appendChild(chip);
+  }
+  appendModeCell(row, "platforms", platformContainer.childElementCount ? platformContainer : "未检测媒体平台", mihomoPlatforms(item));
+  const exitSummary = [item.cfExitIP, mihomoExitLocationText(item)].filter(Boolean).join(" / ") || "未获取";
+  appendModeCell(row, "exit", exitSummary, exitSummary);
+  appendModeCell(row, "exitType", item.cfExitNetworkType || "未获取", item.cfExitIPInfoSource ? `出口 IP 情报来源：${item.cfExitIPInfoSource}` : "出口网络类型尚未获取；不根据 ASN 名称推断网络类型");
+  appendModeCell(row, "exitNetwork", mihomoExitNetworkText(item), [item.cfExitASN, item.cfExitOrg, item.cfExitIPInfoSource].filter(Boolean).join(" · ") || "ASN / 网络组织信息尚未获取");
+  appendModeCell(row, "latency", item.latencyMs > 0 ? `${item.latencyMs} ms` : "—");
+  const speedCellText = item.speedMBps ? `${item.speedMBps.toFixed(2)} MB/s`
+    : (item.checks && item.checks.speed && item.checks.speed.status !== "not_tested" ? "测速失败" : "未测速");
+  appendModeCell(row, "speed", speedCellText, speedCellText);
+  appendRowCopyButton(row, resultKey(item));
+  container.appendChild(row);
+}
+
 function renderMihomoSummary(summary: MihomoSummary) {
+  clearPendingResultRender();
   setResultSkeleton(false);
   lastMihomoSummary = summary;
   setResultMode("mihomo", false);
@@ -5990,60 +6240,14 @@ function renderMihomoSummary(summary: MihomoSummary) {
     cell.textContent = emptyMsg;
     const empty = document.createElement("p"); empty.className = "result-cards-empty"; empty.textContent = emptyMsg;
     resultCards.appendChild(empty);
+  } else {
+    startIncrementalResultRender(
+      items,
+      resultView,
+      visibleResultColumnCount("mihomo"),
+      resultView === "cards" ? renderMihomoCard : renderMihomoRow,
+    );
   }
-  const cardFragment = document.createDocumentFragment();
-  const rowFragment = document.createDocumentFragment();
-  for (const item of items) {
-    if (resultView === "cards") { renderMihomoCard(item, cardFragment); continue; }
-    const row = document.createElement("tr");
-    attachResultRow(row, item);
-    const nameLabel = document.createElement("span");
-    nameLabel.textContent = item.name || `${item.server}:${item.port}`;
-    appendModeCell(row, "name", nameLabel, `${item.protocol} ${item.server}:${item.port}`);
-    const proxyCell = appendModeCell(row, "proxy", item.baseline ? "原节点基准" : item.serverOverride ? `Server ${mihomoServerEndpoint(item)}` : item.proxyIP ? `Worker ProxyIP ${item.proxyIP}` : "原订阅节点");
-    if (proxyCell && item.proxyIPAPIValidated) {
-      const apiTag = mihomoResultChip("API ✓", "success", "远程 ProxyIP API 已确认该候选有效；不代表当前订阅节点的实际注入链路一定成功");
-      apiTag.classList.add("mihomo-api-precheck-tag");
-      proxyCell.appendChild(apiTag);
-    }
-    const transportText = mihomoTransportListText(item);
-    const transportTitle = mihomoTransportTitle(item);
-    const transportTone = item.transportStatus === "connected" ? "success" : item.transportStatus === "failed" || item.transportStatus === "error" ? "failed" : "unknown";
-    appendModeCell(row, "transport", mihomoResultChip(transportText, transportTone, transportTitle), transportTitle);
-    const cloudflareText = item.cloudflare ? "CDN 可达"
-      : !item.cloudflareChecked ? "未验证" : item.cloudflareStatusCode ? `HTTP ${item.cloudflareStatusCode} · 未通过` : "Trace 未通过";
-    const cloudflareTone = item.cloudflare ? "success" : item.cloudflareChecked ? "failed" : "unknown";
-    const cloudflareChip = mihomoResultChip(cloudflareText, cloudflareTone, cloudflareText);
-    cloudflareChip.classList.add("mihomo-cloudflare-status");
-    appendModeCell(row, "cloudflare", cloudflareChip, cloudflareText);
-    const openAITag = mihomoOpenAITag(item);
-    const openAITagTone = openAITag === "GPT⁺" ? "success" : openAITag === "GPT" ? "partial" : openAITag === "GPT ×" ? "failed" : "unknown";
-    const openAITagTitle = `ChatGPT 状态：${openAITag}`;
-    appendModeCell(row, "chatgpt", mihomoResultChip(openAITag, openAITagTone, openAITagTitle), openAITagTitle);
-    const platformTags = mihomoServiceTags(item).filter(tag => tag.text.indexOf("Cloudflare") !== 0 && tag.text.indexOf("ChatGPT") !== 0);
-    const platformContainer = document.createElement("div");
-    platformContainer.className = "mihomo-list-tags";
-    for (const tag of platformTags) {
-      const chip = document.createElement("span");
-      chip.className = `result-service-tag ${tag.tone}`;
-      chip.textContent = tag.text;
-      chip.title = tag.title;
-      platformContainer.appendChild(chip);
-    }
-    appendModeCell(row, "platforms", platformContainer.childElementCount ? platformContainer : "未检测媒体平台", mihomoPlatforms(item));
-    const exitSummary = [item.cfExitIP, mihomoExitLocationText(item)].filter(Boolean).join(" / ") || "未获取";
-    appendModeCell(row, "exit", exitSummary, exitSummary);
-    appendModeCell(row, "exitType", item.cfExitNetworkType || "未获取", item.cfExitIPInfoSource ? `出口 IP 情报来源：${item.cfExitIPInfoSource}` : "出口网络类型尚未获取；不根据 ASN 名称推断网络类型");
-    appendModeCell(row, "exitNetwork", mihomoExitNetworkText(item), [item.cfExitASN, item.cfExitOrg, item.cfExitIPInfoSource].filter(Boolean).join(" · ") || "ASN / 网络组织信息尚未获取");
-    appendModeCell(row, "latency", item.latencyMs > 0 ? `${item.latencyMs} ms` : "—");
-    const speedCellText = item.speedMBps ? `${item.speedMBps.toFixed(2)} MB/s`
-      : (item.checks && item.checks.speed && item.checks.speed.status !== "not_tested" ? "测速失败" : "未测速");
-    appendModeCell(row, "speed", speedCellText, speedCellText);
-    appendRowCopyButton(row, resultKey(item));
-    rowFragment.appendChild(row);
-  }
-  if (cardFragment.childNodes.length) resultCards.appendChild(cardFragment);
-  if (rowFragment.childNodes.length) resultBody.appendChild(rowFragment);
   updateResultActions();
   scheduleResponsiveColumnVisibility();
   void candidateTransportFailures;
@@ -6171,18 +6375,12 @@ function showAppUpdate(info: AppUpdateInfo) {
     trigger.setAttribute("aria-label", `发现新版本 ${latestVersion}，点击查看更新信息`);
   });
 
-  // Mobile checks run after launch; show the detail sheet as soon as the
-  // result arrives, or as soon as the WebView returns to the foreground.
   if (isMobileRuntime) {
     if (document.visibilityState === "visible") openUpdateModal();
     else openUpdateOnResume = true;
   }
 }
 
-// Mobile update discovery intentionally mirrors the proven single-WebView flow:
-// wait until the page is ready, call a normal Go service method, then render an
-// in-page dialog. No Wails Updater window, native background task, or native
-// notification API is invoked by this check.
 if (isMobileRuntime && appVersion !== "dev" && appVersion !== "unknown") {
   setTimeout(() => {
     ScanService.CheckMobileUpdate(appVersion).then(info => {
@@ -6195,8 +6393,6 @@ if (isMobileRuntime && appVersion !== "dev" && appVersion !== "unknown") {
 
 try {
   Events.On("app:update-available", event => showAppUpdate(eventData<AppUpdateInfo>(event)));
-  // Replay an update result if the native check completed before this WebView
-  // installed its event listeners. Keep this handshake independent of scan events.
   void Events.Emit("app:update-ui-ready", {});
   Events.On("scan:state", event => setRunning(Boolean(eventData<{ running: boolean }>(event).running)));
   Events.On("scan:progress", event => updateProgress(eventData<ScanProgress>(event)));
@@ -6229,8 +6425,6 @@ try {
           item.proxyIPStatus = "skipped";
           item.proxyIPMessage = "Cloudflare 官方公布的 CDN 网段不作为第三方 ProxyIP 中转候选";
         } else {
-          // Unknown ownership is not proof of an official Cloudflare address.
-          // Test it normally; only an exact published-prefix match is skipped.
           item.proxyIPStatus = "untested";
           item.proxyIPMessage = item.cloudflareIPKnown
             ? "非 Cloudflare 官方 CDN 网段，等待 ProxyIP 检测"
@@ -6342,8 +6536,6 @@ const subscriptionOutput = byId<HTMLElement>("subscriptionOutput");
 const subscriptionChips = byId<HTMLElement>("subscriptionChips");
 const subscriptionParseStatus = byId<HTMLElement>("subscriptionParseStatus");
 const subscriptionNodeEditor = byId<HTMLElement>("subscriptionNodeEditor");
-// Portal the overlay to body so configuration-panel overflow and stacking contexts
-// cannot clip it on either desktop or mobile WebViews.
 document.body.appendChild(subscriptionNodeEditor);
 const subscriptionNodeEditorInput = byId<HTMLTextAreaElement>("subscriptionNodeEditorInput");
 const subscriptionEditorFormatHint = byId<HTMLElement>("subscriptionEditorFormatHint");
@@ -6657,8 +6849,6 @@ function setSubscriptionCardsMode(enabled: boolean) {
 
 subscriptionViewToggle.addEventListener("click", async () => {
   if (subscriptionInputStage.hidden) {
-    // Keep the user's original input byte-for-byte; card mode is only a view
-    // over the parsed nodes and must never rewrite the editor contents.
     setSubscriptionCardsMode(false);
     subscriptionInput.focus();
     return;

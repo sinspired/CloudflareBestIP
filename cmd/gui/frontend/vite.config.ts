@@ -1,3 +1,4 @@
+// cmd\gui\frontend\vite.config.ts
 import { defineConfig } from "vite";
 import wails from "@wailsio/runtime/plugins/vite";
 
