@@ -387,7 +387,18 @@ func (s *ScanService) loadSettings() (ScanOptions, error) {
 	}
 	var savedFields map[string]json.RawMessage
 	_ = json.Unmarshal(data, &savedFields)
+	fallbacks := defaults
 	mergeScanOptions(&defaults, saved)
+	// Explicitly saved concurrency values always belong to the user.
+	// Do not infer that 200/1 are defaults: users may have intentionally
+	// selected those values. Apply 500/10 only when the corresponding field
+	// is genuinely absent from the saved settings file.
+	if _, exists := savedFields["maxThreads"]; !exists {
+		defaults.MaxThreads = fallbacks.MaxThreads
+	}
+	if _, exists := savedFields["speedTestThreads"]; !exists {
+		defaults.SpeedTestThreads = fallbacks.SpeedTestThreads
+	}
 	if _, exists := savedFields["downloadTestEnabled"]; !exists {
 		defaults.DownloadTestEnabled = true
 	}

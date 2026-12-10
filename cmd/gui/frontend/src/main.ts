@@ -433,8 +433,8 @@ const edgeTunnelExampleProxyIP = "proxyip.cmliussss.net:443";
 const defaultMihomoSpeedTestURL = "https://cachefly.cachefly.net/50mb.test";
 
 const fallbackOptions: ScanOptions = {
-  inputFile: "all", directIP: "", port: 443, maxThreads: 200,
-  speedTestThreads: 1, speedLimit: 1, requestNum: 100, enableTLS: true,
+  inputFile: "all", directIP: "", port: 443, maxThreads: 500,
+  speedTestThreads: 10, speedLimit: 1, requestNum: 100, enableTLS: true,
   tcpLimit: 2000, httpLimit: 9999, lossLimit: 0.5,
   speedTestURL: "speed.cloudflare.com/__down?bytes=200000000", sniDomain: "", httpHost: "", probePath: "", tcpAttempts: 4, speedTestRounds: 1,
   multipleNum: 1, countries: "", excludedCountries: "", cidrSamples: 64, maxCandidates: 5000,

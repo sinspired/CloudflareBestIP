@@ -25,41 +25,42 @@ import (
 
 type Options struct {
 	// DataDir is the writable application data directory. Empty keeps the CLI/desktop working-directory behavior.
-	DataDir                string
-	DirectIP               string
-	File                   string
-	OutputFile             string
-	DefaultPort            int
-	MaxThreads             int
-	SpeedTestThreads       int
-	SpeedLimit             float64
-	SpeedTestURL           string
-	SNIDomain              string
-	HTTPHost               string
-	ProbePath              string
-	TCPAttempts            int
-	SpeedTestRounds        int
-	EnableTLS              bool
-	MultipleNum            float64
-	TCPLimit               int
-	HTTPLimit              int
-	LossLimit              float64
-	CIDRSamples            int
-	MaxCandidates          int
-	Countries              string
-	ExcludedCountries      string
-	DownloadIPLib          bool
-	Domain                 string
-	Token                  string
-	RequestNum             int
-	DownloadTestAll        bool
-	IPInfoAPIKey           string
-	IPInfoAPIKeyProxyCheck string
-	IPInfoAPIKeyIPLocate   string
-	IPInfoAPIKeyIPData     string
-	CheckGPT               bool
-	Interactive            bool
-	SkipNetworkCheck       bool
+	DataDir                     string
+	DirectIP                    string
+	File                        string
+	OutputFile                  string
+	DefaultPort                 int
+	MaxThreads                  int
+	SpeedTestThreads            int
+	SpeedLimit                  float64
+	SpeedTestURL                string
+	SNIDomain                   string
+	HTTPHost                    string
+	ProbePath                   string
+	TCPAttempts                 int
+	SpeedTestRounds             int
+	EnableTLS                   bool
+	MultipleNum                 float64
+	TCPLimit                    int
+	HTTPLimit                   int
+	LossLimit                   float64
+	CIDRSamples                 int
+	MaxCandidates               int
+	Countries                   string
+	ExcludedCountries           string
+	DownloadIPLib               bool
+	Domain                      string
+	Token                       string
+	RequestNum                  int
+	DownloadTestAll             bool
+	IPInfoAPIKey                string
+	IPInfoAPIKeyProxyCheck      string
+	IPInfoAPIKeyIPLocate        string
+	IPInfoAPIKeyIPData          string
+	CheckGPT                    bool
+	Interactive                 bool
+	PromptSpeedTestCompensation bool
+	SkipNetworkCheck            bool
 }
 
 func dataPath(name string) string {
@@ -80,7 +81,7 @@ func tempRootDir() string {
 func DefaultOptions() Options {
 	return Options{
 		File: "all", OutputFile: "result.csv", DefaultPort: 443,
-		MaxThreads: 200, SpeedTestThreads: 1, SpeedLimit: 1,
+		MaxThreads: 500, SpeedTestThreads: 10, SpeedLimit: 1,
 		SpeedTestURL: "speed.cloudflare.com/__down?bytes=200000000", EnableTLS: true,
 		TCPAttempts: 4, SpeedTestRounds: 1,
 		MultipleNum: 1, TCPLimit: 2000, HTTPLimit: 9999, LossLimit: 0.5,

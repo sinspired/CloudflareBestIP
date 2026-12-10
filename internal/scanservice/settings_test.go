@@ -64,6 +64,12 @@ func TestDefaultsIncludeZeroConfigurationProxyIP(t *testing.T) {
 	t.Setenv("AppData", configDir)
 	t.Setenv("HOME", configDir)
 	settings := New(nil).GetDefaults()
+	if settings.MaxThreads != 500 {
+		t.Fatalf("default latency concurrency = %d, want 500", settings.MaxThreads)
+	}
+	if settings.SpeedTestThreads != 10 {
+		t.Fatalf("default speed-test concurrency = %d, want 10", settings.SpeedTestThreads)
+	}
 	if settings.WorkerEndpoint == "" {
 		t.Fatal("default Worker endpoint is empty")
 	}
@@ -91,6 +97,102 @@ func TestDefaultsIncludeZeroConfigurationProxyIP(t *testing.T) {
 	if settings.MihomoConcurrency != defaultMihomoConcurrency {
 		t.Fatalf("default Mihomo concurrency = %d, want %d", settings.MihomoConcurrency, defaultMihomoConcurrency)
 	}
+}
+
+func TestSavedConcurrencyValuesAlwaysRemainUserControlled(t *testing.T) {
+	configDir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", configDir)
+	t.Setenv("APPDATA", configDir)
+	t.Setenv("AppData", configDir)
+	t.Setenv("HOME", configDir)
+
+	t.Run("preserve values equal to previous defaults", func(t *testing.T) {
+		service := New(nil)
+		path, err := service.settingsFilePath()
+		if err != nil {
+			t.Fatal(err)
+		}
+		userSettings := service.defaultScanOptions()
+		// These may be intentional user choices. Never overwrite them based
+		// only on their numeric values matching an older built-in default.
+		userSettings.MaxThreads = 200
+		userSettings.SpeedTestThreads = 1
+		payload, err := json.Marshal(userSettings)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, payload, 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		loaded := New(nil).GetDefaults()
+		if loaded.MaxThreads != 200 || loaded.SpeedTestThreads != 1 {
+			t.Fatalf("saved concurrency = latency %d / speed %d, want 200 / 1", loaded.MaxThreads, loaded.SpeedTestThreads)
+		}
+	})
+
+	t.Run("apply new defaults only when fields are absent", func(t *testing.T) {
+		service := New(nil)
+		path, err := service.settingsFilePath()
+		if err != nil {
+			t.Fatal(err)
+		}
+		legacy := service.defaultScanOptions()
+		payload, err := json.Marshal(legacy)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(payload, &fields); err != nil {
+			t.Fatal(err)
+		}
+		delete(fields, "maxThreads")
+		delete(fields, "speedTestThreads")
+		payload, err = json.Marshal(fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, payload, 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		loaded := New(nil).GetDefaults()
+		if loaded.MaxThreads != 500 || loaded.SpeedTestThreads != 10 {
+			t.Fatalf("missing-field defaults = latency %d / speed %d, want 500 / 10", loaded.MaxThreads, loaded.SpeedTestThreads)
+		}
+	})
+
+	t.Run("preserve customized values", func(t *testing.T) {
+		service := New(nil)
+		path, err := service.settingsFilePath()
+		if err != nil {
+			t.Fatal(err)
+		}
+		custom := service.defaultScanOptions()
+		custom.MaxThreads = 360
+		custom.SpeedTestThreads = 8
+		payload, err := json.Marshal(custom)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, payload, 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		loaded := New(nil).GetDefaults()
+		if loaded.MaxThreads != 360 || loaded.SpeedTestThreads != 8 {
+			t.Fatalf("custom concurrency changed to latency %d / speed %d, want 360 / 8", loaded.MaxThreads, loaded.SpeedTestThreads)
+		}
+	})
 }
 
 func TestMobileStatusBarPayloadTracksTheme(t *testing.T) {

@@ -348,7 +348,7 @@ func downloadSpeedTest(ctx context.Context) error {
 		return ctx.Err()
 	}
 
-	if config.Interactive && config.SpeedTestThreads >= 5 && config.MultipleNum == 1 {
+	if config.Interactive && config.PromptSpeedTestCompensation && config.SpeedTestThreads >= 5 && config.MultipleNum == 1 {
 		reader := bufio.NewReader(os.Stdin)
 		for {
 			print("请输入并发测速补偿系数（直接回车使用 1）：")

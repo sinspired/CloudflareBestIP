@@ -45,6 +45,14 @@ func main() {
 	flag.BoolVar(&opts.CheckGPT, "gpt", opts.CheckGPT, "检测 IP 是否可用于 ChatGPT")
 	flag.Parse()
 
+	// Only ask for the optional compensation factor when the user explicitly
+	// requested a high speed-test concurrency. The new default of 10 should not
+	// unexpectedly introduce an interactive prompt in otherwise default runs.
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "speedtest" {
+			opts.PromptSpeedTestCompensation = true
+		}
+	})
 	opts.Interactive = true
 	if _, err := engine.Run(context.Background(), opts, os.Stdout, nil); err != nil {
 		fmt.Fprintln(os.Stderr, "错误:", err)
