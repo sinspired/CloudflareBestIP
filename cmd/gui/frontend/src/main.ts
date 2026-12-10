@@ -1489,7 +1489,7 @@ function addToast(message: string, kind: "error" | "success" | "warning") {
   toast.appendChild(dismiss);
   toastStack.appendChild(toast);
   const delay = kind === "error" ? 8000 : kind === "warning" ? 5500 : 4200;
-  const timer = window.setTimeout(() => removeToast(toast), delay);
+  const timer = setTimeout(() => removeToast(toast), delay);
   toastTimers.set(toast, timer);
 }
 
@@ -2888,7 +2888,7 @@ document.addEventListener("keydown", event => {
 });
 resultExportMenu.addEventListener("click", event => {
   const target = event.target as HTMLElement | null;
-  if (target?.closest("button")) window.setTimeout(() => { resultExportMenu.open = false; }, 0);
+  if (target?.closest("button")) setTimeout(() => { resultExportMenu.open = false; }, 0);
 });
 
 function restoreResultColumnMenu() {
@@ -3578,7 +3578,7 @@ function createCardCopyButton(label: string, getText: () => string): HTMLButtonE
       btn.classList.add("copied");
       const prev = btn.textContent || label;
       btn.textContent = "已复制";
-      window.setTimeout(() => { btn.classList.remove("copied"); btn.textContent = prev; }, 1200);
+      setTimeout(() => { btn.classList.remove("copied"); btn.textContent = prev; }, 1200);
     }
   });
   return btn;
@@ -4059,7 +4059,7 @@ async function copySingleResult(key: string, button?: HTMLButtonElement) {
     button.classList.add("copied");
     button.setAttribute("aria-label", "已复制");
     button.title = "已复制";
-    window.setTimeout(() => {
+    setTimeout(() => {
       button.classList.remove("copied");
       button.setAttribute("aria-label", taskMode === "mihomo" ? "复制完整 Mihomo 节点 YAML" : "复制此节点");
       button.title = taskMode === "mihomo" ? "复制完整 Mihomo 节点 YAML" : "复制此节点";
@@ -4222,7 +4222,7 @@ async function copyResults() {
   const button = byId<HTMLButtonElement>("copyResults");
   const original = getActionButtonLabel(button) || "复制 TXT";
   setActionButtonLabel(button, copied ? "已复制" : "失败");
-  window.setTimeout(() => { setActionButtonLabel(button, original); }, 1400);
+  setTimeout(() => { setActionButtonLabel(button, original); }, 1400);
   if (copied) addToast(taskMode === "mihomo" ? `已复制 ${mihomoItems.length} 个${selected ? "选中" : "可用"}节点 YAML` : "已复制检测结果", "success");
   else addLog("复制检测结果失败：剪贴板写入不可用。");
 }
@@ -4464,7 +4464,7 @@ async function saveAppSettings() {
 function scheduleSettingsSave() {
   if (!settingsReady) return;
   if (settingsSaveTimer !== undefined) window.clearTimeout(settingsSaveTimer);
-  settingsSaveTimer = window.setTimeout(() => {
+  settingsSaveTimer = setTimeout(() => {
     settingsSaveTimer = undefined;
     void saveAppSettings();
   }, 350);
@@ -4938,7 +4938,7 @@ window.addEventListener("resize", () => {
     resultSection.style.setProperty("--result-content-width", `${resultSection.clientWidth}px`);
   });
   window.clearTimeout(resultResizeTimer);
-  resultResizeTimer = window.setTimeout(() => {
+  resultResizeTimer = setTimeout(() => {
     if (running || resultSkeleton.hidden === false) return;
     const scrollTop = resultTableWrap.scrollTop;
     const scrollLeft = resultTableWrap.scrollLeft;
@@ -5729,7 +5729,7 @@ async function copyLogHistory() {
   button.classList.toggle("copied", copied);
   if (copied) addToast("已复制完整日志", "success");
   else addLog("复制日志失败：剪贴板不可用。");
-  window.setTimeout(() => {
+  setTimeout(() => {
     button.textContent = previous;
     button.classList.remove("copied");
   }, 1400);
@@ -5793,7 +5793,7 @@ function openResultCardForRow(key: string) {
     card.scrollIntoView();
   }
   card.focus({ preventScroll: true });
-  window.setTimeout(() => card.classList.remove("result-card-opened"), 1300);
+  setTimeout(() => card.classList.remove("result-card-opened"), 1300);
 }
 resultBody.addEventListener("dblclick", event => {
   if ((event.target as HTMLElement).closest("button, a, input, select")) return;
@@ -5827,7 +5827,7 @@ function startMobileLongPressSelection(origin: HTMLElement, selector: string) {
   const target = origin.closest<HTMLElement>(selector);
   if (!target) return;
   window.clearTimeout(longPressTimer);
-  longPressTimer = window.setTimeout(() => {
+  longPressTimer = setTimeout(() => {
     mobileSelectionMode = true;
     selectResultRow(target, null, true);
     suppressNextResultClick = true;
@@ -6184,7 +6184,7 @@ function showAppUpdate(info: AppUpdateInfo) {
 // in-page dialog. No Wails Updater window, native background task, or native
 // notification API is invoked by this check.
 if (isMobileRuntime && appVersion !== "dev" && appVersion !== "unknown") {
-  window.setTimeout(() => {
+  setTimeout(() => {
     ScanService.CheckMobileUpdate(appVersion).then(info => {
       if (info?.hasUpdate) showAppUpdate(info as AppUpdateInfo);
     }).catch(error => {
