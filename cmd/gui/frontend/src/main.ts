@@ -5991,11 +5991,16 @@ const mobileUpdateVersion = document.getElementById("mobileUpdateVersion");
 const mobileUpdateMeta = document.getElementById("mobileUpdateMeta");
 const mobileUpdateNotes = document.getElementById("mobileUpdateNotes");
 const mobileUpdateDownload = document.getElementById("mobileUpdateDownload") as HTMLButtonElement | null;
+const mobileUpdateTrigger = document.querySelector<HTMLButtonElement>("[data-mobile-update-trigger]");
+const openMobileUpdate = () => {
+  if (pendingMobileUpdate && mobileUpdateBackdrop) mobileUpdateBackdrop.hidden = false;
+};
 const closeMobileUpdate = () => {
   if (mobileUpdateBackdrop) mobileUpdateBackdrop.hidden = true;
 };
 
 byId<HTMLButtonElement>("mobileUpdateLater").addEventListener("click", closeMobileUpdate);
+if (mobileUpdateTrigger) mobileUpdateTrigger.addEventListener("click", openMobileUpdate);
 if (mobileUpdateDownload) {
   mobileUpdateDownload.addEventListener("click", () => {
     const update = pendingMobileUpdate;
@@ -6025,7 +6030,13 @@ function showMobileUpdate(info: MobileUpdateInfo) {
     mobileUpdateMeta.textContent = values.join(" · ");
   }
   if (mobileUpdateNotes) mobileUpdateNotes.textContent = info.releaseNotes || "新版本已经发布，建议及时更新。";
-  mobileUpdateBackdrop.hidden = false;
+  if (mobileUpdateTrigger) {
+    const latestVersion = info.latestVersion ? `v${info.latestVersion}` : "新版本";
+    mobileUpdateTrigger.disabled = false;
+    mobileUpdateTrigger.classList.add("has-update");
+    mobileUpdateTrigger.title = `发现 ${latestVersion}，点击查看更新信息`;
+    mobileUpdateTrigger.setAttribute("aria-label", `发现新版本 ${latestVersion}，点击查看更新信息`);
+  }
 }
 
 try {
