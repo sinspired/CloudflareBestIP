@@ -32,7 +32,7 @@ jobs:
 
       - uses: pnpm/action-setup@v6
         with:
-          version: 10
+          version: 12.9.1
 
       - name: Set up Node.js and pnpm
         uses: actions/setup-node@v7
@@ -147,7 +147,7 @@ jobs:
 
       - uses: pnpm/action-setup@v6
         with:
-          version: 10
+          version: 12.9.1
 
       - name: Set up Node.js and pnpm
         uses: actions/setup-node@v7
@@ -207,7 +207,7 @@ jobs:
 
       - uses: pnpm/action-setup@v6
         with:
-          version: 10
+          version: 12.9.1
 
       - name: Set up Node.js and pnpm
         uses: actions/setup-node@v7
@@ -320,7 +320,7 @@ jobs:
 
       - uses: pnpm/action-setup@v6
         with:
-          version: 10
+          version: 12.9.1
 
       - name: Set up Node.js and pnpm
         uses: actions/setup-node@v7
@@ -433,7 +433,7 @@ jobs:
 
       - uses: pnpm/action-setup@v6
         with:
-          version: 10
+          version: 12.9.1
 
       - name: Set up Node.js and pnpm
         uses: actions/setup-node@v7
