@@ -4636,7 +4636,7 @@ async function loadAppSettings() {
   try {
     const settings = await ScanService.GetDefaults() as ScanOptions;
     applyDefaults({ ...fallbackOptions, ...settings });
-    let savedEndpoint = (settings.workerEndpoint || "").trim();
+    let savedEndpoint = normalizeProxyCheckEndpoint(settings.workerEndpoint || "");
     const retiredEndpoints = [
       "https://check.proxyip.cmliussss.net",
       "https://cfproxy.hstn.me",
@@ -4686,7 +4686,7 @@ async function loadAppSettings() {
 function collectAppSettings(): ScanOptions {
   return {
     ...readOptions(),
-    workerEndpoint: workerEndpointInput.value.trim(),
+    workerEndpoint: normalizeProxyCheckEndpoint(workerEndpointInput.value),
     workerToken: workerEndpointInput.value.trim() ? workerTokenInput.value.trim() : "",
     workerProvider: workerProviderSelect.value as ScanOptions["workerProvider"],
     workerAPIChoice: workerAPIChoiceSelect.value as ScanOptions["workerAPIChoice"],
@@ -4768,7 +4768,9 @@ async function startScan() {
 
 async function startProxyIPScan() {
   if (running) return;
-  const endpoint = selectedProxyCheckEndpoint();
+  // Normalize and validate at the request entry point as well as in the input/settings layer.
+  // This prevents a stale or manually restored value from reaching URL construction unchanged.
+  let endpoint = normalizeProxyCheckEndpoint(selectedProxyCheckEndpoint());
   const token = selectedProxyCheckToken();
   if (workerProviderSelect.value === "manual" && !endpoint) {
     addLog("手动模式需要填写自定义 API 地址；自动模式可从 API 服务下拉框选择服务。");
@@ -4778,10 +4780,12 @@ async function startProxyIPScan() {
   let endpointURL: URL | null = null;
   if (endpoint) {
     try {
-      endpointURL = new URL(endpoint);
-      if (endpointURL.protocol !== "https:" && endpointURL.protocol !== "http:") throw new Error("URL 协议必须为 HTTP(S)");
+      endpointURL = parseProxyCheckEndpoint(endpoint);
+      // Send the exact canonical URL that passed validation to the Go request layer.
+      endpoint = endpointURL.href;
     } catch (error) {
-      addLog(`检测服务地址无效：${String(error)}`);
+      const message = error instanceof Error ? error.message : String(error);
+      addLog(`检测服务地址无效：${message}`);
       focusMobileControl("workerEndpoint");
       return;
     }
@@ -4869,7 +4873,8 @@ async function startProxyIPScan() {
 
 async function startCDNProxyIPCheck(automatic = false) {
   if (running || !lastSummary || !lastSummary.results.length) return;
-  const endpoint = selectedProxyCheckEndpoint();
+  // Keep CDN's ProxyIP follow-up on the same endpoint normalization path as ProxyIP scans.
+  let endpoint = normalizeProxyCheckEndpoint(selectedProxyCheckEndpoint());
   const token = selectedProxyCheckToken();
   if (workerProviderSelect.value === "manual" && !endpoint) {
     addLog("手动模式需要填写自定义 API 地址，已跳过 CDN ProxyIP 检测。");
@@ -4878,10 +4883,11 @@ async function startCDNProxyIPCheck(automatic = false) {
   let endpointURL: URL | null = null;
   if (endpoint) {
     try {
-      endpointURL = new URL(endpoint);
-      if (endpointURL.protocol !== "https:" && endpointURL.protocol !== "http:") throw new Error("URL 协议必须为 HTTP(S)");
+      endpointURL = parseProxyCheckEndpoint(endpoint);
+      endpoint = endpointURL.href;
     } catch (error) {
-      addLog(`检测服务地址无效：${String(error)}`);
+      const message = error instanceof Error ? error.message : String(error);
+      addLog(`检测服务地址无效：${message}`);
       focusMobileControl("workerEndpoint");
       return;
     }
@@ -6708,18 +6714,68 @@ const workerProviderSelect = byId<HTMLSelectElement>("workerProvider");
 const workerAPIChoiceSelect = byId<HTMLSelectElement>("workerAPIChoice");
 const workerEndpointInput = byId<HTMLInputElement>("workerEndpoint");
 const workerTokenInput = byId<HTMLInputElement>("workerToken");
+function normalizeProxyCheckEndpoint(value: string): string {
+  // Normalize pasted full-width characters and remove invisible direction/zero-width marks.
+  // These characters can be present even when the input visually looks like a plain hostname.
+  let endpoint = String(value ?? "")
+    .normalize("NFKC")
+    .replace(/[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g, "")
+    .trim();
+  if (!endpoint) return "";
+  if (endpoint.startsWith("//")) return `https:${endpoint}`;
+
+  // Normalize complete or partially typed HTTP(S) schemes (http:host, https:/host).
+  const httpMatch = endpoint.match(/^(https?):(.*)$/i);
+  if (httpMatch) {
+    const hostAndPath = httpMatch[2].replace(/^\/+/, "");
+    return hostAndPath ? `${httpMatch[1].toLowerCase()}://${hostAndPath}` : `${httpMatch[1].toLowerCase()}://`;
+  }
+
+  // Preserve other explicit schemes so validation can reject them with a useful message.
+  if (/^[a-z][a-z\d+.-]*:\/\//i.test(endpoint)) return endpoint;
+  // A bare domain, IPv4/IPv6 host, optional port, or host/path defaults to HTTPS.
+  return `https://${endpoint}`;
+}
+
+function parseProxyCheckEndpoint(value: string): URL {
+  const raw = String(value ?? "");
+  const normalized = normalizeProxyCheckEndpoint(raw);
+  if (!normalized) throw new Error("请填写 API 域名或完整 HTTP(S) 地址");
+
+  let parsed: URL;
+  try {
+    // Supply an explicit base for older embedded WebViews. Absolute HTTP(S) URLs
+    // remain absolute; the base only prevents relative-URL constructor failures.
+    parsed = new URL(normalized, window.location.href);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(`无法解析 API 地址（原始值：${JSON.stringify(raw)}；规范化后：${JSON.stringify(normalized)}）：${detail}`);
+  }
+
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new Error("API 地址只支持 http:// 或 https:// 协议");
+  }
+  if (!parsed.hostname || parsed.hostname.toLowerCase() === "http" || parsed.hostname.toLowerCase() === "https") {
+    throw new Error(`API 地址缺少有效域名（当前值：${JSON.stringify(normalized)}），请填写例如 check.test.domain.com`);
+  }
+  if (/[\s]/.test(parsed.hostname)) {
+    throw new Error(`API 域名中含有空格（当前值：${JSON.stringify(normalized)}）`);
+  }
+  return parsed;
+}
+
 function sameProxyCheckEndpoint(left: string, right: string): boolean {
   try {
-    const a = new URL(left);
-    const b = new URL(right);
+    const a = parseProxyCheckEndpoint(left);
+    const b = parseProxyCheckEndpoint(right);
     return a.protocol === b.protocol && a.hostname.toLowerCase() === b.hostname.toLowerCase() &&
       (a.port || "443") === (b.port || "443");
   } catch {
-    return left.trim().replace(/\/$/, "") === right.trim().replace(/\/$/, "");
+    return normalizeProxyCheckEndpoint(left).replace(/\/$/, "") === normalizeProxyCheckEndpoint(right).replace(/\/$/, "");
   }
 }
 function selectedProxyCheckEndpoint(): string {
-  const customEndpoint = workerEndpointInput.value.trim();
+  const customEndpoint = normalizeProxyCheckEndpoint(workerEndpointInput.value);
   if (customEndpoint) return customEndpoint;
   if (workerProviderSelect.value === "manual") return "";
   return proxyIPAPIChoices[workerAPIChoiceSelect.value as NonNullable<ScanOptions["workerAPIChoice"]>] || defaultProxyIPWorkerEndpoint;
@@ -6770,6 +6826,13 @@ const proxyipLibraryStatus = byId<HTMLElement>("proxyipLibraryStatus");
 workerEndpointInput.addEventListener("input", () => {
   syncWorkerEndpointVisibility();
   scheduleSettingsSave();
+});
+workerEndpointInput.addEventListener("blur", () => {
+  const normalized = normalizeProxyCheckEndpoint(workerEndpointInput.value);
+  if (normalized !== workerEndpointInput.value) {
+    workerEndpointInput.value = normalized;
+    scheduleSettingsSave();
+  }
 });
 workerTokenInput.addEventListener("input", scheduleSettingsSave);
 
