@@ -7,7 +7,20 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as appupdate$0 from "../appupdate/models.js";
+
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as $models from "./models.js";
+
+/**
+ * CheckMobileUpdate checks GitHub Releases and returns update metadata only.
+ * The frontend calls this after the WebView is ready; no native updater window,
+ * notification, or background-service API is involved.
+ */
+export function CheckMobileUpdate(currentVersion: string): $CancellablePromise<appupdate$0.MobileInfo> {
+    return $Call.ByID(3793661034, currentVersion);
+}
 
 export function CheckProxyIPInput(input: string): $CancellablePromise<$models.ProxyIPCheckItem[] | null> {
     return $Call.ByID(1415747034, input);

@@ -16,6 +16,8 @@ export interface ProxyCheckResult {
     "candidate_org"?: string;
     "candidate_network_type"?: string;
     "success": boolean;
+    "skipped"?: boolean;
+    "skip_reason"?: string;
     "proxyIP": string;
     "portRemote": number;
     "inferred_stack": string;
@@ -25,6 +27,8 @@ export interface ProxyCheckResult {
     "responseTime": json$0.RawMessage;
     "colo": string;
     "message": string;
+    "kind"?: string;
+    "alsoYouxuan"?: boolean | null;
     "timeStamp": string;
 
     /**
@@ -36,4 +40,7 @@ export interface ProxyCheckResult {
     "candidate_ip_family"?: string;
     "cloudflare_ip_known": boolean;
     "cloudflare_official": boolean;
+    "cloudflare_cdn_checked"?: boolean;
+    "cloudflare_cdn_ok"?: boolean;
+    "cloudflare_cdn_colo"?: string;
 }

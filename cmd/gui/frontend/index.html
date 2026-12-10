@@ -237,7 +237,7 @@
                     <p class="field-hint">同时兼容本项目 CloudflareBestIP Worker。自建 Worker 的检测实现参考 ToiCF 的 TLSClient 与 CMLiu 的证书 SAN/CN 检查。</p>
                   </details>
                   <div class="proxyip-actions"><button class="button button-secondary" id="copyWorkerSource"
-                      type="button">复制 Worker 源码</button></div>
+                      type="button">复制 Worker 源码 - 自行部署</button></div>
                 </div>
                 <details class="worker-only worker-advanced" id="workerAdvanced">
                   <summary>高级设置 <span>访问令牌</span></summary>
@@ -578,12 +578,16 @@
     <div class="mobile-update-backdrop" id="mobileUpdateBackdrop" hidden>
       <section class="mobile-update-dialog" role="dialog" aria-modal="true" aria-labelledby="mobileUpdateTitle">
         <div class="mobile-update-heading">
+          <span class="mobile-update-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11m-4-4 4 4 4-4M5 17v3h14v-3"></path></svg>
+          </span>
           <span class="mobile-update-kicker">CLOUDFLARE BEST IP</span>
           <h2 id="mobileUpdateTitle">发现新版本</h2>
           <strong id="mobileUpdateVersion" class="mobile-update-version">v0.0.0</strong>
         </div>
         <div class="mobile-update-meta" id="mobileUpdateMeta"></div>
         <p class="mobile-update-hint" id="mobileUpdateHint" hidden></p>
+        <div class="mobile-update-notes-label">更新内容</div>
         <div class="mobile-update-notes" id="mobileUpdateNotes">新版本已经发布。</div>
         <div class="mobile-update-actions">
           <button class="mobile-update-later" id="mobileUpdateLater" type="button">稍后</button>

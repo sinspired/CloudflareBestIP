@@ -2082,21 +2082,6 @@ function mihomoTransportTitle(item: MihomoResult): string {
 }
 
 function mihomoTransportListText(item: MihomoResult): string {
-  if (item.transportStatus === "connected") return "测活通过";
-  const reason = mihomoTransportReason(item);
-  const normalized = reason.toLowerCase();
-  let shortReason = reason;
-  if (normalized.includes("超时")) shortReason = "超时";
-  else if (normalized.includes("dns")) shortReason = "DNS";
-  else if (normalized.includes("tls")) shortReason = "TLS";
-  else if (normalized.includes("拒绝")) shortReason = "连接拒绝";
-  else if (normalized.includes("不可达")) shortReason = "网络不可达";
-  else if (normalized.includes("无法连接")) shortReason = "连接失败";
-  else if (normalized.includes("204")) shortReason = "非 204";
-  else if (item.transportStatus === "failed") shortReason = "连接失败";
-  else if (item.transportStatus === "error") shortReason = "配置异常";
-  if (item.transportStatus === "failed") return `测活失败·${shortReason}`;
-  if (item.transportStatus === "error") return `配置错误·${shortReason}`;
   return mihomoTransportText(item);
 }
 
@@ -3441,7 +3426,7 @@ function cloudflareIPBadge(item: ScanResult): HTMLElement {
   const badge = cloudflareStatusBadge(item.cloudflareIPKnown, item.cloudflareOfficial);
   if (item.proxyIPStatus === "valid") {
     badge.classList.add("proxyip-valid");
-    badge.insertAdjacentHTML("beforeend", '<svg class="cf-cloud-proxyip" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="4.5" fill="currentColor"/><path d="M3.1 7V3h2.2a1.35 1.35 0 0 1 0 2.7H3.1" fill="none" stroke="#fff" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></svg>');
+    badge.insertAdjacentHTML("beforeend", '<svg class="cf-cloud-proxyip" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="4.55" fill="currentColor" stroke="var(--surface-card)" stroke-width=".7"/><path d="M4 7.45V2.55h1.7a1.45 1.45 0 0 1 0 2.9H4" fill="none" stroke="#fff" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/></svg>');
     badge.title += "；ProxyIP 检测可用";
     badge.setAttribute("aria-label", `${badge.getAttribute("aria-label") || ""}；ProxyIP 检测可用`);
   }
@@ -3572,6 +3557,7 @@ function appendMihomoTagStrip(card: HTMLElement, item: MihomoResult) {
   for (const tag of mihomoServiceTags(item)) {
     const chip = document.createElement("span");
     chip.className = `result-service-tag ${tag.tone}`;
+    if (tag.text === "Cloudflare 未验证") chip.classList.add("mihomo-cloudflare-unverified");
     chip.textContent = tag.text;
     chip.title = tag.title;
     strip.appendChild(chip);
@@ -6027,7 +6013,9 @@ function renderMihomoSummary(summary: MihomoSummary) {
     const cloudflareText = item.cloudflare ? "CDN 可达"
       : !item.cloudflareChecked ? "未验证" : item.cloudflareStatusCode ? `HTTP ${item.cloudflareStatusCode} · 未通过` : "Trace 未通过";
     const cloudflareTone = item.cloudflare ? "success" : item.cloudflareChecked ? "failed" : "unknown";
-    appendModeCell(row, "cloudflare", mihomoResultChip(cloudflareText, cloudflareTone, cloudflareText), cloudflareText);
+    const cloudflareChip = mihomoResultChip(cloudflareText, cloudflareTone, cloudflareText);
+    cloudflareChip.classList.add("mihomo-cloudflare-status");
+    appendModeCell(row, "cloudflare", cloudflareChip, cloudflareText);
     const openAITag = mihomoOpenAITag(item);
     const openAITagTone = openAITag === "GPT⁺" ? "success" : openAITag === "GPT" ? "partial" : openAITag === "GPT ×" ? "failed" : "unknown";
     const openAITagTitle = `ChatGPT 状态：${openAITag}`;

@@ -9,9 +9,19 @@ import type {} from "../github.com/wailsapp/wails/v3/internal/eventdata.js";
 import "../github.com/wailsapp/wails/v3/internal/eventcreate.js";
 
 /**
+ * Name of the custom event "app:haptic".
+ */
+export const AppHaptic = "app:haptic";
+
+/**
  * Name of the custom event "app:update-available".
  */
 export const AppUpdateAvailable = "app:update-available";
+
+/**
+ * Name of the custom event "app:update-ui-ready".
+ */
+export const AppUpdateUiReady = "app:update-ui-ready";
 
 /**
  * Name of the custom event "proxyip:complete".
