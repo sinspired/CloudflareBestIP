@@ -13,9 +13,10 @@ export default defineConfig({
     __APP_VERSION__: JSON.stringify(process.env.VITE_APP_VERSION || "dev"),
   },
   build: {
-    // Preserve the project's ES2019 syntax baseline; runtime APIs need explicit fallbacks.
-    target: ["es2019", "chrome70"],
-    // Keep the existing Android WebView CSS compatibility baseline.
+    // Android WebView on older devices may predate Chrome 80. Transpile modern
+    // syntax (optional chaining, nullish coalescing, etc.) for the Chrome 64 floor.
+    // Runtime APIs still need explicit fallbacks in source code.
+    target: ["es2017", "chrome64"],
     cssTarget: "chrome64",
   },
 });

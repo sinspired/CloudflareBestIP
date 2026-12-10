@@ -229,15 +229,15 @@
                     <p class="field-hint">支持代理节点和订阅链接混合输入。节点卡片显示协议与地址；订阅节点收纳在来源卡片内。新增、编辑和删除均同步到检测配置。</p>
                     <pre class="proxyip-output subscription-output" id="subscriptionOutput" hidden></pre>
                   </div>
-                  <dialog class="subscription-editor" id="subscriptionNodeEditor" aria-labelledby="subscriptionNodeEditorTitle">
-                    <form method="dialog" class="subscription-editor-form">
-                      <div class="subscription-editor-heading"><div><strong id="subscriptionNodeEditorTitle">编辑代理节点</strong><span>直接修改节点原始数据；保存前会重新解析校验</span></div><button class="subscription-editor-close" value="cancel" aria-label="关闭">×</button></div>
+                  <div class="subscription-editor" id="subscriptionNodeEditor" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="subscriptionNodeEditorTitle" hidden>
+                    <div class="subscription-editor-form">
+                      <div class="subscription-editor-heading"><div><strong id="subscriptionNodeEditorTitle">编辑代理节点</strong><span>直接修改节点原始数据；保存前会重新解析校验</span></div><button type="button" class="subscription-editor-close" data-subscription-editor-close aria-label="关闭">×</button></div>
                       <div class="subscription-editor-tabs" role="group" aria-label="编辑数据格式"><button type="button" data-subscription-editor-format="yaml" class="active" aria-pressed="true">Mihomo YAML</button><button type="button" data-subscription-editor-format="uri" aria-pressed="false">原始 URI</button></div>
                       <p class="subscription-editor-format-hint" id="subscriptionEditorFormatHint">编辑 Mihomo YAML 节点配置；保存前会重新解析并校验。</p>
                       <textarea id="subscriptionNodeEditorInput" rows="18" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off"></textarea>
-                      <div class="subscription-editor-actions"><button class="button button-secondary" value="cancel">取消</button><button class="button button-primary" id="saveSubscriptionNode" type="button">保存修改</button></div>
-                    </form>
-                  </dialog>
+                      <div class="subscription-editor-actions"><button type="button" class="button button-secondary" data-subscription-editor-close>取消</button><button type="button" class="button button-primary" id="saveSubscriptionNode">保存修改</button></div>
+                    </div>
+                  </div>
                   <div class="field-group">
                     <label>检测方式</label>
                     <div class="mihomo-mode-options">

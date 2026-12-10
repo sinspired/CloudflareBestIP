@@ -16,6 +16,8 @@ export interface ProxyCheckResult {
     "candidate_org"?: string;
     "candidate_network_type"?: string;
     "success": boolean;
+    "skipped"?: boolean;
+    "skip_reason"?: string;
     "proxyIP": string;
     "portRemote": number;
     "inferred_stack": string;

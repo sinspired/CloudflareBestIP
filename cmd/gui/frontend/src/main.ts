@@ -3773,7 +3773,7 @@ function compactProxyIPMessage(message: string): string {
     compact = compact.replace(sanMatch[0], summary);
   }
   const maxLength = 176;
-  if (compact.length > maxLength) compact = `${compact.slice(0, maxLength - 1).trimEnd()}…`;
+  if (compact.length > maxLength) compact = `${compact.slice(0, maxLength - 1).replace(/\s+$/, "")}…`;
   return compact;
 }
 
@@ -6165,7 +6165,10 @@ const proxyipInput = byId<HTMLTextAreaElement>("proxyipInput");
 const subscriptionOutput = byId<HTMLElement>("subscriptionOutput");
 const subscriptionChips = byId<HTMLElement>("subscriptionChips");
 const subscriptionParseStatus = byId<HTMLElement>("subscriptionParseStatus");
-const subscriptionNodeEditor = byId<HTMLDialogElement>("subscriptionNodeEditor");
+const subscriptionNodeEditor = byId<HTMLElement>("subscriptionNodeEditor");
+// Portal the overlay to body so configuration-panel overflow and stacking contexts
+// cannot clip it on either desktop or mobile WebViews.
+document.body.appendChild(subscriptionNodeEditor);
 const subscriptionNodeEditorInput = byId<HTMLTextAreaElement>("subscriptionNodeEditorInput");
 const subscriptionEditorFormatHint = byId<HTMLElement>("subscriptionEditorFormatHint");
 const subscriptionEditorFormatButtons = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-subscription-editor-format]"));
@@ -6317,7 +6320,7 @@ function createSubscriptionIconButton(kind: "edit" | "remove", label: string, on
 }
 
 function renderSubscriptionChips() {
-  subscriptionChips.replaceChildren();
+  subscriptionChips.textContent = "";
   if (!subscriptionNodes.length) {
     subscriptionChips.hidden = true;
     return;
@@ -6517,6 +6520,7 @@ function setSubscriptionEditorFormat(format: "yaml" | "uri") {
 function editSubscriptionNode(index: number) {
   const node = subscriptionNodes[index];
   if (!node) return;
+  subscriptionEditorPreviousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   editingSubscriptionNodeIndex = index;
   editingSubscriptionDrafts = {
     yaml: node.configYAML || "",
@@ -6530,14 +6534,15 @@ function editSubscriptionNode(index: number) {
   setSubscriptionEditorFormat("yaml");
   const modalSurface = "var(--surface-modal, #ffffff)";
   const modalInk = "var(--ink, #222)";
-  subscriptionNodeEditor.style.setProperty("background", modalSurface, "important");
-  subscriptionNodeEditor.style.setProperty("background-color", modalSurface, "important");
-  subscriptionNodeEditor.style.setProperty("color", modalInk, "important");
   const editorForm = subscriptionNodeEditor.querySelector<HTMLElement>(".subscription-editor-form");
-  editorForm?.style.setProperty("background", modalSurface, "important");
-  editorForm?.style.setProperty("background-color", modalSurface, "important");
-  editorForm?.style.setProperty("color", modalInk, "important");
-  subscriptionNodeEditor.showModal();
+  if (editorForm) {
+    editorForm.style.setProperty("background", modalSurface, "important");
+    editorForm.style.setProperty("background-color", modalSurface, "important");
+    editorForm.style.setProperty("color", modalInk, "important");
+  }
+  subscriptionNodeEditor.hidden = false;
+  subscriptionNodeEditor.setAttribute("aria-hidden", "false");
+  document.documentElement.classList.add("subscription-editor-open");
   subscriptionNodeEditorInput.focus();
 }
 
@@ -6548,8 +6553,51 @@ for (const button of subscriptionEditorFormatButtons) {
   });
 }
 
-subscriptionNodeEditor.addEventListener("close", () => {
+let subscriptionEditorPreviousFocus: HTMLElement | null = null;
+
+function closeSubscriptionNodeEditor() {
+  if (subscriptionNodeEditor.hidden) return;
+  subscriptionNodeEditor.hidden = true;
+  subscriptionNodeEditor.setAttribute("aria-hidden", "true");
+  document.documentElement.classList.remove("subscription-editor-open");
   editingSubscriptionNodeIndex = -1;
+  if (subscriptionEditorPreviousFocus && subscriptionEditorPreviousFocus.isConnected) {
+    subscriptionEditorPreviousFocus.focus();
+  }
+  subscriptionEditorPreviousFocus = null;
+}
+
+for (const button of Array.from(subscriptionNodeEditor.querySelectorAll<HTMLButtonElement>("[data-subscription-editor-close]"))) {
+  button.addEventListener("click", closeSubscriptionNodeEditor);
+}
+subscriptionNodeEditor.addEventListener("click", event => {
+  if (event.target === subscriptionNodeEditor) closeSubscriptionNodeEditor();
+});
+document.addEventListener("keydown", event => {
+  if (subscriptionNodeEditor.hidden) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    closeSubscriptionNodeEditor();
+    return;
+  }
+  if (event.key !== "Tab") return;
+  const focusable = Array.from(subscriptionNodeEditor.querySelectorAll<HTMLElement>(
+    'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+  )).filter(element => element.getClientRects().length > 0);
+  if (!focusable.length) {
+    event.preventDefault();
+    subscriptionNodeEditorInput.focus();
+    return;
+  }
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  if (event.shiftKey && (document.activeElement === first || !subscriptionNodeEditor.contains(document.activeElement))) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && (document.activeElement === last || !subscriptionNodeEditor.contains(document.activeElement))) {
+    event.preventDefault();
+    first.focus();
+  }
 });
 
 saveSubscriptionNodeButton.addEventListener("click", async () => {
@@ -6571,8 +6619,7 @@ saveSubscriptionNodeButton.addEventListener("click", async () => {
     subscriptionNodes[index] = info.nodes[0];
     renderSubscriptionChips();
     subscriptionParseStatus.textContent = `已更新节点：${subscriptionNodes[index].name || subscriptionNodes[index].server}`;
-    subscriptionNodeEditor.close();
-    editingSubscriptionNodeIndex = -1;
+    closeSubscriptionNodeEditor();
   } catch (error) {
     addToast(`节点编辑失败：${String(error)}`, "error");
   } finally {

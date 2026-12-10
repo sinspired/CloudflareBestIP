@@ -9,6 +9,8 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
+// startAndroidUpdateChecks reports release availability to the main WebView.
+// It does not create a second Wails window or replace the installed APK.
 func startAndroidUpdateChecks(app *application.App) {
 	go func() {
 		initial := time.NewTimer(10 * time.Second)
