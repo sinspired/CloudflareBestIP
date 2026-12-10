@@ -1,6 +1,7 @@
 // cmd/gui/frontend/src/main.ts
 import { Events, Window } from "@wailsio/runtime";
 import { ScanService } from "../bindings/github.com/sinspired/CloudflareBestIP/internal/scanservice";
+import { markdownToHTML } from "./utils/markdown";
 
 function supportsFlexGap(): boolean {
   const probe = document.createElement("div");
@@ -118,7 +119,18 @@ type ScanOptions = {
   workerEndpoint?: string; workerToken?: string; workerProvider?: "auto" | "manual"; proxyIPCandidates?: string; subscriptionInput?: string; proxyIPLibrary?: string; taskMode?: "cdn" | "proxyip" | "mihomo"; mihomoMediaCheck?: boolean; mihomoSpeedTest?: boolean; mihomoSpeedTestURL?: string; mihomoSpeedConcurrency?: number; mihomoMode: "original" | "proxyip" | "server"; mihomoConcurrency: number; statusBarTheme?: "light" | "dark";
 };
 type IPLibraryInfo = { id: string; label: string; description: string; format: string };
-type MobileUpdateInfo = { hasUpdate: boolean; currentVersion: string; latestVersion: string; releaseNotes: string; publishDate: string; downloadURL: string; assetSize: string };
+type AppUpdateInfo = {
+  hasUpdate: boolean;
+  currentVersion: string;
+  latestVersion: string;
+  releaseNotes: string;
+  publishDate: string;
+  downloadURL: string;
+  assetSize: string;
+  platform: string;
+  arch: string;
+  fileName: string;
+};
 type ProxyIPCheckItem = { source: string; candidate: string; success: boolean; error?: string };
 type WorkerExitInfo = { ip?: string; ipType?: string; colo?: string; asn?: number | string; asOrganization?: string; country?: string; countryCode?: string; region?: string; city?: string; loc?: string; ipInfoSource?: string };
 type WorkerProbeResult = { exit?: WorkerExitInfo; error?: string; status_code?: number; connect_ms?: number | null; tls_ms?: number | null; http_ms?: number | null; target?: string };
@@ -5985,62 +5997,150 @@ const eventData = <T,>(event: unknown): T => {
   return event as T;
 };
 
-let pendingMobileUpdate: MobileUpdateInfo | null = null;
-const mobileUpdateBackdrop = document.getElementById("mobileUpdateBackdrop");
-const mobileUpdateVersion = document.getElementById("mobileUpdateVersion");
-const mobileUpdateMeta = document.getElementById("mobileUpdateMeta");
-const mobileUpdateNotes = document.getElementById("mobileUpdateNotes");
-const mobileUpdateDownload = document.getElementById("mobileUpdateDownload") as HTMLButtonElement | null;
-const mobileUpdateTrigger = document.querySelector<HTMLButtonElement>("[data-mobile-update-trigger]");
-const openMobileUpdate = () => {
-  if (pendingMobileUpdate && mobileUpdateBackdrop) mobileUpdateBackdrop.hidden = false;
-};
-const closeMobileUpdate = () => {
-  if (mobileUpdateBackdrop) mobileUpdateBackdrop.hidden = true;
+let pendingAppUpdate: AppUpdateInfo | null = null;
+let openUpdateOnResume = false;
+const updateBackdrop = document.getElementById("mobileUpdateBackdrop");
+const updateVersion = document.getElementById("mobileUpdateVersion");
+const updateMeta = document.getElementById("mobileUpdateMeta");
+const updateHint = document.getElementById("mobileUpdateHint");
+const updateNotes = document.getElementById("mobileUpdateNotes");
+const updateDownload = document.getElementById("mobileUpdateDownload") as HTMLButtonElement | null;
+updateNotes?.addEventListener("click", event => {
+  const target = event.target as Element | null;
+  const anchor = target?.closest<HTMLAnchorElement>("a[href]");
+  if (!anchor) return;
+  event.preventDefault();
+  void ScanService.OpenInBrowser(anchor.href).catch(error => {
+    addLog(`打开更新日志链接失败：${String(error)}`);
+  });
+});
+const updateTriggers = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-update-trigger]"));
+const updateLater = byId<HTMLButtonElement>("mobileUpdateLater");
+
+const triggerUpdateHaptic = () => {
+  try { void Events.Emit("app:haptic", {}).catch(() => undefined); } catch { /* desktop/runtime fallback */ }
 };
 
-byId<HTMLButtonElement>("mobileUpdateLater").addEventListener("click", closeMobileUpdate);
-if (mobileUpdateTrigger) mobileUpdateTrigger.addEventListener("click", openMobileUpdate);
-if (mobileUpdateDownload) {
-  mobileUpdateDownload.addEventListener("click", () => {
-    const update = pendingMobileUpdate;
-    if (!update || !update.downloadURL) return;
-    mobileUpdateDownload.disabled = true;
+const openUpdateModal = () => {
+  if (!pendingAppUpdate || !updateBackdrop) return;
+  updateBackdrop.hidden = false;
+  updateLater.focus();
+};
+
+const closeUpdateModal = () => {
+  if (updateBackdrop) updateBackdrop.hidden = true;
+};
+
+updateLater.addEventListener("click", () => {
+  triggerUpdateHaptic();
+  closeUpdateModal();
+});
+updateTriggers.forEach(trigger => {
+  trigger.addEventListener("click", () => {
+    if (!pendingAppUpdate) return;
+    triggerUpdateHaptic();
+    openUpdateModal();
+  });
+});
+
+if (updateDownload) {
+  updateDownload.addEventListener("click", () => {
+    const update = pendingAppUpdate;
+    if (!update?.downloadURL) return;
+    triggerUpdateHaptic();
+    updateDownload.disabled = true;
     ScanService.OpenInBrowser(update.downloadURL).then(() => {
-      closeMobileUpdate();
-      if (mobileUpdateDownload) mobileUpdateDownload.disabled = false;
+      closeUpdateModal();
     }, error => {
-      addLog(`打开 APK 下载链接失败：${String(error)}`);
-      if (mobileUpdateDownload) mobileUpdateDownload.disabled = false;
+      addLog(`打开更新下载链接失败：${String(error)}`);
+    }).finally(() => {
+      if (updateDownload) updateDownload.disabled = false;
     });
   });
 }
-if (mobileUpdateBackdrop) {
-  mobileUpdateBackdrop.addEventListener("click", event => {
-    if (event.target === mobileUpdateBackdrop) closeMobileUpdate();
+
+if (updateBackdrop) {
+  updateBackdrop.addEventListener("click", event => {
+    if (event.target === updateBackdrop) {
+      triggerUpdateHaptic();
+      closeUpdateModal();
+    }
   });
 }
 
-function showMobileUpdate(info: MobileUpdateInfo) {
-  if (!isMobileRuntime || !info || !info.hasUpdate || !info.downloadURL || !mobileUpdateBackdrop) return;
-  pendingMobileUpdate = info;
-  if (mobileUpdateVersion) mobileUpdateVersion.textContent = info.latestVersion ? `v${info.latestVersion}` : "新版本";
-  if (mobileUpdateMeta) {
-    const values = [info.publishDate, info.assetSize].filter(Boolean);
-    mobileUpdateMeta.textContent = values.join(" · ");
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && updateBackdrop && !updateBackdrop.hidden) {
+    triggerUpdateHaptic();
+    closeUpdateModal();
   }
-  if (mobileUpdateNotes) mobileUpdateNotes.textContent = info.releaseNotes || "新版本已经发布，建议及时更新。";
-  if (mobileUpdateTrigger) {
-    const latestVersion = info.latestVersion ? `v${info.latestVersion}` : "新版本";
-    mobileUpdateTrigger.disabled = false;
-    mobileUpdateTrigger.classList.add("has-update");
-    mobileUpdateTrigger.title = `发现 ${latestVersion}，点击查看更新信息`;
-    mobileUpdateTrigger.setAttribute("aria-label", `发现新版本 ${latestVersion}，点击查看更新信息`);
+});
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && openUpdateOnResume) {
+    openUpdateOnResume = false;
+    openUpdateModal();
+  }
+});
+
+function showAppUpdate(info: AppUpdateInfo) {
+  if (!info || !info.hasUpdate || !info.downloadURL || !updateBackdrop) return;
+  pendingAppUpdate = info;
+  const latestVersion = info.latestVersion ? `v${info.latestVersion}` : "新版本";
+  if (updateVersion) updateVersion.textContent = latestVersion;
+  if (updateMeta) {
+    const values = [info.publishDate, info.assetSize, info.arch].filter(Boolean);
+    updateMeta.textContent = values.join(" · ");
+  }
+  if (updateNotes) {
+    updateNotes.innerHTML = markdownToHTML(info.releaseNotes || "新版本已经发布，建议及时更新。");
+  }
+
+  const isIOSUpdate = info.platform === "ios";
+  const isUnsignedIPA = isIOSUpdate && /unsigned/i.test(info.fileName || "");
+  if (updateHint) {
+    updateHint.hidden = !isUnsignedIPA;
+    updateHint.textContent = isUnsignedIPA
+      ? "此 IPA 未使用项目方证书签名。下载后需自行签名并安装，详见项目 iOS 安装指南。"
+      : "";
+  }
+  if (updateDownload) {
+    updateDownload.textContent = isIOSUpdate ? "下载 IPA" : info.platform === "android" ? "下载 APK" : "浏览器下载";
+  }
+
+  updateTriggers.forEach(trigger => {
+    trigger.disabled = false;
+    trigger.classList.add("has-update");
+    trigger.title = `发现 ${latestVersion}，点击查看更新信息`;
+    trigger.setAttribute("aria-label", `发现新版本 ${latestVersion}，点击查看更新信息`);
+  });
+
+  // Mobile checks run after launch; show the detail sheet as soon as the
+  // result arrives, or as soon as the WebView returns to the foreground.
+  if (isMobileRuntime) {
+    if (document.visibilityState === "visible") openUpdateModal();
+    else openUpdateOnResume = true;
   }
 }
 
+// Mobile update discovery intentionally mirrors the proven single-WebView flow:
+// wait until the page is ready, call a normal Go service method, then render an
+// in-page dialog. No Wails Updater window, native background task, or native
+// notification API is invoked by this check.
+if (isMobileRuntime && appVersion !== "dev" && appVersion !== "unknown") {
+  window.setTimeout(() => {
+    ScanService.CheckMobileUpdate(appVersion).then(info => {
+      if (info?.hasUpdate) showAppUpdate(info as AppUpdateInfo);
+    }).catch(error => {
+      console.debug("移动端检查更新失败", error);
+    });
+  }, 3000);
+}
+
 try {
-  Events.On("app:update-available", event => showMobileUpdate(eventData<MobileUpdateInfo>(event)));
+  Events.On("app:update-available", event => showAppUpdate(eventData<AppUpdateInfo>(event)));
+  // Replay an update result if the native check completed before this WebView
+  // installed its event listeners. Keep this handshake independent of scan events.
+  void Events.Emit("app:update-ui-ready", {});
   Events.On("scan:state", event => setRunning(Boolean(eventData<{ running: boolean }>(event).running)));
   Events.On("scan:progress", event => updateProgress(eventData<ScanProgress>(event)));
   Events.On("scan:log", event => addLog(eventData<{ message: string }>(event).message));

@@ -29,17 +29,24 @@ func init() {
 	application.RegisterEvent[scanservice.ScanSummary]("scan:complete")
 	application.RegisterEvent[scanservice.ProxyIPTaskSummary]("proxyip:complete")
 	application.RegisterEvent[appupdate.MobileInfo]("app:update-available")
+	application.RegisterEvent[struct{}]("app:update-ui-ready")
+	application.RegisterEvent[struct{}]("app:haptic")
 }
 
 func main() {
 	isMobile := application.System.IsMobile()
 
 	var app *application.App
-	service := scanservice.New(func() *application.App { return app })
+	notifierService, registerNotifierService, sendNotification := newUpdateNotifier()
+	service := scanservice.New(func() *application.App { return app }, sendNotification)
+	services := []application.Service{application.NewService(service)}
+	if registerNotifierService {
+		services = append(services, notifierService)
+	}
 	app = application.New(application.Options{
 		Name:        "Cloudflare Best IP",
 		Description: "Cloudflare IP 优选与测速工具",
-		Services:    []application.Service{application.NewService(service)},
+		Services:    services,
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
 		},
@@ -71,23 +78,25 @@ func main() {
 		windowOptions.BackgroundColour = application.NewRGB(246, 246, 244)
 	}
 	app.Window.NewWithOptions(windowOptions)
+	app.Event.On("app:haptic", func(_ *application.CustomEvent) {
+		if isMobile {
+			application.Mobile.Haptic("selection")
+		}
+	})
+	registerUpdateFrontendReady(app)
 
-	if isMobile {
-		if application.System.IsPlatform(application.PlatformAndroid) {
+	if !isMobile {
+		if GuiVersion == "" || GuiVersion == "dev" || GuiVersion == "unknown" {
+			log.Printf("开发版本不启用自动更新")
+		} else if canUpdate, reason := canSelfUpdate(); !canUpdate {
+			log.Printf("当前安装方式不支持应用内自更新: %s", reason)
+		} else if err := initDesktopUpdater(app); err != nil {
+			log.Printf("初始化自动更新失败: %v", err)
+		} else {
 			app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(_ *application.ApplicationEvent) {
-				startAndroidUpdateChecks(app)
+				startDesktopUpdateChecks(app, sendNotification)
 			})
 		}
-	} else if GuiVersion == "" || GuiVersion == "dev" || GuiVersion == "unknown" {
-		log.Printf("开发版本不启用自动更新")
-	} else if canUpdate, reason := canSelfUpdate(); !canUpdate {
-		log.Printf("当前安装方式不支持应用内自更新: %s", reason)
-	} else if err := initDesktopUpdater(app); err != nil {
-		log.Printf("初始化自动更新失败: %v", err)
-	} else {
-		app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(_ *application.ApplicationEvent) {
-			startDesktopUpdateChecks(app)
-		})
 	}
 
 	if err := app.Run(); err != nil {

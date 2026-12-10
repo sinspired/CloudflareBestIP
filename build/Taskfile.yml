@@ -203,6 +203,8 @@ tasks:
       - exclude: frontend/**/*
       - frontend/bindings/**/*  # Rerun when switching between dev/production mode causes changes in output
       - "**/*.go"
+      - '{{.ROOT_DIR}}/internal/scanservice/**/*.go'
+      - '{{.ROOT_DIR}}/internal/appupdate/**/*.go'
       - '{{.ROOT_DIR}}/go.mod'
       - '{{.ROOT_DIR}}/go.sum'
     generates:

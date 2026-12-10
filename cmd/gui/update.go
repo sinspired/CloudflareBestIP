@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sinspired/CloudflareBestIP/internal/appupdate"
 	"github.com/sinspired/CloudflareBestIP/internal/githubproxy"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/updater"
@@ -123,24 +125,64 @@ func matchDesktopUpdateAsset(req updater.CheckRequest, assets []github.ReleaseAs
 	return -1
 }
 
-func startDesktopUpdateChecks(app *application.App) {
+func startDesktopUpdateChecks(app *application.App, notify func(title, body string)) {
 	go func() {
 		timer := time.NewTimer(15 * time.Second)
 		defer timer.Stop()
+		lastAutoOpened := ""
+		lastNotified := ""
 		for {
-			<-timer.C
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			select {
+			case <-app.Context().Done():
+				return
+			case <-timer.C:
+			}
+			ctx, cancel := context.WithTimeout(app.Context(), 30*time.Second)
 			release, err := app.Updater.Check(ctx)
 			cancel()
 			if err != nil {
 				log.Printf("自动检查更新失败: %v", err)
 			} else if release != nil {
-				log.Printf("发现 CloudflareBestIP 新版本 %s", release.Version)
-				if err := app.Updater.CheckAndInstall(context.Background()); err != nil {
-					log.Printf("启动更新器失败: %v", err)
+				info := desktopUpdateInfo(release)
+				if info.LatestVersion != lastNotified {
+					lastNotified = info.LatestVersion
+					publishAppUpdate(app, info, notify)
+				} else {
+					app.Event.Emit("app:update-available", info)
+				}
+				if info.LatestVersion != lastAutoOpened {
+					lastAutoOpened = info.LatestVersion
+					log.Printf("发现 CloudflareBestIP 新版本 %s", release.Version)
+					if err := app.Updater.CheckAndInstall(app.Context()); err != nil {
+						log.Printf("启动更新器失败: %v", err)
+					}
 				}
 			}
 			timer.Reset(6 * time.Hour)
 		}
 	}()
+}
+
+func desktopUpdateInfo(release *updater.Release) appupdate.MobileInfo {
+	version := strings.TrimPrefix(strings.TrimSpace(release.Version), "v")
+	publishDate := ""
+	if !release.PublishedAt.IsZero() {
+		publishDate = release.PublishedAt.Format("2006-01-02")
+	}
+	size := ""
+	if release.Artifact.Size > 0 {
+		size = fmt.Sprintf("%.1f MB", float64(release.Artifact.Size)/(1024*1024))
+	}
+	return appupdate.MobileInfo{
+		HasUpdate:      true,
+		CurrentVersion: strings.TrimPrefix(strings.TrimSpace(GuiVersion), "v"),
+		LatestVersion:  version,
+		ReleaseNotes:   release.Notes,
+		PublishDate:    publishDate,
+		DownloadURL:    "https://github.com/" + updateRepository + "/releases/tag/v" + version,
+		AssetSize:      size,
+		Platform:       release.Artifact.Platform,
+		Arch:           release.Artifact.Arch,
+		FileName:       release.Artifact.Filename,
+	}
 }

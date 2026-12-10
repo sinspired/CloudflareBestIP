@@ -132,22 +132,51 @@ type ScanError struct {
 
 type ScanService struct {
 	appProvider func() *application.App
+	notify      func(title, body string)
 	mu          sync.Mutex
 	settingsMu  sync.Mutex
 	cancel      context.CancelFunc
 }
 
-func New(appProvider func() *application.App) *ScanService {
-	return &ScanService{appProvider: appProvider}
+func New(appProvider func() *application.App, notifier ...func(title, body string)) *ScanService {
+	service := &ScanService{appProvider: appProvider}
+	if len(notifier) > 0 {
+		service.notify = notifier[0]
+	}
+	return service
 }
 
-func (s *ScanService) OpenInBrowser(rawURL string) error {
-	parsed, err := url.ParseRequestURI(rawURL)
-	if err != nil || parsed.Scheme != "https" || parsed.Host != "github.com" {
-		return errors.New("仅允许打开 GitHub HTTPS 链接")
+func (s *ScanService) notifyOS(title, body string) {
+	if s == nil || s.notify == nil || strings.TrimSpace(title) == "" || strings.TrimSpace(body) == "" {
+		return
 	}
-	application.Mobile.OpenURL(rawURL)
-	return nil
+	defer func() { _ = recover() }()
+	s.notify(title, body)
+}
+
+func (s *ScanService) OpenInBrowser(rawURL string) (err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			err = fmt.Errorf("打开系统浏览器失败: %v", recovered)
+		}
+	}()
+
+	parsed, err := url.ParseRequestURI(rawURL)
+	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.User != nil || parsed.Port() != "" {
+		return errors.New("仅允许打开 HTTPS 链接")
+	}
+	if application.System.IsMobile() {
+		application.Mobile.OpenURL(rawURL)
+		return nil
+	}
+	if s == nil || s.appProvider == nil {
+		return errors.New("系统浏览器不可用")
+	}
+	app := s.appProvider()
+	if app == nil || app.Browser == nil {
+		return errors.New("系统浏览器不可用")
+	}
+	return app.Browser.OpenURL(rawURL)
 }
 
 func (s *ScanService) emit(event string, data any) {
@@ -687,6 +716,14 @@ func (s *ScanService) run(ctx context.Context, options ScanOptions) {
 	if summary.Stopped {
 		s.emit("scan:log", ScanLog{Message: "测速已停止，已整理此前完成的检测结果"})
 	}
+	if summary.Total > 0 {
+		title := "CDN IP 测速完成"
+		if summary.Stopped {
+			title = "CDN IP 测速已停止"
+		}
+		body := fmt.Sprintf("检测 %d 个 IP，可用 %d 个，达标 %d 个，耗时 %.1f 秒。", summary.Total, summary.Alive, summary.Qualified, summary.ElapsedSeconds)
+		s.notifyOS(title, body)
+	}
 	s.emit("scan:complete", toScanSummary(summary))
 }
 
@@ -1106,6 +1143,14 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 			s.emit("scan:progress", ScanProgress{Phase: "complete", Done: total, Total: total, Alive: summary.Success, Qualified: summary.Success, Message: "ProxyIP 检测已结束"})
 		}
 		summary.ElapsedSeconds = time.Since(started).Seconds()
+		if mode == "proxyip" && summary.ServiceError == "" && summary.Total > 0 {
+			title := "ProxyIP 检测完成"
+			if summary.Stopped {
+				title = "ProxyIP 检测已停止"
+			}
+			body := fmt.Sprintf("候选 %d 个：有效 %d、无效 %d、跳过 %d、探测异常 %d、解析失败 %d；耗时 %.1f 秒。", summary.Total, summary.Success, summary.Invalid, summary.Skipped, summary.RuntimeErrors, summary.ResolveErrors, summary.ElapsedSeconds)
+			s.notifyOS(title, body)
+		}
 		s.mu.Lock()
 		s.cancel = nil
 		s.mu.Unlock()

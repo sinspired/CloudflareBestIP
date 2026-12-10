@@ -640,6 +640,17 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 	defer func() {
 		summary.Stopped = errors.Is(ctx.Err(), context.Canceled)
 		summary.ElapsedSeconds = time.Since(started).Seconds()
+		if summary.Total > 0 && summary.ServiceError == "" {
+			title := "Mihomo 实测完成"
+			if summary.Stopped {
+				title = "Mihomo 实测已停止"
+			}
+			body := fmt.Sprintf("实测 %d 个节点，测活通过 %d 个，传输失败 %d 个，耗时 %.1f 秒。", summary.Total, summary.Success, summary.TransportFailures, summary.ElapsedSeconds)
+			if summary.Mode == "proxyip" {
+				body = fmt.Sprintf("ProxyIP 候选 %d 个，Cloudflare CDN 可达 %d 个，未通过 %d 个，未验证 %d 个，耗时 %.1f 秒。", summary.CandidateTotal, summary.CandidateSuccess, summary.CandidateRejected, summary.CandidateUntested, summary.ElapsedSeconds)
+			}
+			s.notifyOS(title, body)
+		}
 		s.emit("mihomo:complete", summary)
 	}()
 

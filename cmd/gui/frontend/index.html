@@ -16,7 +16,11 @@
       <div class="desktop-titlebar-brand">
         <img src="/appicon.png" alt="" />
         <span class="desktop-titlebar-name">Cloudflare Best IP</span>
-        <span class="app-version" data-app-version>dev</span>
+        <button class="app-version desktop-app-version" data-update-trigger type="button" disabled
+          aria-label="当前应用版本" title="当前应用版本">
+          <span data-app-version>dev</span>
+          <span class="app-update-dot" aria-hidden="true"></span>
+        </button>
       </div>
       <div class="desktop-titlebar-drag-space" aria-hidden="true"></div>
       <div class="window-controls" role="group" aria-label="窗口控制">
@@ -42,7 +46,7 @@
             <small>网络检测工具</small>
           </span>
         </a>
-        <button class="app-version mobile-app-version" data-mobile-update-trigger type="button" disabled
+        <button class="app-version mobile-app-version" data-update-trigger type="button" disabled
           aria-label="当前应用版本" title="当前应用版本">
           <span data-app-version>dev</span>
           <span class="app-update-dot" aria-hidden="true"></span>
@@ -563,10 +567,11 @@
           <strong id="mobileUpdateVersion" class="mobile-update-version">v0.0.0</strong>
         </div>
         <div class="mobile-update-meta" id="mobileUpdateMeta"></div>
+        <p class="mobile-update-hint" id="mobileUpdateHint" hidden></p>
         <div class="mobile-update-notes" id="mobileUpdateNotes">新版本已经发布。</div>
         <div class="mobile-update-actions">
           <button class="mobile-update-later" id="mobileUpdateLater" type="button">稍后</button>
-          <button class="mobile-update-download" id="mobileUpdateDownload" type="button">下载 APK</button>
+          <button class="mobile-update-download" id="mobileUpdateDownload" type="button">下载更新</button>
         </div>
       </section>
     </div>

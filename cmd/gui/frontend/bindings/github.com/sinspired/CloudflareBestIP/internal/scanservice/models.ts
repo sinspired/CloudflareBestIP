@@ -44,6 +44,7 @@ export interface ProxyIPTaskSummary {
     "total": number;
     "success": number;
     "invalid": number;
+    "skipped": number;
     "runtimeErrors": number;
     "resolveErrors": number;
     "elapsedSeconds": number;
