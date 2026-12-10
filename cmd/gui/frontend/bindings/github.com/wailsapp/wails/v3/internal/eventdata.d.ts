@@ -15,9 +15,7 @@ import type * as scanservice$0 from "../../../../sinspired/CloudflareBestIP/inte
 declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
-            "app:haptic": {};
             "app:update-available": appupdate$0.MobileInfo;
-            "app:update-ui-ready": {};
             "proxyip:complete": scanservice$0.ProxyIPTaskSummary;
             "scan:complete": scanservice$0.ScanSummary;
             "scan:error": scanservice$0.ScanError;

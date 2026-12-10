@@ -48,6 +48,21 @@ func TestProxyIPCheckerBuildsRequestAndParsesCurrentResponse(t *testing.T) {
 	}
 }
 
+func TestProxyIPCheckerEndpointURLAcceptsDomain(t *testing.T) {
+	checker := ProxyIPChecker{Endpoint: "https://api.example.com/custom"}
+	got, err := checker.endpointURL("/check")
+	if err != nil {
+		t.Fatalf("endpointURL rejected domain endpoint: %v", err)
+	}
+	parsed, err := url.Parse(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsed.Hostname() != "api.example.com" || parsed.Path != "/custom/check" {
+		t.Fatalf("endpointURL = %q, want https://api.example.com/custom/check", got)
+	}
+}
+
 func TestProxyIPCheckerRejectsBadEndpointAndHTTPError(t *testing.T) {
 	if _, err := (ProxyIPChecker{Endpoint: "file:///tmp"}).Check(context.Background(), "1.1.1.1:443"); err == nil {
 		t.Fatal("expected invalid endpoint error")

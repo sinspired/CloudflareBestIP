@@ -253,7 +253,7 @@ html.is-keyboard-navigation [tabindex]:focus { outline: 2px solid var(--accent);
 }
 .field-group textarea { min-height: 34px; height: 34px; resize: vertical; line-height: 1.4; }
 .proxyip-candidate-field textarea { min-height: 108px; height: 108px; }
-#directIP { min-height: 86px; height: 86px; }
+#directIP { min-height: 54px; height: 54px; }
 .field-group input:not([type="checkbox"]):not([type="radio"]):focus,
 .field-group textarea:focus,
 .field-group select:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
@@ -283,6 +283,9 @@ html.is-keyboard-navigation [tabindex]:focus { outline: 2px solid var(--accent);
 .quick-settings input[type="number"], .advanced-grid input[type="number"] { min-height: 23px; height: 23px; padding: 1px 4px; font-size: 9.5px; font-variant-numeric: tabular-nums; }
 
 .toggle-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 5px 9px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-stage); }
+.cdn-scan-toggles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 10px; }
+.cdn-scan-toggles .toggle { min-width: 0; white-space: nowrap; }
+.cdn-scan-toggles .toggle b { overflow: hidden; text-overflow: ellipsis; }
 .toggle { position: relative; display: inline-flex; align-items: center; gap: 7px; min-height: 22px; color: var(--ink); font-size: 9.5px; cursor: pointer; }
 .toggle input[type="checkbox"] { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .toggle span { position: relative; width: 28px; height: 15px; flex: 0 0 28px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-inset); transition: background-color 0.18s ease, border-color 0.18s ease; }
@@ -1431,3 +1434,7 @@ html.subscription-editor-open, html.subscription-editor-open body { overflow: hi
    lightweight Trace probe confirms that this candidate can serve as a CDN IP. */
 .cf-ip-badge { position: relative; }
 .cf-cloud-check { position: absolute; top: -3px; right: -3px; width: 9px; height: 9px; color: var(--success); filter: drop-shadow(0 0 1px var(--surface-card)); }
+
+/* Small P marker indicates that the candidate passed the remote ProxyIP check. */
+.cf-ip-badge { position: relative; }
+.cf-cloud-proxyip { position: absolute; top: -3px; right: -4px; width: 9px; height: 9px; color: var(--success); filter: drop-shadow(0 0 1px var(--surface-card)); }

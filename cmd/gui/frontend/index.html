@@ -229,7 +229,7 @@
                   </select><p class="field-hint">OTC 分享 API 支持分别返回反代有效性与是否同时属于优选；服务节点可按实际可用情况切换。</p></div>
                 <div class="worker-only field-group proxyip-endpoint-field" id="workerEndpointField"><label for="workerEndpoint">自定义 API 地址 <em>优先级最高</em></label><input id="workerEndpoint" type="url" spellcheck="false"
                     placeholder="https://your-api.example.com" />
-                  <p class="field-hint">填写 API 根地址即可，不要附带测试 IP。此处地址优先于自动 API 下拉选择；留空才使用所选服务。支持自动识别 CloudflareBestIP Worker、CMLiu、ToiCF、OTC 等协议。<a class="brand-link" href="https://github.com/sinspired/CloudflareBestIP/tree/main/deploy/proxyip-worker" target="_blank" rel="noreferrer">自建 Worker 部署说明</a></p>
+                  <p class="field-hint">填写 API 根地址即可，支持域名或 IP；域名由本机 DNS 解析。不要附带测试 IP。此处地址优先于自动 API 下拉选择；留空才使用所选服务。支持自动识别 CloudflareBestIP Worker、CMLiu、ToiCF、OTC 等协议。<a class="brand-link" href="https://github.com/sinspired/CloudflareBestIP/tree/main/deploy/proxyip-worker" target="_blank" rel="noreferrer">自建 Worker 部署说明</a></p>
                   <details class="proxyip-api-credits">
                     <summary>接口来源与协议兼容</summary>
                     <p class="field-hint"><strong>实际使用的 OTC 分享服务：</strong><a class="brand-link" href="https://llllllll.loc.cc" target="_blank" rel="noreferrer">llllllll.loc.cc</a>、<a class="brand-link" href="https://proxyip.otc.xyz.ci" target="_blank" rel="noreferrer">xyz.ci</a>、<a class="brand-link" href="https://proxyip.otc.kz.ci" target="_blank" rel="noreferrer">kz.ci</a>、<a class="brand-link" href="https://proxyip.otc.pvf.cc" target="_blank" rel="noreferrer">pvf.cc</a>；<a class="brand-link" href="https://t.me/otcfxq" target="_blank" rel="noreferrer">OTC Telegram 频道</a>。目前未找到可确认属于该 API 的公开 GitHub 源码仓库。</p>
@@ -347,7 +347,7 @@
 
                 <div class="field-group">
                   <label for="directIP">直接检测 IP <em>可选 · 优先于地址库</em></label>
-                  <textarea id="directIP" name="directIP" rows="5"
+                  <textarea id="directIP" name="directIP" rows="3"
                     placeholder="1.1.1.1:443, 1.0.0.1 或每行一个 IP"></textarea>
                 </div>
 
@@ -396,13 +396,13 @@
                       name="speedTestRounds" type="number" min="1" max="5" /></div>
                 </div>
 
-                <div class="toggle-row">
+                <div class="toggle-row cdn-scan-toggles">
                   <label class="toggle"><input id="enableTLS" name="enableTLS" type="checkbox" /><span></span><b>TLS
                       检测</b></label>
                   <label class="toggle"><input id="downloadTestEnabled" name="downloadTestEnabled" type="checkbox" checked /><span></span><b>下载测速</b></label>
                   <label class="toggle"><input id="downloadTestAll" name="downloadTestAll"
-                      type="checkbox" /><span></span><b>测速全部有效 IP</b></label>
-                  <label class="toggle"><input id="autoProxyIPCheck" name="autoProxyIPCheck" type="checkbox" checked /><span></span><b>扫描后自动检测 ProxyIP</b></label>
+                      type="checkbox" /><span></span><b>全部有效 IP 测速</b></label>
+                  <label class="toggle"><input id="autoProxyIPCheck" name="autoProxyIPCheck" type="checkbox" checked /><span></span><b>自动检测 ProxyIP</b></label>
                 </div>
                 <p class="field-hint">关闭下载测速后仍会执行 TCP / TLS / HTTP 检测，结果保留为未测速；关闭自动 ProxyIP 后，CDN 扫描结束不会自动请求远程 API，仍可在结果区手动检测。</p>
 

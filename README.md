@@ -28,6 +28,8 @@ CloudflareBestIP 是一个使用 Go 编写的 Cloudflare IP 优选与代理检�
 
 目前适配本项目 Worker 的 `/check`、`/resolve-batch`，ToiCF 的 `/probe`，CMLiu 的 `/check?proxyip=`，OTC 分享服务的 `/api/resolve`、`/api/check`，以及旧版 OTC / Wasmer 的根路径 `?ip=` 接口。OTC 分享 API 会通过 `/api/resolve` 展开域名的 A / AAAA 地址及 `txtTargets`，再逐个调用 `/api/check`；检测结论以 JSON 的 `ok` 字段为准，HTTP 200 不代表候选有效。`kind` 表示反代检测类型，`alsoYouxuan` 单独表示该候选是否同时属于有效优选。触发 `walled` 时会按接口约定追加一次 `retry=1` 重试。
 
+ProxyIP 后端地址支持 HTTP(S) 域名和 IP。填写域名时，Go HTTP 客户端通过本机系统 DNS 解析后建立连接，并保留原始域名用于 HTTP Host 与 TLS SNI；无需用户手动填写解析后的 IP。
+
 ProxyIP API 请求会统一携带浏览器常用请求头，并以当前 API 主机根地址作为 `Referer`；POST JSON 请求会设置 `Content-Type: application/json`。单个候选预检发生超时、上游临时错误或非 JSON 响应时，会将该候选保留为异常 / 未检测并继续批量任务；只有明确返回了不符合 OTC 协议的 JSON 结构时，才判定协议不匹配。CDN 结果可单独检测 ProxyIP 能力，并按可用、无效、跳过（官方 IP）和异常 / 未检测筛选和排序。只有命中 Cloudflare 公布的官方 CDN CIDR 才跳过；ASN 组织归属未知或显示为 Cloudflare，都不能替代 CIDR 匹配，也不会阻止实际探测。本机 Cloudflare Trace 检测最多 48 路并发，仅验证可达性，不测速。
 
 ProxyIP 预筛选不等于 EdgeTunnel 端到端验证。客户端访问 ProxyIP 检测 API 时，依次尝试系统代理、环境变量代理和直连；如果通过代理访问，会在日志中明确提示。这只影响 API 请求，不改变远端 Worker 对候选 IP 的直连探测。CDN、DNS 和 Mihomo 检测不共用这条代理链路。

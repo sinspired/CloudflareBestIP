@@ -3438,7 +3438,14 @@ function cloudflareStatusBadge(known: boolean, official: boolean, cdnChecked?: b
 }
 
 function cloudflareIPBadge(item: ScanResult): HTMLElement {
-  return cloudflareStatusBadge(item.cloudflareIPKnown, item.cloudflareOfficial);
+  const badge = cloudflareStatusBadge(item.cloudflareIPKnown, item.cloudflareOfficial);
+  if (item.proxyIPStatus === "valid") {
+    badge.classList.add("proxyip-valid");
+    badge.insertAdjacentHTML("beforeend", '<svg class="cf-cloud-proxyip" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="4.5" fill="currentColor"/><path d="M3.1 7V3h2.2a1.35 1.35 0 0 1 0 2.7H3.1" fill="none" stroke="#fff" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></svg>');
+    badge.title += "；ProxyIP 检测可用";
+    badge.setAttribute("aria-label", `${badge.getAttribute("aria-label") || ""}；ProxyIP 检测可用`);
+  }
+  return badge;
 }
 
 function prependCloudflareCardMark(identity: Element | null, mark: HTMLElement) {
