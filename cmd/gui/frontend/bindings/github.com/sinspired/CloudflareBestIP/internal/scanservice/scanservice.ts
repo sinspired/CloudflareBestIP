@@ -54,6 +54,15 @@ export function SaveResults(content: string, filename: string, format: string): 
     return $Call.ByID(1979511224, content, filename, format);
 }
 
+/**
+ * SetMobileAppearance synchronizes the native system bars with the active UI theme.
+ * The status bar matches the mobile brand header; the navigation bar and native
+ * window background use the page surface so the two edges can follow their UI.
+ */
+export function SetMobileAppearance(isDark: boolean, statusBarColor: string, navigationBarColor: string): $CancellablePromise<void> {
+    return $Call.ByID(1766894997, isDark, statusBarColor, navigationBarColor);
+}
+
 export function Start(options: $models.ScanOptions): $CancellablePromise<void> {
     return $Call.ByID(1084119773, options);
 }

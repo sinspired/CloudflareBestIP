@@ -53,6 +53,14 @@ func main() {
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
 		},
+		IOS: application.IOSOptions{
+			// Match the native window to the initial page theme while the
+			// edge-to-edge WKWebView is starting up.
+			BackgroundColour: application.NewRGB(244, 246, 248),
+		},
+		Android: application.AndroidOptions{
+			BackgroundColour: application.NewRGB(244, 246, 248),
+		},
 	})
 
 	windowOptions := application.WebviewWindowOptions{

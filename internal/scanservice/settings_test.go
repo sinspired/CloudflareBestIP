@@ -195,32 +195,6 @@ func TestSavedConcurrencyValuesAlwaysRemainUserControlled(t *testing.T) {
 	})
 }
 
-func TestMobileStatusBarPayloadTracksTheme(t *testing.T) {
-	tests := []struct {
-		theme string
-		style string
-		color string
-	}{
-		{theme: "light", style: "dark", color: "#f4f6f8"},
-		{theme: "dark", style: "light", color: "#14171b"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.theme, func(t *testing.T) {
-			var got struct {
-				Style  string `json:"style"`
-				Hidden bool   `json:"hidden"`
-				Color  string `json:"color"`
-			}
-			if err := json.Unmarshal([]byte(mobileStatusBarPayload(tt.theme)), &got); err != nil {
-				t.Fatal(err)
-			}
-			if got.Style != tt.style || got.Color != tt.color || got.Hidden {
-				t.Fatalf("status bar payload = %#v, want style=%q color=%q hidden=false", got, tt.style, tt.color)
-			}
-		})
-	}
-}
-
 func TestSettingsKeepAutoModeWithCustomEndpoint(t *testing.T) {
 	configDir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configDir)

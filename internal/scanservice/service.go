@@ -157,6 +157,64 @@ func (s *ScanService) notifyOS(title, body string) {
 	s.notify(title, body)
 }
 
+// SetMobileAppearance synchronizes the native system bars with the active UI theme.
+// The status bar matches the mobile brand header; the navigation bar and native
+// window background use the page surface so the two edges can follow their UI.
+func (s *ScanService) SetMobileAppearance(isDark bool, statusBarColor, navigationBarColor string) {
+	if !application.System.IsMobile() {
+		return
+	}
+
+	parseColor := func(value string) (uint32, error) {
+		hex := strings.TrimPrefix(strings.TrimSpace(value), "#")
+		if len(hex) != 6 {
+			return 0, fmt.Errorf("invalid color %q", value)
+		}
+		rgb, err := strconv.ParseUint(hex, 16, 24)
+		return uint32(rgb), err
+	}
+
+	statusRGB, err := parseColor(statusBarColor)
+	if err != nil {
+		return
+	}
+	navigationRGB, err := parseColor(navigationBarColor)
+	if err != nil {
+		return
+	}
+
+	style := "dark" // Light surface: dark system icons.
+	if isDark {
+		style = "light"
+	}
+	payload, _ := json.Marshal(map[string]any{
+		"style":              style,
+		"hidden":             false,
+		"color":              fmt.Sprintf("#%06X", statusRGB),
+		"navigationBarColor": fmt.Sprintf("#%06X", navigationRGB),
+	})
+	application.Mobile.SetStatusBar(string(payload))
+
+	if s == nil || s.appProvider == nil {
+		return
+	}
+	app := s.appProvider()
+	if app == nil || app.Window == nil {
+		return
+	}
+	window, ok := app.Window.Get("main")
+	if !ok {
+		return
+	}
+	if setter, ok := window.(interface {
+		SetBackgroundColour(application.RGBA) application.Window
+	}); ok {
+		setter.SetBackgroundColour(application.NewRGB(
+			uint8(navigationRGB>>16), uint8(navigationRGB>>8), uint8(navigationRGB),
+		))
+	}
+}
+
 func (s *ScanService) OpenInBrowser(rawURL string) (err error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
@@ -559,36 +617,12 @@ func (s *ScanService) saveSettings(settings ScanOptions) error {
 			return fmt.Errorf("保存配置失败: %w", err)
 		}
 		_ = os.Remove(backupPath)
-		applyMobileStatusBar(settings.StatusBarTheme)
 		return nil
 	}
 	if err := os.Rename(tmpName, path); err != nil {
 		return fmt.Errorf("保存配置失败: %w", err)
 	}
-	applyMobileStatusBar(settings.StatusBarTheme)
 	return nil
-}
-
-func mobileStatusBarPayload(theme string) string {
-	style := "dark"
-	color := "#f4f6f8"
-	if theme == "dark" {
-		style = "light"
-		color = "#14171b"
-	}
-	payload, _ := json.Marshal(struct {
-		Style  string `json:"style"`
-		Hidden bool   `json:"hidden"`
-		Color  string `json:"color"`
-	}{Style: style, Hidden: false, Color: color})
-	return string(payload)
-}
-
-func applyMobileStatusBar(theme string) {
-	if theme != "dark" {
-		theme = "light"
-	}
-	application.Mobile.SetStatusBar(mobileStatusBarPayload(theme))
 }
 
 func mergeScanOptions(dst *ScanOptions, src ScanOptions) {

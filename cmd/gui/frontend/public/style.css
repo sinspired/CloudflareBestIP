@@ -20,6 +20,7 @@
   --surface-hover: #e5ebf0;
   --surface-selected: #eaf1f6;
   --surface-chrome: rgba(246, 248, 250, 0.94);
+  --surface-mobile-topbar: #f6f8fa;
   --surface-sidebar: rgba(242, 245, 248, 0.96);
   --surface-dock: rgba(246, 248, 250, 0.94);
   --surface-chrome-glass: rgba(247, 249, 252, 0.78);
@@ -89,6 +90,7 @@ html[data-effective-theme="dark"] {
   --surface-hover: #2b313a;
   --surface-selected: #252c35;
   --surface-chrome: rgba(22, 25, 30, 0.94);
+  --surface-mobile-topbar: #171a1f;
   --surface-sidebar: rgba(25, 29, 34, 0.96);
   --surface-dock: rgba(25, 29, 34, 0.94);
   --surface-chrome-glass: rgba(22, 25, 31, 0.86);
@@ -943,7 +945,7 @@ html[data-effective-theme="dark"] .log-line-success { background: rgba(121, 207,
     position: fixed; top: 0; right: 0; left: 0; z-index: 130;
     height: 44px; height: calc(44px + env(safe-area-inset-top, 0px));
     padding-top: env(safe-area-inset-top, 0px); padding-right: 11px; padding-left: 14px;
-    border-bottom: 0; background: var(--surface-chrome);
+    border-bottom: 0; background: var(--surface-mobile-topbar, var(--surface-chrome));
   }
   html.is-mobile .brand-icon { width: 24px; height: 24px; flex-basis: 24px; border-radius: 7px; }
   html.is-mobile .brand-header { gap: 5px; }
@@ -1199,6 +1201,11 @@ html[data-effective-theme="dark"] .log-line-success { background: rgba(121, 207,
       -webkit-backdrop-filter: blur(16px) saturate(1.22);
       backdrop-filter: blur(16px) saturate(1.22);
     }
+  }
+  /* Edge-to-edge iOS: dock touches the safe-area boundary, without an extra 10px lift. */
+  html.is-ios .action-dock {
+    bottom: 0.625rem;
+    bottom: max(env(safe-area-inset-bottom, 0px), 0.625rem);
   }
   html.is-mobile .dock-status { display: none !important; }
   html.is-mobile .dock-actions { display: flex; align-items: center; gap: 0.4375rem; width: 100%; }

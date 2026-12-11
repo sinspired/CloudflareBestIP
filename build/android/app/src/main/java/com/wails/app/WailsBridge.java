@@ -642,8 +642,10 @@ public class WailsBridge {
     }
 
     /**
-     * Set status-bar appearance. json: {"style":"light|dark|default","hidden":bool}.
-     * "light" = light (white) icons; "dark" = dark icons.
+     * Set system-bar appearance.
+     * JSON: {"style":"light|dark|default","hidden":bool,
+     *        "color":"#RRGGBB" (optional), "navigationBarColor":"#RRGGBB" (optional)}.
+     * "light" = light icons; "dark" = dark icons.
      */
     public void setStatusBar(final String json) {
         mainHandler.post(() -> {
@@ -651,19 +653,18 @@ public class WailsBridge {
                 JSONObject opts = new JSONObject(json);
                 String style = opts.optString("style", "default");
                 boolean hidden = opts.optBoolean("hidden", false);
-
                 String color = opts.has("color") ? opts.optString("color") : null;
+                String navigationBarColor = opts.has("navigationBarColor")
+                        ? opts.optString("navigationBarColor") : null;
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     WindowInsetsController c = activity.getWindow().getInsetsController();
                     if (c != null) {
-                        if ("dark".equals(style)) {
-                            c.setSystemBarsAppearance(
-                                    WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS,
-                                    WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS);
-                        } else if ("light".equals(style)) {
-                            c.setSystemBarsAppearance(0,
-                                    WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS);
+                        if ("dark".equals(style) || "light".equals(style)) {
+                            int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                            int appearance = "dark".equals(style) ? mask : 0;
+                            c.setSystemBarsAppearance(appearance, mask);
                         }
                         if (hidden) c.hide(WindowInsets.Type.statusBars());
                         else c.show(WindowInsets.Type.statusBars());
@@ -672,17 +673,39 @@ public class WailsBridge {
                     int vis = activity.getWindow().getDecorView().getSystemUiVisibility();
                     if ("dark".equals(style)) vis |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
                     else if ("light".equals(style)) vis &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        if ("dark".equals(style)) vis |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                        else if ("light".equals(style)) vis &= ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                    }
                     if (hidden) vis |= View.SYSTEM_UI_FLAG_FULLSCREEN;
                     else vis &= ~View.SYSTEM_UI_FLAG_FULLSCREEN;
                     activity.getWindow().getDecorView().setSystemUiVisibility(vis);
                 }
 
-                // appicon color
-                if (color != null && !color.isEmpty()) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    activity.getWindow().setStatusBarContrastEnforced(false);
+                    activity.getWindow().setNavigationBarContrastEnforced(false);
+                }
+
+                // Android 6.0 (API 23) is the first version that supports dark
+                // status-bar icons. Keep the startup dark bar on older systems
+                // rather than placing white icons over a light background.
+                if (color != null && !color.isEmpty()
+                        && (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M || !"dark".equals(style))) {
                     try {
                         activity.getWindow().setStatusBarColor(android.graphics.Color.parseColor(color));
                     } catch (IllegalArgumentException e) {
                         Log.e(TAG, "setStatusBar: invalid color \"" + color + "\"", e);
+                    }
+                }
+                if (navigationBarColor != null && !navigationBarColor.isEmpty()
+                        && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    try {
+                        activity.getWindow().setNavigationBarColor(
+                                android.graphics.Color.parseColor(navigationBarColor));
+                    } catch (IllegalArgumentException e) {
+                        Log.e(TAG, "setStatusBar: invalid navigation bar color \""
+                                + navigationBarColor + "\"", e);
                     }
                 }
             } catch (Exception e) {

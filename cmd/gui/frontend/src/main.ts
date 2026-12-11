@@ -25,9 +25,11 @@ function supportsFlexGap(): boolean {
 if (!supportsFlexGap()) document.documentElement.classList.add("no-flex-gap");
 
 const isTouchMac = navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
-const isMobileRuntime = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || isTouchMac;
+const isIOSRuntime = /iPhone|iPad|iPod/i.test(navigator.userAgent) || isTouchMac;
+const isMobileRuntime = /Android/i.test(navigator.userAgent) || isIOSRuntime;
 const isWindowsDesktop = /Windows NT/i.test(navigator.userAgent) && !isMobileRuntime;
 document.documentElement.classList.toggle("is-mobile", isMobileRuntime);
+document.documentElement.classList.toggle("is-ios", isIOSRuntime);
 document.documentElement.classList.toggle("is-desktop", !isMobileRuntime);
 
 const appVersion = typeof __APP_VERSION__ !== "undefined" && __APP_VERSION__ ? __APP_VERSION__ : "dev";
@@ -5141,6 +5143,31 @@ function updateThemeMetaColor(bgHex?: string) {
   if (themeMetaEl && bgHex) themeMetaEl.setAttribute("content", bgHex);
 }
 
+let nativeAppearanceTimer = 0;
+let pendingNativeTheme = false;
+let pendingNativeStatusBarColor = "";
+let pendingNativeNavigationBarColor = "";
+function scheduleNativeAppearance(isDark: boolean, statusBarColor: string, navigationBarColor: string) {
+  if (!isMobileRuntime) return;
+  pendingNativeTheme = isDark;
+  pendingNativeStatusBarColor = statusBarColor;
+  pendingNativeNavigationBarColor = navigationBarColor;
+  if (nativeAppearanceTimer) window.clearTimeout(nativeAppearanceTimer);
+  nativeAppearanceTimer = window.setTimeout(() => {
+    nativeAppearanceTimer = 0;
+    try {
+      const result = ScanService.SetMobileAppearance(
+        pendingNativeTheme,
+        pendingNativeStatusBarColor,
+        pendingNativeNavigationBarColor,
+      );
+      if (result && typeof result.catch === "function") result.catch(() => {});
+    } catch {
+      // Browser preview has no native mobile bridge.
+    }
+  }, 80);
+}
+
 let refreshSeededTheme: (() => void) | null = null;
 function applyTheme(mode: ThemeMode) {
   document.documentElement.dataset.theme = mode;
@@ -5352,7 +5379,7 @@ function contrastRatio(a: number, b: number): number {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
-function createThemeRoles(seedHex: string, isDark: boolean, explicitHue?: number): { vars: Record<string, string>; bgHex: string } {
+function createThemeRoles(seedHex: string, isDark: boolean, explicitHue?: number): { vars: Record<string, string>; bgHex: string; mobileTopbarHex: string; mobilePageBgHex: string } {
   const seed = hexToHsl(seedHex);
   const isNeutral = seed.s < 0.04;
   const hue = isNeutral ? (explicitHue !== undefined ? explicitHue : 215) : seed.h;
@@ -5453,11 +5480,24 @@ function createThemeRoles(seedHex: string, isDark: boolean, explicitHue?: number
   ];
   const bgHex = rgbToHex(statusBarRgb);
 
+  // Android's native status bar must exactly match the mobile brand header.
+  // Resolve the translucent CSS chrome against the page surface, then use the
+  // same opaque value in CSS and the native system bar.
+  const topbarAlpha = isDark ? 0.94 : 0.92;
+  const topbarRgb = hslToRgb(hue, surfaceS * (isDark ? 0.90 : 0.50), isDark ? 0.092 : 0.972);
+  const pageBgRgb = hslToRgb(hue, surfaceS * (isDark ? 0.85 : 0.65), isDark ? 0.084 : 0.955);
+  const mobilePageBgHex = rgbToHex(pageBgRgb);
+  const mobileTopbarRgb = topbarRgb.map((channel, index) =>
+    Math.round(channel * topbarAlpha + pageBgRgb[index] * (1 - topbarAlpha))
+  ) as [number, number, number];
+  const mobileTopbarHex = rgbToHex(mobileTopbarRgb);
+
   const vars: Record<string, string> = {
     "--bg": surface.bg, "--panel": surface.panel, "--panel2": surface.panel2,
     "--surface-page": surface.bg, "--surface-card": surface.panel, "--surface-inset": surface.inset,
     "--surface-toolbar": surface.toolbar, "--surface-stage": surface.stage, "--surface-hover": surface.hover,
     "--surface-selected": surface.selected, "--surface-header": surface.chrome, "--surface-chrome": surface.chrome,
+    "--surface-mobile-topbar": mobileTopbarHex,
     "--surface-titlebar": surface.chrome, "--surface-sidebar": surface.sidebar, "--surface-rail": surface.sidebar,
     "--surface-dock": surface.dock, "--surface-floating": surface.floating, "--surface-modal": surface.floating,
     "--surface-chrome-glass": hsla(surfaceS * (isDark ? 0.90 : 0.50), isDark ? 0.092 : 0.980, isDark ? 0.86 : 0.78),
@@ -5498,7 +5538,7 @@ function createThemeRoles(seedHex: string, isDark: boolean, explicitHue?: number
     "--control-border": surface.line, "--control-text": surface.ink, "--control-muted": surface.muted,
     "--shadow-soft": isDark ? "rgba(0,0,0,.34)" : "rgba(20,28,38,.07)",
   };
-  return { vars, bgHex };
+  return { vars, bgHex, mobileTopbarHex, mobilePageBgHex };
 }
 
 type AccentPickerDOMCache = {
@@ -5576,6 +5616,7 @@ function applyThemeSeedImmediate(val: string, persist = true, preserveHue = fals
   }
   updateSeedControls(themeSeed);
   updateThemeMetaColor(result.bgHex);
+  scheduleNativeAppearance(effectiveTheme === "dark", result.mobileTopbarHex, result.mobilePageBgHex);
   if (persist) {
     try { localStorage.setItem(THEME_ACCENT_STORAGE_KEY, themeSeed); } catch { /* ignore */ }
     if (settingsReady) scheduleSettingsSave();
