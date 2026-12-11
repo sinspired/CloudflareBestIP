@@ -2266,7 +2266,7 @@ function mihomoServiceTags(item: MihomoResult): { text: string; tone: string; ti
 
 function mihomoPlatforms(item: MihomoResult): string {
   const media = mihomoServiceTags(item).filter(tag => tag.text.indexOf("Cloudflare") !== 0 && tag.text.indexOf("ChatGPT") !== 0);
-  return media.map(tag => tag.text).join(" · ") || "未检测媒体平台";
+  return media.map(tag => tag.text).join(" · ") || "未检测";
 }
 
 function mihomoExitCountryText(item: MihomoResult): string {
@@ -6432,7 +6432,7 @@ function renderMihomoRow(item: MihomoResult, container: ParentNode) {
     chip.title = tag.title;
     platformContainer.appendChild(chip);
   }
-  appendModeCell(row, "platforms", platformContainer.childElementCount ? platformContainer : "未检测媒体平台", mihomoPlatforms(item));
+  appendModeCell(row, "platforms", platformContainer.childElementCount ? platformContainer : "未检测", mihomoPlatforms(item));
   const exitSummary = [item.cfExitIP, mihomoExitLocationText(item)].filter(Boolean).join(" / ") || "未获取";
   appendModeCell(row, "exit", exitSummary, exitSummary);
   appendModeCell(row, "exitType", item.cfExitNetworkType || "未获取", item.cfExitIPInfoSource ? `出口 IP 情报来源：${item.cfExitIPInfoSource}` : "出口网络类型尚未获取；不根据 ASN 名称推断网络类型");
