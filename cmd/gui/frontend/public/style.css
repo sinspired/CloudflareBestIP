@@ -1553,13 +1553,22 @@ html[data-effective-theme="dark"] .cf-cloud-proxyip { color: #31ae72; }
   html.is-mobile .result-export-menu > summary > svg:first-child { width: 13px; height: 13px; }
   html.is-mobile .result-export-chevron { width: 10px; height: 10px; }
   html.is-mobile #resultToolbarActions[data-selection-active="true"] #resultExportMenu { display: none !important; }
-  html.is-mobile #resultToolbarActions[data-selection-active="true"] { flex: 1 0 100%; flex-wrap: wrap; justify-content: flex-start; width: 100%; margin: 2px 0 0 !important; }
-  html.is-mobile .result-selection-row { display: flex; align-items: center; width: 100%; min-width: 0; margin-top: 0; }
+  /* Keep the ProxyIP action in the first toolbar row; selection controls are a separate full-width row. */
+  html.is-mobile #resultToolbarActions[data-selection-active="true"] { display: flex; flex: 0 0 auto; flex-wrap: nowrap; justify-content: flex-end; width: auto; margin: 0 0 0 auto !important; }
+  html.is-mobile .result-selection-row { display: flex; flex: 1 0 100%; align-items: center; width: 100%; min-width: 0; margin: 2px 0 0; }
+  html.no-flex-gap.is-mobile #resultToolbarActions[data-selection-active="true"] { display: flex; flex: 0 0 auto !important; flex-wrap: nowrap; width: auto; margin: 0 0 0 auto !important; }
+  html.no-flex-gap.is-mobile .result-selection-row { flex: 1 0 100%; width: 100%; margin: 2px 0 0 !important; }
+  /* iOS system fonts render this label slightly wider than Android's; reserve enough room instead of clipping it. */
+  html.is-ios #checkCdnProxyIPButton { flex: 0 0 4.75rem; width: 4.75rem; min-width: 4.75rem; max-width: 4.75rem; padding: 0 0.375rem; }
+  html.is-ios #checkCdnProxyIPButton span { flex: 0 0 auto; min-width: 0; overflow: visible; text-overflow: clip; white-space: nowrap; }
   html.no-flex-gap.is-mobile .result-toolbar-main { display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-start; }
   html.no-flex-gap.is-mobile .result-toolbar-main[data-selection-active="true"] { flex-wrap: wrap; }
-  html.no-flex-gap.is-mobile .result-toolbar-main > :not([hidden]) + :not([hidden]):not(#resultToolbarActions) { margin-left: 5px !important; }
+  html.no-flex-gap.is-mobile .result-toolbar-main > :not([hidden]) + :not([hidden]):not(#resultToolbarActions):not(.result-selection-row) { margin-left: 5px !important; }
+  html.no-flex-gap.is-mobile .result-toolbar-main > .result-selection-row { margin-left: 0 !important; }
   html.no-flex-gap.is-mobile #resultToolbarActions:not([data-selection-active="true"]) { flex: 0 0 auto !important; margin-left: auto !important; margin-top: 0 !important; }
-  html.no-flex-gap.is-mobile #resultToolbarActions[data-selection-active="true"] { flex: 1 0 100% !important; margin-left: 0 !important; margin-top: 6px !important; }
+  html.no-flex-gap.is-mobile #resultToolbarActions[data-selection-active="true"] { display: flex; flex: 0 0 auto !important; flex-wrap: nowrap; justify-content: flex-end; width: auto !important; margin: 0 0 0 auto !important; }
+  html.no-flex-gap.is-mobile .result-selection-row { flex: 1 0 100%; width: 100%; margin: 2px 0 0 !important; }
+  html.no-flex-gap.is-ios #checkCdnProxyIPButton { flex: 0 0 4.75rem; width: 4.75rem; min-width: 4.75rem; max-width: 4.75rem; padding: 0 0.375rem; }
   html.no-flex-gap.is-mobile .result-toolbar-group-view > :not([hidden]) + :not([hidden]),
   html.no-flex-gap.is-mobile .result-toolbar-group-filter > :not([hidden]) + :not([hidden]),
   html.no-flex-gap.is-mobile #resultToolbarActions > :not([hidden]) + :not([hidden]) { margin-left: 5px !important; }
