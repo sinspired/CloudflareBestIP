@@ -30,6 +30,7 @@ type Options struct {
 	File                        string
 	OutputFile                  string
 	DefaultPort                 int
+	DefaultPorts                []int
 	MaxThreads                  int
 	SpeedTestThreads            int
 	SpeedLimit                  float64
@@ -432,7 +433,7 @@ func run() error {
 	var jobs []probeJob
 	if direct := strings.TrimSpace(config.DirectIP); direct != "" {
 		config.OutputFile = dataPath("result_TestIP.csv")
-		targets, err := parseIPTargetsLimited(strings.NewReader(strings.ReplaceAll(direct, ",", "\n")), config.DefaultPort, config.MaxCandidates)
+		targets, err := parseIPTargetsWithPortsLimited(strings.NewReader(strings.ReplaceAll(direct, ",", "\n")), defaultPorts(config), config.MaxCandidates)
 		if err != nil {
 			return fmt.Errorf("解析直接检测 IP 失败: %w", err)
 		}
@@ -475,13 +476,17 @@ func run() error {
 	if len(jobs) == 0 {
 		return errors.New("没有读取到有效的 IP 地址")
 	}
-	if config.MaxCandidates > 0 && len(jobs) > config.MaxCandidates {
-		printf("候选 IP 共 %d 个，按配置上限截取前 %d 个\n", len(jobs), config.MaxCandidates)
-		jobs = jobs[:config.MaxCandidates]
+	if config.MaxCandidates > 0 {
+		limited := limitProbeJobsByIP(jobs, config.MaxCandidates)
+		if len(limited) < len(jobs) {
+			printf("候选 IP 超过上限，按 %d 个唯一 IP 截取；保留这些 IP 的全部端口任务\n", config.MaxCandidates)
+			jobs = limited
+		}
 	}
 	totalCandidates = len(jobs)
+	uniqueIPs := uniqueProbeIPCount(jobs)
 
-	printf("\n成功获取 %d 个去重 IP，开始 TCP/HTTP 延迟检测...\n\n", len(jobs))
+	printf("\n成功获取 %d 个去重 IP，展开为 %d 个 IP:端口检测目标，开始 TCP/HTTP 延迟检测...\n\n", uniqueIPs, len(jobs))
 	totalResultChan = runLatencyScan(runCtx, jobs)
 	countAlive = len(totalResultChan)
 	if err := runCtx.Err(); err != nil {
@@ -504,8 +509,12 @@ func run() error {
 }
 
 func validateFlags() error {
-	if config.DefaultPort < 1 || config.DefaultPort > 65535 {
-		return errors.New("端口必须在 1-65535 之间")
+	if len(config.DefaultPorts) == 0 {
+		if config.DefaultPort < 1 || config.DefaultPort > 65535 {
+			return errors.New("端口必须在 1-65535 之间")
+		}
+	} else if len(NormalizeCloudflarePorts(config.DefaultPorts)) != len(config.DefaultPorts) {
+		return errors.New("默认端口只能选择 Cloudflare 支持的端口，且不能重复")
 	}
 	if config.MaxThreads < 1 {
 		config.MaxThreads = 1
@@ -658,7 +667,8 @@ func loadAllIPLibraries() ([]probeJob, error) {
 	// Round-robin across sources so the first large library cannot consume the
 	// entire candidate budget before later built-in sources are represented.
 	jobs := make([]probeJob, 0)
-	seen := make(map[probeJob]struct{})
+	seen := make(map[IPPort]struct{})
+	selectedIPs := make(map[string]struct{})
 	maxLen := 0
 	for _, bucket := range buckets {
 		if len(bucket) > maxLen {
@@ -671,15 +681,13 @@ func loadAllIPLibraries() ([]probeJob, error) {
 				continue
 			}
 			job := bucket[index]
-			if _, ok := seen[job]; ok {
-				continue
+			if _, selected := selectedIPs[job.IP]; !selected {
+				if config.MaxCandidates > 0 && len(selectedIPs) >= config.MaxCandidates {
+					continue
+				}
+				selectedIPs[job.IP] = struct{}{}
 			}
-			seen[job] = struct{}{}
-			jobs = append(jobs, job)
-			if config.MaxCandidates > 0 && len(jobs) >= config.MaxCandidates {
-				printf("全部内置地址库已合并去重，按来源轮询选取 %d 个候选 IP\n", len(jobs))
-				return jobs, nil
-			}
+			appendUniqueProbeJob(&jobs, seen, job)
 		}
 	}
 	if len(jobs) == 0 {
@@ -688,7 +696,7 @@ func loadAllIPLibraries() ([]probeJob, error) {
 		}
 		return nil, errors.New("全部内置地址库没有有效 IP")
 	}
-	printf("全部内置地址库合并完成：%d 个去重候选", len(jobs))
+	printf("全部内置地址库合并完成：%d 个唯一 IP，%d 个 IP:端口检测目标", len(selectedIPs), len(jobs))
 	if len(failures) > 0 {
 		printf("；%d 个来源获取失败", len(failures))
 	}
@@ -739,10 +747,47 @@ func effectiveTLS(fileName string, enabled bool) bool {
 	return enabled && !(len(parts) > 1 && parts[1] == "0")
 }
 
+func uniqueProbeIPCount(jobs []probeJob) int {
+	seen := make(map[string]struct{}, len(jobs))
+	for _, job := range jobs {
+		seen[job.IP] = struct{}{}
+	}
+	return len(seen)
+}
+
+func limitProbeJobsByIP(jobs []probeJob, limit int) []probeJob {
+	if limit <= 0 {
+		return jobs
+	}
+	selected := make(map[string]struct{}, limit)
+	result := make([]probeJob, 0, min(len(jobs), limit))
+	for _, job := range jobs {
+		if _, ok := selected[job.IP]; !ok {
+			if len(selected) >= limit {
+				continue
+			}
+			selected[job.IP] = struct{}{}
+		}
+		result = append(result, job)
+	}
+	return result
+}
+
+// appendUniqueProbeJob deduplicates by endpoint, not by protocol metadata.
+// A single IP:port must never be probed twice just because two sources carry
+// different TLS flags for the same endpoint.
+func appendUniqueProbeJob(jobs *[]probeJob, seen map[IPPort]struct{}, job probeJob) {
+	if _, exists := seen[job.IPPort]; exists {
+		return
+	}
+	seen[job.IPPort] = struct{}{}
+	*jobs = append(*jobs, job)
+}
+
 func makeProbeJobs(targets []IPPort, tls bool) []probeJob {
 	jobs := make([]probeJob, 0, len(targets))
 	for _, target := range targets {
-		jobs = append(jobs, probeJob{IPPort: target, TLS: tls})
+		jobs = append(jobs, probeJob{IPPort: target, TLS: useTLSForPort(tls, target.Port)})
 	}
 	return jobs
 }
@@ -758,7 +803,7 @@ func loadOfficialCloudflareCIDRJobs(fileName string, perPrefixLimit int) ([]prob
 		return nil, fmt.Errorf("打开 Cloudflare 官方 CIDR 文件失败: %w", err)
 	}
 	defer file.Close()
-	targets, err := parseOfficialCloudflareCIDR(file, config.DefaultPort, 0, perPrefixLimit)
+	targets, err := parseOfficialCloudflareCIDRWithPorts(file, defaultPorts(config), 0, perPrefixLimit)
 	if err != nil {
 		return nil, fmt.Errorf("解析 Cloudflare 官方 CIDR 失败: %w", err)
 	}
@@ -773,9 +818,9 @@ func loadProbeJobs(fileName string, tls bool) ([]probeJob, error) {
 	defer file.Close()
 	var targets []IPPort
 	if isOfficialCloudflareCIDRLibrary(fileName) {
-		targets, err = parseOfficialCloudflareCIDR(file, config.DefaultPort, config.MaxCandidates, config.CIDRSamples)
+		targets, err = parseOfficialCloudflareCIDRWithPorts(file, defaultPorts(config), config.MaxCandidates, config.CIDRSamples)
 	} else {
-		targets, err = parseIPTargetsLimited(file, config.DefaultPort, config.MaxCandidates)
+		targets, err = parseIPTargetsWithPortsLimited(file, defaultPorts(config), config.MaxCandidates)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("读取 IP 文件失败: %w", err)
@@ -785,33 +830,27 @@ func loadProbeJobs(fileName string, tls bool) ([]probeJob, error) {
 
 func parseASNFiles(fileInfos []task.FileInfo) ([]probeJob, error) {
 	jobs := make([]probeJob, 0)
-	seen := make(map[probeJob]struct{})
+	seen := make(map[IPPort]struct{})
+	selectedIPs := make(map[string]struct{})
 	for _, info := range fileInfos {
-		if config.MaxCandidates > 0 && len(jobs) >= config.MaxCandidates {
-			break
+		ports := defaultPorts(config)
+		if info.Port >= 1 && info.Port <= 65535 {
+			// ZIP entry metadata carries an explicit source port; preserve it.
+			ports = []int{info.Port}
 		}
-		port := info.Port
-		if port < 1 || port > 65535 {
-			port = config.DefaultPort
-		}
-		remaining := 0
-		if config.MaxCandidates > 0 {
-			remaining = config.MaxCandidates - len(jobs)
-		}
-		targets, err := parseIPTargetsLimited(bytes.NewReader(info.Content), port, remaining)
+		targets, err := parseIPTargetsWithPortsLimited(bytes.NewReader(info.Content), ports, 0)
 		if err != nil {
 			return nil, fmt.Errorf("解析 ASN IP 列表失败: %w", err)
 		}
 		for _, target := range targets {
-			job := probeJob{IPPort: target, TLS: info.TLS}
-			if _, ok := seen[job]; ok {
-				continue
+			if _, selected := selectedIPs[target.IP]; !selected {
+				if config.MaxCandidates > 0 && len(selectedIPs) >= config.MaxCandidates {
+					continue
+				}
+				selectedIPs[target.IP] = struct{}{}
 			}
-			seen[job] = struct{}{}
-			jobs = append(jobs, job)
-			if config.MaxCandidates > 0 && len(jobs) >= config.MaxCandidates {
-				return jobs, nil
-			}
+			job := probeJob{IPPort: target, TLS: useTLSForPort(info.TLS, target.Port)}
+			appendUniqueProbeJob(&jobs, seen, job)
 		}
 	}
 	return jobs, nil

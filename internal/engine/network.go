@@ -782,11 +782,14 @@ func testTarget(ctx context.Context, job probeJob) (latencyTestResult, bool) {
 			return latencyTestResult{}, false
 		}
 		colo = extractColoFromCFRay(resp.Header.Get("CF-Ray"))
-	} else {
-		if resp.StatusCode != http.StatusOK {
-			return latencyTestResult{}, false
-		}
+	} else if resp.StatusCode == http.StatusOK {
 		colo = extractColo(body)
+	} else if !job.TLS && resp.StatusCode >= http.StatusMultipleChoices && resp.StatusCode < http.StatusBadRequest {
+		// A proxied HTTP hostname may redirect to HTTPS. The redirect still
+		// confirms that the HTTP port reached Cloudflare when CF-Ray is present.
+		colo = extractColoFromCFRay(resp.Header.Get("CF-Ray"))
+	} else {
+		return latencyTestResult{}, false
 	}
 	if colo == "" {
 		return latencyTestResult{}, false
@@ -970,6 +973,13 @@ func normalizeDownloadURL(rawURL string, tlsEnabled bool) (string, error) {
 	parsed, err := url.Parse(rawURL)
 	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
 		return "", fmt.Errorf("测速 URL 无效: %q", rawURL)
+	}
+	expectedScheme := "http"
+	if tlsEnabled {
+		expectedScheme = "https"
+	}
+	if !strings.EqualFold(parsed.Scheme, expectedScheme) {
+		return "", fmt.Errorf("测速 URL 协议与当前检测端口不匹配：该目标需要 %s", expectedScheme)
 	}
 	return parsed.String(), nil
 }

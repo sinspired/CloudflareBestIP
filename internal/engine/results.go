@@ -27,25 +27,74 @@ func parseIPTargets(reader io.Reader, fallbackPort int) ([]IPPort, error) {
 	return parseIPTargetsLimited(reader, fallbackPort, 0)
 }
 
-// parseIPTargetsLimited stops once the unique candidate limit is reached, so
-// large input files do not need to be fully materialized before truncation.
+// parseIPTargetsLimited preserves the legacy single-fallback-port behavior.
 func parseIPTargetsLimited(reader io.Reader, fallbackPort, limit int) ([]IPPort, error) {
+	return parseIPTargetsWithPortsLimited(reader, []int{fallbackPort}, limit)
+}
+
+// parseIPTargetsWithPortsLimited expands addresses without an explicit port
+// to every selected fallback port. The limit counts unique IP addresses, not
+// IP:port tasks, so adding more ports does not silently reduce the IP budget.
+func parseIPTargetsWithPortsLimited(reader io.Reader, fallbackPorts []int, limit int) ([]IPPort, error) {
+	if len(fallbackPorts) == 0 {
+		fallbackPorts = []int{443}
+	}
+	ports := make([]int, 0, len(fallbackPorts))
+	seenPorts := make(map[int]struct{}, len(fallbackPorts))
+	for _, port := range fallbackPorts {
+		if port < 1 || port > 65535 {
+			continue
+		}
+		if _, exists := seenPorts[port]; exists {
+			continue
+		}
+		seenPorts[port] = struct{}{}
+		ports = append(ports, port)
+	}
+	if len(ports) == 0 {
+		return nil, errors.New("没有有效的默认端口")
+	}
+
 	scanner := bufio.NewScanner(reader)
 	scanner.Buffer(make([]byte, 64<<10), 4<<20)
-
-	seen := make(map[IPPort]struct{})
+	seenIPs := make(map[string]struct{})
+	seenTargets := make(map[IPPort]struct{})
 	targets := make([]IPPort, 0)
-	add := func(target IPPort) {
-		if _, ok := seen[target]; !ok {
-			seen[target] = struct{}{}
+	addTarget := func(target IPPort) {
+		if target.Port < 1 || target.Port > 65535 {
+			return
+		}
+		if _, exists := seenIPs[target.IP]; !exists {
+			if limit > 0 && len(seenIPs) >= limit {
+				return
+			}
+			seenIPs[target.IP] = struct{}{}
+		}
+		if _, exists := seenTargets[target]; exists {
+			return
+		}
+		seenTargets[target] = struct{}{}
+		targets = append(targets, target)
+	}
+	addAddress := func(address netip.Addr) {
+		ip := address.Unmap().String()
+		if _, exists := seenIPs[ip]; !exists {
+			if limit > 0 && len(seenIPs) >= limit {
+				return
+			}
+			seenIPs[ip] = struct{}{}
+		}
+		for _, port := range ports {
+			target := IPPort{IP: ip, Port: port}
+			if _, exists := seenTargets[target]; exists {
+				continue
+			}
+			seenTargets[target] = struct{}{}
 			targets = append(targets, target)
 		}
 	}
 
 	for scanner.Scan() {
-		if limit > 0 && len(targets) >= limit {
-			break
-		}
 		line := strings.TrimSpace(strings.TrimPrefix(scanner.Text(), "\uFEFF"))
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
@@ -63,25 +112,37 @@ func parseIPTargetsLimited(reader io.Reader, fallbackPort, limit int) ([]IPPort,
 		if prefix, err := netip.ParsePrefix(line); err == nil {
 			remaining := 0
 			if limit > 0 {
-				remaining = limit - len(targets)
+				remaining = limit - len(seenIPs)
+				if remaining <= 0 {
+					continue
+				}
 			}
 			for _, addr := range samplePrefixLimit(prefix, remaining) {
-				add(IPPort{IP: addr.String(), Port: fallbackPort})
-				if limit > 0 && len(targets) >= limit {
-					break
-				}
+				addAddress(addr)
 			}
 			continue
 		}
 		if fields := strings.Fields(line); len(fields) == 2 {
 			line = net.JoinHostPort(strings.Trim(fields[0], "[]"), fields[1])
 		}
-		target, err := parseIPPort(line, fallbackPort)
+		if addrPort, err := netip.ParseAddrPort(line); err == nil {
+			port := int(addrPort.Port())
+			if port < 1 || port > 65535 {
+				continue
+			}
+			addTarget(IPPort{IP: addrPort.Addr().Unmap().String(), Port: port})
+			continue
+		}
+		if addr, err := netip.ParseAddr(strings.Trim(line, "[]")); err == nil {
+			addAddress(addr)
+			continue
+		}
+		target, err := parseIPPort(line, ports[0])
 		if err != nil {
 			printf("跳过无效 IP: %s (%v)\n", line, err)
 			continue
 		}
-		add(target)
+		addTarget(target)
 	}
 	if err := scanner.Err(); err != nil {
 		return nil, err
@@ -89,12 +150,35 @@ func parseIPTargetsLimited(reader io.Reader, fallbackPort, limit int) ([]IPPort,
 	return targets, nil
 }
 
-// parseOfficialCloudflareCIDR samples the official Cloudflare IPv4/IPv6 ranges.
-// In the dedicated CIDR library mode, candidateLimit is distributed over all
-// prefixes so the selected candidate budget is actually used. In the aggregate
-// "all libraries" mode candidateLimit is zero and perPrefixLimit intentionally
-// keeps the official ranges lightweight.
+// parseOfficialCloudflareCIDR keeps the legacy single-port API for existing
+// callers and tests.
 func parseOfficialCloudflareCIDR(reader io.Reader, fallbackPort, candidateLimit, perPrefixLimit int) ([]IPPort, error) {
+	return parseOfficialCloudflareCIDRWithPorts(reader, []int{fallbackPort}, candidateLimit, perPrefixLimit)
+}
+
+// parseOfficialCloudflareCIDRWithPorts samples unique addresses from official
+// Cloudflare ranges, then creates a task for each selected port. CandidateLimit
+// and PerPrefixLimit both count IP addresses rather than IP:port tasks.
+func parseOfficialCloudflareCIDRWithPorts(reader io.Reader, fallbackPorts []int, candidateLimit, perPrefixLimit int) ([]IPPort, error) {
+	if len(fallbackPorts) == 0 {
+		fallbackPorts = []int{443}
+	}
+	ports := make([]int, 0, len(fallbackPorts))
+	seenPorts := make(map[int]struct{}, len(fallbackPorts))
+	for _, port := range fallbackPorts {
+		if port < 1 || port > 65535 {
+			continue
+		}
+		if _, exists := seenPorts[port]; exists {
+			continue
+		}
+		seenPorts[port] = struct{}{}
+		ports = append(ports, port)
+	}
+	if len(ports) == 0 {
+		return nil, errors.New("没有有效的默认端口")
+	}
+
 	scanner := bufio.NewScanner(reader)
 	scanner.Buffer(make([]byte, 64<<10), 4<<20)
 	prefixes := make([]netip.Prefix, 0, 32)
@@ -117,21 +201,27 @@ func parseOfficialCloudflareCIDR(reader io.Reader, fallbackPort, candidateLimit,
 	}
 
 	result := make([]IPPort, 0)
-	seen := make(map[IPPort]struct{})
+	seenIPs := make(map[string]struct{})
+	seenTargets := make(map[IPPort]struct{})
 	addPrefixSamples := func(prefix netip.Prefix, count int) {
 		for _, addr := range samplePrefixCount(prefix, count) {
-			target := IPPort{IP: addr.String(), Port: fallbackPort}
-			if _, exists := seen[target]; exists {
+			ip := addr.Unmap().String()
+			if _, exists := seenIPs[ip]; exists {
 				continue
 			}
-			seen[target] = struct{}{}
-			result = append(result, target)
+			seenIPs[ip] = struct{}{}
+			for _, port := range ports {
+				target := IPPort{IP: ip, Port: port}
+				if _, exists := seenTargets[target]; exists {
+					continue
+				}
+				seenTargets[target] = struct{}{}
+				result = append(result, target)
+			}
 		}
 	}
 
 	if candidateLimit > 0 && candidateLimit < len(prefixes) {
-		// A tiny budget should still touch different network prefixes instead
-		// of spending the whole budget on the first CIDR in the file.
 		start := rand.IntN(len(prefixes))
 		for offset := 0; offset < candidateLimit; offset++ {
 			addPrefixSamples(prefixes[(start+offset)%len(prefixes)], 1)
@@ -144,7 +234,7 @@ func parseOfficialCloudflareCIDR(reader io.Reader, fallbackPort, candidateLimit,
 				count++
 			}
 			addPrefixSamples(prefix, count)
-			if len(result) >= candidateLimit {
+			if len(seenIPs) >= candidateLimit {
 				break
 			}
 		}
@@ -548,7 +638,7 @@ func renderSpeedProgress(doneGroups, totalGroups, tested, totalCandidates, quali
 	percent := float64(doneGroups) / float64(totalGroups) * 100
 	filled := min(28, int(percent/100*28))
 	bar := strings.Repeat("■", filled) + strings.Repeat("▣", 28-filled)
-	printf("\r\033[2K测速 %s %6.2f%% 网段 %d/%d IP测试 %d/%d 优选 %d/%d", bar, percent, doneGroups, totalGroups, tested, totalCandidates, qualified, config.RequestNum)
+	printf("\r\033[2K测速 %s %6.2f%% 网段 %d/%d 目标测速 %d/%d 优选 %d/%d", bar, percent, doneGroups, totalGroups, tested, totalCandidates, qualified, config.RequestNum)
 }
 
 var ispInfoCache sync.Map     // map[string]*task.ISPInfo; populated for enriched CSV/GUI results.
@@ -627,7 +717,8 @@ func measureDownloadSpeedOnce(parent context.Context, result latencyTestResult) 
 	client := &http.Client{
 		Transport: transport,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 5 || (len(via) > 0 && !strings.EqualFold(req.URL.Host, via[0].URL.Host)) {
+			if len(via) >= 5 || (len(via) > 0 && (!strings.EqualFold(req.URL.Host, via[0].URL.Host) || req.URL.Scheme != via[0].URL.Scheme)) {
+				// Keep the download test on the selected candidate port's protocol.
 				return http.ErrUseLastResponse
 			}
 			return nil

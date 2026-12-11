@@ -33,7 +33,8 @@ type IPLibraryInfo struct {
 type ScanOptions struct {
 	InputFile              string  `json:"inputFile"`
 	DirectIP               string  `json:"directIP"`
-	Port                   int     `json:"port"`
+	Port                   int     `json:"port"` // Legacy single-port fallback for older settings and library import paths.
+	DefaultPorts           []int   `json:"defaultPorts"`
 	MaxThreads             int     `json:"maxThreads"`
 	SpeedTestThreads       int     `json:"speedTestThreads"`
 	SpeedLimit             float64 `json:"speedLimit"`
@@ -466,6 +467,28 @@ func (s *ScanService) loadSettings() (ScanOptions, error) {
 	if _, exists := savedFields["mihomoMediaCheck"]; !exists {
 		defaults.MihomoMediaCheck = true
 	}
+	if _, exists := savedFields["defaultPorts"]; !exists {
+		if saved.Port > 0 && saved.Port != 443 {
+			legacyPorts := engine.NormalizeCloudflarePorts([]int{saved.Port})
+			if len(legacyPorts) > 0 {
+				defaults.DefaultPorts = legacyPorts
+			}
+		}
+		if len(defaults.DefaultPorts) == 0 {
+			defaults.DefaultPorts = engine.DefaultCloudflarePorts()
+		}
+	} else {
+		defaults.DefaultPorts = engine.NormalizeCloudflarePorts(saved.DefaultPorts)
+		// The previous release selected 443, 8443 and 2096 by default.
+		// Migrate that untouched preset to the new single-port default while
+		// preserving other saved selections.
+		if len(defaults.DefaultPorts) == 3 && defaults.DefaultPorts[0] == 443 && defaults.DefaultPorts[1] == 8443 && defaults.DefaultPorts[2] == 2096 {
+			defaults.DefaultPorts = engine.DefaultCloudflarePorts()
+		}
+		if len(defaults.DefaultPorts) == 0 {
+			defaults.DefaultPorts = engine.DefaultCloudflarePorts()
+		}
+	}
 	if strings.TrimSpace(defaults.WorkerEndpoint) == "" && strings.ToLower(strings.TrimSpace(defaults.WorkerProvider)) != "manual" {
 		defaults.WorkerEndpoint = defaultProxyIPWorkerEndpoint
 	}
@@ -576,6 +599,13 @@ func (s *ScanService) saveSettings(settings ScanOptions) error {
 	if settings.MihomoConcurrency > maxMihomoConcurrency {
 		settings.MihomoConcurrency = maxMihomoConcurrency
 	}
+	settings.DefaultPorts = engine.NormalizeCloudflarePorts(settings.DefaultPorts)
+	if len(settings.DefaultPorts) == 0 {
+		settings.DefaultPorts = engine.DefaultCloudflarePorts()
+	}
+	if settings.Port <= 0 {
+		settings.Port = settings.DefaultPorts[0]
+	}
 	data, err := json.MarshalIndent(settings, "", "  ")
 	if err != nil {
 		return fmt.Errorf("编码配置失败: %w", err)
@@ -642,7 +672,7 @@ func (s *ScanService) proxyIPDataDir() string {
 func (s *ScanService) defaultScanOptions() ScanOptions {
 	o := engine.DefaultOptions()
 	return ScanOptions{
-		InputFile: o.File, Port: o.DefaultPort, MaxThreads: o.MaxThreads,
+		InputFile: o.File, Port: o.DefaultPort, DefaultPorts: engine.DefaultCloudflarePorts(), MaxThreads: o.MaxThreads,
 		SpeedTestThreads: o.SpeedTestThreads, SpeedLimit: o.SpeedLimit,
 		RequestNum: o.RequestNum, EnableTLS: o.EnableTLS, TCPLimit: o.TCPLimit,
 		HTTPLimit: o.HTTPLimit, LossLimit: o.LossLimit, SpeedTestURL: o.SpeedTestURL,
@@ -670,6 +700,13 @@ func (s *ScanService) Start(options ScanOptions) error {
 	}
 	if options.Port == 0 {
 		options.Port = defaults.Port
+	}
+	options.DefaultPorts = engine.NormalizeCloudflarePorts(options.DefaultPorts)
+	if len(options.DefaultPorts) == 0 {
+		options.DefaultPorts = append([]int(nil), defaults.DefaultPorts...)
+	}
+	if len(options.DefaultPorts) == 0 {
+		options.DefaultPorts = engine.DefaultCloudflarePorts()
 	}
 	if options.MaxThreads == 0 {
 		options.MaxThreads = defaults.MaxThreads
@@ -735,6 +772,7 @@ func (s *ScanService) run(ctx context.Context, options ScanOptions) {
 		o.File = options.InputFile
 	}
 	o.DefaultPort = options.Port
+	o.DefaultPorts = append([]int(nil), options.DefaultPorts...)
 	o.MaxThreads = options.MaxThreads
 	o.SpeedTestThreads = options.SpeedTestThreads
 	if !options.DownloadTestEnabled {
@@ -794,7 +832,7 @@ func (s *ScanService) run(ctx context.Context, options ScanOptions) {
 		if summary.Stopped {
 			title = "CDN IP 测速已停止"
 		}
-		body := fmt.Sprintf("检测 %d 个 IP，可用 %d 个，达标 %d 个，耗时 %.1f 秒。", summary.Total, summary.Alive, summary.Qualified, summary.ElapsedSeconds)
+		body := fmt.Sprintf("检测 %d 个 IP:端口目标，可用 %d 个，达标 %d 个，耗时 %.1f 秒。", summary.Total, summary.Alive, summary.Qualified, summary.ElapsedSeconds)
 		s.notifyOS(title, body)
 	}
 	s.emit("scan:complete", toScanSummary(summary))

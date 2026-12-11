@@ -291,6 +291,223 @@ func TestParseCIDRHonorsRemainingCandidateLimit(t *testing.T) {
 	}
 }
 
+func TestCloudflarePortGroupsAndDefaults(t *testing.T) {
+	wantHTTP := []int{80, 8080, 8880, 2052, 2082, 2086, 2095}
+	wantHTTPS := []int{443, 2053, 2083, 2087, 2096, 8443}
+	wantDefaults := []int{443}
+	if got := CloudflareHTTPPorts(); !equalPorts(got, wantHTTP) {
+		t.Fatalf("HTTP ports = %v, want %v", got, wantHTTP)
+	}
+	if got := CloudflareHTTPSPorts(); !equalPorts(got, wantHTTPS) {
+		t.Fatalf("HTTPS ports = %v, want %v", got, wantHTTPS)
+	}
+	if got := DefaultCloudflarePorts(); !equalPorts(got, wantDefaults) {
+		t.Fatalf("default ports = %v, want %v", got, wantDefaults)
+	}
+}
+
+func TestValidateFlagsAcceptsMultiPortSelectionWithoutLegacyPort(t *testing.T) {
+	previous := config
+	t.Cleanup(func() { config = previous })
+
+	config = DefaultOptions()
+	config.DefaultPort = 0
+	config.DefaultPorts = []int{443, 8443, 2096, 80}
+	if err := validateFlags(); err != nil {
+		t.Fatalf("validateFlags() rejected valid multi-port configuration: %v", err)
+	}
+
+	config = DefaultOptions()
+	config.DefaultPorts = []int{443, 8081}
+	if err := validateFlags(); err == nil {
+		t.Fatal("validateFlags() accepted a port not supported by Cloudflare")
+	}
+
+	config = DefaultOptions()
+	config.DefaultPorts = []int{443, 443}
+	if err := validateFlags(); err == nil {
+		t.Fatal("validateFlags() accepted duplicate default ports")
+	}
+}
+
+func equalPorts(got, want []int) bool {
+	if len(got) != len(want) {
+		return false
+	}
+	for index := range want {
+		if got[index] != want[index] {
+			return false
+		}
+	}
+	return true
+}
+
+func TestParseIPTargetsWithPortsExpandsOnlyPortlessAddresses(t *testing.T) {
+	input := strings.NewReader("192.0.2.1\n192.0.2.2:12345\n2001:db8::1\n[2001:db8::2]:8443\n")
+	ports := []int{443, 8443, 2096}
+	targets, err := parseIPTargetsWithPortsLimited(input, ports, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []IPPort{
+		{IP: "192.0.2.1", Port: 443},
+		{IP: "192.0.2.1", Port: 8443},
+		{IP: "192.0.2.1", Port: 2096},
+		{IP: "192.0.2.2", Port: 12345},
+		{IP: "2001:db8::1", Port: 443},
+		{IP: "2001:db8::1", Port: 8443},
+		{IP: "2001:db8::1", Port: 2096},
+		{IP: "2001:db8::2", Port: 8443},
+	}
+	if len(targets) != len(want) {
+		t.Fatalf("got %d targets, want %d: %#v", len(targets), len(want), targets)
+	}
+	for index := range want {
+		if targets[index] != want[index] {
+			t.Errorf("target[%d] = %#v, want %#v", index, targets[index], want[index])
+		}
+	}
+}
+
+func TestParseIPTargetsWithPortsLimitCountsUniqueIPs(t *testing.T) {
+	input := strings.NewReader("192.0.2.1\n192.0.2.2\n192.0.2.3\n192.0.2.1:12345\n")
+	targets, err := parseIPTargetsWithPortsLimited(input, []int{443, 8443, 2096}, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(targets) != 7 {
+		t.Fatalf("got %d IP:port targets, want 6 default-port targets plus one explicit port for 2 IPs: %#v", len(targets), targets)
+	}
+	if targets[6] != (IPPort{IP: "192.0.2.1", Port: 12345}) {
+		t.Fatalf("explicit port for an already selected IP was not preserved: %#v", targets[6])
+	}
+	if uniqueTargetIPCount(targets) != 2 {
+		t.Fatalf("unique IP count = %d, want 2", uniqueTargetIPCount(targets))
+	}
+}
+
+func TestParseOfficialCloudflareCIDRWithPortsLimitCountsIPs(t *testing.T) {
+	input := strings.NewReader("192.0.2.0/24\n198.51.100.0/24\n")
+	targets, err := parseOfficialCloudflareCIDRWithPorts(input, []int{443, 8443, 2096}, 2, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(targets) != 6 {
+		t.Fatalf("got %d IP:port targets, want 2 sampled IPs × 3 ports: %#v", len(targets), targets)
+	}
+	if uniqueTargetIPCount(targets) != 2 {
+		t.Fatalf("unique IP count = %d, want 2", uniqueTargetIPCount(targets))
+	}
+}
+
+func TestLimitProbeJobsByIPKeepsAllPortsForSelectedIPs(t *testing.T) {
+	jobs := []probeJob{
+		{IPPort: IPPort{IP: "192.0.2.1", Port: 443}, TLS: true},
+		{IPPort: IPPort{IP: "192.0.2.1", Port: 8443}, TLS: true},
+		{IPPort: IPPort{IP: "192.0.2.1", Port: 2096}, TLS: true},
+		{IPPort: IPPort{IP: "192.0.2.2", Port: 443}, TLS: true},
+		{IPPort: IPPort{IP: "192.0.2.2", Port: 8443}, TLS: true},
+	}
+	limited := limitProbeJobsByIP(jobs, 1)
+	if len(limited) != 3 {
+		t.Fatalf("got %d jobs for one IP, want all three ports", len(limited))
+	}
+	if uniqueProbeIPCount(limited) != 1 {
+		t.Fatalf("unique IP count = %d, want 1", uniqueProbeIPCount(limited))
+	}
+	for _, job := range limited {
+		if job.IP != "192.0.2.1" {
+			t.Fatalf("unexpected IP after candidate limit: %s", job.IP)
+		}
+	}
+}
+
+func TestMakeProbeJobsUsesProtocolForCloudflarePortGroups(t *testing.T) {
+	targets := make([]IPPort, 0, len(cloudflareHTTPPorts)+len(cloudflareHTTPSPorts))
+	for _, port := range CloudflareHTTPPorts() {
+		targets = append(targets, IPPort{IP: "192.0.2.1", Port: port})
+	}
+	for _, port := range CloudflareHTTPSPorts() {
+		targets = append(targets, IPPort{IP: "192.0.2.1", Port: port})
+	}
+	jobs := makeProbeJobs(targets, true)
+	for index, port := range CloudflareHTTPPorts() {
+		if jobs[index].TLS {
+			t.Errorf("HTTP port %d unexpectedly enabled TLS", port)
+		}
+	}
+	for index, port := range CloudflareHTTPSPorts() {
+		if !jobs[len(cloudflareHTTPPorts)+index].TLS {
+			t.Errorf("HTTPS port %d did not enable TLS", port)
+		}
+	}
+	disabledJobs := makeProbeJobs(targets, false)
+	for _, job := range disabledJobs {
+		if job.TLS {
+			t.Errorf("TLS-disabled scan enabled TLS on port %d", job.Port)
+		}
+	}
+}
+
+func TestAppendUniqueProbeJobDeduplicatesByEndpoint(t *testing.T) {
+	jobs := make([]probeJob, 0, 3)
+	seen := make(map[IPPort]struct{})
+	endpoint := IPPort{IP: "192.0.2.1", Port: 443}
+
+	appendUniqueProbeJob(&jobs, seen, probeJob{IPPort: endpoint, TLS: true})
+	appendUniqueProbeJob(&jobs, seen, probeJob{IPPort: endpoint, TLS: false})
+	appendUniqueProbeJob(&jobs, seen, probeJob{IPPort: IPPort{IP: endpoint.IP, Port: 8443}, TLS: true})
+
+	if len(jobs) != 2 {
+		t.Fatalf("got %d jobs, want 2 unique IP:port endpoints", len(jobs))
+	}
+	if !jobs[0].TLS {
+		t.Fatal("duplicate endpoint replaced the first source's protocol setting")
+	}
+}
+
+func TestNormalizeDownloadURLUsesTargetProtocolWhenSchemeIsMissing(t *testing.T) {
+	tests := []struct {
+		name    string
+		raw     string
+		tls     bool
+		want    string
+		wantErr bool
+	}{
+		{name: "HTTP port", raw: "speed.example.test/download", want: "http://speed.example.test/download"},
+		{name: "HTTPS port", raw: "speed.example.test/download", tls: true, want: "https://speed.example.test/download"},
+		{name: "explicit HTTP scheme matches", raw: "http://speed.example.test/download", want: "http://speed.example.test/download"},
+		{name: "explicit HTTPS scheme matches", raw: "https://speed.example.test/download", tls: true, want: "https://speed.example.test/download"},
+		{name: "HTTP URL rejected for HTTPS target", raw: "http://speed.example.test/download", tls: true, wantErr: true},
+		{name: "HTTPS URL rejected for HTTP target", raw: "https://speed.example.test/download", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := normalizeDownloadURL(tt.raw, tt.tls)
+			if tt.wantErr {
+				if err == nil {
+					t.Fatal("normalizeDownloadURL() expected protocol mismatch error")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != tt.want {
+				t.Fatalf("normalizeDownloadURL() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func uniqueTargetIPCount(targets []IPPort) int {
+	seen := make(map[string]struct{}, len(targets))
+	for _, target := range targets {
+		seen[target.IP] = struct{}{}
+	}
+	return len(seen)
+}
+
 func TestSetBrowserHeadersUsesModernNavigationProfile(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "https://cleanip.io/api/cf-best-ip?format=txt", nil)
 	setBrowserHeaders(req)
@@ -528,6 +745,50 @@ func TestCustomDomainProbeUsesConfiguredHostAndCloudflareRay(t *testing.T) {
 	}
 	if result.dataCenter != "NRT" {
 		t.Fatalf("data center = %q, want NRT", result.dataCenter)
+	}
+}
+
+func TestHTTPRedirectFromCloudflareCountsAsReachable(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("CF-Ray", "test-ray-id-SJC")
+		w.Header().Set("Location", "https://speed.cloudflare.com/cdn-cgi/trace")
+		w.WriteHeader(http.StatusMovedPermanently)
+	}))
+	defer server.Close()
+
+	parsed, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, portText, err := net.SplitHostPort(parsed.Host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := strconv.Atoi(portText)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	previousConfig, previousRequestURL := config, requestURL
+	previousLocations, previousCountries, previousExcluded := locationMap, countries, excludedCountries
+	config = DefaultOptions()
+	config.TCPAttempts = 1
+	config.LossLimit = 0.5
+	config.TCPLimit = 2000
+	config.HTTPLimit = 4000
+	requestURL = "speed.cloudflare.com/cdn-cgi/trace"
+	locationMap, countries, excludedCountries = nil, nil, nil
+	t.Cleanup(func() {
+		config, requestURL = previousConfig, previousRequestURL
+		locationMap, countries, excludedCountries = previousLocations, previousCountries, previousExcluded
+	})
+
+	result, ok := testTarget(context.Background(), probeJob{IPPort: IPPort{IP: host, Port: port}, TLS: false})
+	if !ok {
+		t.Fatal("testTarget() rejected an HTTP redirect that reached Cloudflare")
+	}
+	if result.dataCenter != "SJC" {
+		t.Fatalf("data center = %q, want SJC", result.dataCenter)
 	}
 }
 

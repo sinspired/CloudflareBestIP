@@ -16,6 +16,7 @@ type ScanOptions struct {
 	InputFile              string  `json:"inputFile"`
 	DirectIP               string  `json:"directIP"`
 	Port                   int     `json:"port"`
+	DefaultPorts           []int   `json:"defaultPorts"`
 	MaxThreads             int     `json:"maxThreads"`
 	SpeedTestThreads       int     `json:"speedTestThreads"`
 	SpeedLimit             float64 `json:"speedLimit"`
@@ -103,7 +104,7 @@ type ScanService struct {
 func (s *ScanService) GetDefaults() ScanOptions {
 	o := engine.DefaultOptions()
 	return ScanOptions{
-		InputFile: o.File, Port: o.DefaultPort, MaxThreads: o.MaxThreads,
+		InputFile: o.File, Port: o.DefaultPort, DefaultPorts: engine.DefaultCloudflarePorts(), MaxThreads: o.MaxThreads,
 		SpeedTestThreads: o.SpeedTestThreads, SpeedLimit: o.SpeedLimit,
 		RequestNum: o.RequestNum, EnableTLS: o.EnableTLS, TCPLimit: o.TCPLimit,
 		HTTPLimit: o.HTTPLimit, LossLimit: o.LossLimit, SpeedTestURL: o.SpeedTestURL,
@@ -119,6 +120,13 @@ func (s *ScanService) Start(options ScanOptions) error {
 	}
 	if options.Port == 0 {
 		options.Port = defaults.Port
+	}
+	options.DefaultPorts = engine.NormalizeCloudflarePorts(options.DefaultPorts)
+	if len(options.DefaultPorts) == 0 {
+		options.DefaultPorts = append([]int(nil), defaults.DefaultPorts...)
+	}
+	if len(options.DefaultPorts) == 0 {
+		options.DefaultPorts = engine.DefaultCloudflarePorts()
 	}
 	if options.MaxThreads == 0 {
 		options.MaxThreads = defaults.MaxThreads
@@ -178,6 +186,7 @@ func (s *ScanService) run(ctx context.Context, options ScanOptions) {
 		o.File = options.InputFile
 	}
 	o.DefaultPort = options.Port
+	o.DefaultPorts = append([]int(nil), options.DefaultPorts...)
 	o.MaxThreads = options.MaxThreads
 	o.SpeedTestThreads = options.SpeedTestThreads
 	o.SpeedLimit = options.SpeedLimit

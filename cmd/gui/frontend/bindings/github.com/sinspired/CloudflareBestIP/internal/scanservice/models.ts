@@ -65,7 +65,12 @@ export interface ScanLog {
 export interface ScanOptions {
     "inputFile": string;
     "directIP": string;
+
+    /**
+     * Legacy single-port fallback for older settings and library import paths.
+     */
     "port": number;
+    "defaultPorts": number[] | null;
     "maxThreads": number;
     "speedTestThreads": number;
     "speedLimit": number;

@@ -32,6 +32,7 @@ func TestSettingsPersistAcrossServiceInstances(t *testing.T) {
 	settings.StatusBarTheme = "dark"
 	settings.DownloadTestEnabled = false
 	settings.AutoProxyIPCheck = false
+	settings.DefaultPorts = []int{443, 2083, 8443}
 
 	payload, err := json.Marshal(settings)
 	if err != nil {
@@ -54,6 +55,9 @@ func TestSettingsPersistAcrossServiceInstances(t *testing.T) {
 	}
 	if loaded.DownloadTestEnabled || loaded.AutoProxyIPCheck {
 		t.Fatalf("disabled scan toggles were not restored: download=%t autoProxyIP=%t", loaded.DownloadTestEnabled, loaded.AutoProxyIPCheck)
+	}
+	if len(loaded.DefaultPorts) != 3 || loaded.DefaultPorts[0] != 443 || loaded.DefaultPorts[1] != 2083 || loaded.DefaultPorts[2] != 8443 {
+		t.Fatalf("default ports were not restored: %v", loaded.DefaultPorts)
 	}
 }
 
@@ -290,5 +294,122 @@ func TestSettingsMigrateMissingScanTogglesToEnabled(t *testing.T) {
 	}
 	if !loaded.DownloadTestEnabled || !loaded.AutoProxyIPCheck {
 		t.Fatalf("legacy settings should migrate both toggles to enabled: download=%t autoProxyIP=%t", loaded.DownloadTestEnabled, loaded.AutoProxyIPCheck)
+	}
+}
+
+func TestLegacySingleDefaultPortMigratesToCloudflarePortSelection(t *testing.T) {
+	configDir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", configDir)
+	t.Setenv("APPDATA", configDir)
+	t.Setenv("AppData", configDir)
+	t.Setenv("HOME", configDir)
+
+	service := New(nil)
+	path, err := service.settingsFilePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := service.defaultScanOptions()
+	legacy.Port = 443
+	payload, err := json.Marshal(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(payload, &fields); err != nil {
+		t.Fatal(err)
+	}
+	delete(fields, "defaultPorts")
+	payload, err = json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	loaded := New(nil).GetDefaults()
+	want := []int{443}
+	if len(loaded.DefaultPorts) != len(want) {
+		t.Fatalf("migrated default ports = %v, want %v", loaded.DefaultPorts, want)
+	}
+	for index := range want {
+		if loaded.DefaultPorts[index] != want[index] {
+			t.Fatalf("migrated default ports = %v, want %v", loaded.DefaultPorts, want)
+		}
+	}
+}
+
+func TestPreviousMultiPortDefaultMigratesTo443Only(t *testing.T) {
+	configDir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", configDir)
+	t.Setenv("APPDATA", configDir)
+	t.Setenv("AppData", configDir)
+	t.Setenv("HOME", configDir)
+
+	service := New(nil)
+	path, err := service.settingsFilePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := service.defaultScanOptions()
+	settings.DefaultPorts = []int{443, 8443, 2096}
+	payload, err := json.Marshal(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	loaded := New(nil).GetDefaults()
+	if len(loaded.DefaultPorts) != 1 || loaded.DefaultPorts[0] != 443 {
+		t.Fatalf("previous default ports = %v, want [443]", loaded.DefaultPorts)
+	}
+}
+
+func TestLegacyCustomDefaultPortMigratesWhenSupported(t *testing.T) {
+	configDir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", configDir)
+	t.Setenv("APPDATA", configDir)
+	t.Setenv("AppData", configDir)
+	t.Setenv("HOME", configDir)
+
+	service := New(nil)
+	path, err := service.settingsFilePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := service.defaultScanOptions()
+	legacy.Port = 2083
+	payload, err := json.Marshal(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(payload, &fields); err != nil {
+		t.Fatal(err)
+	}
+	delete(fields, "defaultPorts")
+	payload, err = json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	loaded := New(nil).GetDefaults()
+	if len(loaded.DefaultPorts) != 1 || loaded.DefaultPorts[0] != 2083 {
+		t.Fatalf("migrated default ports = %v, want [2083]", loaded.DefaultPorts)
 	}
 }

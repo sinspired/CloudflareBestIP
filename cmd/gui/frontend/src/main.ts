@@ -113,7 +113,7 @@ type ScanSummary = {
   results: ScanResult[];
 };
 type ScanOptions = {
-  inputFile: string; directIP: string; port: number; maxThreads: number; speedTestThreads: number;
+  inputFile: string; directIP: string; port: number; defaultPorts: number[]; maxThreads: number; speedTestThreads: number;
   speedLimit: number; requestNum: number; enableTLS: boolean; tcpLimit: number; httpLimit: number;
   lossLimit: number; speedTestURL: string; sniDomain: string; httpHost: string; probePath: string; tcpAttempts: number; speedTestRounds: number;
   multipleNum: number; countries: string; excludedCountries: string; cidrSamples: number; maxCandidates: number;
@@ -435,7 +435,7 @@ const edgeTunnelExampleProxyIP = "proxyip.cmliussss.net:443";
 const defaultMihomoSpeedTestURL = "https://cachefly.cachefly.net/50mb.test";
 
 const fallbackOptions: ScanOptions = {
-  inputFile: "all", directIP: "", port: 443, maxThreads: 500,
+  inputFile: "all", directIP: "", port: 443, defaultPorts: [443], maxThreads: 500,
   speedTestThreads: 10, speedLimit: 1, requestNum: 100, enableTLS: true,
   tcpLimit: 2000, httpLimit: 9999, lossLimit: 0.5,
   speedTestURL: "speed.cloudflare.com/__down?bytes=200000000", sniDomain: "", httpHost: "", probePath: "", tcpAttempts: 4, speedTestRounds: 1,
@@ -452,6 +452,25 @@ const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) 
 const value = (id: string) => byId<HTMLInputElement>(id).value;
 const setValue = (id: string, v: string | number) => { byId<HTMLInputElement>(id).value = String(v); };
 const checked = (id: string) => byId<HTMLInputElement>(id).checked;
+
+const selectedDefaultPorts = () => Array.from(document.querySelectorAll<HTMLInputElement>("[data-default-port]:checked"))
+  .map(input => Number(input.dataset.defaultPort))
+  .filter(port => Number.isInteger(port) && port > 0);
+const firstSelectedDefaultPort = () => {
+  const ports = selectedDefaultPorts();
+  const httpsPort = ports.find(port => [443, 2053, 2083, 2087, 2096, 8443].includes(port));
+  return httpsPort || ports[0] || 443;
+};
+
+for (const input of Array.from(document.querySelectorAll<HTMLInputElement>("[data-default-port]"))) {
+  input.addEventListener("change", () => {
+    if (selectedDefaultPorts().length === 0) {
+      input.checked = true;
+      addToast("至少保留一个默认端口", "warning");
+    }
+    scheduleSettingsSave();
+  });
+}
 
 const mihomoSpeedPreset = byId<HTMLSelectElement>("mihomoSpeedTestPreset");
 const mihomoSpeedURLInput = byId<HTMLInputElement>("mihomoSpeedTestURL");
@@ -584,7 +603,6 @@ function focusMobileControl(id: string) {
 
 function firstInvalidCDNOption(): { id: string; label: string; reason: string } | null {
   const rules: Array<{ id: string; label: string; min: number; max?: number; integer?: boolean; exclusiveMin?: boolean }> = [
-    { id: "port", label: "默认端口", min: 1, max: 65535, integer: true },
     { id: "maxThreads", label: "延迟并发", min: 1, integer: true },
     { id: "speedTestThreads", label: "测速并发", min: 1, integer: true },
     { id: "speedLimit", label: "最低速度", min: 0 },
@@ -598,6 +616,9 @@ function firstInvalidCDNOption(): { id: string; label: string; reason: string } 
     { id: "multipleNum", label: "测速补偿系数", min: 0.01 },
     { id: "cidrSamples", label: "CIDR 随机抽样数", min: 1, max: 100000, integer: true },
   ];
+  if (selectedDefaultPorts().length === 0) {
+    return { id: "defaultPort443", label: "无端口 IP 默认端口", reason: "至少选择一个 Cloudflare 支持的端口" };
+  }
   for (const rule of rules) {
     if (!checked("downloadTestEnabled") && ["speedTestThreads", "speedLimit", "requestNum", "speedTestRounds", "multipleNum"].includes(rule.id)) continue;
     const raw = value(rule.id).trim();
@@ -1600,7 +1621,7 @@ function updateProgress(p: ScanProgress) {
   if (p.phase === "prepare") {
     byId<HTMLElement>("dockDetail").textContent = p.message || "正在读取 IP 数据";
   } else if (p.phase === "latency") {
-    byId<HTMLElement>("dockDetail").textContent = `已检测 ${p.done.toLocaleString()} / ${p.total.toLocaleString()} · 存活 ${p.alive.toLocaleString()} 个`;
+    byId<HTMLElement>("dockDetail").textContent = `已检测 ${p.done.toLocaleString()} / ${p.total.toLocaleString()} 个 IP:端口目标 · 存活 ${p.alive.toLocaleString()} 个`;
   } else if (isIPInfoPhase) {
     const progressText = p.total > 0 ? `已查询 ${p.done.toLocaleString()} / ${p.total.toLocaleString()} 个节点` : "正在查询节点归属与运营商";
     byId<HTMLElement>("dockDetail").textContent = p.message || progressText;
@@ -3943,8 +3964,8 @@ function setResultMode(mode: "cdn" | "proxyip" | "mihomo", resetFilter = true) {
   const isMihomo = mode === "mihomo";
   const currentMihomoMode = (lastMihomoSummary && lastMihomoSummary.mode) || mihomoMode;
   const proxyIPMode = isMihomo && currentMihomoMode === "proxyip";
-  byId<HTMLElement>("metricTotalLabel").textContent = isProxy ? "候选地址" : isMihomo ? "代理节点" : "检测地址";
-  byId<HTMLElement>("metricTotalHint").textContent = isProxy ? "检测服务解析后" : isMihomo ? "Mihomo 解析节点" : "候选 IP";
+  byId<HTMLElement>("metricTotalLabel").textContent = isProxy ? "候选地址" : isMihomo ? "代理节点" : "检测目标";
+  byId<HTMLElement>("metricTotalHint").textContent = isProxy ? "检测服务解析后" : isMihomo ? "Mihomo 解析节点" : "IP × 端口";
   byId<HTMLElement>("metricAliveLabel").textContent = isProxy ? "有效" : proxyIPMode ? "CDN 可达" : isMihomo ? "测活通过" : "可用";
   byId<HTMLElement>("metricAliveHint").textContent = isProxy ? "远程 API 确认" : proxyIPMode ? "Trace 获取有效出口 IP" : isMihomo ? "Google 204 测活通过" : "连接检测通过";
   if (isProxy || isMihomo) byId<HTMLElement>("metricQualifiedLimit").hidden = true;
@@ -4512,7 +4533,7 @@ function readOptions(): ScanOptions {
   return {
     inputFile: value("inputFile").trim(), directIP: value("directIP").trim(),
     sniDomain: value("sniDomain").trim(), httpHost: value("httpHost").trim(), probePath: value("probePath").trim(), tcpAttempts: Number(value("tcpAttempts")), speedTestRounds: Number(value("speedTestRounds")),
-    port: Number(value("port")), maxThreads: Number(value("maxThreads")),
+    port: firstSelectedDefaultPort(), defaultPorts: selectedDefaultPorts(), maxThreads: Number(value("maxThreads")),
     speedTestThreads: Number(value("speedTestThreads")), speedLimit: Number(value("speedLimit")),
     requestNum: Number(value("requestNum")), enableTLS: checked("enableTLS"),
     tcpLimit: Number(value("tcpLimit")), httpLimit: Number(value("httpLimit")),
@@ -4620,10 +4641,15 @@ async function loadLibraries() {
 }
 
 function applyDefaults(defaults: ScanOptions) {
-  const keys: Array<keyof ScanOptions> = ["port", "maxThreads", "speedTestThreads", "speedLimit", "requestNum", "sniDomain", "httpHost", "probePath", "tcpAttempts", "speedTestRounds", "tcpLimit", "httpLimit", "lossLimit", "speedTestURL", "multipleNum", "cidrSamples", "maxCandidates", "countries", "excludedCountries", "ipInfoAPIKey", "ipInfoAPIKeyProxyCheck", "ipInfoAPIKeyIPLocate", "ipInfoAPIKeyIPData"];
+  const keys: Array<keyof ScanOptions> = ["maxThreads", "speedTestThreads", "speedLimit", "requestNum", "sniDomain", "httpHost", "probePath", "tcpAttempts", "speedTestRounds", "tcpLimit", "httpLimit", "lossLimit", "speedTestURL", "multipleNum", "cidrSamples", "maxCandidates", "countries", "excludedCountries", "ipInfoAPIKey", "ipInfoAPIKeyProxyCheck", "ipInfoAPIKeyIPLocate", "ipInfoAPIKeyIPData"];
   for (const key of keys) {
     const val = defaults[key] !== undefined && defaults[key] !== null ? defaults[key] : fallbackOptions[key];
     setValue(key, val as string | number);
+  }
+  const configuredPorts = Array.isArray(defaults.defaultPorts) && defaults.defaultPorts.length > 0
+    ? defaults.defaultPorts : fallbackOptions.defaultPorts;
+  for (const input of Array.from(document.querySelectorAll<HTMLInputElement>("[data-default-port]"))) {
+    input.checked = configuredPorts.includes(Number(input.dataset.defaultPort));
   }
   selectSource(defaults.inputFile || fallbackOptions.inputFile);
   setValue("directIP", defaults.directIP || "");
@@ -4797,7 +4823,7 @@ async function startProxyIPScan() {
   if (!input) {
     try {
       const selected = proxyipLibrarySelect.value || savedProxyIPLibrary || "default";
-      const port = Number(byId<HTMLInputElement>("port").value) || 443;
+      const port = firstSelectedDefaultPort();
       sourceLabel = proxyipLibrarySelect.selectedOptions[0]?.textContent?.trim() || selected;
       if (selected === "default" || selected === "all") {
         input = "@default";
@@ -4925,7 +4951,7 @@ async function loadSelectedMihomoCandidates(): Promise<string[]> {
   if (source === "last" && (!lastSummary?.results?.length)) {
     throw new Error("当前自定义地址库尚无测速结果，请先下载/扫描该地址库");
   }
-  const port = Number(byId<HTMLInputElement>("port").value) || 443;
+  const port = firstSelectedDefaultPort();
   let candidates: string[];
   if (source === "edgetunnel-example") {
     candidates = [edgeTunnelExampleProxyIP];
@@ -6608,7 +6634,7 @@ try {
     renderSummary(summary);
     const speedNotRun = summary.alive > 0 && summary.results.length > 0 && !summary.results.some(item => item.speedTested);
     addLog(summary.stopped
-      ? `已停止：共检测 ${summary.total} 个 IP，发现 ${summary.alive} 个可用节点，保留 ${summary.results.length} 条结果。`
+      ? `已停止：共检测 ${summary.total} 个 IP:端口目标，发现 ${summary.alive} 个可用目标，保留 ${summary.results.length} 条结果。`
       : speedNotRun
         ? `完成：${summary.alive}/${summary.total} 个可用；已关闭下载测速。`
         : `完成：${summary.alive}/${summary.total} 个可用，${summary.qualified} 个达标。`);
@@ -6881,7 +6907,7 @@ loadProxyIPLibraryButton.addEventListener("click", async () => {
   let sourceInput = proxyipLibrarySelect.value;
   if (sourceInput === "__scan_current__") sourceInput = byId<HTMLInputElement>("inputFile").value.trim() || librarySelect.value;
   const source = /^https?:\/\//i.test(sourceInput) ? "last" : sourceInput;
-  const port = Number(byId<HTMLInputElement>("port").value) || 443;
+  const port = firstSelectedDefaultPort();
   if (source === "last" && !lastSummary) {
     proxyipLibraryStatus.textContent = "自定义 URL 尚未下载；请先用该地址库完成一次测速，再导入其候选。";
     return;

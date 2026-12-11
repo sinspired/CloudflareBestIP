@@ -434,8 +434,6 @@
                   <span>常用参数保持简洁，其余选项收纳在高级设置中</span>
                 </div>
                 <div class="quick-settings">
-                  <div class="field-group"><label for="port">默认端口</label><input id="port" name="port" type="number"
-                      min="1" max="65535" /></div>
                   <div class="field-group"><label for="maxThreads">延迟并发</label><input id="maxThreads" name="maxThreads"
                       type="number" min="1" /></div>
                   <div class="field-group"><label for="speedTestThreads">测速并发</label><input id="speedTestThreads"
@@ -451,6 +449,8 @@
                       name="tcpAttempts" type="number" min="1" max="10" /></div>
                   <div class="field-group"><label for="speedTestRounds">测速轮数</label><input id="speedTestRounds"
                       name="speedTestRounds" type="number" min="1" max="5" /></div>
+                  <div class="field-group"><label for="multipleNum">测速补偿系数</label><input id="multipleNum"
+                      name="multipleNum" type="number" min="0.01" step="0.1" /></div>
                 </div>
 
                 <div class="toggle-row cdn-scan-toggles">
@@ -466,21 +466,49 @@
                 <details class="advanced-settings">
                   <summary>高级参数 <span>筛选条件、测速地址及 API</span></summary>
                   <div class="field-grid two advanced-grid">
+                    <div class="field-group full" id="defaultPortsGroup">
+                      <label>无端口地址默认端口</label>
+                      <p class="field-hint">多选；仅作用于未指定端口的地址（手动输入、导入、内置 IP 库及官方 CIDR）。</p>
+                      <div class="default-port-groups">
+                        <div class="default-port-group">
+                          <strong>HTTP</strong>
+                          <div class="toggle-row default-port-options">
+                            <label class="toggle"><input type="checkbox" data-default-port="80" /><span></span><b>80</b></label>
+                            <label class="toggle"><input type="checkbox" data-default-port="8080" /><span></span><b>8080</b></label>
+                            <label class="toggle"><input type="checkbox" data-default-port="8880" /><span></span><b>8880</b></label>
+                            <label class="toggle"><input type="checkbox" data-default-port="2052" /><span></span><b>2052</b></label>
+                            <label class="toggle"><input type="checkbox" data-default-port="2082" /><span></span><b>2082</b></label>
+                            <label class="toggle"><input type="checkbox" data-default-port="2086" /><span></span><b>2086</b></label>
+                            <label class="toggle"><input type="checkbox" data-default-port="2095" /><span></span><b>2095</b></label>
+                          </div>
+                        </div>
+                        <div class="default-port-group">
+                          <strong>HTTPS</strong>
+                          <div class="toggle-row default-port-options">
+                            <label class="toggle"><input type="checkbox" id="defaultPort443" data-default-port="443" checked /><span></span><b>443</b></label>
+                            <label class="toggle"><input type="checkbox" data-default-port="8443" /><span></span><b>8443</b></label>
+                            <label class="toggle"><input type="checkbox" data-default-port="2096" /><span></span><b>2096</b></label>
+                            <label class="toggle"><input type="checkbox" data-default-port="2053" /><span></span><b>2053</b></label>
+                            <label class="toggle"><input type="checkbox" data-default-port="2083" /><span></span><b>2083</b></label>
+                            <label class="toggle"><input type="checkbox" data-default-port="2087" /><span></span><b>2087</b></label>
+                          </div>
+                        </div>
+                      </div>
+                      <p class="field-hint">默认仅选中 443；已指定端口的地址保持原样。HTTP 端口使用普通 HTTP，HTTPS 端口使用 TLS（受上方 TLS 检测开关控制）。</p>
+                    </div>
                     <div class="field-group"><label for="tcpLimit">TCP 延迟上限 <small>ms</small></label><input
                         id="tcpLimit" name="tcpLimit" type="number" min="0" /></div>
                     <div class="field-group"><label for="httpLimit">HTTP 延迟上限 <small>ms</small></label><input
                         id="httpLimit" name="httpLimit" type="number" min="0" /></div>
                     <div class="field-group"><label for="lossLimit">TCP 丢包率上限 <small>0–1</small></label><input
                         id="lossLimit" name="lossLimit" type="number" min="0" max="1" step="0.05" /></div>
-                    <div class="field-group"><label for="multipleNum">测速补偿系数</label><input id="multipleNum"
-                        name="multipleNum" type="number" min="0.01" step="0.1" /></div>
                     <div class="field-group"><label for="countries">保留国家代码</label><input id="countries" name="countries"
                         type="text" placeholder="US,SG,JP" /></div>
                     <div class="field-group"><label for="excludedCountries">排除国家代码</label><input id="excludedCountries"
                         name="excludedCountries" type="text" placeholder="CN,HK" /></div>
                     <div class="field-group full"><label for="speedTestURL">测速文件地址</label><input id="speedTestURL"
                         name="speedTestURL" type="text" />
-                      <p class="field-hint">可填写自己的 Worker 下载测速 URL；下载测速会使用该 URL 的域名作为 SNI / Host，并将 TCP 连接固定到当前候选 IP。
+                      <p class="field-hint">可填写自己的 Worker 下载测速 URL；不写协议时会按候选端口自动使用 HTTP / HTTPS，显式填写协议时需与端口类型匹配。HTTP 端口需要支持 HTTP 的测速地址。测速连接会固定到当前候选 IP:端口。
                       </p>
                     </div>
                     <div class="field-group"><label for="cidrSamples">CIDR 随机抽样数</label><input id="cidrSamples"
@@ -504,8 +532,8 @@
             <div class="activity-workspace" id="resultsWorkspace" role="tabpanel" tabindex="0"
               aria-labelledby="mobileTabResults" aria-hidden="true">
               <section class="metrics" aria-label="测速统计">
-                <article class="metric-card"><span id="metricTotalLabel">检测地址</span><strong
-                    id="metricTotal">—</strong><small id="metricTotalHint">候选 IP</small></article>
+                <article class="metric-card"><span id="metricTotalLabel">检测目标</span><strong
+                    id="metricTotal">—</strong><small id="metricTotalHint">IP × 端口</small></article>
                 <article class="metric-card"><span id="metricAliveLabel">可用</span><strong
                     id="metricAlive">—</strong><small id="metricAliveHint">通过连接检测</small></article>
                 <article class="metric-card"><div class="metric-card-head"><span id="metricQualifiedLabel">达标</span><span class="metric-limit-pill" id="metricQualifiedLimit" hidden>达上限</span></div><strong
