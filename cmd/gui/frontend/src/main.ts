@@ -198,7 +198,7 @@ let logHistoryStart = 0;
 let pendingLogLines: string[] = [];
 let logRenderFrame = 0;
 
-type ResultSortKey = "ip" | "proxyIP" | "location" | "ispType" | "proxyIPNetwork" | "ispOrg" | "ispAsn" | "tcpLatencyMs" | "latencyMs" | "downloadSpeed" | "ipv4" | "ipv6" | "native" | "tls" | "status" | "family" | "official" | "stack" | "proxy" | "cloudflare" | "chatgpt" | "platforms";
+type ResultSortKey = "ip" | "proxyIP" | "location" | "ispType" | "proxyIPNetwork" | "ispOrg" | "ispAsn" | "tcpLatencyMs" | "latencyMs" | "downloadSpeed" | "ipv4" | "ipv6" | "native" | "tls" | "status" | "transport" | "family" | "official" | "stack" | "proxy" | "cloudflare" | "chatgpt" | "platforms";
 type ResultSortState = { key: ResultSortKey; direction: 1 | -1 } | null;
 let resultSort: ResultSortState = null;
 let resultView: "cards" | "list" = window.matchMedia("(min-width: 1101px)").matches ? "list" : "cards";
@@ -212,7 +212,7 @@ let suppressNextResultClick = false;
 let mobileSelectionMode = false;
 const resultSortDefaults: Record<ResultSortKey, 1 | -1> = {
   ip: 1, proxyIP: -1, location: 1, ispType: 1, proxyIPNetwork: 1, ispOrg: 1, ispAsn: 1, tcpLatencyMs: 1, latencyMs: 1, downloadSpeed: -1, ipv4: 1, ipv6: 1,
-  native: 1, tls: 1, status: -1, family: 1, official: -1, stack: 1, proxy: 1, cloudflare: -1, chatgpt: -1, platforms: 1,
+  native: 1, tls: 1, status: -1, transport: -1, family: 1, official: -1, stack: 1, proxy: 1, cloudflare: -1, chatgpt: -1, platforms: 1,
 };
 const naturalCollator = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" });
 
@@ -290,7 +290,7 @@ const proxyIPColumnSpecs: SharedColumnSpec[] = [
 const mihomoColumnSpecs: SharedColumnSpec[] = [
   { key: "name", label: "节点", visibleByDefault: true, locked: true, sortKey: "ip" },
   { key: "proxy", label: "替换方式", visibleByDefault: false, sortKey: "proxy" },
-  { key: "transport", label: "测活状态", visibleByDefault: true, locked: true },
+  { key: "transport", label: "测活状态", visibleByDefault: true, locked: true, sortKey: "transport" },
   { key: "cloudflare", label: "Cloudflare", visibleByDefault: true, sortKey: "cloudflare" },
   { key: "chatgpt", label: "ChatGPT", visibleByDefault: true, sortKey: "chatgpt" },
   { key: "platforms", label: "媒体解锁", visibleByDefault: true, sortKey: "platforms" },
@@ -2347,6 +2347,17 @@ function sortResultValue(item: ResultItem, key: ResultSortKey): string | number 
     case "ipv6": return "probe_results" in item ? (workerExitByFamily(item, "IPv6") !== "未获取" ? workerExitByFamily(item, "IPv6") : null) : null;
     case "native": return "ipNativeKnown" in item ? (item.ipNativeKnown ? (item.ipNative ? 1 : 0) : null) : null;
     case "tls": return "tls" in item ? (item.tls ? 1 : 0) : null;
+    case "transport":
+      if ("transportStatus" in item) {
+        switch (item.transportStatus) {
+          case "connected": return 3;
+          case "failed": return 2;
+          case "error": return 1;
+          case "unknown": return 0;
+          default: return item.success ? 3 : null;
+        }
+      }
+      return null;
     case "status":
       if ("qualified" in item) return item.qualified ? 1 : 0;
       if ("runtime_error" in item) return item.runtime_error ? 0 : item.success ? 2 : 1;
@@ -3176,8 +3187,12 @@ function resultsCSV(items: ScanResult[]): string {
   return "\uFEFF" + rows.map(row => row.map(csvCell).join(",")).join("\r\n");
 }
 
+function mihomoLivenessPassed(item: MihomoResult): boolean {
+  return item.transportStatus === "connected" || (!item.transportStatus && item.success);
+}
+
 function mihomoHasServicePass(item: MihomoResult): boolean {
-  if (!item.success) return false;
+  if (!mihomoLivenessPassed(item)) return false;
   return ["openai_web", "youtube", "netflix", "disney", "gemini", "tiktok"]
     .some(key => Boolean(item.checks && item.checks[key] && item.checks[key].status === "available"));
 }
@@ -3186,8 +3201,11 @@ function filteredMihomoResults(): MihomoResult[] {
   if (!lastMihomoSummary) return [];
   const mode = lastMihomoSummary.mode || mihomoMode;
   return lastMihomoSummary.results.filter(item => {
+    if (resultFilter.value === "alive" && (item.baseline || !mihomoLivenessPassed(item))) return false;
     if (resultFilter.value === "qualified") {
-      const passed = !item.baseline && (mode === "proxyip" ? item.cloudflare : item.success && mihomoHasServicePass(item));
+      const passed = !item.baseline && (mode === "proxyip"
+        ? mihomoLivenessPassed(item) && item.cloudflare
+        : mihomoHasServicePass(item));
       if (!passed) return false;
     }
     return passesCountryFilter("mihomo", item);
@@ -3985,8 +4003,14 @@ function setResultMode(mode: "cdn" | "proxyip" | "mihomo", resetFilter = true) {
   resultHint.title = fullHint;
   clearChildren(resultFilter);
   const all = document.createElement("option"); all.value = "all"; all.textContent = isProxy ? "全部候选" : isMihomo ? "全部节点" : "可用";
-  const qualified = document.createElement("option"); qualified.value = "qualified"; qualified.textContent = isProxy ? "仅可用" : proxyIPMode ? "CDN 可达" : isMihomo ? "有可用服务" : "达标";
   resultFilter.appendChild(all);
+  if (isMihomo) {
+    const alive = document.createElement("option");
+    alive.value = "alive";
+    alive.textContent = "可用（测活通过）";
+    resultFilter.appendChild(alive);
+  }
+  const qualified = document.createElement("option"); qualified.value = "qualified"; qualified.textContent = isProxy ? "仅可用" : proxyIPMode ? "CDN 可达" : isMihomo ? "有可用服务" : "达标";
   resultFilter.appendChild(qualified);
   if (isProxy) {
     for (const optionData of [
@@ -4420,8 +4444,8 @@ async function copyText(text: string): Promise<boolean> {
 }
 
 function mihomoCandidatePasses(item: MihomoResult): boolean {
-  if (item.baseline) return false;
-  return ((lastMihomoSummary && lastMihomoSummary.mode) || mihomoMode) === "proxyip" ? item.success && item.cloudflare : item.success;
+  if (item.baseline || !mihomoLivenessPassed(item)) return false;
+  return ((lastMihomoSummary && lastMihomoSummary.mode) || mihomoMode) === "proxyip" ? item.cloudflare : true;
 }
 
 function mihomoServerEndpoint(item: MihomoResult): string {
@@ -4473,7 +4497,7 @@ async function copyMihomoURIs(items: MihomoResult[], label = "节点 URI") {
 }
 
 function selectedMihomoResults(): MihomoResult[] {
-  const items = lastMihomoSummary?.results || [];
+  const items = filteredMihomoResults();
   if (!selectedResultKeys.size) return items;
   const keys = new Set(selectedResultKeys);
   return items.filter(item => keys.has(resultKey(item)));
@@ -4501,7 +4525,7 @@ async function copyResults() {
 
 async function downloadResults(kind: "txt" | "csv") {
   let saveFormat: string = kind;
-  const suffix = resultFilter.value === "qualified" ? "qualified" : "all";
+  const suffix = resultFilter.value === "qualified" ? "qualified" : resultFilter.value === "alive" ? "alive" : "all";
   let filename: string;
   let content: string;
   if (taskMode === "cdn") {
@@ -6300,7 +6324,7 @@ byId<HTMLButtonElement>("clearResultSelection").addEventListener("click", () => 
 byId<HTMLButtonElement>("copySelectedResults").addEventListener("click", () => { void copySelectedResults(); });
 byId<HTMLButtonElement>("copySelectedURIs").addEventListener("click", () => {
   const keys = new Set(selectedResultKeys);
-  const items = lastMihomoSummary?.results || [];
+  const items = filteredMihomoResults();
   void copyMihomoURIs(items.filter(item => keys.has(resultKey(item))), "选中节点 URI");
 });
 
@@ -6459,7 +6483,11 @@ function renderMihomoSummary(summary: MihomoSummary) {
     ? "ProxyIP API 仅作预筛；最终以 Google 204 测活和 Cloudflare Trace 结果为准。"
     : "Google 204 测活通过后才继续测速和平台检测；出口 IP 信息仅供参考。";
   if (!items.length) {
-    const emptyMsg = summary.serviceError || "没有可展示的 Mihomo 检测结果。";
+    const emptyMsg = summary.serviceError || (resultFilter.value === "alive"
+      ? "没有测活通过的节点。"
+      : resultFilter.value === "qualified"
+        ? mode === "proxyip" ? "没有 CDN 可达的节点。" : "没有检测到有可用服务的节点。"
+        : "没有可展示的 Mihomo 检测结果。");
     const row = resultBody.insertRow(); const cell = row.insertCell(); cell.colSpan = visibleResultColumnCount("mihomo"); cell.className = "table-empty";
     cell.textContent = emptyMsg;
     const empty = document.createElement("p"); empty.className = "result-cards-empty"; empty.textContent = emptyMsg;
