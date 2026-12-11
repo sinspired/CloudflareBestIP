@@ -934,6 +934,7 @@ html[data-effective-theme="dark"] .log-line-success { background: rgba(121, 207,
   html.is-mobile .app-shell {
     display: block; height: auto; min-height: 100vh; min-height: 100dvh;
     padding-top: 118px; padding-top: calc(118px + env(safe-area-inset-top, 0px));
+    /* Android keeps its existing scroll clearance; iOS overrides this below. */
     padding-bottom: 74px; padding-bottom: calc(74px + env(safe-area-inset-bottom, 0px));
     background-image:
       radial-gradient(ellipse 85% 32% at 84% -8%, var(--ambient-glow), transparent 58%),
@@ -1202,7 +1203,19 @@ html[data-effective-theme="dark"] .log-line-success { background: rgba(121, 207,
       backdrop-filter: blur(16px) saturate(1.22);
     }
   }
-  /* Edge-to-edge iOS: dock touches the safe-area boundary, without an extra 10px lift. */
+  /*
+   * iOS edge-to-edge scrolling:
+   * - The dock is a fixed overlay, so cards scroll underneath it.
+   * - Keep only enough trailing scroll space to reveal the last control 10px
+   *   above the dock: main-content already contributes 12px bottom padding;
+   *   the dock's outer height is 52px (40px controls + 10px padding + 2px border).
+   * - Add the system safe area after that, so the page background reaches the
+   *   Home Indicator while interactive content can scroll clear of the dock.
+   */
+  html.is-ios .app-shell {
+    padding-bottom: 50px;
+    padding-bottom: calc(50px + env(safe-area-inset-bottom, 0px));
+  }
   html.is-ios .action-dock {
     bottom: 0.625rem;
     bottom: max(env(safe-area-inset-bottom, 0px), 0.625rem);
