@@ -1327,6 +1327,11 @@ html[data-effective-theme="dark"] .log-line-success { background: rgba(121, 207,
 .no-flex-gap .result-toolbar-main > * + * { margin-left: 8px; }
 .no-flex-gap .result-toolbar-group > * + * { margin-left: 6px; }
 .no-flex-gap .result-toolbar-group-actions > button > * + * { margin-left: 5px; }
+
+/* Legacy Android WebView: replace flex gap only where the affected mobile UI uses it. */
+.no-flex-gap.is-mobile .source-category-filters { margin-right: -0.18rem; margin-bottom: -0.18rem; }
+.no-flex-gap.is-mobile .source-category-filters > * { margin-right: 0.18rem; margin-bottom: 0.18rem; }
+.no-flex-gap.is-mobile .activity-panel-title-row > * + * { margin-left: 0.375rem; }
 .no-flex-gap .selection-tools > * + * { margin-left: 6px; }
 .no-flex-gap .result-skeleton-copy > * + * { margin-left: 10px; }
 .no-flex-gap .result-skeleton-preview > * + * { margin-left: 6px; }
@@ -1713,10 +1718,9 @@ html[data-effective-theme="dark"] .cf-cloud-proxyip { color: #31ae72; }
 @media (max-width: 760px) {
   html.is-mobile .result-view-switch { display: none !important; }
 
-  /* The view group has a 2rem row track, while the neighboring icon controls
-     are top-aligned inside their wrappers. Use the same cross-axis baseline. */
+  /* Center the view toggle with the other controls in the existing toolbar row. */
   html.is-mobile .result-toolbar-group-view,
-  html.no-flex-gap.is-mobile .result-toolbar-group-view { align-items: flex-start; }
+  html.no-flex-gap.is-mobile .result-toolbar-group-view { align-items: center; }
 
   /* Match the neighboring 27x28px icon controls exactly. */
   html.is-mobile #resultViewToggle {
@@ -1798,11 +1802,46 @@ html[data-effective-theme="dark"] .cf-cloud-proxyip { color: #31ae72; }
   html.is-mobile .result-toolbar-group-filter,
   html.is-mobile #resultToolbarActions { gap: 0.3125rem; }
 
-  /* Match the top edge of the leading controls instead of centering these 28px items
-     inside the 32px toolbar row (which shifted them down by 2px). */
+  /* Keep the right-side actions on the same vertical center as the other toolbar controls. */
   html.is-mobile #checkCdnProxyIPButton,
   html.is-mobile #resultToolbarActions #resultExportMenu {
-    align-self: flex-start;
+    align-self: center;
+  }
+
+  /* Keep every icon trigger on the same 28px box inside the existing 32px toolbar row.
+     Details and custom-select wrappers own the row height; the clickable trigger owns
+     its fixed box. This avoids native summary/button padding changing vertical alignment. */
+  html.is-mobile #resultColumnSettings,
+  html.is-mobile #resultCountryFilter,
+  html.is-mobile .mobile-sort-tools > .custom-select,
+  html.is-mobile .result-toolbar-group-filter > .custom-select {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    height: 2rem;
+    min-height: 2rem;
+  }
+
+  html.is-mobile #resultColumnSettings > summary,
+  html.is-mobile #resultCountryFilter > summary,
+  html.is-mobile .mobile-sort-tools > .custom-select > .custom-select-trigger.custom-select-icon-trigger,
+  html.is-mobile .result-toolbar-group-filter > .custom-select > .custom-select-trigger.custom-select-icon-trigger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    width: 1.75rem;
+    min-width: 1.75rem;
+    max-width: 1.75rem;
+    height: 1.75rem;
+    min-height: 1.75rem;
+    max-height: 1.75rem;
+    flex: 0 0 1.75rem;
+    align-self: center;
+    margin: 0;
+    padding: 0;
+    line-height: 1;
   }
 }
 
@@ -2100,4 +2139,44 @@ html.no-flex-gap .help-page-footer > * + * { margin-left: 0.75rem; }
   html.no-flex-gap.is-mobile .help-article-card > * + * { margin-top: 0.625rem; }
   html.no-flex-gap.is-mobile .help-article-card > .help-article-note,
   html.no-flex-gap.is-mobile .help-article-card > .help-article-action { margin-top: auto; }
+}
+
+
+/* Legacy WebView: align the list-column and result-filter triggers using the
+   same outer control box as the other toolbar buttons. The no-flex-gap class
+   is only applied when the browser lacks Flexbox gap support. */
+@media (max-width: 760px) {
+  html.no-flex-gap.is-mobile #resultColumnSettings,
+  html.no-flex-gap.is-mobile #resultCountryFilter,
+  html.no-flex-gap.is-mobile .result-toolbar-group-filter > .custom-select-resultFilter {
+    display: block;
+    box-sizing: border-box;
+    width: 1.75rem;
+    min-width: 1.75rem;
+    max-width: 1.75rem;
+    height: 1.75rem;
+    min-height: 1.75rem;
+    max-height: 1.75rem;
+    flex: 0 0 1.75rem;
+    align-self: center;
+    margin: 0;
+  }
+
+  html.no-flex-gap.is-mobile #resultColumnSettings > summary,
+  html.no-flex-gap.is-mobile #resultCountryFilter > #resultCountryFilterTrigger,
+  html.no-flex-gap.is-mobile .result-toolbar-group-filter > .custom-select-resultFilter > .custom-select-trigger.custom-select-icon-trigger {
+    display: flex;
+    box-sizing: border-box;
+    align-items: center;
+    justify-content: center;
+    width: 1.75rem;
+    min-width: 1.75rem;
+    max-width: 1.75rem;
+    height: 1.75rem;
+    min-height: 1.75rem;
+    max-height: 1.75rem;
+    margin: 0;
+    padding: 0;
+    line-height: 1;
+  }
 }
