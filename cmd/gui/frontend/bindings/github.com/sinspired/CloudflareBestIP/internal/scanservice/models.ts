@@ -10,6 +10,13 @@ export interface IPLibraryInfo {
     "label": string;
     "description": string;
     "format": string;
+    "category": string;
+    "tags": string[] | null;
+    "modes": string[] | null;
+    "provider"?: string;
+    "region"?: string;
+    "sourceUrl"?: string;
+    "maxAgeMinutes": number;
 }
 
 export interface ProxyIPCheckItem {
@@ -64,6 +71,7 @@ export interface ScanLog {
 
 export interface ScanOptions {
     "inputFile": string;
+    "inputFiles"?: string[] | null;
     "directIP": string;
 
     /**
@@ -137,6 +145,7 @@ export interface ScanResult {
     "ispType"?: string;
     "ispOrg"?: string;
     "ispAsn"?: string;
+    "ispLine"?: string;
     "ispSource"?: string;
     "ipNative": boolean;
     "ipNativeKnown": boolean;

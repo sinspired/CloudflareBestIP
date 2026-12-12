@@ -82,3 +82,6 @@ deploy/proxyip-worker/_worker.upstream.js
 *.p12
 *.pfx
 .android-signing/
+
+# Runtime downloads, caches, scan results and exports
+/data/

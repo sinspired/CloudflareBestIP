@@ -21,6 +21,7 @@ func TestProxyIPCheckerRecognizesOTCSharedAPIHosts(t *testing.T) {
 		"https://proxyip.otc.xyz.ci",
 		"https://proxyip.otc.kz.ci",
 		"https://proxyip.otc.pvf.cc",
+		"https://cfproxy.xyz",
 	}
 	for _, endpoint := range hosts {
 		t.Run(endpoint, func(t *testing.T) {
@@ -262,5 +263,22 @@ func TestOTCAPICheckUsesBoundedParallelRequests(t *testing.T) {
 	got := maxActive.Load()
 	if got < 2 || got > otcAPICheckConcurrency {
 		t.Fatalf("maximum concurrent requests = %d, want 2..%d", got, otcAPICheckConcurrency)
+	}
+}
+
+func TestCFProxyXYZUsesOTCSharedAPIProtocol(t *testing.T) {
+	endpoint, err := otcAPIURL("https://cfproxy.xyz/", "/api/check")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if endpoint != "https://cfproxy.xyz/api/check" {
+		t.Fatalf("OTC check endpoint = %q", endpoint)
+	}
+	resolve, err := otcAPIURL("https://cfproxy.xyz/api/resolve", "/api/resolve")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resolve != "https://cfproxy.xyz/api/resolve" {
+		t.Fatalf("OTC resolve endpoint = %q", resolve)
 	}
 }

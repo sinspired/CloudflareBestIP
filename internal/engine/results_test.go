@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -137,7 +138,7 @@ func TestIsOfficialCloudflareCIDRLibrary(t *testing.T) {
 }
 
 func TestParseOfficialCloudflareCIDRHonorsDedicatedCandidateLimit(t *testing.T) {
-	input := strings.NewReader("203.0.113.0/24\n198.51.100.0/24\n192.0.2.0/24\n")
+	input := strings.NewReader("9.9.9.0/24\n8.8.8.0/24\n1.1.1.0/24\n")
 	targets, err := parseOfficialCloudflareCIDR(input, 443, 10, 64)
 	if err != nil {
 		t.Fatal(err)
@@ -147,9 +148,9 @@ func TestParseOfficialCloudflareCIDRHonorsDedicatedCandidateLimit(t *testing.T) 
 	}
 
 	counts := map[string]int{
-		"203.0.113.0/24":  0,
-		"198.51.100.0/24": 0,
-		"192.0.2.0/24":    0,
+		"9.9.9.0/24": 0,
+		"8.8.8.0/24": 0,
+		"1.1.1.0/24": 0,
 	}
 	for _, target := range targets {
 		addr := net.ParseIP(target.IP)
@@ -169,13 +170,13 @@ func TestParseOfficialCloudflareCIDRHonorsDedicatedCandidateLimit(t *testing.T) 
 			t.Fatalf("no candidates sampled from %s: %#v", cidr, counts)
 		}
 	}
-	if counts["203.0.113.0/24"] != 4 || counts["198.51.100.0/24"] != 3 || counts["192.0.2.0/24"] != 3 {
+	if counts["9.9.9.0/24"] != 4 || counts["8.8.8.0/24"] != 3 || counts["1.1.1.0/24"] != 3 {
 		t.Fatalf("candidate budget was not evenly distributed: %#v", counts)
 	}
 }
 
 func TestParseOfficialCloudflareCIDRSmallBudgetSpreadsAcrossPrefixes(t *testing.T) {
-	input := strings.NewReader("203.0.113.0/24\n198.51.100.0/24\n192.0.2.0/24\n")
+	input := strings.NewReader("9.9.9.0/24\n8.8.8.0/24\n1.1.1.0/24\n")
 	targets, err := parseOfficialCloudflareCIDR(input, 443, 2, 64)
 	if err != nil {
 		t.Fatal(err)
@@ -187,7 +188,7 @@ func TestParseOfficialCloudflareCIDRSmallBudgetSpreadsAcrossPrefixes(t *testing.
 		t.Fatalf("duplicate samples: %#v", targets)
 	}
 	prefixes := map[string]*net.IPNet{}
-	for _, cidr := range []string{"203.0.113.0/24", "198.51.100.0/24", "192.0.2.0/24"} {
+	for _, cidr := range []string{"9.9.9.0/24", "8.8.8.0/24", "1.1.1.0/24"} {
 		_, prefix, _ := net.ParseCIDR(cidr)
 		prefixes[cidr] = prefix
 	}
@@ -207,7 +208,7 @@ func TestParseOfficialCloudflareCIDRSmallBudgetSpreadsAcrossPrefixes(t *testing.
 }
 
 func TestParseOfficialCloudflareCIDRAllModeUsesSmallPerPrefixQuota(t *testing.T) {
-	input := strings.NewReader("203.0.113.0/24\n198.51.100.0/24\n")
+	input := strings.NewReader("9.9.9.0/24\n8.8.8.0/24\n")
 	targets, err := parseOfficialCloudflareCIDR(input, 443, 0, 4)
 	if err != nil {
 		t.Fatal(err)
@@ -234,6 +235,22 @@ func TestParseCleanIPFormat(t *testing.T) {
 	}
 	if targets[2].IP != "2606:4700:90d7::1" || targets[2].Port != 443 {
 		t.Fatalf("IPv6 target = %#v", targets[2])
+	}
+}
+
+func TestReadProxyIPFileParsesCleanIPAnnotatedCandidates(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ip_CleanIP.txt")
+	content := "172.64.229.172:443#CleanIP优选 | 全网 | 38ms\n104.18.40.99:443#CleanIP优选 | 电信 | 46ms\n"
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := readProxyIPFile(path, 443, 250)
+	if err != nil {
+		t.Fatalf("readProxyIPFile failed to parse CleanIP feed: %v", err)
+	}
+	want := []IPPort{{IP: "172.64.229.172", Port: 443}, {IP: "104.18.40.99", Port: 443}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("CleanIP ProxyIP candidates = %#v, want %#v", got, want)
 	}
 }
 
@@ -282,7 +299,7 @@ func TestParseCIDRHonorsRemainingCandidateLimit(t *testing.T) {
 	previous := config.CIDRSamples
 	config.CIDRSamples = 64
 	t.Cleanup(func() { config.CIDRSamples = previous })
-	targets, err := parseIPTargetsLimited(strings.NewReader("192.0.2.0/24\n"), 443, 3)
+	targets, err := parseIPTargetsLimited(strings.NewReader("9.9.9.0/24\n"), 443, 3)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -387,7 +404,7 @@ func TestParseIPTargetsWithPortsLimitCountsUniqueIPs(t *testing.T) {
 }
 
 func TestParseOfficialCloudflareCIDRWithPortsLimitCountsIPs(t *testing.T) {
-	input := strings.NewReader("192.0.2.0/24\n198.51.100.0/24\n")
+	input := strings.NewReader("1.1.1.0/24\n8.8.8.0/24\n")
 	targets, err := parseOfficialCloudflareCIDRWithPorts(input, []int{443, 8443, 2096}, 2, 64)
 	if err != nil {
 		t.Fatal(err)
@@ -932,5 +949,47 @@ func TestLocationsJSONSourcesPreferWorkingMirrorBeforeBlockedOrigin(t *testing.T
 	}
 	if sources[2] != locationsJsonUrl {
 		t.Fatalf("official Cloudflare endpoint should be last, got %q", sources[2])
+	}
+}
+
+func TestParseOfficialCloudflareCIDRHonorsPerPrefixLimitAndTotalLimit(t *testing.T) {
+	input := strings.NewReader("9.9.9.0/24\n8.8.8.0/24\n1.1.1.0/24\n")
+	targets, err := parseOfficialCloudflareCIDR(input, 443, 4, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(targets) != 4 {
+		t.Fatalf("got %d targets, want 4", len(targets))
+	}
+	counts := map[string]int{
+		"9.9.9.0/24": 0,
+		"8.8.8.0/24": 0,
+		"1.1.1.0/24": 0,
+	}
+	for _, target := range targets {
+		ip := net.ParseIP(target.IP)
+		for cidr := range counts {
+			_, prefix, _ := net.ParseCIDR(cidr)
+			if prefix.Contains(ip) {
+				counts[cidr]++
+				break
+			}
+		}
+	}
+	for cidr, count := range counts {
+		if count > 2 {
+			t.Fatalf("per-prefix limit exceeded for %s: %d", cidr, count)
+		}
+	}
+}
+
+func TestRouteEvidencePreferredRanksObservedTargetASNBeforeLatency(t *testing.T) {
+	fastNoHit := latencyTestResult{ip: "192.0.2.1", tcpDuration: 10 * time.Millisecond}
+	slowerHit := latencyTestResult{ip: "192.0.2.2", tcpDuration: 90 * time.Millisecond, routeTargetHit: true}
+	if !routeEvidencePreferred(slowerHit, fastNoHit) {
+		t.Fatal("candidate with observed target ASN should rank ahead of a faster candidate without a route hit")
+	}
+	if routeEvidencePreferred(fastNoHit, slowerHit) {
+		t.Fatal("nonmatching candidate must not outrank target-ASN route evidence")
 	}
 }

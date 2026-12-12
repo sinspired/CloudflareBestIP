@@ -61,7 +61,7 @@ func IsGitHubURL(rawURL string) bool {
 		return false
 	}
 	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
-	return host == "github.com" || strings.HasSuffix(host, ".github.com") ||
+	return host == "github.com" || strings.HasSuffix(host, ".github.com") || host == "api.github.com" ||
 		host == "raw.githubusercontent.com" || host == "githubusercontent.com" ||
 		strings.HasSuffix(host, ".githubusercontent.com") || host == "objects.githubusercontent.com"
 }
@@ -225,7 +225,7 @@ func probe(ctx context.Context, prefix string) (float64, time.Duration, error) {
 	client := &http.Client{
 		Timeout: 12 * time.Second,
 		Transport: &http.Transport{
-			Proxy:                 ieproxy.GetProxyFunc(),
+			Proxy:                 nil,
 			ForceAttemptHTTP2:     true,
 			TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12},
 			TLSHandshakeTimeout:   6 * time.Second,
@@ -280,22 +280,30 @@ func NewHTTPClient(timeout time.Duration) *http.Client {
 	if timeout <= 0 {
 		timeout = 30 * time.Second
 	}
-	return &http.Client{
-		Timeout: timeout,
-		Transport: &fallbackTransport{base: &http.Transport{
-			Proxy:                 ieproxy.GetProxyFunc(),
-			ForceAttemptHTTP2:     true,
-			TLSHandshakeTimeout:   10 * time.Second,
-			ResponseHeaderTimeout: 15 * time.Second,
-			MaxIdleConns:          16,
-			MaxIdleConnsPerHost:   4,
-			IdleConnTimeout:       30 * time.Second,
-		}},
+	baseTransport := &http.Transport{
+		Proxy:                 ieproxy.GetProxyFunc(),
+		ForceAttemptHTTP2:     true,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ResponseHeaderTimeout: 15 * time.Second,
+		MaxIdleConns:          16,
+		MaxIdleConnsPerHost:   4,
+		IdleConnTimeout:       30 * time.Second,
 	}
+	proxyTransport := &http.Transport{
+		Proxy:                 nil,
+		ForceAttemptHTTP2:     true,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ResponseHeaderTimeout: 15 * time.Second,
+		MaxIdleConns:          16,
+		MaxIdleConnsPerHost:   4,
+		IdleConnTimeout:       30 * time.Second,
+	}
+	return &http.Client{Timeout: timeout, Transport: &fallbackTransport{base: baseTransport, proxy: proxyTransport}}
 }
 
 type fallbackTransport struct {
-	base http.RoundTripper
+	base  http.RoundTripper
+	proxy http.RoundTripper
 }
 
 func (t *fallbackTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -333,7 +341,11 @@ func (t *fallbackTransport) RoundTrip(req *http.Request) (*http.Response, error)
 			}
 		}
 
-		proxyResp, proxyErr := t.base.RoundTrip(proxyReq)
+		proxyTransport := t.proxy
+		if proxyTransport == nil {
+			proxyTransport = t.base
+		}
+		proxyResp, proxyErr := proxyTransport.RoundTrip(proxyReq)
 		if proxyErr == nil && !shouldRetryGitHubResponse(proxyResp, nil) {
 			if directResp != nil {
 				_ = directResp.Body.Close()

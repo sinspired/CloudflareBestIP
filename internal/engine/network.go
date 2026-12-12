@@ -2,8 +2,12 @@ package engine
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
+	"encoding/csv"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,8 +17,10 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,10 +31,18 @@ import (
 )
 
 func newIEProxyClient(timeout time.Duration) *http.Client {
+	return newHTTPClient(timeout, ieproxy.GetProxyFunc())
+}
+
+func newNoProxyClient(timeout time.Duration) *http.Client {
+	return newHTTPClient(timeout, nil)
+}
+
+func newHTTPClient(timeout time.Duration, proxy func(*http.Request) (*url.URL, error)) *http.Client {
 	return &http.Client{
 		Timeout: timeout,
 		Transport: &http.Transport{
-			Proxy:                 ieproxy.GetProxyFunc(),
+			Proxy:                 proxy,
 			ForceAttemptHTTP2:     true,
 			TLSHandshakeTimeout:   10 * time.Second,
 			ResponseHeaderTimeout: 15 * time.Second,
@@ -87,18 +101,87 @@ func responseStatusError(resp *http.Response, source string) error {
 	return errors.New(message)
 }
 
-// 元数据下载允许使用系统代理；IP 探测和测速使用独立的 Proxy:nil Transport。
+var metadataDownloadSemaphore = make(chan struct{}, 8)
+
+// RouteViews guest access is limited to one API request per second. Requests
+// across all selected ASNs share this limiter so a multi-line CIDR scan does
+// not burst above the public endpoint's documented anonymous quota.
+var (
+	routeViewsRateMu   sync.Mutex
+	routeViewsNextSlot time.Time
+)
+
+func waitRouteViewsRateLimit() {
+	routeViewsRateMu.Lock()
+	now := time.Now()
+	slot := now
+	if routeViewsNextSlot.After(slot) {
+		slot = routeViewsNextSlot
+	}
+	routeViewsNextSlot = slot.Add(time.Second)
+	routeViewsRateMu.Unlock()
+	if delay := time.Until(slot); delay > 0 {
+		time.Sleep(delay)
+	}
+}
+
+func isDefinitiveNotFound(err error) bool {
+	if err == nil {
+		return false
+	}
+	message := strings.ToUpper(err.Error())
+	return strings.Contains(message, "HTTP 404") || strings.Contains(message, "HTTP 410")
+}
+
+// Empty upstream scan artifacts are a valid "no data in this mode" result.
+// Do not send the same empty raw GitHub file through mirrors; try sibling
+// artifacts (for example cf_ips.csv) and let the caller report no candidates.
+func isDefinitiveNoContent(err error) bool {
+	if err == nil {
+		return false
+	}
+	message := strings.ToLower(err.Error())
+	return strings.Contains(message, "下载响应体为空") ||
+		strings.Contains(message, "下载文件大小无效: 0 bytes") ||
+		strings.Contains(message, "csv 没有数据行")
+}
+
+// 元数据下载优先使用系统代理；当传输失败或内容校验失败时，GitHub
+// 地址才回退到内置代理组。明确的 404 / 410 不再浪费代理重试。
+// 多文件并发下载最多同时占用 8 个元数据连接。
 func downloadWithIEProxy(downloadURL string) ([]byte, error) {
+	return downloadWithIEProxyValidated(downloadURL, nil)
+}
+
+func downloadWithIEProxyValidated(downloadURL string, validate func([]byte) error) ([]byte, error) {
+	metadataDownloadSemaphore <- struct{}{}
+	defer func() { <-metadataDownloadSemaphore }()
 	body, err := downloadWithIEProxyOnce(downloadURL)
-	if err == nil || !githubproxy.IsGitHubURL(downloadURL) {
+	if err == nil && validate != nil {
+		err = validate(body)
+	}
+	if err == nil || !githubproxy.IsGitHubURL(downloadURL) || isDefinitiveNotFound(err) || isDefinitiveNoContent(err) {
 		return body, err
 	}
-	return retryGitHubProxy(downloadURL, err, downloadWithIEProxyOnce)
+	return retryGitHubProxy(downloadURL, err, func(proxyURL string) ([]byte, error) {
+		body, fetchErr := downloadWithNoProxyOnce(proxyURL)
+		if fetchErr == nil && validate != nil {
+			fetchErr = validate(body)
+		}
+		return body, fetchErr
+	})
 }
 
 func downloadWithIEProxyOnce(downloadURL string) ([]byte, error) {
-	const maxBodySize = 4 << 20
-	client := newIEProxyClient(20 * time.Second)
+	return downloadWithClient(downloadURL, newIEProxyClient(90*time.Second))
+}
+
+func downloadWithNoProxyOnce(downloadURL string) ([]byte, error) {
+	return downloadWithClient(downloadURL, newNoProxyClient(90*time.Second))
+}
+
+func downloadWithClient(downloadURL string, client *http.Client) ([]byte, error) {
+	const maxBodySize = 50 << 20 // 50 MiB; large CSV metadata needs more than the old 4 MiB ceiling.
 	defer client.CloseIdleConnections()
 
 	req, err := http.NewRequest(http.MethodGet, downloadURL, nil)
@@ -116,25 +199,31 @@ func downloadWithIEProxyOnce(downloadURL string) ([]byte, error) {
 	if resp.StatusCode != http.StatusOK {
 		return nil, responseStatusError(resp, "IP 库服务器")
 	}
+	if resp.ContentLength > maxBodySize {
+		return nil, fmt.Errorf("元数据文件超过 50 MiB 上限: %d bytes", resp.ContentLength)
+	}
 	printf("\033[90m元数据下载协议: %s\033[0m\n", resp.Proto)
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBodySize+1))
 	if err != nil {
 		return nil, fmt.Errorf("读取响应失败: %w", err)
 	}
-	if len(body) == 0 || len(body) > maxBodySize {
-		return nil, fmt.Errorf("响应体大小无效: %d bytes", len(body))
+	if len(body) == 0 {
+		return nil, errors.New("下载响应体为空")
+	}
+	if len(body) > maxBodySize {
+		return nil, fmt.Errorf("元数据文件超过 50 MiB 上限: 至少 %d bytes", len(body))
 	}
 	return body, nil
 }
 
 func downloadFile(downloadURL, fileName string) error {
 	err := downloadFileOnce(downloadURL, fileName)
-	if err == nil || !githubproxy.IsGitHubURL(downloadURL) {
+	if err == nil || !githubproxy.IsGitHubURL(downloadURL) || isDefinitiveNotFound(err) || isDefinitiveNoContent(err) {
 		return err
 	}
 	_, retryErr := retryGitHubProxy(downloadURL, err, func(url string) ([]byte, error) {
-		if err := downloadFileOnce(url, fileName); err != nil {
+		if err := downloadFileOnceNoProxy(url, fileName); err != nil {
 			return nil, err
 		}
 		return []byte("ok"), nil
@@ -143,9 +232,15 @@ func downloadFile(downloadURL, fileName string) error {
 }
 
 func downloadFileOnce(downloadURL, fileName string) error {
-	const maxFileSize = 128 << 20
+	return downloadFileWithClient(downloadURL, fileName, newIEProxyClient(2*time.Minute))
+}
 
-	client := newIEProxyClient(2 * time.Minute)
+func downloadFileOnceNoProxy(downloadURL, fileName string) error {
+	return downloadFileWithClient(downloadURL, fileName, newNoProxyClient(2*time.Minute))
+}
+
+func downloadFileWithClient(downloadURL, fileName string, client *http.Client) error {
+	const maxFileSize = 50 << 20
 	defer client.CloseIdleConnections()
 
 	req, err := http.NewRequest(http.MethodGet, downloadURL, nil)
@@ -206,7 +301,7 @@ func retryGitHubProxy(originURL string, directErr error, fetch func(string) ([]b
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Second)
 	defer cancel()
 	excluded := make([]string, 0, 2)
-	for attempt := 0; attempt < 2; attempt++ {
+	for attempt := 0; attempt < 4; attempt++ {
 		printf("\033[90m正在并发检测内置 GitHub 代理组（第 %d 次）...\033[0m\n", attempt+1)
 		proxy, selectErr := githubproxy.BestExcluding(ctx, excluded...)
 		if selectErr != nil {
@@ -217,7 +312,7 @@ func retryGitHubProxy(originURL string, directErr error, fetch func(string) ([]b
 		if !ok {
 			return nil, directErr
 		}
-		printf("\033[90mGitHub 原地址不可用，代理组已选中 %s，开始重试: %s\033[0m\n", proxy, originURL)
+		printf("\033[90mGitHub 原地址不可用，代理组已选中 %s；使用 Proxy:nil 绕过系统代理重试: %s\033[0m\n", proxy, originURL)
 		body, err := fetch(proxyURL)
 		if err == nil {
 			printf("\033[32mGitHub Proxy 下载成功: %s\033[0m\n", proxy)
@@ -293,6 +388,2020 @@ func validateIPLibraryFile(tempName, fileName string) error {
 	return errors.New("下载内容中未发现有效的 IP 地址或 CIDR，拒绝覆盖现有 IP 库")
 }
 
+func validateCFIPCSVFormat(reader io.Reader) error {
+	csvReader := csv.NewReader(reader)
+	csvReader.FieldsPerRecord = -1
+	header, err := csvReader.Read()
+	if err != nil {
+		return fmt.Errorf("读取 Cloudflare 优选 CSV 表头失败: %w", err)
+	}
+	columns := make(map[string]struct{}, len(header))
+	for _, name := range header {
+		name = strings.ToLower(strings.TrimSpace(strings.TrimPrefix(name, "\uFEFF")))
+		columns[name] = struct{}{}
+	}
+	for _, required := range []string{"ip", "port", "asn"} {
+		if _, exists := columns[required]; !exists {
+			return fmt.Errorf("Cloudflare 优选 CSV 缺少 %s 列", required)
+		}
+	}
+	for {
+		_, readErr := csvReader.Read()
+		if errors.Is(readErr, io.EOF) {
+			break
+		}
+		if readErr != nil {
+			return fmt.Errorf("Cloudflare 优选 CSV 数据格式无效: %w", readErr)
+		}
+	}
+	// A header-only CSV is valid: the upstream Web mode may not populate the
+	// attachment scan pool. Filtering then returns errNoMatchingIngressCandidates.
+	return nil
+}
+
+var errNoMatchingIngressCandidates = errors.New("共享结构化表没有匹配的入口线路候选")
+
+// parseCFIPCSVByASN extracts only usable IP:port rows belonging to a specific
+// ingress ASN. The source CSV is metadata supplied by the upstream community;
+// every extracted candidate is subsequently re-tested by this application's
+// normal CDN scanner.
+func parseCFIPCSVByASN(reader io.Reader, wantedASN string) ([]string, error) {
+	return parseCFIPCSVByASNLimit(reader, wantedASN, 0)
+}
+
+func parseCFIPCSVByASNLimit(reader io.Reader, wantedASN string, candidateLimit int) ([]string, error) {
+	wantedASN = strings.ToUpper(strings.TrimSpace(wantedASN))
+	if wantedASN == "" {
+		return nil, errors.New("ASN 筛选值为空")
+	}
+	csvReader := csv.NewReader(reader)
+	csvReader.FieldsPerRecord = -1
+	header, err := csvReader.Read()
+	if err != nil {
+		if errors.Is(err, io.EOF) {
+			return nil, errors.New("Cloudflare 优选 CSV 没有表头")
+		}
+		return nil, fmt.Errorf("读取 Cloudflare 优选 CSV 表头失败: %w", err)
+	}
+	columns := make(map[string]int, len(header))
+	for index, name := range header {
+		name = strings.TrimSpace(strings.TrimPrefix(name, "\uFEFF"))
+		columns[strings.ToLower(name)] = index
+	}
+	ipColumn, hasIP := columns["ip"]
+	portColumn, hasPort := columns["port"]
+	asnColumn, hasASN := columns["asn"]
+	if !hasIP || !hasPort || !hasASN {
+		return nil, errors.New("Cloudflare 优选 CSV 缺少 ip / port / asn 列")
+	}
+	seen := make(map[string]struct{})
+	results := make([]string, 0)
+	for {
+		row, readErr := csvReader.Read()
+		if errors.Is(readErr, io.EOF) {
+			break
+		}
+		if readErr != nil {
+			return nil, fmt.Errorf("解析 Cloudflare 优选 CSV 数据行失败: %w", readErr)
+		}
+		maxColumn := ipColumn
+		if portColumn > maxColumn {
+			maxColumn = portColumn
+		}
+		if asnColumn > maxColumn {
+			maxColumn = asnColumn
+		}
+		if len(row) <= maxColumn || !csvFieldHasToken(row[asnColumn], wantedASN) {
+			continue
+		}
+		address, parseErr := netip.ParseAddr(strings.TrimSpace(row[ipColumn]))
+		if parseErr != nil || !address.IsValid() {
+			continue
+		}
+		port, parseErr := strconv.Atoi(strings.TrimSpace(row[portColumn]))
+		if parseErr != nil || port < 1 || port > 65535 {
+			continue
+		}
+		target := net.JoinHostPort(address.Unmap().String(), strconv.Itoa(port))
+		if _, exists := seen[target]; exists {
+			continue
+		}
+		seen[target] = struct{}{}
+		results = append(results, target)
+		if candidateLimit > 0 && len(results) >= candidateLimit {
+			break
+		}
+	}
+	if len(results) == 0 {
+		return nil, fmt.Errorf("%w：TG-Proxy-Fetcher 的结构化 CSV 暂无 %s 入口候选；这不代表该线路没有 CIDR 网段，可切换到‘运营商网段’扫描", errNoMatchingIngressCandidates, wantedASN)
+	}
+	return results, nil
+}
+
+func parseProxyIPCSVByExitASN(reader io.Reader, wantedASN string, candidateLimit int) ([]string, error) {
+	wantedASN = strings.ToUpper(strings.TrimSpace(wantedASN))
+	if wantedASN == "" {
+		return nil, errors.New("ProxyIP 出口 ASN 筛选值为空")
+	}
+	csvReader := csv.NewReader(reader)
+	csvReader.FieldsPerRecord = -1
+	header, err := csvReader.Read()
+	if err != nil {
+		return nil, fmt.Errorf("读取 OTC ProxyIP CSV 表头失败: %w", err)
+	}
+	columns := make(map[string]int, len(header))
+	for index, field := range header {
+		name := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(field, "\uFEFF")))
+		columns[name] = index
+	}
+	ipColumn, hasIP := columns["ip"]
+	portColumn, hasPort := columns["port"]
+	exitASNColumn, hasExitASN := columns["exit_asn"]
+	if !hasIP || !hasPort || !hasExitASN {
+		return nil, errors.New("OTC ProxyIP CSV 缺少 ip / port / exit_asn 列；不能用入口 asn 代替出口 ASN")
+	}
+	maxColumn := max(ipColumn, max(portColumn, exitASNColumn))
+	seen := make(map[string]struct{})
+	results := make([]string, 0)
+	for {
+		row, readErr := csvReader.Read()
+		if errors.Is(readErr, io.EOF) {
+			break
+		}
+		if readErr != nil {
+			return nil, fmt.Errorf("解析 OTC ProxyIP CSV 数据行失败: %w", readErr)
+		}
+		if len(row) <= maxColumn || !csvFieldHasToken(row[exitASNColumn], wantedASN) {
+			continue
+		}
+		address, parseErr := netip.ParseAddr(strings.TrimSpace(row[ipColumn]))
+		if parseErr != nil || !address.IsValid() {
+			continue
+		}
+		port, parseErr := strconv.Atoi(strings.TrimSpace(row[portColumn]))
+		if parseErr != nil || port < 1 || port > 65535 {
+			continue
+		}
+		target := net.JoinHostPort(address.Unmap().String(), strconv.Itoa(port))
+		if _, exists := seen[target]; exists {
+			continue
+		}
+		seen[target] = struct{}{}
+		results = append(results, target)
+		if candidateLimit > 0 && len(results) >= candidateLimit {
+			break
+		}
+	}
+	if len(results) == 0 {
+		return nil, fmt.Errorf("OTC ProxyIP 当前没有匹配出口 %s 的有效 IP:端口；这不代表入口 ASN 数据为空", wantedASN)
+	}
+	return results, nil
+}
+
+func validateProxyIPCSVFormat(reader io.Reader) error {
+	csvReader := csv.NewReader(reader)
+	csvReader.FieldsPerRecord = -1
+	header, err := csvReader.Read()
+	if err != nil {
+		return fmt.Errorf("读取 OTC ProxyIP CSV 表头失败: %w", err)
+	}
+	columns := make(map[string]struct{}, len(header))
+	for _, field := range header {
+		columns[strings.ToLower(strings.TrimSpace(strings.TrimPrefix(field, "\uFEFF")))] = struct{}{}
+	}
+	for _, required := range []string{"ip", "port", "exit_asn"} {
+		if _, exists := columns[required]; !exists {
+			return fmt.Errorf("OTC ProxyIP CSV 缺少 %s 列", required)
+		}
+	}
+	rows := 0
+	for {
+		_, readErr := csvReader.Read()
+		if errors.Is(readErr, io.EOF) {
+			break
+		}
+		if readErr != nil {
+			return fmt.Errorf("OTC ProxyIP CSV 数据格式无效: %w", readErr)
+		}
+		rows++
+	}
+	if rows == 0 {
+		return errors.New("OTC ProxyIP CSV 没有数据行")
+	}
+	return nil
+}
+
+func parseCFMetaIPCSV(reader io.Reader, candidateLimit int) ([]string, error) {
+	csvReader := csv.NewReader(reader)
+	csvReader.FieldsPerRecord = -1
+	header, err := csvReader.Read()
+	if err != nil {
+		return nil, fmt.Errorf("读取社区 ProxyIP CSV 表头失败: %w", err)
+	}
+	columns := make(map[string]int, len(header))
+	for index, field := range header {
+		columns[strings.ToLower(strings.TrimSpace(strings.TrimPrefix(field, "\uFEFF")))] = index
+	}
+	metaIPColumn, hasMetaIP := columns["cf-meta-ip"]
+	portColumn, hasPort := columns["端口"]
+	if !hasMetaIP || !hasPort {
+		return nil, errors.New("社区 ProxyIP CSV 缺少 cf-meta-ip / 端口列")
+	}
+	maxColumn := max(metaIPColumn, portColumn)
+	seen := make(map[string]struct{})
+	results := make([]string, 0)
+	for {
+		row, readErr := csvReader.Read()
+		if errors.Is(readErr, io.EOF) {
+			break
+		}
+		if readErr != nil {
+			return nil, fmt.Errorf("解析社区 ProxyIP CSV 数据行失败: %w", readErr)
+		}
+		if len(row) <= maxColumn {
+			continue
+		}
+		address, parseErr := netip.ParseAddr(strings.TrimSpace(row[metaIPColumn]))
+		if parseErr != nil || !address.IsValid() {
+			continue
+		}
+		port, parseErr := strconv.Atoi(strings.TrimSpace(row[portColumn]))
+		if parseErr != nil || port < 1 || port > 65535 {
+			continue
+		}
+		target := net.JoinHostPort(address.Unmap().String(), strconv.Itoa(port))
+		if _, exists := seen[target]; exists {
+			continue
+		}
+		seen[target] = struct{}{}
+		results = append(results, target)
+		if candidateLimit > 0 && len(results) >= candidateLimit {
+			break
+		}
+	}
+	if len(results) == 0 {
+		return nil, errors.New("社区 ProxyIP CSV 当前没有有效 cf-meta-ip:端口")
+	}
+	return results, nil
+}
+
+func validateCFMetaIPCSVFormat(reader io.Reader) error {
+	csvReader := csv.NewReader(reader)
+	csvReader.FieldsPerRecord = -1
+	header, err := csvReader.Read()
+	if err != nil {
+		return fmt.Errorf("读取社区 ProxyIP CSV 表头失败: %w", err)
+	}
+	columns := make(map[string]struct{}, len(header))
+	for _, field := range header {
+		columns[strings.ToLower(strings.TrimSpace(strings.TrimPrefix(field, "\uFEFF")))] = struct{}{}
+	}
+	for _, required := range []string{"ip", "cf-meta-ip", "端口"} {
+		if _, exists := columns[required]; !exists {
+			return fmt.Errorf("社区 ProxyIP CSV 缺少 %s 列", required)
+		}
+	}
+	rows := 0
+	for {
+		_, readErr := csvReader.Read()
+		if errors.Is(readErr, io.EOF) {
+			break
+		}
+		if readErr != nil {
+			return fmt.Errorf("社区 ProxyIP CSV 数据格式无效: %w", readErr)
+		}
+		rows++
+	}
+	if rows == 0 {
+		return errors.New("社区 ProxyIP CSV 没有数据行")
+	}
+	return nil
+}
+
+// optimizedLineEvidence stores separate provenance for CSV ingress-ASN rows and
+// upstream ASN-named scan attachments. Mixed live-pool TXT candidates are never
+// assigned an ASN. Group-file claims remain explicitly distinct from local BGP
+// and traceroute observations.
+type optimizedLineGroupEvidence struct {
+	ASN      string   `json:"asn"`
+	FileName string   `json:"fileName"`
+	IPs      []string `json:"ips"`
+}
+
+type optimizedLineEvidence struct {
+	Version         int                          `json:"version"`
+	ASN             string                       `json:"asn"`
+	Provider        string                       `json:"provider,omitempty"`
+	Source          string                       `json:"source"`
+	CandidateSHA256 string                       `json:"candidateSha256"`
+	IPs             []string                     `json:"ips"`
+	ASNGroupFiles   []optimizedLineGroupEvidence `json:"asnGroupFiles,omitempty"`
+}
+
+func optimizedLineEvidencePath(fileName string) string {
+	return fileName + ".evidence.json"
+}
+
+func writeOptimizedLineEvidence(fileName string, lib ipLibrary, ips map[string]struct{}) error {
+	return writeOptimizedLineEvidenceWithGroups(fileName, lib, ips, nil)
+}
+
+func writeOptimizedLineEvidenceWithGroups(fileName string, lib ipLibrary, ips map[string]struct{}, groups []optimizedLineGroupEvidence) error {
+	content, err := os.ReadFile(fileName)
+	if err != nil {
+		return err
+	}
+	hash := sha256.Sum256(content)
+	items := make([]string, 0, len(ips))
+	for ip := range ips {
+		address, parseErr := netip.ParseAddr(strings.TrimSpace(ip))
+		if parseErr != nil || !address.IsValid() {
+			continue
+		}
+		items = append(items, address.Unmap().String())
+	}
+	sort.Strings(items)
+	source := "TG-Proxy-Fetcher 结构化 CSV 的 asn 入口字段（上游声明，非本地 BGP 实测）"
+	if provider := strings.TrimSpace(lib.Provider); provider != "" {
+		source += "；来源仓库：" + provider
+	}
+	normalizedGroups := make([]optimizedLineGroupEvidence, 0, len(groups))
+	for _, group := range groups {
+		groupASN := strings.ToUpper(strings.TrimSpace(group.ASN))
+		if groupASN == "" || !strings.EqualFold(groupASN, strings.TrimSpace(lib.CSVASN)) {
+			continue
+		}
+		groupIPs := make([]string, 0, len(group.IPs))
+		for _, rawIP := range group.IPs {
+			address, parseErr := netip.ParseAddr(strings.TrimSpace(rawIP))
+			if parseErr != nil || !address.IsValid() {
+				continue
+			}
+			groupIPs = append(groupIPs, address.Unmap().String())
+		}
+		sort.Strings(groupIPs)
+		if len(groupIPs) == 0 {
+			continue
+		}
+		normalizedGroups = append(normalizedGroups, optimizedLineGroupEvidence{ASN: groupASN, FileName: filepath.Base(group.FileName), IPs: groupIPs})
+	}
+	evidence := optimizedLineEvidence{
+		Version: 1, ASN: strings.ToUpper(strings.TrimSpace(lib.CSVASN)),
+		Provider: strings.TrimSpace(lib.Provider), Source: source,
+		CandidateSHA256: hex.EncodeToString(hash[:]), IPs: items, ASNGroupFiles: normalizedGroups,
+	}
+	body, err := json.Marshal(evidence)
+	if err != nil {
+		return err
+	}
+	path := optimizedLineEvidencePath(fileName)
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".optimized-line-evidence-*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	if _, err := tmp.Write(body); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return replaceFile(tmpName, path)
+}
+
+func countGroupedASNIPs(groups []optimizedLineGroupEvidence) int {
+	seen := make(map[string]struct{})
+	for _, group := range groups {
+		for _, ip := range group.IPs {
+			seen[ip] = struct{}{}
+		}
+	}
+	return len(seen)
+}
+
+func loadOptimizedLineEvidence(fileName string) (optimizedLineEvidence, error) {
+	var evidence optimizedLineEvidence
+	path := optimizedLineEvidencePath(fileName)
+	body, err := os.ReadFile(path)
+	if err != nil {
+		return evidence, err
+	}
+	if err := json.Unmarshal(body, &evidence); err != nil {
+		return optimizedLineEvidence{}, fmt.Errorf("解析线路候选证据失败: %w", err)
+	}
+	if evidence.Version != 1 || strings.TrimSpace(evidence.ASN) == "" {
+		return optimizedLineEvidence{}, errors.New("线路候选证据版本或 ASN 无效")
+	}
+	candidates, err := os.ReadFile(fileName)
+	if err != nil {
+		return optimizedLineEvidence{}, err
+	}
+	hash := sha256.Sum256(candidates)
+	if !strings.EqualFold(evidence.CandidateSHA256, hex.EncodeToString(hash[:])) {
+		return optimizedLineEvidence{}, errors.New("线路候选证据与 IP:端口 文件版本不一致")
+	}
+	return evidence, nil
+}
+
+func writeIPLibraryCandidates(fileName, prefix string, candidates []string) error {
+	if len(candidates) == 0 {
+		return errors.New("没有可保存的 IP:端口候选")
+	}
+	if err := os.MkdirAll(filepath.Dir(fileName), 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(fileName), prefix)
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	writer := bufio.NewWriter(tmp)
+	for _, candidate := range candidates {
+		if _, err := writer.WriteString(candidate + "\n"); err != nil {
+			_ = tmp.Close()
+			return err
+		}
+	}
+	if err := writer.Flush(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := validateIPLibraryFile(tmpName, fileName); err != nil {
+		return fmt.Errorf("提取后的 IP:端口文件无效: %w", err)
+	}
+	return replaceFile(tmpName, fileName)
+}
+
+func parseProxyIPCSVByNetType(reader io.Reader, wantedType string, candidateLimit int) ([]string, int, int, error) {
+	wantedType = normalizeProxyIPNetType(wantedType)
+	if wantedType == "" {
+		return nil, 0, 0, errors.New("ProxyIP net_type 筛选值为空")
+	}
+	csvReader := csv.NewReader(reader)
+	csvReader.FieldsPerRecord = -1
+	header, err := csvReader.Read()
+	if err != nil {
+		return nil, 0, 0, fmt.Errorf("读取 OTC ProxyIP CSV 表头失败: %w", err)
+	}
+	columns := make(map[string]int, len(header))
+	for index, field := range header {
+		name := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(field, "\uFEFF")))
+		columns[name] = index
+	}
+	ipColumn, hasIP := columns["ip"]
+	portColumn, hasPort := columns["port"]
+	netTypeColumn, hasNetType := columns["net_type"]
+	if !hasIP || !hasPort || !hasNetType {
+		return nil, 0, 0, errors.New("OTC ProxyIP CSV 缺少 ip / port / net_type 列")
+	}
+	maxColumn := max(ipColumn, max(portColumn, netTypeColumn))
+	seen := make(map[string]struct{})
+	results := make([]string, 0)
+	rows, matchedRows := 0, 0
+	for {
+		row, readErr := csvReader.Read()
+		if errors.Is(readErr, io.EOF) {
+			break
+		}
+		if readErr != nil {
+			return nil, rows, matchedRows, fmt.Errorf("解析 OTC ProxyIP CSV 数据行失败: %w", readErr)
+		}
+		rows++
+		if len(row) <= maxColumn || normalizeProxyIPNetType(row[netTypeColumn]) != wantedType {
+			continue
+		}
+		matchedRows++
+		address, parseErr := netip.ParseAddr(strings.TrimSpace(row[ipColumn]))
+		if parseErr != nil || !address.IsValid() {
+			continue
+		}
+		port, parseErr := strconv.Atoi(strings.TrimSpace(row[portColumn]))
+		if parseErr != nil || port < 1 || port > 65535 {
+			continue
+		}
+		target := net.JoinHostPort(address.Unmap().String(), strconv.Itoa(port))
+		if _, exists := seen[target]; exists {
+			continue
+		}
+		if candidateLimit > 0 && len(results) >= candidateLimit {
+			continue
+		}
+		seen[target] = struct{}{}
+		results = append(results, target)
+	}
+	return results, rows, matchedRows, nil
+}
+
+func normalizeProxyIPNetType(value string) string {
+	value = strings.ToLower(strings.TrimSpace(value))
+	switch value {
+	case "isp", "residential", "home", "home-broadband", "residential-isp":
+		return "isp"
+	case "business", "biz", "commercial":
+		return "business"
+	case "government", "gov", "public-sector":
+		return "government"
+	case "education", "edu", "academic", "research":
+		return "education"
+	default:
+		return value
+	}
+}
+
+func validateProxyIPNetTypeCSVFormat(reader io.Reader) error {
+	csvReader := csv.NewReader(reader)
+	csvReader.FieldsPerRecord = -1
+	header, err := csvReader.Read()
+	if err != nil {
+		return fmt.Errorf("读取 OTC ProxyIP CSV 表头失败: %w", err)
+	}
+	columns := make(map[string]struct{}, len(header))
+	for _, field := range header {
+		columns[strings.ToLower(strings.TrimSpace(strings.TrimPrefix(field, "\uFEFF")))] = struct{}{}
+	}
+	for _, required := range []string{"ip", "port", "net_type"} {
+		if _, exists := columns[required]; !exists {
+			return fmt.Errorf("OTC ProxyIP CSV 缺少 %s 列", required)
+		}
+	}
+	rows := 0
+	for {
+		_, readErr := csvReader.Read()
+		if errors.Is(readErr, io.EOF) {
+			break
+		}
+		if readErr != nil {
+			return fmt.Errorf("OTC ProxyIP CSV 数据格式无效: %w", readErr)
+		}
+		rows++
+	}
+	if rows == 0 {
+		return errors.New("OTC ProxyIP CSV 没有数据行")
+	}
+	return nil
+}
+
+type proxyIPNetTypeJSONRecord struct {
+	Proxy   string          `json:"proxy"`
+	IP      string          `json:"ip"`
+	Port    json.RawMessage `json:"port"`
+	NetType string          `json:"net_type"`
+}
+
+func jsonScalarString(raw json.RawMessage) string {
+	text := strings.TrimSpace(string(raw))
+	if text == "" || text == "null" {
+		return ""
+	}
+	var value string
+	if json.Unmarshal(raw, &value) == nil {
+		return strings.TrimSpace(value)
+	}
+	return strings.Trim(text, `"`)
+}
+
+func proxyIPRecordEndpoint(record proxyIPNetTypeJSONRecord) (string, bool) {
+	if endpoint := strings.TrimSpace(record.Proxy); endpoint != "" {
+		if host, portText, err := net.SplitHostPort(endpoint); err == nil {
+			address, addrErr := netip.ParseAddr(strings.Trim(host, "[]"))
+			port, portErr := strconv.Atoi(portText)
+			if addrErr == nil && address.IsValid() && portErr == nil && port > 0 && port <= 65535 {
+				return net.JoinHostPort(address.Unmap().String(), strconv.Itoa(port)), true
+			}
+		}
+	}
+	address, err := netip.ParseAddr(strings.Trim(strings.TrimSpace(record.IP), "[]"))
+	if err != nil || !address.IsValid() {
+		return "", false
+	}
+	port, err := strconv.Atoi(jsonScalarString(record.Port))
+	if err != nil || port < 1 || port > 65535 {
+		return "", false
+	}
+	return net.JoinHostPort(address.Unmap().String(), strconv.Itoa(port)), true
+}
+
+func parseProxyIPJSONByNetType(body []byte, wantedType string, candidateLimit int) ([]string, int, int, error) {
+	wantedType = normalizeProxyIPNetType(wantedType)
+	var records []proxyIPNetTypeJSONRecord
+	if err := json.Unmarshal(body, &records); err != nil {
+		return nil, 0, 0, fmt.Errorf("解析 OTC ProxyIP JSON 失败: %w", err)
+	}
+	seen := make(map[string]struct{}, len(records))
+	candidates := make([]string, 0, len(records))
+	matched := 0
+	for _, record := range records {
+		netType := normalizeProxyIPNetType(record.NetType)
+		// Category-specific ISP/BIZ/GOV/EDU JSON attachments are already
+		// separated by the upstream filename. If a record has net_type, still
+		// enforce the structured value; only omit it for older static snapshots.
+		if netType != "" && netType != wantedType {
+			continue
+		}
+		matched++
+		endpoint, ok := proxyIPRecordEndpoint(record)
+		if !ok {
+			continue
+		}
+		if _, exists := seen[endpoint]; exists {
+			continue
+		}
+		if candidateLimit > 0 && len(candidates) >= candidateLimit {
+			continue
+		}
+		seen[endpoint] = struct{}{}
+		candidates = append(candidates, endpoint)
+	}
+	return candidates, len(records), matched, nil
+}
+
+func parseProxyIPTXTByNetType(body []byte, candidateLimit int) ([]string, int, int, error) {
+	targets, err := parseIPTargetsWithPortsLimited(bytes.NewReader(body), defaultPorts(config), candidateLimit)
+	if err != nil {
+		return nil, 0, 0, fmt.Errorf("解析 OTC ProxyIP 分类 TXT 失败: %w", err)
+	}
+	candidates := make([]string, 0, len(targets))
+	for _, target := range targets {
+		candidates = append(candidates, net.JoinHostPort(target.IP, strconv.Itoa(target.Port)))
+	}
+	return candidates, len(targets), len(targets), nil
+}
+
+func parseProxyIPNetTypePayload(body []byte, wantedType string, candidateLimit int) ([]string, int, int, string, error) {
+	trimmed := bytes.TrimSpace(bytes.TrimPrefix(body, []byte{0xef, 0xbb, 0xbf}))
+	if len(trimmed) == 0 {
+		return nil, 0, 0, "", errors.New("OTC ProxyIP 分类来源为空")
+	}
+	if json.Valid(trimmed) && (trimmed[0] == '[' || trimmed[0] == '{') {
+		candidates, rows, matched, err := parseProxyIPJSONByNetType(trimmed, wantedType, candidateLimit)
+		if err != nil {
+			return nil, rows, matched, "JSON", err
+		}
+		return candidates, rows, matched, "JSON", nil
+	}
+	firstLine := strings.ToLower(strings.SplitN(string(trimmed), "\n", 2)[0])
+	if strings.Contains(firstLine, "net_type") && strings.Contains(firstLine, "ip") && strings.Contains(firstLine, "port") {
+		candidates, rows, matched, err := parseProxyIPCSVByNetType(bytes.NewReader(trimmed), wantedType, candidateLimit)
+		if err != nil {
+			return nil, rows, matched, "CSV", err
+		}
+		return candidates, rows, matched, "CSV", nil
+	}
+	candidates, rows, matched, err := parseProxyIPTXTByNetType(trimmed, candidateLimit)
+	if err != nil {
+		return nil, rows, matched, "TXT", err
+	}
+	return candidates, rows, matched, "TXT", nil
+}
+
+func downloadProxyIPNetTypeLibrary(downloadURL, fileName, wantedType string) error {
+	body, err := downloadWithIEProxyValidated(downloadURL, func(content []byte) error {
+		candidates, _, _, format, parseErr := parseProxyIPNetTypePayload(content, wantedType, 1)
+		if parseErr != nil {
+			return parseErr
+		}
+		if len(candidates) == 0 {
+			return fmt.Errorf("OTC ProxyIP %s 来源没有有效候选", format)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	candidates, rows, matchedRows, format, err := parseProxyIPNetTypePayload(body, wantedType, config.MaxCandidates)
+	if err != nil {
+		return err
+	}
+	if len(candidates) == 0 {
+		return fmt.Errorf("OTC ProxyIP %s 读取 %d 条记录，分类 %s 匹配 %d 条有效 IP:端口；继续尝试后备地址", format, rows, wantedType, matchedRows)
+	}
+	if err := writeIPLibraryCandidates(fileName, ".proxyip-net-type-*", candidates); err != nil {
+		return fmt.Errorf("保存 ProxyIP net_type=%s 候选失败: %w", wantedType, err)
+	}
+	printf("OTC ProxyIP 分类筛选完成：格式 %s，读取 %d 条记录，类别 %s 匹配 %d 条，去重后纳入 %d 个 IP:端口\n", format, rows, wantedType, matchedRows, len(candidates))
+	return nil
+}
+
+func downloadProxyIPExitASNLibrary(downloadURL, fileName, wantedASN string) error {
+	body, err := downloadWithIEProxyValidated(downloadURL, func(content []byte) error {
+		return validateProxyIPCSVFormat(bytes.NewReader(content))
+	})
+	if err != nil {
+		return err
+	}
+	candidates, err := parseProxyIPCSVByExitASN(bytes.NewReader(body), wantedASN, config.MaxCandidates)
+	if err != nil {
+		return err
+	}
+	if err := writeIPLibraryCandidates(fileName, ".proxyip-exit-asn-*", candidates); err != nil {
+		return fmt.Errorf("保存 ProxyIP 出口 ASN 候选失败: %w", err)
+	}
+	printf("OTC ProxyIP 出口 %s 筛选完成：%d 个 IP:端口\n", wantedASN, len(candidates))
+	return nil
+}
+
+func downloadCFMetaIPCSVLibrary(downloadURL, fileName string) error {
+	body, err := downloadWithIEProxyValidated(downloadURL, func(content []byte) error {
+		return validateCFMetaIPCSVFormat(bytes.NewReader(content))
+	})
+	if err != nil {
+		return err
+	}
+	candidates, err := parseCFMetaIPCSV(bytes.NewReader(body), config.MaxCandidates)
+	if err != nil {
+		return err
+	}
+	if err := writeIPLibraryCandidates(fileName, ".cfmeta-proxyip-*", candidates); err != nil {
+		return fmt.Errorf("保存社区 ProxyIP 候选失败: %w", err)
+	}
+	printf("社区 cf-meta-ip 数据转换完成：%d 个 IP:端口（使用 cf-meta-ip 列）\n", len(candidates))
+	return nil
+}
+
+func csvFieldHasToken(value, wanted string) bool {
+	for _, token := range strings.FieldsFunc(strings.ToUpper(value), func(r rune) bool {
+		return !((r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9'))
+	}) {
+		if token == wanted {
+			return true
+		}
+	}
+	return false
+}
+
+var sharedArtifactCacheLocks sync.Map
+
+// sourceArtifactID returns a stable, human-readable identity for one upstream
+// file. For raw GitHub URLs it excludes the branch/ref component and identifies
+// the artifact by owner/repository/path. Other hosts retain host and path, with
+// query parameters included when they may select different content.
+func sourceArtifactID(downloadURL string) string {
+	parsed, err := url.Parse(strings.TrimSpace(downloadURL))
+	if err != nil || parsed.Host == "" {
+		return strings.TrimSpace(downloadURL)
+	}
+	host := strings.ToLower(parsed.Hostname())
+	parts := strings.Split(strings.Trim(parsed.EscapedPath(), "/"), "/")
+	if host == "raw.githubusercontent.com" && len(parts) >= 5 {
+		// raw.githubusercontent.com/{owner}/{repo}/{ref}/{path...}
+		identityParts := make([]string, 0, len(parts)-1)
+		identityParts = append(identityParts, parts[:2]...)
+		identityParts = append(identityParts, parts[3:]...)
+		return strings.Join(identityParts, "/")
+	}
+	identity := strings.ToLower(parsed.Host) + parsed.EscapedPath()
+	if parsed.RawQuery != "" {
+		identity += "?" + parsed.RawQuery
+	}
+	return identity
+}
+
+func lockSharedArtifactCache(cachePath string) func() {
+	value, _ := sharedArtifactCacheLocks.LoadOrStore(cachePath, &sync.Mutex{})
+	lock := value.(*sync.Mutex)
+	lock.Lock()
+	return lock.Unlock
+}
+
+func sharedArtifactCachePath(downloadURL, sharedSourceID string) string {
+	artifactID := sourceArtifactID(downloadURL)
+	identity := strings.TrimSpace(sharedSourceID)
+	if identity == "" {
+		identity = artifactID
+	} else {
+		// Include the canonical artifact path as a guard: reusing an ID
+		// accidentally for another file/repository must not share a cache.
+		identity += "\n" + artifactID
+	}
+	hash := sha256.Sum256([]byte(identity))
+	base := "source.bin"
+	if parsed, err := url.Parse(downloadURL); err == nil {
+		if name := filepath.Base(parsed.Path); name != "." && name != "/" && name != "" {
+			base = name
+		}
+	}
+	return dataPath(filepath.Join("source-cache", hex.EncodeToString(hash[:8])+"-"+base))
+}
+
+// loadSharedCSVSource downloads a structured upstream file once and reuses it
+// across all line variants derived from that file. Cache locking is per artifact
+// so independent GitHub files can be downloaded concurrently.
+func loadSharedCSVSource(downloadURL, sharedSourceID string, maxAge time.Duration) ([]byte, error) {
+	cachePath := sharedArtifactCachePath(downloadURL, sharedSourceID)
+	unlock := lockSharedArtifactCache(cachePath)
+	defer unlock()
+
+	readValidCache := func() ([]byte, bool) {
+		info, err := os.Stat(cachePath)
+		if err != nil || info.IsDir() || info.Size() == 0 {
+			return nil, false
+		}
+		body, err := os.ReadFile(cachePath)
+		if err != nil || validateCFIPCSVFormat(bytes.NewReader(body)) != nil {
+			return nil, false
+		}
+		return body, true
+	}
+
+	if body, ok := readValidCache(); ok {
+		info, _ := os.Stat(cachePath)
+		if maxAge <= 0 || (time.Since(info.ModTime()) >= 0 && time.Since(info.ModTime()) < maxAge) {
+			printf("共享结构化表缓存命中：%s\n", filepath.Base(cachePath))
+			return body, nil
+		}
+	}
+
+	body, downloadErr := downloadWithIEProxyValidated(downloadURL, func(content []byte) error {
+		return validateCFIPCSVFormat(bytes.NewReader(content))
+	})
+	if downloadErr != nil {
+		if cached, ok := readValidCache(); ok {
+			printf("共享结构化表更新失败，继续使用上次有效缓存：%s\n", filepath.Base(cachePath))
+			return cached, nil
+		}
+		return nil, downloadErr
+	}
+	if err := os.MkdirAll(filepath.Dir(cachePath), 0o755); err != nil {
+		return nil, fmt.Errorf("创建共享数据源缓存目录失败: %w", err)
+	}
+	if err := writeFileAtomic(cachePath, body, 0o600); err != nil {
+		return nil, fmt.Errorf("保存共享 CSV 缓存失败: %w", err)
+	}
+	printf("共享结构化 CSV 已更新：%s（%d 字节）\n", filepath.Base(cachePath), len(body))
+	return body, nil
+}
+
+func loadSharedTextSource(downloadURL, sharedSourceID string, maxAge time.Duration) ([]byte, error) {
+	cachePath := sharedArtifactCachePath(downloadURL, sharedSourceID)
+	unlock := lockSharedArtifactCache(cachePath)
+	defer unlock()
+	readValidCache := func() ([]byte, bool) {
+		info, err := os.Stat(cachePath)
+		if err != nil || info.IsDir() || info.Size() == 0 {
+			return nil, false
+		}
+		body, err := os.ReadFile(cachePath)
+		if err != nil || validateIPPortText(bytes.NewReader(body)) != nil {
+			return nil, false
+		}
+		return body, true
+	}
+	if body, ok := readValidCache(); ok {
+		info, _ := os.Stat(cachePath)
+		if maxAge <= 0 || (time.Since(info.ModTime()) >= 0 && time.Since(info.ModTime()) < maxAge) {
+			printf("可选分组 TXT 缓存命中：%s\n", filepath.Base(cachePath))
+			return body, nil
+		}
+	}
+	body, downloadErr := downloadWithIEProxyValidated(downloadURL, func(content []byte) error {
+		return validateIPPortText(bytes.NewReader(content))
+	})
+	if downloadErr != nil {
+		if cached, ok := readValidCache(); ok {
+			printf("可选分组 TXT 更新失败，继续使用上次有效缓存：%s\n", filepath.Base(cachePath))
+			return cached, nil
+		}
+		return nil, downloadErr
+	}
+	if err := os.MkdirAll(filepath.Dir(cachePath), 0o755); err != nil {
+		return nil, fmt.Errorf("创建共享 TXT 缓存目录失败: %w", err)
+	}
+	if err := writeFileAtomic(cachePath, body, 0o600); err != nil {
+		return nil, fmt.Errorf("保存共享 TXT 缓存失败: %w", err)
+	}
+	printf("共享可选 TXT 已更新：%s（%d 字节）\n", filepath.Base(cachePath), len(body))
+	return body, nil
+}
+
+type tgASNDirectoryEntry struct {
+	Name        string `json:"name"`
+	Path        string `json:"path"`
+	Type        string `json:"type"`
+	DownloadURL string `json:"download_url"`
+}
+
+type tgASNGroupCandidateSource struct {
+	FileName   string
+	Candidates []string
+	IPs        []string
+}
+
+const maxTGASNGroupFiles = 12
+
+func loadSharedJSONSource(downloadURL, sharedSourceID string, maxAge time.Duration, validate func([]byte) error) ([]byte, error) {
+	cachePath := sharedArtifactCachePath(downloadURL, sharedSourceID)
+	unlock := lockSharedArtifactCache(cachePath)
+	defer unlock()
+	readValidCache := func() ([]byte, bool) {
+		info, err := os.Stat(cachePath)
+		if err != nil || info.IsDir() || info.Size() == 0 {
+			return nil, false
+		}
+		body, err := os.ReadFile(cachePath)
+		if err != nil || validate(body) != nil {
+			return nil, false
+		}
+		return body, true
+	}
+	if body, ok := readValidCache(); ok {
+		info, _ := os.Stat(cachePath)
+		if maxAge <= 0 || (time.Since(info.ModTime()) >= 0 && time.Since(info.ModTime()) < maxAge) {
+			printf("GitHub ASN 附件目录缓存命中：%s\n", filepath.Base(cachePath))
+			return body, nil
+		}
+	}
+	body, downloadErr := downloadWithIEProxyValidated(downloadURL, validate)
+	if downloadErr != nil {
+		if cached, ok := readValidCache(); ok {
+			printf("GitHub ASN 附件目录更新失败，继续使用上次有效目录缓存：%s\n", filepath.Base(cachePath))
+			return cached, nil
+		}
+		return nil, downloadErr
+	}
+	if err := os.MkdirAll(filepath.Dir(cachePath), 0o755); err != nil {
+		return nil, fmt.Errorf("创建 ASN 附件目录缓存失败: %w", err)
+	}
+	if err := writeFileAtomic(cachePath, body, 0o600); err != nil {
+		return nil, fmt.Errorf("保存 ASN 附件目录缓存失败: %w", err)
+	}
+	printf("GitHub ASN 附件目录已更新：%s（%d 字节）\n", filepath.Base(cachePath), len(body))
+	return body, nil
+}
+
+func parseTGASNDirectoryEntries(body []byte, wantedASN string) ([]tgASNDirectoryEntry, error) {
+	wantedASN = strings.ToUpper(strings.TrimSpace(wantedASN))
+	if !strings.HasPrefix(wantedASN, "AS") || len(wantedASN) < 3 {
+		return nil, fmt.Errorf("ASN 分组目录筛选值无效: %q", wantedASN)
+	}
+	var entries []tgASNDirectoryEntry
+	if err := json.Unmarshal(body, &entries); err != nil {
+		return nil, fmt.Errorf("解析 GitHub ASN 附件目录失败: %w", err)
+	}
+	prefix := wantedASN + "_"
+	const rawPrefix = "https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/scan_ips/"
+	filtered := make([]tgASNDirectoryEntry, 0)
+	for _, entry := range entries {
+		name := strings.TrimSpace(entry.Name)
+		if !strings.EqualFold(strings.TrimSpace(entry.Type), "file") || !strings.HasPrefix(strings.ToUpper(name), prefix) || !strings.EqualFold(filepath.Ext(name), ".txt") {
+			continue
+		}
+		repoPath := strings.Trim(strings.TrimSpace(entry.Path), "/")
+		if repoPath != "" && repoPath != "data/scan_ips/"+name {
+			continue
+		}
+		downloadURL := strings.TrimSpace(entry.DownloadURL)
+		parsedURL, urlErr := url.Parse(downloadURL)
+		if urlErr != nil || parsedURL.Scheme != "https" || parsedURL.Host != "raw.githubusercontent.com" || !strings.HasPrefix(parsedURL.Path, "/skfoa/tg-proxy-fetcher/main/data/scan_ips/") || path.Base(parsedURL.Path) != name || !strings.HasPrefix(downloadURL, rawPrefix) {
+			continue
+		}
+		filtered = append(filtered, tgASNDirectoryEntry{Name: name, Path: "data/scan_ips/" + name, Type: "file", DownloadURL: downloadURL})
+	}
+	sort.Slice(filtered, func(i, j int) bool { return filtered[i].Name < filtered[j].Name })
+	return filtered, nil
+}
+
+func loadTGASNGroupCandidateSources(directoryURL, wantedASN string, maxAge time.Duration, fallbackPorts []int, candidateLimit int) ([]tgASNGroupCandidateSource, error) {
+	if strings.TrimSpace(directoryURL) == "" {
+		return nil, errors.New("未配置 TG ASN 分组目录 API")
+	}
+	indexURL := strings.TrimSpace(directoryURL)
+	printf("正在查询 TG ASN 专属扫描附件目录（%s），筛选 %s_*.txt。\n", indexURL, strings.ToUpper(strings.TrimSpace(wantedASN)))
+	indexBody, err := loadSharedJSONSource(indexURL, "tg-proxy-fetcher/data/scan_ips-directory", maxAge, func(body []byte) error {
+		_, parseErr := parseTGASNDirectoryEntries(body, wantedASN)
+		return parseErr
+	})
+	if err != nil {
+		return nil, fmt.Errorf("读取 TG ASN 分组目录失败: %w", err)
+	}
+	entries, err := parseTGASNDirectoryEntries(indexBody, wantedASN)
+	if err != nil {
+		return nil, err
+	}
+	if len(entries) == 0 {
+		return nil, fmt.Errorf("上游目录当前没有 %s_*.txt 专属扫描附件；TG README 说明此类附件需要上游官方 API/MTProto 模式生成", strings.ToUpper(strings.TrimSpace(wantedASN)))
+	}
+	if len(entries) > maxTGASNGroupFiles {
+		printf("TG ASN 分组目录发现 %d 个 %s 附件；为控制下载量，本次最多读取前 %d 个。\n", len(entries), wantedASN, maxTGASNGroupFiles)
+		entries = entries[:maxTGASNGroupFiles]
+	}
+	printf("TG ASN 分组目录发现 %d 个 %s 专属文件：%s\n", len(entries), wantedASN, strings.Join(func() []string {
+		names := make([]string, 0, len(entries))
+		for _, entry := range entries {
+			names = append(names, entry.Name)
+		}
+		return names
+	}(), ", "))
+
+	type result struct {
+		entry      tgASNDirectoryEntry
+		candidates []string
+		ips        []string
+		err        error
+	}
+	results := make([]result, len(entries))
+	var wg sync.WaitGroup
+	for i, entry := range entries {
+		i, entry := i, entry
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			printf("并发下载 TG ASN 专属扫描附件：%s（%s）\n", entry.Name, entry.DownloadURL)
+			body, fetchErr := loadSharedTextSource(entry.DownloadURL, "tg-proxy-fetcher/"+entry.Path, maxAge)
+			if fetchErr != nil {
+				results[i] = result{entry: entry, err: fetchErr}
+				return
+			}
+			targets, parseErr := parseIPTargetsWithPortsLimited(bytes.NewReader(body), fallbackPorts, candidateLimit)
+			if parseErr != nil {
+				results[i] = result{entry: entry, err: parseErr}
+				return
+			}
+			candidates := make([]string, 0, len(targets))
+			ips := make([]string, 0, len(targets))
+			seen := make(map[string]struct{}, len(targets))
+			for _, target := range targets {
+				ip := netip.MustParseAddr(target.IP).Unmap().String()
+				if _, exists := seen[ip]; exists {
+					continue
+				}
+				seen[ip] = struct{}{}
+				ips = append(ips, ip)
+				candidates = append(candidates, net.JoinHostPort(ip, strconv.Itoa(target.Port)))
+			}
+			results[i] = result{entry: entry, candidates: candidates, ips: ips}
+		}()
+	}
+	wg.Wait()
+
+	sources := make([]tgASNGroupCandidateSource, 0, len(results))
+	var failures []error
+	for _, item := range results {
+		if item.err != nil {
+			failures = append(failures, fmt.Errorf("%s: %w", item.entry.Name, item.err))
+			printf("TG ASN 专属附件下载/解析失败 %s：%v\n", item.entry.Name, item.err)
+			continue
+		}
+		sources = append(sources, tgASNGroupCandidateSource{FileName: item.entry.Name, Candidates: item.candidates, IPs: item.ips})
+	}
+	if len(sources) == 0 {
+		if len(failures) > 0 {
+			return nil, errors.Join(failures...)
+		}
+		return nil, errors.New("已发现 ASN 专属附件，但没有解析出有效 IP:端口")
+	}
+	return sources, nil
+}
+
+func validateIPPortText(reader io.Reader) error {
+	targets, err := parseIPTargetsWithPortsLimited(reader, defaultPorts(config), 2)
+	if err != nil {
+		return err
+	}
+	if len(targets) == 0 {
+		return errors.New("TXT 中没有有效 IP:端口候选")
+	}
+	return nil
+}
+
+func validateIPLibraryForSource(lib ipLibrary, fileName string) error {
+	if strings.TrimSpace(lib.CSVASN) != "" || strings.TrimSpace(lib.ProxyIPExitASN) != "" || strings.TrimSpace(lib.ProxyIPNetType) != "" || strings.TrimSpace(lib.ProxyIPCSVFormat) != "" {
+		file, err := os.Open(fileName)
+		if err != nil {
+			return err
+		}
+		defer file.Close()
+		if err := validateIPPortText(file); err != nil {
+			return fmt.Errorf("来源要求 IP:端口 候选，但文件格式不匹配: %w", err)
+		}
+		return nil
+	}
+	return validateIPLibraryFile(fileName, fileName)
+}
+
+func isCIDRPrefixListFile(fileName string) bool {
+	file, err := os.Open(fileName)
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+	scanner := bufio.NewScanner(file)
+	scanner.Buffer(make([]byte, 4096), 1<<20)
+	found := false
+	for scanner.Scan() {
+		line := strings.TrimSpace(strings.TrimPrefix(scanner.Text(), "\uFEFF"))
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		line, _, _ = strings.Cut(line, "#")
+		line = strings.TrimSpace(line)
+		if _, err := netip.ParsePrefix(line); err != nil {
+			return false
+		}
+		found = true
+	}
+	return found && scanner.Err() == nil
+}
+
+// Before CDN sources were separated, updated5 stored a successful CMIN2 BGP
+// fallback under ip_TG-CMIN2.txt. Move that old CIDR cache to its dedicated
+// carrier-CIDR filename so it is not mistaken for a TG-Proxy-Fetcher IP:port
+// cache. This preserves useful local data while restoring strict source types.
+func migrateLegacyCIDRFallbackCache(lib ipLibrary, oldPath string) (bool, error) {
+	legacyTargetByName := map[string]string{
+		"ip_TG-CMIN2.txt": "ip_AS58807_CMIN2_CIDR.txt",
+	}
+	targetName, ok := legacyTargetByName[filepath.Base(lib.Name)]
+	if !ok || strings.TrimSpace(lib.CSVASN) == "" || !isCIDRPrefixListFile(oldPath) {
+		return false, nil
+	}
+	targetPath := dataPath(targetName)
+	if info, err := os.Stat(targetPath); err == nil && !info.IsDir() && info.Size() > 0 && isCIDRPrefixListFile(targetPath) {
+		if err := os.Remove(oldPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return false, err
+		}
+		printf("发现旧版本 CMIN2 CIDR 缓存；专用 CIDR 缓存已存在，清理旧路径。\n")
+		return true, nil
+	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return false, err
+	}
+	body, err := os.ReadFile(oldPath)
+	if err != nil {
+		return false, err
+	}
+	if err := writeFileAtomic(targetPath, body, 0o600); err != nil {
+		return false, fmt.Errorf("迁移旧版 CIDR 缓存失败: %w", err)
+	}
+	if err := os.Remove(oldPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return false, err
+	}
+	printf("已将旧版 CMIN2 CIDR 缓存迁移到独立地址库：%s。\n", targetName)
+	return true, nil
+}
+
+func appendUniqueIPPortStrings(destination *[]string, seenEndpoints, seenIPs map[string]struct{}, candidates []string, limit int) {
+	for _, candidate := range candidates {
+		addrPort, err := netip.ParseAddrPort(strings.TrimSpace(candidate))
+		if err != nil {
+			continue
+		}
+		ip := addrPort.Addr().Unmap().String()
+		endpoint := net.JoinHostPort(ip, strconv.Itoa(int(addrPort.Port())))
+		if _, exists := seenIPs[ip]; !exists {
+			if limit > 0 && len(seenIPs) >= limit {
+				continue
+			}
+			seenIPs[ip] = struct{}{}
+		}
+		if _, exists := seenEndpoints[endpoint]; exists {
+			continue
+		}
+		seenEndpoints[endpoint] = struct{}{}
+		*destination = append(*destination, endpoint)
+	}
+}
+
+// downloadOptimizedLineLibrary combines the shared scan and daily-best CSVs
+// with any specifically configured per-ASN scan attachment. CSV and TXT
+// artifacts have independent shared caches; per-ASN TXT files remain optional.
+func downloadOptimizedLineLibrary(lib ipLibrary, fileName string) error {
+	type fetchKind int
+	const (
+		fetchStructuredCSV fetchKind = iota
+		fetchSupplementalText
+	)
+	type fetchResult struct {
+		label          string
+		body           []byte
+		err            error
+		kind           fetchKind
+		activeScanPool bool
+	}
+	if len(lib.URLs) == 0 {
+		return errors.New("优化线路未配置 scan_ips.csv 地址")
+	}
+	type fetchSource struct {
+		url            string
+		label          string
+		kind           fetchKind
+		artifactID     string
+		activeScanPool bool
+	}
+	urls := make([]fetchSource, 0, len(lib.URLs)+len(lib.AdditionalCSVURLs)+len(lib.SupplementalURLs))
+	for index, sourceURL := range lib.URLs {
+		artifactID := sourceArtifactID(sourceURL)
+		if index == 0 && strings.TrimSpace(lib.SharedSourceID) != "" {
+			artifactID = lib.SharedSourceID
+		}
+		label := "TG-Proxy-Fetcher scan_ips.csv"
+		if index > 0 {
+			label = "结构化 CSV"
+		}
+		urls = append(urls, fetchSource{url: sourceURL, label: label, kind: fetchStructuredCSV, artifactID: artifactID})
+	}
+	for _, sourceURL := range lib.AdditionalCSVURLs {
+		urls = append(urls, fetchSource{url: sourceURL, label: "TG-Proxy-Fetcher cf_ips.csv", kind: fetchStructuredCSV, artifactID: sourceArtifactID(sourceURL)})
+	}
+	for _, sourceURL := range lib.SupplementalURLs {
+		label := strings.TrimSpace(lib.SupplementalSourceName)
+		if label == "" {
+			label = "可选补充 TXT"
+		}
+		urls = append(urls, fetchSource{url: sourceURL, label: label, kind: fetchSupplementalText, artifactID: sourceArtifactID(sourceURL), activeScanPool: lib.SupplementalActiveScanPool})
+	}
+
+	results := make([]fetchResult, len(urls))
+	var wg sync.WaitGroup
+	for index, source := range urls {
+		index, source := index, source
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			printf("并发获取优化线路来源：%s（%s）\n", source.label, source.url)
+			var body []byte
+			var err error
+			if source.kind == fetchStructuredCSV {
+				body, err = loadSharedCSVSource(source.url, source.artifactID, lib.MaxAge)
+			} else {
+				body, err = loadSharedTextSource(source.url, source.artifactID, lib.MaxAge)
+			}
+			results[index] = fetchResult{
+				label: source.label, body: body, err: err, kind: source.kind,
+				activeScanPool: source.activeScanPool,
+			}
+		}()
+	}
+	wg.Wait()
+
+	candidates := make([]string, 0)
+	seenEndpoints := make(map[string]struct{})
+	seenIPs := make(map[string]struct{})
+	var sourceErrors []error
+	csvHadNoMatch := false
+	csvMatchedSources := 0
+	textMatchedSources := 0
+	csvEvidenceIPs := make(map[string]struct{})
+	processResult := func(result fetchResult) {
+		if result.err != nil {
+			if result.kind == fetchStructuredCSV && isDefinitiveNoContent(result.err) {
+				csvHadNoMatch = true
+				printf("结构化表 %s 当前为空；这通常表示上游未生成附件扫描池，继续检查其他来源。\n", result.label)
+				sourceErrors = append(sourceErrors, fmt.Errorf("%s 暂无数据: %w", result.label, result.err))
+				return
+			}
+			if result.kind == fetchStructuredCSV {
+				sourceErrors = append(sourceErrors, fmt.Errorf("%s: %w", result.label, result.err))
+			} else {
+				printf("可选线路附件 %s 当前不可用，继续使用其他来源：%v\n", result.label, result.err)
+				sourceErrors = append(sourceErrors, fmt.Errorf("可选附件 %s: %w", result.label, result.err))
+			}
+			return
+		}
+
+		var parsed []string
+		var parseErr error
+		if result.kind == fetchStructuredCSV {
+			parsed, parseErr = parseCFIPCSVByASNLimit(bytes.NewReader(result.body), lib.CSVASN, config.MaxCandidates)
+			if errors.Is(parseErr, errNoMatchingIngressCandidates) {
+				csvHadNoMatch = true
+				printf("结构化表 %s 没有 %s 入口记录；继续检查其他候选文件。\n", result.label, lib.CSVASN)
+				return
+			}
+			if parseErr == nil {
+				csvMatchedSources++
+			}
+		} else if result.activeScanPool {
+			var rawRecords, liveRecords int
+			parsed, rawRecords, liveRecords, parseErr = parseTGScanPoolActiveCandidates(bytes.NewReader(result.body), defaultPorts(config), config.MaxCandidates)
+			if parseErr == nil {
+				textMatchedSources++
+				lineName := strings.TrimSpace(lib.Label)
+				if lineName == "" {
+					lineName = "当前线路"
+				}
+				printf("%s 兜底源 %s：扫描池共 %d 条地址记录，其中‘存活节点’分组 %d 条；按剩余上限纳入 %d 个 IP:端口。该池为混合网络候选，不继承入口 ASN=%s。\n", lineName, result.label, rawRecords, liveRecords, len(parsed), lib.CSVASN)
+			}
+		} else {
+			carrierTag := strings.TrimSpace(lib.SupplementalCarrierTag)
+			if carrierTag != "" {
+				var rawRecords, matchingRecords int
+				parsed, rawRecords, matchingRecords, parseErr = parseIPPortCandidatesByCommentTag(bytes.NewReader(result.body), defaultPorts(config), config.MaxCandidates, carrierTag)
+				if parseErr == nil {
+					textMatchedSources++
+					lineName := strings.TrimSpace(lib.Label)
+					if lineName == "" {
+						lineName = "当前线路"
+					}
+					printf("%s 补充源 %s：读取 %d 条记录，命中上游‘%s’分组 %d 条，解析并纳入 %d 个 IP:端口。该标签仅代表上游测试分组，不证明入口 ASN=%s。\n", lineName, result.label, rawRecords, carrierTag, matchingRecords, len(parsed), lib.CSVASN)
+				}
+			} else {
+				var targets []IPPort
+				targets, parseErr = parseIPTargetsWithPortsLimited(bytes.NewReader(result.body), defaultPorts(config), config.MaxCandidates)
+				for _, target := range targets {
+					parsed = append(parsed, net.JoinHostPort(target.IP, strconv.Itoa(target.Port)))
+				}
+				if parseErr == nil {
+					textMatchedSources++
+				}
+			}
+		}
+		if parseErr != nil {
+			sourceErrors = append(sourceErrors, fmt.Errorf("解析 %s: %w", result.label, parseErr))
+			return
+		}
+		if result.kind == fetchStructuredCSV {
+			for _, endpoint := range parsed {
+				host, _, splitErr := net.SplitHostPort(endpoint)
+				if splitErr != nil {
+					continue
+				}
+				if address, addressErr := netip.ParseAddr(host); addressErr == nil && address.IsValid() {
+					csvEvidenceIPs[address.Unmap().String()] = struct{}{}
+				}
+			}
+		}
+		appendUniqueIPPortStrings(&candidates, seenEndpoints, seenIPs, parsed, config.MaxCandidates)
+	}
+
+	// Process exact CSV claims first, then upstream ASN-split scan attachments,
+	// and only then the mixed live scan pool. This prevents a large generic pool
+	// from filling MaxCandidates before the line-specific source is considered.
+	for _, result := range results {
+		if result.kind == fetchStructuredCSV {
+			processResult(result)
+		}
+	}
+
+	var groupedASNFiles []optimizedLineGroupEvidence
+	if strings.TrimSpace(lib.SupplementalASNDirectoryURL) != "" {
+		groupSources, groupErr := loadTGASNGroupCandidateSources(
+			lib.SupplementalASNDirectoryURL, lib.CSVASN, lib.MaxAge,
+			defaultPorts(config), config.MaxCandidates,
+		)
+		if groupErr != nil {
+			printf("未能发现/读取 %s 专属扫描附件：%v\n", lib.CSVASN, groupErr)
+			sourceErrors = append(sourceErrors, fmt.Errorf("%s ASN 分组附件: %w", lib.CSVASN, groupErr))
+		} else {
+			for _, source := range groupSources {
+				groupedASNFiles = append(groupedASNFiles, optimizedLineGroupEvidence{
+					ASN: strings.ToUpper(strings.TrimSpace(lib.CSVASN)), FileName: source.FileName,
+					IPs: append([]string(nil), source.IPs...),
+				})
+				textMatchedSources++
+			}
+			addedBySource := appendTGASNGroupCandidatesRoundRobin(&candidates, seenEndpoints, seenIPs, groupSources, config.MaxCandidates)
+			for index, source := range groupSources {
+				added := 0
+				if index < len(addedBySource) {
+					added = addedBySource[index]
+				}
+				printf("TG ASN 专属附件 %s（%s）：解析 %d 个 IP:端口，本轮公平合并新增 %d 个；该标签来自上游 AS 文件名分组，不等同于本机 BGP/Traceroute 实测。\n", source.FileName, lib.CSVASN, len(source.Candidates), added)
+			}
+		}
+	}
+
+	for _, result := range results {
+		if result.kind == fetchSupplementalText {
+			processResult(result)
+		}
+	}
+
+	if len(candidates) == 0 {
+		if csvHadNoMatch {
+			noMatchErr := fmt.Errorf("%w：TG-Proxy-Fetcher 当前结构化 CSV 中没有 %s 入口候选，也未获得可用的同 ASN 专属分组 TXT。这只表示当前预筛来源没有可用记录，不代表该线路没有其他候选或 CIDR 网段", errNoMatchingIngressCandidates, lib.CSVASN)
+			if len(sourceErrors) > 0 {
+				return errors.Join(noMatchErr, errors.Join(sourceErrors...))
+			}
+			return noMatchErr
+		}
+		if len(sourceErrors) > 0 {
+			return errors.Join(sourceErrors...)
+		}
+		return errors.New("优化线路数据源没有产生有效 IP:端口候选")
+	}
+	if err := writeIPLibraryCandidates(fileName, ".optimized-line-merged-*", candidates); err != nil {
+		return fmt.Errorf("保存优化线路候选失败: %w", err)
+	}
+	// Evidence sidecars are restricted to IPs that actually made it into the
+	// final deduplicated/capped candidate file.
+	candidateIPs := make(map[string]struct{}, len(candidates))
+	for _, endpoint := range candidates {
+		if addressPort, parseErr := netip.ParseAddrPort(endpoint); parseErr == nil {
+			candidateIPs[addressPort.Addr().Unmap().String()] = struct{}{}
+		}
+	}
+	for index := range groupedASNFiles {
+		filtered := groupedASNFiles[index].IPs[:0]
+		for _, ip := range groupedASNFiles[index].IPs {
+			if _, exists := candidateIPs[ip]; exists {
+				filtered = append(filtered, ip)
+			}
+		}
+		groupedASNFiles[index].IPs = filtered
+	}
+	if err := writeOptimizedLineEvidenceWithGroups(fileName, lib, csvEvidenceIPs, groupedASNFiles); err != nil {
+		// Candidate availability is more important than optional metadata. A
+		// missing/mismatched sidecar safely disables exact ASN attribution.
+		_ = os.Remove(optimizedLineEvidencePath(fileName))
+		printf("保存入口 ASN 证据失败；候选仍可测速，但本次不对其作精确 ASN 标注：%v\n", err)
+	}
+	printf("优化线路 %s 汇总完成：%d 个结构化 CSV、%d 个 ASN 专属/混合补充来源，合并去重 %d 个 IP:端口；其中 %d 个 IP 来自 CSV 入口 ASN 字段，%d 个 IP 来自按 ASN 命名的上游分组附件；混合扫描池候选不继承目标 ASN 标签。\n", lib.Label, csvMatchedSources, textMatchedSources, len(candidates), len(csvEvidenceIPs), countGroupedASNIPs(groupedASNFiles))
+	if len(sourceErrors) > 0 {
+		printf("%s 的部分可选数据文件不可用，已保留其他成功来源的候选。\n", lib.Label)
+	}
+	return nil
+}
+
+// appendTGASNGroupCandidatesRoundRobin merges multiple same-ASN attachment
+// files fairly. A large first ISP file must not consume the entire global
+// candidate budget before sibling files get a chance to contribute.
+func appendTGASNGroupCandidatesRoundRobin(destination *[]string, seenEndpoints, seenIPs map[string]struct{}, sources []tgASNGroupCandidateSource, limit int) []int {
+	addedBySource := make([]int, len(sources))
+	positions := make([]int, len(sources))
+	for {
+		if limit > 0 && len(seenIPs) >= limit {
+			break
+		}
+		advanced := false
+		for index, source := range sources {
+			if positions[index] >= len(source.Candidates) {
+				continue
+			}
+			candidate := source.Candidates[positions[index]]
+			positions[index]++
+			advanced = true
+			before := len(*destination)
+			appendUniqueIPPortStrings(destination, seenEndpoints, seenIPs, []string{candidate}, limit)
+			if len(*destination) > before {
+				addedBySource[index]++
+			}
+			if limit > 0 && len(seenIPs) >= limit {
+				break
+			}
+		}
+		if !advanced {
+			break
+		}
+	}
+	return addedBySource
+}
+
+// parseTGScanPoolActiveCandidates extracts only the upstream section explicitly
+// marked as live/healthy. Buffer or unverified sections are never treated as
+// live candidates. Older unsectioned files remain supported as a compatibility
+// fallback, but a sectioned file without a live section fails closed.
+func parseTGScanPoolActiveCandidates(reader io.Reader, fallbackPorts []int, limit int) ([]string, int, int, error) {
+	scanner := bufio.NewScanner(reader)
+	scanner.Buffer(make([]byte, 64<<10), 4<<20)
+	var activeLines []string
+	rawRecords := 0
+	liveRecords := 0
+	hasKnownSections := false
+	inLiveSection := false
+	for scanner.Scan() {
+		line := strings.TrimSpace(strings.TrimPrefix(scanner.Text(), "\uFEFF"))
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "#") {
+			heading := strings.TrimSpace(strings.TrimLeft(line, "# 	"))
+			lower := strings.ToLower(heading)
+			if strings.Contains(heading, "存活节点") || strings.Contains(lower, "alive nodes") || strings.Contains(lower, "live nodes") {
+				if !hasKnownSections {
+					activeLines = activeLines[:0]
+				}
+				hasKnownSections = true
+				inLiveSection = true
+				continue
+			}
+			if strings.Contains(heading, "缓冲节点") || strings.Contains(heading, "待验证") || strings.Contains(heading, "失败节点") || strings.Contains(lower, "buffer nodes") || strings.Contains(lower, "pending nodes") || strings.Contains(lower, "failed nodes") {
+				if !hasKnownSections {
+					activeLines = activeLines[:0]
+				}
+				hasKnownSections = true
+				inLiveSection = false
+				continue
+			}
+			// A new top-level section after the live group ends the live section.
+			if inLiveSection && (strings.Contains(heading, "节点") || strings.Contains(lower, "nodes")) {
+				inLiveSection = false
+			}
+			continue
+		}
+		rawRecords++
+		if !hasKnownSections || inLiveSection {
+			activeLines = append(activeLines, line)
+			if hasKnownSections {
+				liveRecords++
+			}
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, rawRecords, liveRecords, err
+	}
+	if hasKnownSections && liveRecords == 0 {
+		return nil, rawRecords, 0, errors.New("TG 全网扫描池存在分组标记，但没有可读取的‘存活节点’分组；为避免把缓冲节点误当成存活候选，已停止导入")
+	}
+	targets, err := parseIPTargetsWithPortsLimited(strings.NewReader(strings.Join(activeLines, "\n")), fallbackPorts, limit)
+	if err != nil {
+		return nil, rawRecords, liveRecords, err
+	}
+	candidates := make([]string, 0, len(targets))
+	for _, target := range targets {
+		candidates = append(candidates, net.JoinHostPort(target.IP, strconv.Itoa(target.Port)))
+	}
+	if len(candidates) == 0 {
+		return nil, rawRecords, liveRecords, errors.New("TG 全网扫描池的存活节点分组没有解析出有效 IP:端口")
+	}
+	return candidates, rawRecords, liveRecords, nil
+}
+
+// parseIPPortCandidatesByCommentTag reads a tagged text feed such as CleanIP's
+// "IP:port#source | carrier | upstream-delay" format. It intentionally uses
+// the upstream carrier label only as a candidate-generation hint; it does not
+// convert that label into an ASN or a route-path claim.
+func parseIPPortCandidatesByCommentTag(reader io.Reader, fallbackPorts []int, limit int, wantedTag string) ([]string, int, int, error) {
+	wantedTag = strings.TrimSpace(wantedTag)
+	if wantedTag == "" {
+		return nil, 0, 0, errors.New("补充候选分组标签为空")
+	}
+	scanner := bufio.NewScanner(reader)
+	scanner.Buffer(make([]byte, 64<<10), 4<<20)
+	seenIPs := make(map[string]struct{})
+	seenEndpoints := make(map[string]struct{})
+	candidates := make([]string, 0)
+	rawRecords, matchingRecords := 0, 0
+	for scanner.Scan() {
+		line := strings.TrimSpace(strings.TrimPrefix(scanner.Text(), "\uFEFF"))
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		rawRecords++
+		addressText, annotation, hasAnnotation := strings.Cut(line, "#")
+		if !hasAnnotation {
+			continue
+		}
+		annotationParts := strings.Split(annotation, "|")
+		if len(annotationParts) < 2 || !strings.Contains(strings.TrimSpace(annotationParts[1]), wantedTag) {
+			continue
+		}
+		matchingRecords++
+		remaining := 0
+		if limit > 0 {
+			remaining = limit - len(seenIPs)
+			if remaining <= 0 {
+				continue
+			}
+		}
+		targets, err := parseIPTargetsWithPortsLimited(strings.NewReader(strings.TrimSpace(addressText)), fallbackPorts, remaining)
+		if err != nil {
+			continue
+		}
+		for _, target := range targets {
+			ip := netip.MustParseAddr(target.IP).Unmap().String()
+			endpoint := net.JoinHostPort(ip, strconv.Itoa(target.Port))
+			if _, exists := seenIPs[ip]; !exists {
+				if limit > 0 && len(seenIPs) >= limit {
+					continue
+				}
+				seenIPs[ip] = struct{}{}
+			}
+			if _, exists := seenEndpoints[endpoint]; exists {
+				continue
+			}
+			seenEndpoints[endpoint] = struct{}{}
+			candidates = append(candidates, endpoint)
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, rawRecords, matchingRecords, err
+	}
+	return candidates, rawRecords, matchingRecords, nil
+}
+
+func downloadCSVASNLibrary(downloadURL, fileName, asn, sharedSourceID string, maxAge time.Duration) error {
+	return downloadOptimizedLineLibrary(ipLibrary{
+		Name: fileName, CSVASN: asn, SharedSourceID: sharedSourceID, URLs: []string{downloadURL}, MaxAge: maxAge,
+	}, fileName)
+}
+
+var nonPublicAnnouncedPrefixes = func() []netip.Prefix {
+	raw := []string{
+		"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24",
+		"192.88.99.0/24", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24",
+		"224.0.0.0/4", "240.0.0.0/4",
+		"::/96", "64:ff9b:1::/48", "100::/64", "2001:db8::/32", "2001::/23", "2002::/16",
+	}
+	prefixes := make([]netip.Prefix, 0, len(raw))
+	for _, item := range raw {
+		prefixes = append(prefixes, netip.MustParsePrefix(item))
+	}
+	return prefixes
+}()
+
+func isScannableAnnouncedPrefix(prefix netip.Prefix) bool {
+	if !prefix.IsValid() {
+		return false
+	}
+	prefix = prefix.Masked()
+	addr := prefix.Addr()
+	if !addr.IsGlobalUnicast() || addr.IsPrivate() || addr.IsLoopback() || addr.IsLinkLocalUnicast() || addr.IsMulticast() || addr.IsUnspecified() {
+		return false
+	}
+	if (addr.Is4() && prefix.Bits() < 8) || (addr.Is6() && prefix.Bits() < 16) {
+		return false
+	}
+	for _, special := range nonPublicAnnouncedPrefixes {
+		if prefix.Overlaps(special) {
+			return false
+		}
+	}
+	return true
+}
+
+func parseRIPEstatAnnouncedPrefixes(body []byte, wantedASN string) ([]string, error) {
+	var response struct {
+		Status string `json:"status"`
+		Data   struct {
+			Prefixes []struct {
+				Prefix string `json:"prefix"`
+			} `json:"prefixes"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &response); err != nil {
+		return nil, fmt.Errorf("解析 RIPEstat ASN 前缀响应失败: %w", err)
+	}
+	if response.Status != "ok" {
+		return nil, fmt.Errorf("RIPEstat 返回状态异常: %q", response.Status)
+	}
+	wantedASN = strings.ToUpper(strings.TrimSpace(wantedASN))
+	if !strings.HasPrefix(wantedASN, "AS") {
+		return nil, fmt.Errorf("ASN 格式无效: %s", wantedASN)
+	}
+	seen := make(map[string]struct{}, len(response.Data.Prefixes))
+	prefixes := make([]string, 0, len(response.Data.Prefixes))
+	for _, item := range response.Data.Prefixes {
+		prefix, parseErr := netip.ParsePrefix(strings.TrimSpace(item.Prefix))
+		if parseErr != nil {
+			continue
+		}
+		prefix = prefix.Masked()
+		// Keep globally routable candidates only. A route can still be announced
+		// accidentally for special-use space, so reject known documentation,
+		// benchmarking, shared, transition, and reserved ranges explicitly.
+		if !isScannableAnnouncedPrefix(prefix) {
+			continue
+		}
+		value := prefix.String()
+		if _, exists := seen[value]; exists {
+			continue
+		}
+		seen[value] = struct{}{}
+		prefixes = append(prefixes, value)
+	}
+	if len(prefixes) == 0 {
+		return nil, fmt.Errorf("RIPEstat 当前没有返回 %s 的有效全球单播前缀", wantedASN)
+	}
+	if len(prefixes) > 10000 {
+		return nil, fmt.Errorf("RIPEstat 返回前缀数量异常: %d", len(prefixes))
+	}
+	return prefixes, nil
+}
+
+func parseIPVersePrefixList(reader io.Reader, wantedASN string) ([]string, error) {
+	wantedASN = strings.ToUpper(strings.TrimSpace(wantedASN))
+	if !strings.HasPrefix(wantedASN, "AS") {
+		return nil, fmt.Errorf("ASN 格式无效: %s", wantedASN)
+	}
+	scanner := bufio.NewScanner(reader)
+	scanner.Buffer(make([]byte, 4096), 1<<20)
+	seen := make(map[string]struct{})
+	prefixes := make([]string, 0)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		prefix, err := netip.ParsePrefix(line)
+		if err != nil {
+			continue
+		}
+		prefix = prefix.Masked()
+		if !isScannableAnnouncedPrefix(prefix) {
+			continue
+		}
+		value := prefix.String()
+		if _, exists := seen[value]; exists {
+			continue
+		}
+		seen[value] = struct{}{}
+		prefixes = append(prefixes, value)
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, fmt.Errorf("读取 ipverse %s 前缀列表失败: %w", wantedASN, err)
+	}
+	if len(prefixes) == 0 {
+		return nil, fmt.Errorf("ipverse 当前没有返回 %s 的有效全球单播前缀", wantedASN)
+	}
+	return prefixes, nil
+}
+
+// supplementalASNCIDRSeeds are deliberately partial route hints from
+// Raymond520888/ip-Batch-Track. They are never described as complete ASN space;
+// they supplement live IPVerse/RIPEstat announcements and remain a last-resort
+// candidate source when both dynamic feeds are unavailable.
+var supplementalASNCIDRSeeds = map[string][]string{
+	// This is only a narrow, currently observed AS58807 route hint. The
+	// previous 223.120.0.0/16 seed was too broad: current BGP origin data
+	// identifies 223.120.128.0/17 as AS58807, while the lower half is not
+	// originated by AS58807. AS4809 is intentionally not seeded here; use
+	// live IPVerse/RIPEstat/RouteViews announcements rather than an old IRR
+	// route object as proof of a currently originated prefix.
+	"AS4134":  {"202.97.0.0/16"},
+	"AS4837":  {"219.158.0.0/16"},
+	"AS9808":  {"221.183.0.0/16"},
+	"AS9929":  {"218.105.0.0/16"},
+	"AS58807": {"223.120.128.0/17"},
+}
+
+func normalizedASNCIDRSeeds(wantedASN string) []string {
+	wantedASN = strings.ToUpper(strings.TrimSpace(wantedASN))
+	seen := make(map[string]struct{})
+	seeds := make([]string, 0, len(supplementalASNCIDRSeeds[wantedASN]))
+	for _, raw := range supplementalASNCIDRSeeds[wantedASN] {
+		prefix, err := netip.ParsePrefix(strings.TrimSpace(raw))
+		if err != nil || !isScannableAnnouncedPrefix(prefix) {
+			continue
+		}
+		value := prefix.Masked().String()
+		if _, exists := seen[value]; exists {
+			continue
+		}
+		seen[value] = struct{}{}
+		seeds = append(seeds, value)
+	}
+	return seeds
+}
+
+func parseRouteViewsASNPrefixes(body []byte, wantedASN string) ([]string, error) {
+	wantedASN = strings.ToUpper(strings.TrimSpace(wantedASN))
+	if !strings.HasPrefix(wantedASN, "AS") || strings.TrimPrefix(wantedASN, "AS") == "" {
+		return nil, fmt.Errorf("ASN 格式无效: %s", wantedASN)
+	}
+	var raw []string
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return nil, fmt.Errorf("解析 RouteViews %s 前缀响应失败: %w", wantedASN, err)
+	}
+	seen := make(map[string]struct{}, len(raw))
+	prefixes := make([]string, 0, len(raw))
+	for _, item := range raw {
+		prefix, err := netip.ParsePrefix(strings.TrimSpace(item))
+		if err != nil {
+			continue
+		}
+		prefix = prefix.Masked()
+		if !isScannableAnnouncedPrefix(prefix) {
+			continue
+		}
+		value := prefix.String()
+		if _, exists := seen[value]; exists {
+			continue
+		}
+		seen[value] = struct{}{}
+		prefixes = append(prefixes, value)
+	}
+	if len(prefixes) == 0 {
+		return nil, fmt.Errorf("RouteViews 当前没有返回 %s 的有效全球单播前缀", wantedASN)
+	}
+	if len(prefixes) > 20000 {
+		return nil, fmt.Errorf("RouteViews 返回前缀数量异常: %d", len(prefixes))
+	}
+	return prefixes, nil
+}
+
+func downloadRouteViewsASNCIDRs(asnNumber string) ([]string, error) {
+	waitRouteViewsRateLimit()
+	url := "https://api.routeviews.org/asn/" + strings.TrimSpace(asnNumber)
+	body, err := downloadWithIEProxy(url)
+	if err != nil {
+		return nil, err
+	}
+	return parseRouteViewsASNPrefixes(body, "AS"+strings.TrimSpace(asnNumber))
+}
+
+func downloadBGPPrefixLibrary(downloadURL, fileName, wantedASN string) error {
+	body, err := downloadWithIEProxy(downloadURL)
+	if err != nil {
+		return err
+	}
+	prefixes, err := parseRIPEstatAnnouncedPrefixes(body, wantedASN)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(fileName), 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(fileName), ".bgp-prefix-*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	writer := bufio.NewWriter(tmp)
+	for _, prefix := range prefixes {
+		if _, err := writer.WriteString(prefix + "\n"); err != nil {
+			_ = tmp.Close()
+			return err
+		}
+	}
+	if err := writer.Flush(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := validateIPLibraryFile(tmpName, fileName); err != nil {
+		return fmt.Errorf("RIPEstat 前缀文件校验失败: %w", err)
+	}
+	if err := replaceFile(tmpName, fileName); err != nil {
+		return fmt.Errorf("保存 RIPEstat 前缀文件失败: %w", err)
+	}
+	printf("RIPEstat %s 当前前缀更新完成：%d 条\n", wantedASN, len(prefixes))
+	return nil
+}
+
+func downloadCombinedASNCIDRLibrary(fileName, wantedASN, ripeURL string) error {
+	wantedASN = strings.ToUpper(strings.TrimSpace(wantedASN))
+	asnNumber := strings.TrimPrefix(wantedASN, "AS")
+	if asnNumber == "" || asnNumber == wantedASN {
+		return errors.New("ASN 为空或格式无效，无法下载 BGP 前缀")
+	}
+	type sourceResult struct {
+		name     string
+		prefixes []string
+		err      error
+		kind     string
+	}
+	sources := []struct {
+		name string
+		url  string
+		kind string
+	}{
+		{name: "IPVerse IPv4", url: "https://raw.githubusercontent.com/ipverse/as-ip-blocks/master/as/" + asnNumber + "/ipv4-aggregated.txt", kind: "ipverse"},
+		{name: "IPVerse IPv6", url: "https://raw.githubusercontent.com/ipverse/as-ip-blocks/master/as/" + asnNumber + "/ipv6-aggregated.txt", kind: "ipverse"},
+		{name: "RouteViews API", url: "https://api.routeviews.org/asn/" + asnNumber, kind: "routeviews"},
+	}
+	if strings.TrimSpace(ripeURL) != "" {
+		sources = append(sources, struct {
+			name string
+			url  string
+			kind string
+		}{name: "RIPEstat", url: ripeURL, kind: "ripe"})
+	}
+
+	results := make([]sourceResult, len(sources))
+	var wg sync.WaitGroup
+	for index, source := range sources {
+		index, source := index, source
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if source.kind == "routeviews" {
+				prefixes, err := downloadRouteViewsASNCIDRs(asnNumber)
+				results[index] = sourceResult{name: source.name, prefixes: prefixes, err: err, kind: source.kind}
+				return
+			}
+			body, err := downloadWithIEProxy(source.url)
+			if err != nil {
+				results[index] = sourceResult{name: source.name, err: err, kind: source.kind}
+				return
+			}
+			var prefixes []string
+			if source.kind == "ipverse" {
+				prefixes, err = parseIPVersePrefixList(bytes.NewReader(body), wantedASN)
+			} else {
+				prefixes, err = parseRIPEstatAnnouncedPrefixes(body, wantedASN)
+			}
+			results[index] = sourceResult{name: source.name, prefixes: prefixes, err: err, kind: source.kind}
+		}()
+	}
+	wg.Wait()
+
+	seen := make(map[string]struct{})
+	merged := make([]string, 0)
+	var sourceErrors []error
+	ipverseCount, ripeCount, routeViewsCount := 0, 0, 0
+	for _, result := range results {
+		if result.err != nil {
+			sourceErrors = append(sourceErrors, fmt.Errorf("%s: %w", result.name, result.err))
+			continue
+		}
+		for _, prefix := range result.prefixes {
+			if _, exists := seen[prefix]; exists {
+				continue
+			}
+			seen[prefix] = struct{}{}
+			merged = append(merged, prefix)
+			switch result.kind {
+			case "ipverse":
+				ipverseCount++
+			case "routeviews":
+				routeViewsCount++
+			default:
+				ripeCount++
+			}
+		}
+	}
+
+	seeds := normalizedASNCIDRSeeds(wantedASN)
+	seedCount := 0
+	for _, prefix := range seeds {
+		if _, exists := seen[prefix]; exists {
+			continue
+		}
+		seen[prefix] = struct{}{}
+		merged = append(merged, prefix)
+		seedCount++
+	}
+
+	// A seed-only refresh is not new BGP evidence. When a cache already exists,
+	// never replace it with only the small hand-maintained seed set just because
+	// every live data source is temporarily unavailable. The caller can then
+	// keep using its validated stale cache (up to the configured 7-day limit).
+	dynamicPrefixCount := ipverseCount + ripeCount + routeViewsCount
+	if dynamicPrefixCount == 0 {
+		if info, statErr := os.Stat(fileName); statErr == nil && !info.IsDir() && info.Size() > 0 {
+			return fmt.Errorf("%s 本轮没有动态 BGP 前缀数据；拒绝用仅含 %d 条人工种子的结果覆盖现有缓存", wantedASN, seedCount)
+		}
+	}
+
+	if len(merged) == 0 {
+		if len(sourceErrors) == 0 {
+			return fmt.Errorf("%s 没有可用 BGP 前缀，且没有配置补充种子", wantedASN)
+		}
+		return fmt.Errorf("IPVerse / RIPEstat / RouteViews 均未能取得 %s 的有效 CIDR：%w", wantedASN, errors.Join(sourceErrors...))
+	}
+	if len(merged) > 20000 {
+		return fmt.Errorf("合并后的 %s 前缀数量异常: %d", wantedASN, len(merged))
+	}
+	if err := os.MkdirAll(filepath.Dir(fileName), 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(fileName), ".asn-prefix-merged-*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	writer := bufio.NewWriter(tmp)
+	for _, prefix := range merged {
+		if _, err := writer.WriteString(prefix + "\n"); err != nil {
+			_ = tmp.Close()
+			return err
+		}
+	}
+	if err := writer.Flush(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := replaceFile(tmpName, fileName); err != nil {
+		return fmt.Errorf("替换 ASN CIDR 文件失败: %w", err)
+	}
+	printf("ASN %s 前缀合并完成：IPVerse %d，RIPEstat %d，RouteViews %d，补充种子 %d，总计 %d。\n", wantedASN, ipverseCount, ripeCount, routeViewsCount, seedCount, len(merged))
+	if len(sourceErrors) > 0 {
+		printf("ASN %s 的部分动态前缀来源不可用，已保留其他来源及补充种子。\n", wantedASN)
+	}
+	if seedCount > 0 {
+		printf("注意：%s 含 %d 条人工补充的部分网段种子，不能视为该 ASN 的完整地址范围。\n", wantedASN, seedCount)
+	}
+	return nil
+}
+
 func replaceFile(tempName, fileName string) error {
 	renameErr := os.Rename(tempName, fileName)
 	if renameErr == nil {
@@ -332,15 +2441,48 @@ func replaceFile(tempName, fileName string) error {
 	return nil
 }
 
+func libraryCacheRevisionPath(fileName string) string {
+	return fileName + ".cache-revision"
+}
+
+func libraryCacheRevisionMatches(lib ipLibrary, fileName string) bool {
+	revision := strings.TrimSpace(lib.CacheRevision)
+	if revision == "" {
+		return true
+	}
+	body, err := os.ReadFile(libraryCacheRevisionPath(fileName))
+	return err == nil && strings.TrimSpace(string(body)) == revision
+}
+
+func writeLibraryCacheRevision(lib ipLibrary, fileName string) error {
+	revision := strings.TrimSpace(lib.CacheRevision)
+	if revision == "" {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(fileName), 0o700); err != nil {
+		return err
+	}
+	return writeFileAtomic(libraryCacheRevisionPath(fileName), []byte(revision+"\n"), 0o600)
+}
+
 func checkIPLib(lib ipLibrary) error {
 	fileName := dataPath(lib.Name)
+	if strings.TrimSpace(lib.CSVASN) != "" {
+		if _, err := migrateLegacyCIDRFallbackCache(lib, fileName); err != nil {
+			printf("迁移旧版 CIDR 缓存失败，将按当前优化线路规则重新获取：%v\n", err)
+		}
+	}
 	if info, err := os.Stat(fileName); err == nil {
 		if info.IsDir() {
 			return fmt.Errorf("%s 是目录，不是 IP 库文件", fileName)
 		}
 		age := time.Since(info.ModTime())
-		if info.Size() > 0 && age >= 0 && age < lib.MaxAge {
-			if err := validateIPLibraryFile(fileName, fileName); err == nil {
+		revisionOK := libraryCacheRevisionMatches(lib, fileName)
+		if info.Size() > 0 && !revisionOK {
+			printf("\033[33m本地候选缓存 %s 的规则版本与当前来源不一致，拒绝复用并重新筛选\033[0m\n", fileName)
+		}
+		if info.Size() > 0 && revisionOK && age >= 0 && age < lib.MaxAge {
+			if err := validateIPLibraryForSource(lib, fileName); err == nil {
 				printf("\033[90m%s 已存在且未过期，跳过下载\033[0m\n", fileName)
 				return nil
 			}
@@ -351,17 +2493,78 @@ func checkIPLib(lib ipLibrary) error {
 	}
 
 	info, statErr := os.Stat(fileName)
-	hasFallback := statErr == nil && !info.IsDir() && info.Size() > 0 && validateIPLibraryFile(fileName, fileName) == nil
+	hasFallback := statErr == nil && !info.IsDir() && info.Size() > 0 && libraryCacheRevisionMatches(lib, fileName) && validateIPLibraryForSource(lib, fileName) == nil
+	if hasFallback && (strings.TrimSpace(lib.IPVerseASN) != "" || strings.TrimSpace(lib.BGPASN) != "") {
+		age := time.Since(info.ModTime())
+		hasFallback = age >= 0 && age <= supplementalASNCacheMaxStale
+	}
 	var errs []error
+	if asn := strings.TrimSpace(lib.IPVerseASN); asn != "" {
+		ripeURL := ""
+		if len(lib.URLs) > 0 {
+			ripeURL = lib.URLs[0]
+		}
+		asnPrefixCacheMu.Lock()
+		downloadErr := downloadCombinedASNCIDRLibrary(fileName, asn, ripeURL)
+		asnPrefixCacheMu.Unlock()
+		if downloadErr == nil {
+			if count, countErr := countScannableASNPrefixes(fileName); countErr != nil {
+				return fmt.Errorf("更新后的 ASN CIDR 文件没有有效全球单播前缀: %w", countErr)
+			} else {
+				printf("ASN %s CIDR 文件校验通过：%d 条可扫描全球单播前缀。\n", asn, count)
+			}
+			if err := writeLibraryCacheRevision(lib, fileName); err != nil {
+				return fmt.Errorf("写入 ASN CIDR 缓存版本标记失败: %w", err)
+			}
+			return nil
+		} else {
+			printf("\033[33mASN CIDR 多源获取失败（IPVerse + RIPEstat + RouteViews），不表示该 ASN 没有公告网段: %v\033[0m\n", downloadErr)
+			errs = append(errs, downloadErr)
+		}
+		if hasFallback {
+			printf("\033[33mBGP 数据源更新失败，继续使用缓存的 CIDR 文件: %s\033[0m\n", lib.Name)
+			return nil
+		}
+		return fmt.Errorf("所有 ASN CIDR 数据源均不可用: %w", errors.Join(errs...))
+	}
+	if asn := strings.TrimSpace(lib.CSVASN); asn != "" {
+		printf("\033[90m线路候选只接受共享结构化表中入口 ASN=%s 的逐行记录，以及上游实际存在的同 ASN 专属附件；不使用混合扫描池。来源：%s。\033[0m\n", asn, lib.SharedSourceID)
+	}
 	for _, source := range lib.URLs {
 		printf("\033[90m正在下载 %s: %s\033[0m\n", lib.Name, source)
-		if err := downloadFile(source, fileName); err != nil {
-			printf("\033[90m下载失败: %v\033[0m\n", err)
-			errs = append(errs, err)
+		var downloadErr error
+		switch {
+		case strings.TrimSpace(lib.CSVASN) != "":
+			downloadErr = downloadOptimizedLineLibrary(lib, fileName)
+		case strings.TrimSpace(lib.ProxyIPNetType) != "":
+			downloadErr = downloadProxyIPNetTypeLibrary(source, fileName, lib.ProxyIPNetType)
+		case strings.TrimSpace(lib.ProxyIPExitASN) != "":
+			downloadErr = downloadProxyIPExitASNLibrary(source, fileName, lib.ProxyIPExitASN)
+		case strings.EqualFold(strings.TrimSpace(lib.ProxyIPCSVFormat), "cf-meta-ip"):
+			downloadErr = downloadCFMetaIPCSVLibrary(source, fileName)
+		case strings.TrimSpace(lib.BGPASN) != "":
+			downloadErr = downloadBGPPrefixLibrary(source, fileName, lib.BGPASN)
+		default:
+			downloadErr = downloadFile(source, fileName)
+		}
+		if downloadErr != nil {
+			if errors.Is(downloadErr, errNoMatchingIngressCandidates) {
+				if hasFallback {
+					printf("\033[33m共享表已成功读取，但没有当前线路的新候选；继续使用上次有效的本地候选：%s\033[0m\n", lib.Name)
+					return nil
+				}
+				return fmt.Errorf("共享表读取成功，但当前线路没有预筛候选：%w", downloadErr)
+			}
+			printf("\033[90m下载或解析失败: %v\033[0m\n", downloadErr)
+			errs = append(errs, downloadErr)
 			continue
+		}
+		if err := writeLibraryCacheRevision(lib, fileName); err != nil {
+			return fmt.Errorf("写入 IP 库规则版本失败: %w", err)
 		}
 		return nil
 	}
+
 	if hasFallback {
 		printf("\033[33m更新失败，继续使用已有 IP 库: %s\033[0m\n", lib.Name)
 		return nil
@@ -471,7 +2674,10 @@ func locationsJsonDownload() error {
 
 	for _, source := range locationsJSONSources() {
 		printf("\033[90m正在尝试下载位置数据库: %s\033[0m\n", source)
-		body, err := downloadWithIEProxy(source)
+		body, err := downloadWithIEProxyValidated(source, func(content []byte) error {
+			_, parseErr := parseLocations(content)
+			return parseErr
+		})
 		if err != nil {
 			printf("\033[90m下载失败: %v\033[0m\n", err)
 			continue

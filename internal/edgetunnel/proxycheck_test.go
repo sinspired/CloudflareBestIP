@@ -1081,6 +1081,7 @@ func TestOTCProviderAutoDetection(t *testing.T) {
 		{"https://cfproxy.hstn.me/", ProxyCheckProviderOTC},
 		{"https://proxyip.thsite.top/", ProxyCheckProviderOTC},
 		{"https://cfproxy.cu.ma/", ProxyCheckProviderOTC},
+		{"https://cfproxy.xyz/", ProxyCheckProviderOTCAPI},
 		{"https://example.workers.dev/probe", ProxyCheckProviderToiCF},
 		{"https://example.workers.dev/", ProxyCheckProviderOTC},
 	}

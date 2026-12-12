@@ -150,16 +150,24 @@ func parseIPTargetsWithPortsLimited(reader io.Reader, fallbackPorts []int, limit
 	return targets, nil
 }
 
-// parseOfficialCloudflareCIDR keeps the legacy single-port API for existing
-// callers and tests.
+// parseOfficialCloudflareCIDR keeps the legacy single-port API. The parser
+// itself is generic: callers decide whether the file contains Cloudflare,
+// carrier-ASN, or another public BGP prefix set.
 func parseOfficialCloudflareCIDR(reader io.Reader, fallbackPort, candidateLimit, perPrefixLimit int) ([]IPPort, error) {
-	return parseOfficialCloudflareCIDRWithPorts(reader, []int{fallbackPort}, candidateLimit, perPrefixLimit)
+	return parseCIDRWithPorts(reader, []int{fallbackPort}, candidateLimit, perPrefixLimit)
 }
 
-// parseOfficialCloudflareCIDRWithPorts samples unique addresses from official
-// Cloudflare ranges, then creates a task for each selected port. CandidateLimit
-// and PerPrefixLimit both count IP addresses rather than IP:port tasks.
+// parseOfficialCloudflareCIDRWithPorts is retained for compatibility with
+// older call sites and tests. New code should use parseCIDRWithPorts.
 func parseOfficialCloudflareCIDRWithPorts(reader io.Reader, fallbackPorts []int, candidateLimit, perPrefixLimit int) ([]IPPort, error) {
+	return parseCIDRWithPorts(reader, fallbackPorts, candidateLimit, perPrefixLimit)
+}
+
+// parseCIDRWithPorts uniformly samples globally routable prefixes from any
+// ASN/CIDR list, skipping private, special-use, and reserved ranges. It creates
+// a task for each selected port. CandidateLimit and PerPrefixLimit
+// both count IP addresses rather than IP:port tasks.
+func parseCIDRWithPorts(reader io.Reader, fallbackPorts []int, candidateLimit, perPrefixLimit int) ([]IPPort, error) {
 	if len(fallbackPorts) == 0 {
 		fallbackPorts = []int{443}
 	}
@@ -191,13 +199,17 @@ func parseOfficialCloudflareCIDRWithPorts(reader io.Reader, fallbackPorts []int,
 		if err != nil {
 			continue
 		}
-		prefixes = append(prefixes, prefix.Masked())
+		prefix = prefix.Masked()
+		if !isScannableAnnouncedPrefix(prefix) {
+			continue
+		}
+		prefixes = append(prefixes, prefix)
 	}
 	if err := scanner.Err(); err != nil {
 		return nil, err
 	}
 	if len(prefixes) == 0 {
-		return nil, errors.New("官方 Cloudflare CIDR 文件中没有有效网段")
+		return nil, errors.New("CIDR 文件中没有可扫描的全球单播网段")
 	}
 
 	result := make([]IPPort, 0)
@@ -221,21 +233,31 @@ func parseOfficialCloudflareCIDRWithPorts(reader io.Reader, fallbackPorts []int,
 		}
 	}
 
-	if candidateLimit > 0 && candidateLimit < len(prefixes) {
-		start := rand.IntN(len(prefixes))
-		for offset := 0; offset < candidateLimit; offset++ {
-			addPrefixSamples(prefixes[(start+offset)%len(prefixes)], 1)
+	if candidateLimit > 0 {
+		// Respect both the total IP budget and the per-prefix sampling density.
+		// This prevents a large ASN from expanding into hundreds of thousands
+		// of IP:port jobs before the global scan limit is applied.
+		if perPrefixLimit < 1 {
+			perPrefixLimit = candidateLimit
 		}
-	} else if candidateLimit > 0 {
-		quota, remainder := candidateLimit/len(prefixes), candidateLimit%len(prefixes)
-		for index, prefix := range prefixes {
-			count := quota
-			if index < remainder {
-				count++
+		maxByPrefix := len(prefixes) * perPrefixLimit
+		totalLimit := min(candidateLimit, maxByPrefix)
+		if totalLimit < len(prefixes) {
+			start := rand.IntN(len(prefixes))
+			for offset := 0; offset < totalLimit; offset++ {
+				addPrefixSamples(prefixes[(start+offset)%len(prefixes)], 1)
 			}
-			addPrefixSamples(prefix, count)
-			if len(seenIPs) >= candidateLimit {
-				break
+		} else {
+			quota, remainder := totalLimit/len(prefixes), totalLimit%len(prefixes)
+			for index, prefix := range prefixes {
+				count := min(perPrefixLimit, quota)
+				if index < remainder && count < perPrefixLimit {
+					count++
+				}
+				addPrefixSamples(prefix, count)
+				if len(seenIPs) >= totalLimit {
+					break
+				}
 			}
 		}
 	} else {
@@ -415,6 +437,18 @@ func checkGptProxy() {
 	pause()
 }
 
+// routeEvidencePreferred puts candidates with a locally observed target-ASN hop
+// ahead of untraced/nonmatching candidates; latency remains the tie-breaker.
+func routeEvidencePreferred(a, b latencyTestResult) bool {
+	if a.routeTargetHit != b.routeTargetHit {
+		return a.routeTargetHit
+	}
+	if a.tcpDuration != b.tcpDuration {
+		return a.tcpDuration < b.tcpDuration
+	}
+	return a.ip < b.ip
+}
+
 func downloadSpeedTest(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -423,8 +457,8 @@ func downloadSpeedTest(ctx context.Context) error {
 		return nil
 	}
 	candidates := append([]latencyTestResult(nil), totalResultChan...)
-	sort.Slice(candidates, func(i, j int) bool {
-		return candidates[i].tcpDuration < candidates[j].tcpDuration
+	sort.SliceStable(candidates, func(i, j int) bool {
+		return routeEvidencePreferred(candidates[i], candidates[j])
 	})
 
 	if config.SpeedTestThreads == 0 {
@@ -463,8 +497,26 @@ func downloadSpeedTest(ctx context.Context) error {
 	results, badResults := runSpeedTests(ctx, candidates)
 	// Persist all completed work even when cancellation happened while workers
 	// were finishing. The result summary is still marked as stopped by Run.
-	sort.Slice(results, func(i, j int) bool { return results[i].downloadSpeed > results[j].downloadSpeed })
-	sort.Slice(badResults, func(i, j int) bool { return badResults[i].downloadSpeed > badResults[j].downloadSpeed })
+	sort.SliceStable(results, func(i, j int) bool {
+		a, b := results[i].latencyTestResult, results[j].latencyTestResult
+		if a.routeTargetHit != b.routeTargetHit {
+			return a.routeTargetHit
+		}
+		if results[i].downloadSpeed != results[j].downloadSpeed {
+			return results[i].downloadSpeed > results[j].downloadSpeed
+		}
+		return routeEvidencePreferred(a, b)
+	})
+	sort.SliceStable(badResults, func(i, j int) bool {
+		a, b := badResults[i].latencyTestResult, badResults[j].latencyTestResult
+		if a.routeTargetHit != b.routeTargetHit {
+			return a.routeTargetHit
+		}
+		if badResults[i].downloadSpeed != badResults[j].downloadSpeed {
+			return badResults[i].downloadSpeed > badResults[j].downloadSpeed
+		}
+		return routeEvidencePreferred(a, b)
+	})
 	if ctx.Err() == nil {
 		// Enrich the fastest qualified IPs before CSV tagging. This lets the
 		// exporter reuse the cache instead of issuing a second set of per-IP
@@ -618,7 +670,14 @@ func runSpeedTests(ctx context.Context, candidates []latencyTestResult) ([]speed
 	close(jobs)
 	wg.Wait()
 	sort.SliceStable(completedSpeedResults, func(i, j int) bool {
-		return completedSpeedResults[i].downloadSpeed > completedSpeedResults[j].downloadSpeed
+		a, b := completedSpeedResults[i].latencyTestResult, completedSpeedResults[j].latencyTestResult
+		if a.routeTargetHit != b.routeTargetHit {
+			return a.routeTargetHit
+		}
+		if completedSpeedResults[i].downloadSpeed != completedSpeedResults[j].downloadSpeed {
+			return completedSpeedResults[i].downloadSpeed > completedSpeedResults[j].downloadSpeed
+		}
+		return routeEvidencePreferred(a, b)
 	})
 	renderSpeedProgress(finishedGroups, len(order), tested, len(candidates), len(results))
 	println()
@@ -810,6 +869,21 @@ func writeResults(results, badResults []speedTestResult) {
 	}
 }
 
+func routeEvidenceCSVFields(result latencyTestResult) []string {
+	status := strings.TrimSpace(result.routeTraceStatus)
+	if status == "" {
+		status = "未探测"
+	}
+	return []string{
+		status,
+		result.routeTraceError,
+		strings.Join(result.routePathASNs, " > "),
+		strings.Join(result.routeMatchedASNs, ","),
+		strconv.FormatBool(result.routeTraceReached),
+		strconv.Itoa(result.routeTraceHops),
+	}
+}
+
 func handleQualifiedResults(results []speedTestResult) bool {
 	file, err := os.Create(config.OutputFile)
 	if err != nil {
@@ -823,10 +897,11 @@ func handleQualifiedResults(results []speedTestResult) bool {
 	}
 
 	writer := csv.NewWriter(file)
+	routeHeaders := []string{"本机Traceroute状态", "Traceroute错误", "逐跳ASN序列", "目标ASN路径命中", "是否到达目标", "探测跳数"}
 	if config.SpeedTestThreads > 0 {
-		_ = writer.Write([]string{"IP地址", "端口", "TLS", "数据中心", "地区", "国家", "城市", "http延迟", "tcp延迟", "下载速度(MB/s)"})
+		_ = writer.Write(append([]string{"IP地址", "端口", "TLS", "数据中心", "地区", "国家", "城市", "http延迟", "tcp延迟", "下载速度(MB/s)"}, routeHeaders...))
 	} else {
-		_ = writer.Write([]string{"IP地址", "端口", "TLS", "数据中心", "地区", "国家", "城市", "延迟(ms)"})
+		_ = writer.Write(append([]string{"IP地址", "端口", "TLS", "数据中心", "地区", "国家", "城市", "延迟(ms)"}, routeHeaders...))
 	}
 
 	tags := make([]string, len(results))
@@ -872,6 +947,7 @@ func handleQualifiedResults(results []speedTestResult) bool {
 		} else {
 			row = []string{r.ip, strconv.Itoa(r.port), strconv.FormatBool(r.tls), r.dataCenter, r.region, country, r.city, formatDuration(r.latency)}
 		}
+		row = append(row, routeEvidenceCSVFields(r)...)
 		if err := writer.Write(row); err != nil {
 			printf("写入 CSV 失败: %v\n", err)
 			return false
@@ -903,10 +979,11 @@ func handleUnqualifiedResults(results []speedTestResult) bool {
 	}
 
 	writer := csv.NewWriter(file)
+	routeHeaders := []string{"本机Traceroute状态", "Traceroute错误", "逐跳ASN序列", "目标ASN路径命中", "是否到达目标", "探测跳数"}
 	if config.SpeedTestThreads > 0 {
-		_ = writer.Write([]string{"IP地址", "端口", "TLS", "数据中心", "地区", "国家", "城市", "http延迟", "tcp延迟", "下载速度(MB/s)"})
+		_ = writer.Write(append([]string{"IP地址", "端口", "TLS", "数据中心", "地区", "国家", "城市", "http延迟", "tcp延迟", "下载速度(MB/s)"}, routeHeaders...))
 	} else {
-		_ = writer.Write([]string{"IP地址", "端口", "TLS", "数据中心", "地区", "国家", "城市", "延迟(ms)"})
+		_ = writer.Write(append([]string{"IP地址", "端口", "TLS", "数据中心", "地区", "国家", "城市", "延迟(ms)"}, routeHeaders...))
 	}
 	for _, result := range results {
 		r := result.latencyTestResult
@@ -916,6 +993,7 @@ func handleUnqualifiedResults(results []speedTestResult) bool {
 		} else {
 			row = []string{r.ip, strconv.Itoa(r.port), strconv.FormatBool(r.tls), r.dataCenter, r.region, r.country, r.city, formatDuration(r.latency)}
 		}
+		row = append(row, routeEvidenceCSVFields(r)...)
 		if err := writer.Write(row); err != nil {
 			printf("写入 CSV 失败: %v\n", err)
 			return false

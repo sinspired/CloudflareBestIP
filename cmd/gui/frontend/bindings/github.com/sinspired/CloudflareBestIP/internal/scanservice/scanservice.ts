@@ -8,6 +8,9 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as appupdate$0 from "../appupdate/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as engine$0 from "../engine/models.js";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -42,12 +45,28 @@ export function GetIPLibraries(): $CancellablePromise<$models.IPLibraryInfo[] | 
     return $Call.ByID(1169302099);
 }
 
+/**
+ * GetLineTestTargets returns the pinned and dynamically refreshed vpslog
+ * Looking Glass target catalog. These targets are not CDN or ProxyIP candidates.
+ */
+export function GetLineTestTargets(): $CancellablePromise<engine$0.LineTestTargetInfo[] | null> {
+    return $Call.ByID(772199539);
+}
+
 export function InspectSubscription(input: string): $CancellablePromise<$models.SubscriptionInfo> {
     return $Call.ByID(1017581360, input);
 }
 
 export function OpenInBrowser(rawURL: string): $CancellablePromise<void> {
     return $Call.ByID(3750225904, rawURL);
+}
+
+/**
+ * RunLineTrace runs selected route probes. The call is cancellable through
+ * StopLineTrace and does not touch CDN/ProxyIP scan state or settings.
+ */
+export function RunLineTrace(ids: string[] | null, options: engine$0.LineTraceOptions): $CancellablePromise<engine$0.LineTraceResult[] | null> {
+    return $Call.ByID(1365641495, ids, options);
 }
 
 export function SaveResults(content: string, filename: string, format: string): $CancellablePromise<string> {
@@ -69,4 +88,11 @@ export function Start(options: $models.ScanOptions): $CancellablePromise<void> {
 
 export function Stop(): $CancellablePromise<void> {
     return $Call.ByID(1168845519);
+}
+
+/**
+ * StopLineTrace cancels active Go-native UDP/ICMP route probes.
+ */
+export function StopLineTrace(): $CancellablePromise<void> {
+    return $Call.ByID(3009073158);
 }

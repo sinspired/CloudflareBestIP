@@ -413,3 +413,9 @@ func TestLegacyCustomDefaultPortMigratesWhenSupported(t *testing.T) {
 		t.Fatalf("migrated default ports = %v, want [2083]", loaded.DefaultPorts)
 	}
 }
+
+func TestValidProxyIPAPIChoiceIncludesCFProxy(t *testing.T) {
+	if !isValidProxyIPAPIChoice("otc-cfproxy") {
+		t.Fatal("otc-cfproxy should be accepted as a built-in API choice")
+	}
+}

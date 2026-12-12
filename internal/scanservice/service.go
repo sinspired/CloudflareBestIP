@@ -24,58 +24,66 @@ import (
 )
 
 type IPLibraryInfo struct {
-	ID          string `json:"id"`
-	Label       string `json:"label"`
-	Description string `json:"description"`
-	Format      string `json:"format"`
+	ID            string   `json:"id"`
+	Label         string   `json:"label"`
+	Description   string   `json:"description"`
+	Format        string   `json:"format"`
+	Category      string   `json:"category"`
+	Tags          []string `json:"tags"`
+	Modes         []string `json:"modes"`
+	Provider      string   `json:"provider,omitempty"`
+	Region        string   `json:"region,omitempty"`
+	SourceURL     string   `json:"sourceUrl,omitempty"`
+	MaxAgeMinutes int      `json:"maxAgeMinutes"`
 }
 
 type ScanOptions struct {
-	InputFile              string  `json:"inputFile"`
-	DirectIP               string  `json:"directIP"`
-	Port                   int     `json:"port"` // Legacy single-port fallback for older settings and library import paths.
-	DefaultPorts           []int   `json:"defaultPorts"`
-	MaxThreads             int     `json:"maxThreads"`
-	SpeedTestThreads       int     `json:"speedTestThreads"`
-	SpeedLimit             float64 `json:"speedLimit"`
-	RequestNum             int     `json:"requestNum"`
-	EnableTLS              bool    `json:"enableTLS"`
-	TCPLimit               int     `json:"tcpLimit"`
-	HTTPLimit              int     `json:"httpLimit"`
-	LossLimit              float64 `json:"lossLimit"`
-	SpeedTestURL           string  `json:"speedTestURL"`
-	SNIDomain              string  `json:"sniDomain"`
-	HTTPHost               string  `json:"httpHost"`
-	ProbePath              string  `json:"probePath"`
-	TCPAttempts            int     `json:"tcpAttempts"`
-	SpeedTestRounds        int     `json:"speedTestRounds"`
-	MultipleNum            float64 `json:"multipleNum"`
-	Countries              string  `json:"countries"`
-	ExcludedCountries      string  `json:"excludedCountries"`
-	CIDRSamples            int     `json:"cidrSamples"`
-	MaxCandidates          int     `json:"maxCandidates"`
-	DownloadTestAll        bool    `json:"downloadTestAll"`
-	DownloadTestEnabled    bool    `json:"downloadTestEnabled"`
-	AutoProxyIPCheck       bool    `json:"autoProxyIPCheck"`
-	IPInfoAPIKey           string  `json:"ipInfoAPIKey"`
-	IPInfoAPIKeyProxyCheck string  `json:"ipInfoAPIKeyProxyCheck"`
-	IPInfoAPIKeyIPLocate   string  `json:"ipInfoAPIKeyIPLocate"`
-	IPInfoAPIKeyIPData     string  `json:"ipInfoAPIKeyIPData"`
-	WorkerEndpoint         string  `json:"workerEndpoint"`
-	WorkerToken            string  `json:"workerToken"`
-	WorkerProvider         string  `json:"workerProvider"`
-	WorkerAPIChoice        string  `json:"workerAPIChoice"`
-	ProxyIPCandidates      string  `json:"proxyIPCandidates"`
-	SubscriptionInput      string  `json:"subscriptionInput"`
-	ProxyIPLibrary         string  `json:"proxyIPLibrary"`
-	TaskMode               string  `json:"taskMode"`
-	MihomoMediaCheck       bool    `json:"mihomoMediaCheck"`
-	MihomoSpeedTest        bool    `json:"mihomoSpeedTest"`
-	MihomoSpeedTestURL     string  `json:"mihomoSpeedTestURL"`
-	MihomoSpeedConcurrency int     `json:"mihomoSpeedConcurrency"`
-	MihomoMode             string  `json:"mihomoMode"`
-	MihomoConcurrency      int     `json:"mihomoConcurrency"`
-	StatusBarTheme         string  `json:"statusBarTheme"`
+	InputFile              string   `json:"inputFile"`
+	InputFiles             []string `json:"inputFiles,omitempty"`
+	DirectIP               string   `json:"directIP"`
+	Port                   int      `json:"port"` // Legacy single-port fallback for older settings and library import paths.
+	DefaultPorts           []int    `json:"defaultPorts"`
+	MaxThreads             int      `json:"maxThreads"`
+	SpeedTestThreads       int      `json:"speedTestThreads"`
+	SpeedLimit             float64  `json:"speedLimit"`
+	RequestNum             int      `json:"requestNum"`
+	EnableTLS              bool     `json:"enableTLS"`
+	TCPLimit               int      `json:"tcpLimit"`
+	HTTPLimit              int      `json:"httpLimit"`
+	LossLimit              float64  `json:"lossLimit"`
+	SpeedTestURL           string   `json:"speedTestURL"`
+	SNIDomain              string   `json:"sniDomain"`
+	HTTPHost               string   `json:"httpHost"`
+	ProbePath              string   `json:"probePath"`
+	TCPAttempts            int      `json:"tcpAttempts"`
+	SpeedTestRounds        int      `json:"speedTestRounds"`
+	MultipleNum            float64  `json:"multipleNum"`
+	Countries              string   `json:"countries"`
+	ExcludedCountries      string   `json:"excludedCountries"`
+	CIDRSamples            int      `json:"cidrSamples"`
+	MaxCandidates          int      `json:"maxCandidates"`
+	DownloadTestAll        bool     `json:"downloadTestAll"`
+	DownloadTestEnabled    bool     `json:"downloadTestEnabled"`
+	AutoProxyIPCheck       bool     `json:"autoProxyIPCheck"`
+	IPInfoAPIKey           string   `json:"ipInfoAPIKey"`
+	IPInfoAPIKeyProxyCheck string   `json:"ipInfoAPIKeyProxyCheck"`
+	IPInfoAPIKeyIPLocate   string   `json:"ipInfoAPIKeyIPLocate"`
+	IPInfoAPIKeyIPData     string   `json:"ipInfoAPIKeyIPData"`
+	WorkerEndpoint         string   `json:"workerEndpoint"`
+	WorkerToken            string   `json:"workerToken"`
+	WorkerProvider         string   `json:"workerProvider"`
+	WorkerAPIChoice        string   `json:"workerAPIChoice"`
+	ProxyIPCandidates      string   `json:"proxyIPCandidates"`
+	SubscriptionInput      string   `json:"subscriptionInput"`
+	ProxyIPLibrary         string   `json:"proxyIPLibrary"`
+	TaskMode               string   `json:"taskMode"`
+	MihomoMediaCheck       bool     `json:"mihomoMediaCheck"`
+	MihomoSpeedTest        bool     `json:"mihomoSpeedTest"`
+	MihomoSpeedTestURL     string   `json:"mihomoSpeedTestURL"`
+	MihomoSpeedConcurrency int      `json:"mihomoSpeedConcurrency"`
+	MihomoMode             string   `json:"mihomoMode"`
+	MihomoConcurrency      int      `json:"mihomoConcurrency"`
+	StatusBarTheme         string   `json:"statusBarTheme"`
 }
 
 type ScanProgress struct {
@@ -101,6 +109,7 @@ type ScanResult struct {
 	ISPType            string  `json:"ispType,omitempty"`
 	ISPOrg             string  `json:"ispOrg,omitempty"`
 	ISPASN             string  `json:"ispAsn,omitempty"`
+	ISPLine            string  `json:"ispLine,omitempty"`
 	ISPSource          string  `json:"ispSource,omitempty"`
 	IPNative           bool    `json:"ipNative"`
 	IPNativeKnown      bool    `json:"ipNativeKnown"`
@@ -140,6 +149,8 @@ type ScanService struct {
 	mu          sync.Mutex
 	settingsMu  sync.Mutex
 	cancel      context.CancelFunc
+	routeMu     sync.Mutex
+	routeCancel context.CancelFunc
 }
 
 func New(appProvider func() *application.App, notifier ...func(title, body string)) *ScanService {
@@ -156,6 +167,46 @@ func (s *ScanService) notifyOS(title, body string) {
 	}
 	defer func() { _ = recover() }()
 	s.notify(title, body)
+}
+
+// GetLineTestTargets returns the pinned and dynamically refreshed vpslog
+// Looking Glass target catalog. These targets are not CDN or ProxyIP candidates.
+func (s *ScanService) GetLineTestTargets() ([]engine.LineTestTargetInfo, error) {
+	return engine.BuildLineTestTargetCatalog(context.Background())
+}
+
+// RunLineTrace runs selected route probes. The call is cancellable through
+// StopLineTrace and does not touch CDN/ProxyIP scan state or settings.
+func (s *ScanService) RunLineTrace(ids []string, options engine.LineTraceOptions) ([]engine.LineTraceResult, error) {
+	s.routeMu.Lock()
+	if s.routeCancel != nil {
+		s.routeMu.Unlock()
+		return nil, errors.New("线路测试正在运行")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	s.routeCancel = cancel
+	s.routeMu.Unlock()
+	defer func() {
+		cancel()
+		s.routeMu.Lock()
+		s.routeCancel = nil
+		s.routeMu.Unlock()
+	}()
+	dataDir, err := s.applicationDataDir()
+	if err != nil {
+		return nil, err
+	}
+	return engine.RunLineTracesWithDataDir(ctx, ids, options, dataDir)
+}
+
+// StopLineTrace cancels active Go-native UDP/ICMP route probes.
+func (s *ScanService) StopLineTrace() {
+	s.routeMu.Lock()
+	cancel := s.routeCancel
+	s.routeMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 }
 
 // SetMobileAppearance synchronizes the native system bars with the active UI theme.
@@ -298,6 +349,8 @@ func (s *ScanService) GetIPLibraries() []IPLibraryInfo {
 		result = append(result, IPLibraryInfo{
 			ID: library.ID, Label: library.Label,
 			Description: library.Description, Format: library.Format,
+			Category: library.Category, Tags: append([]string(nil), library.Tags...), Modes: append([]string(nil), library.Modes...),
+			Provider: library.Provider, Region: library.Region, SourceURL: library.SourceURL, MaxAgeMinutes: library.MaxAgeMinutes,
 		})
 	}
 	return result
@@ -337,11 +390,11 @@ func (s *ScanService) SaveResults(content, filename, format string) (string, err
 	}
 
 	if application.System.IsMobile() {
-		storageDir := application.Mobile.StoragePath()
-		if storageDir == "" {
-			return "", errors.New("移动端应用存储目录不可用")
+		dataDir, err := s.applicationDataDir()
+		if err != nil {
+			return "", err
 		}
-		exportDir := filepath.Join(storageDir, "exports")
+		exportDir := filepath.Join(dataDir, "results", "exports")
 		if err := os.MkdirAll(exportDir, 0o700); err != nil {
 			return "", fmt.Errorf("创建导出目录失败: %w", err)
 		}
@@ -386,7 +439,7 @@ const defaultProxyIPWorkerEndpoint = edgetunnel.FallbackProxyCheckEndpoint
 
 func isValidProxyIPAPIChoice(choice string) bool {
 	switch strings.ToLower(strings.TrimSpace(choice)) {
-	case "wasmer", "otc-loc", "otc-xyz", "otc-kz", "otc-pvf":
+	case "wasmer", "otc-loc", "otc-xyz", "otc-kz", "otc-pvf", "otc-cfproxy":
 		return true
 	default:
 		return false
@@ -404,6 +457,170 @@ func isRetiredProxyCheckEndpoint(raw string) bool {
 	default:
 		return false
 	}
+}
+
+func (s *ScanService) applicationBaseDir() (string, error) {
+	if application.System.IsMobile() {
+		base := strings.TrimSpace(application.Mobile.StoragePath())
+		if base == "" {
+			return "", errors.New("应用私有存储目录不可用")
+		}
+		return base, nil
+	}
+	if cwd, err := os.Getwd(); err == nil {
+		if _, statErr := os.Stat(filepath.Join(cwd, "go.mod")); statErr == nil {
+			return filepath.Abs(cwd)
+		}
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		return "", fmt.Errorf("定位应用目录失败: %w", err)
+	}
+	base := filepath.Dir(executable)
+	if strings.EqualFold(filepath.Base(base), "bin") {
+		base = filepath.Dir(base)
+	}
+	return filepath.Abs(base)
+}
+
+// applicationDataDir keeps all generated downloads, caches, scan outputs and
+// temporary files under one data/ folder beside the desktop application (or
+// inside mobile private storage). It also migrates legacy root-level files.
+func (s *ScanService) applicationDataDir() (string, error) {
+	base, err := s.applicationBaseDir()
+	if err != nil {
+		return "", err
+	}
+	dataDir := filepath.Join(base, "data")
+	if err := engine.EnsureDataLayout(dataDir); err != nil {
+		return "", err
+	}
+	if err := migrateLegacyAppData(base, dataDir); err != nil {
+		return "", err
+	}
+	return dataDir, nil
+}
+
+func moveLegacyFile(source, destination string) error {
+	if err := os.MkdirAll(filepath.Dir(destination), 0o700); err != nil {
+		return err
+	}
+	sourceInfo, err := os.Stat(source)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	if destinationInfo, statErr := os.Stat(destination); statErr == nil {
+		if !sourceInfo.ModTime().After(destinationInfo.ModTime()) {
+			return os.Remove(source)
+		}
+		if err := os.Remove(destination); err != nil {
+			return err
+		}
+	} else if !errors.Is(statErr, os.ErrNotExist) {
+		return statErr
+	}
+	if err := os.Rename(source, destination); err == nil {
+		return nil
+	}
+	// Fall back to copy/remove when old data lives on a different volume.
+	body, err := os.ReadFile(source)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(destination, body, sourceInfo.Mode().Perm()); err != nil {
+		return err
+	}
+	return os.Remove(source)
+}
+
+func migrateLegacyDirectory(sourceDir, destinationDir string) error {
+	entries, err := os.ReadDir(sourceDir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		source := filepath.Join(sourceDir, entry.Name())
+		destination := filepath.Join(destinationDir, entry.Name())
+		if entry.IsDir() {
+			if err := migrateLegacyDirectory(source, destination); err != nil {
+				return err
+			}
+			if err := os.Remove(source); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			continue
+		}
+		if err := moveLegacyFile(source, destination); err != nil {
+			return fmt.Errorf("迁移旧文件 %s 失败: %w", source, err)
+		}
+	}
+	return nil
+}
+
+func legacyResultFolder(name string) string {
+	lower := strings.ToLower(name)
+	switch {
+	case strings.Contains(lower, "unqualified"):
+		return "unqualified"
+	case strings.Contains(lower, "proxyip"):
+		return "proxyip"
+	case strings.Contains(lower, "mihomo"):
+		return "mihomo"
+	default:
+		return "cdn"
+	}
+}
+
+func migrateLegacyAppData(baseDir, dataDir string) error {
+	entries, err := os.ReadDir(baseDir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		lower := strings.ToLower(name)
+		source := filepath.Join(baseDir, name)
+		if entry.IsDir() {
+			switch lower {
+			case "source-cache":
+				if err := migrateLegacyDirectory(source, filepath.Join(dataDir, "cache", "sources")); err != nil {
+					return err
+				}
+				_ = os.Remove(source)
+			case "tmp":
+				if err := migrateLegacyDirectory(source, filepath.Join(dataDir, "tmp")); err != nil {
+					return err
+				}
+				_ = os.Remove(source)
+			}
+			continue
+		}
+		var destination string
+		switch {
+		case lower == "locations.json":
+			destination = filepath.Join(dataDir, "cache", name)
+		case strings.HasPrefix(lower, "ip_") && (strings.HasSuffix(lower, ".txt") || strings.HasSuffix(lower, ".csv") || strings.HasSuffix(lower, ".zip") || strings.HasSuffix(lower, ".list") || strings.HasSuffix(lower, ".dat") || strings.HasSuffix(lower, ".cache-revision") || strings.HasSuffix(lower, ".evidence.json")):
+			destination = filepath.Join(dataDir, "ip-lists", name)
+		case lower == "ip.txt" || lower == "txt.zip" || lower == "cm.txt":
+			destination = filepath.Join(dataDir, "ip-lists", name)
+		case lower == "scan_ips.txt" || lower == "scan_ips.csv" || lower == "cf_ips.csv" || lower == "proxyip.csv":
+			destination = filepath.Join(dataDir, "cache", "sources", name)
+		case (strings.HasPrefix(lower, "result_") || lower == "result.csv") && strings.HasSuffix(lower, ".csv"):
+			destination = filepath.Join(dataDir, "results", legacyResultFolder(name), name)
+		}
+		if destination != "" {
+			if err := moveLegacyFile(source, destination); err != nil {
+				return fmt.Errorf("迁移旧文件 %s 失败: %w", source, err)
+			}
+		}
+	}
+	return engine.EnsureDataLayout(dataDir)
 }
 
 func (s *ScanService) settingsFilePath() (string, error) {
@@ -662,11 +879,8 @@ func mergeScanOptions(dst *ScanOptions, src ScanOptions) {
 	*dst = src
 }
 
-func (s *ScanService) proxyIPDataDir() string {
-	if application.System.IsMobile() {
-		return application.Mobile.StoragePath()
-	}
-	return ""
+func (s *ScanService) proxyIPDataDir() (string, error) {
+	return s.applicationDataDir()
 }
 
 func (s *ScanService) defaultScanOptions() ScanOptions {
@@ -766,11 +980,17 @@ func (s *ScanService) run(ctx context.Context, options ScanOptions) {
 	}
 
 	o := engine.DefaultOptions()
-	o.DataDir = application.Mobile.StoragePath()
+	dataDir, dataDirErr := s.applicationDataDir()
+	if dataDirErr != nil {
+		s.emit("scan:error", ScanError{Message: dataDirErr.Error()})
+		return
+	}
+	o.DataDir = dataDir
 	o.DirectIP = options.DirectIP
 	if options.InputFile != "" {
 		o.File = options.InputFile
 	}
+	o.InputFiles = append([]string(nil), options.InputFiles...)
 	o.DefaultPort = options.Port
 	o.DefaultPorts = append([]int(nil), options.DefaultPorts...)
 	o.MaxThreads = options.MaxThreads
@@ -887,7 +1107,7 @@ func (w *scanOutputWriter) Flush() {
 func toScanSummary(summary engine.Summary) ScanSummary {
 	result := ScanSummary{Stopped: summary.Stopped, Total: summary.Total, Alive: summary.Alive, Qualified: summary.Qualified, OutputFile: summary.OutputFile, ElapsedSeconds: summary.ElapsedSeconds, Results: make([]ScanResult, 0, len(summary.Results))}
 	for _, item := range summary.Results {
-		result.Results = append(result.Results, ScanResult{IP: item.IP, Port: item.Port, TLS: item.TLS, DataCenter: item.DataCenter, Region: item.Region, Country: item.Country, City: item.City, LatencyMS: item.LatencyMS, TCPLatencyMS: item.TCPLatencyMS, DownloadSpeed: item.DownloadSpeed, ISPType: item.ISPType, ISPOrg: item.ISPOrg, ISPASN: item.ISPASN, ISPSource: item.ISPSource, IPNative: item.IPNative, IPNativeKnown: item.IPNativeKnown, CloudflareIPKnown: item.CloudflareIPKnown, CloudflareOfficial: item.CloudflareOfficial, SpeedTested: item.SpeedTested, SpeedPartial: item.SpeedPartial, SpeedError: item.SpeedError, Qualified: item.Qualified})
+		result.Results = append(result.Results, ScanResult{IP: item.IP, Port: item.Port, TLS: item.TLS, DataCenter: item.DataCenter, Region: item.Region, Country: item.Country, City: item.City, LatencyMS: item.LatencyMS, TCPLatencyMS: item.TCPLatencyMS, DownloadSpeed: item.DownloadSpeed, ISPType: item.ISPType, ISPOrg: item.ISPOrg, ISPASN: item.ISPASN, ISPLine: item.ISPLine, ISPSource: item.ISPSource, IPNative: item.IPNative, IPNativeKnown: item.IPNativeKnown, CloudflareIPKnown: item.CloudflareIPKnown, CloudflareOfficial: item.CloudflareOfficial, SpeedTested: item.SpeedTested, SpeedPartial: item.SpeedPartial, SpeedError: item.SpeedError, Qualified: item.Qualified})
 	}
 	return result
 }
@@ -1047,7 +1267,11 @@ func (s *ScanService) getProxyIPCandidates(input string) ([]ProxyIPCandidateInfo
 	if parsed, parseErr := strconv.Atoi(parts[0]); parseErr == nil && parsed > 0 && parsed <= 65535 {
 		port = parsed
 	}
-	candidates, err := engine.ReadProxyIPCandidatesWithDataDir(parts[1], port, 0, s.proxyIPDataDir())
+	dataDir, err := s.proxyIPDataDir()
+	if err != nil {
+		return nil, err
+	}
+	candidates, err := engine.ReadProxyIPCandidatesWithDataDir(parts[1], port, 0, dataDir)
 	if err != nil {
 		return nil, err
 	}
@@ -1062,35 +1286,81 @@ func (s *ScanService) getProxyIPCandidates(input string) ([]ProxyIPCandidateInfo
 	return items, nil
 }
 
-func (s *ScanService) getDefaultProxyIPCandidates() ([]ProxyIPCandidateInfo, error) {
-	libraries := []string{"ip_ProxyIPDB.txt", "ip_BestProxy.txt"}
-	seen := make(map[string]struct{})
-	items := make([]ProxyIPCandidateInfo, 0, 201)
-	const edgeTunnelExample = "proxyip.cmliussss.net:443"
-	seen[edgeTunnelExample] = struct{}{}
-	items = append(items, ProxyIPCandidateInfo{Source: "EdgeTunnel 文档示例", Candidate: edgeTunnelExample})
-	var failures []string
-	for _, library := range libraries {
-		candidates, err := engine.ReadProxyIPCandidatesWithDataDir(library, 443, 100, s.proxyIPDataDir())
-		if err != nil {
-			failures = append(failures, library+": "+err.Error())
+func mergeDefaultProxyIPCandidates(sources []engine.ProxyIPCandidateSource, totalLimit int) []ProxyIPCandidateInfo {
+	if totalLimit <= 0 {
+		totalLimit = 1500
+	}
+	buckets := make([][]ProxyIPCandidateInfo, 0, len(sources))
+	for _, source := range sources {
+		if source.Error != "" || len(source.Candidates) == 0 {
 			continue
 		}
-		for _, candidate := range candidates {
+		bucket := make([]ProxyIPCandidateInfo, 0, len(source.Candidates))
+		for _, candidate := range source.Candidates {
 			host := candidate.IP
 			if strings.Contains(host, ":") {
 				host = "[" + strings.Trim(host, "[]") + "]"
 			}
-			value := fmt.Sprintf("%s:%d", host, candidate.Port)
-			if _, ok := seen[value]; ok {
-				continue
-			}
-			seen[value] = struct{}{}
-			items = append(items, ProxyIPCandidateInfo{Source: library, Candidate: value})
+			bucket = append(bucket, ProxyIPCandidateInfo{
+				Source: source.Label, Candidate: fmt.Sprintf("%s:%d", host, candidate.Port),
+			})
+		}
+		if len(bucket) > 0 {
+			buckets = append(buckets, bucket)
 		}
 	}
+	items := make([]ProxyIPCandidateInfo, 0, min(totalLimit, 1500))
+	seen := make(map[string]struct{}, totalLimit)
+	maxLen := 0
+	for _, bucket := range buckets {
+		if len(bucket) > maxLen {
+			maxLen = len(bucket)
+		}
+	}
+	for index := 0; index < maxLen; index++ {
+		for _, bucket := range buckets {
+			if index >= len(bucket) {
+				continue
+			}
+			item := bucket[index]
+			if _, exists := seen[item.Candidate]; exists {
+				continue
+			}
+			seen[item.Candidate] = struct{}{}
+			items = append(items, item)
+			if len(items) >= totalLimit {
+				return items
+			}
+		}
+	}
+	return items
+}
+
+func (s *ScanService) getDefaultProxyIPCandidates() ([]ProxyIPCandidateInfo, error) {
+	dataDir, err := s.proxyIPDataDir()
+	if err != nil {
+		return nil, err
+	}
+	sources, err := engine.ReadProxyIPCandidateSourcesWithDataDir(443, 250, dataDir)
+	if err != nil {
+		return nil, err
+	}
+	items := mergeDefaultProxyIPCandidates(sources, 1500)
+	availableSources := 0
+	for _, source := range sources {
+		if source.Error == "" && len(source.Candidates) > 0 {
+			availableSources++
+		}
+	}
+	s.emit("scan:log", ScanLog{Message: fmt.Sprintf("ProxyIP 默认组合：%d/%d 个内置来源可用，轮询合并去重 %d 个候选（上限 1500）。", availableSources, len(sources), len(items))})
 	if len(items) == 0 {
-		return nil, fmt.Errorf("默认候选库均不可用（%s）", strings.Join(failures, "；"))
+		var failures []string
+		for _, source := range sources {
+			if source.Error != "" {
+				failures = append(failures, source.Label+": "+source.Error)
+			}
+		}
+		return nil, fmt.Errorf("全部内置 ProxyIP 来源均没有可用候选（%s）", strings.Join(failures, "；"))
 	}
 	return items, nil
 }
@@ -1280,7 +1550,7 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 
 	s.emit("scan:progress", ScanProgress{Phase: "prepare", Total: len(inputs), Message: "正在准备候选地址"})
 	if len(inputs) == 1 && inputs[0] == "@default" {
-		s.emit("scan:log", ScanLog{Message: "正在读取默认候选库：ProxyIPDB、BestProxy、EdgeTunnel 文档示例"})
+		s.emit("scan:log", ScanLog{Message: "正在读取全部内置 ProxyIP 候选来源（复用本地 IP 库缓存，并发更新、轮询合并去重）"})
 		items, err := s.getDefaultProxyIPCandidates()
 		if err != nil {
 			summary.ServiceError = "默认候选库读取失败：" + err.Error()
@@ -1290,7 +1560,7 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 		for _, item := range items {
 			inputs = append(inputs, item.Candidate)
 		}
-		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("默认候选库已准备：%d 个地址", len(inputs))})
+		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("全部内置 ProxyIP 来源合并完成：%d 个去重地址", len(inputs))})
 	} else if len(inputs) == 1 && strings.HasPrefix(inputs[0], "@library|") {
 		parts := strings.SplitN(strings.TrimPrefix(inputs[0], "@library|"), "|", 2)
 		sourceName := "所选地址库"

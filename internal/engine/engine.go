@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -28,6 +29,7 @@ type Options struct {
 	DataDir                     string
 	DirectIP                    string
 	File                        string
+	InputFiles                  []string
 	OutputFile                  string
 	DefaultPort                 int
 	DefaultPorts                []int
@@ -64,11 +66,75 @@ type Options struct {
 	SkipNetworkCheck            bool
 }
 
+// dataPath routes generated libraries, caches, temporary files, and scan
+// results into stable subdirectories under the application data directory.
+// Explicit absolute/custom input paths are intentionally left untouched.
 func dataPath(name string) string {
-	if config.DataDir == "" || name == "" || filepath.IsAbs(name) {
+	return dataPathUnder(config.DataDir, name)
+}
+
+func dataPathUnder(dataDir, name string) string {
+	if strings.TrimSpace(dataDir) == "" || strings.TrimSpace(name) == "" || filepath.IsAbs(name) {
 		return name
 	}
-	return filepath.Join(config.DataDir, name)
+	clean := filepath.Clean(name)
+	if clean == "." || clean == string(filepath.Separator) {
+		return filepath.Join(dataDir, clean)
+	}
+	// Keep explicit parent-relative paths untouched; never let a logical data
+	// filename escape the application data root through filepath.Join.
+	if clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+		return name
+	}
+	lower := strings.ToLower(clean)
+	sep := string(filepath.Separator)
+	if strings.HasPrefix(lower, "source-cache"+sep) {
+		return filepath.Join(dataDir, "cache", "sources", strings.TrimPrefix(clean, "source-cache"+sep))
+	}
+	if strings.Contains(clean, sep) {
+		return filepath.Join(dataDir, clean)
+	}
+	base := filepath.Base(clean)
+	ext := strings.ToLower(filepath.Ext(base))
+	switch {
+	case strings.EqualFold(base, "locations.json"):
+		return filepath.Join(dataDir, "cache", base)
+	case strings.HasPrefix(strings.ToLower(base), "ip_") && (ext == ".txt" || ext == ".csv" || ext == ".zip" || ext == ".list" || ext == ".dat" || strings.HasSuffix(strings.ToLower(base), ".cache-revision") || strings.HasSuffix(strings.ToLower(base), ".evidence.json")):
+		return filepath.Join(dataDir, "ip-lists", base)
+	case strings.EqualFold(base, "txt.zip"), strings.EqualFold(base, "cm.txt"):
+		return filepath.Join(dataDir, "ip-lists", base)
+	case (strings.HasPrefix(strings.ToLower(base), "result_") || strings.EqualFold(base, "result.csv")) && ext == ".csv":
+		folder := "cdn"
+		lowerBase := strings.ToLower(base)
+		switch {
+		case strings.Contains(lowerBase, "unqualified"):
+			folder = "unqualified"
+		case strings.Contains(lowerBase, "proxyip"):
+			folder = "proxyip"
+		case strings.Contains(lowerBase, "mihomo"):
+			folder = "mihomo"
+		}
+		return filepath.Join(dataDir, "results", folder, base)
+	default:
+		return filepath.Join(dataDir, clean)
+	}
+}
+
+// EnsureDataLayout creates the public application data folders before an
+// engine or ProxyIP-library operation writes any files.
+func EnsureDataLayout(dataDir string) error {
+	if strings.TrimSpace(dataDir) == "" {
+		return nil
+	}
+	for _, folder := range []string{
+		"ip-lists", "cache/sources", "results/cdn", "results/unqualified",
+		"results/proxyip", "results/mihomo", "results/exports", "tmp",
+	} {
+		if err := os.MkdirAll(filepath.Join(dataDir, folder), 0o700); err != nil {
+			return fmt.Errorf("创建数据目录 %s 失败: %w", folder, err)
+		}
+	}
+	return nil
 }
 
 // tempRootDir keeps temporary downloads inside the app sandbox on mobile.
@@ -100,28 +166,36 @@ type Progress struct {
 }
 
 type Result struct {
-	IP                 string  `json:"ip"`
-	Port               int     `json:"port"`
-	TLS                bool    `json:"tls"`
-	DataCenter         string  `json:"dataCenter"`
-	Region             string  `json:"region"`
-	Country            string  `json:"country"`
-	City               string  `json:"city"`
-	LatencyMS          int64   `json:"latencyMs"`
-	TCPLatencyMS       int64   `json:"tcpLatencyMs"`
-	DownloadSpeed      float64 `json:"downloadSpeed"`
-	ISPType            string  `json:"ispType,omitempty"`
-	ISPOrg             string  `json:"ispOrg,omitempty"`
-	ISPASN             string  `json:"ispAsn,omitempty"`
-	ISPSource          string  `json:"ispSource,omitempty"`
-	IPNative           bool    `json:"ipNative"`
-	IPNativeKnown      bool    `json:"ipNativeKnown"`
-	CloudflareIPKnown  bool    `json:"cloudflareIPKnown"`
-	CloudflareOfficial bool    `json:"cloudflareOfficial"`
-	SpeedTested        bool    `json:"speedTested"`
-	SpeedPartial       bool    `json:"speedPartial"`
-	SpeedError         string  `json:"speedError,omitempty"`
-	Qualified          bool    `json:"qualified"`
+	IP                 string   `json:"ip"`
+	Port               int      `json:"port"`
+	TLS                bool     `json:"tls"`
+	DataCenter         string   `json:"dataCenter"`
+	Region             string   `json:"region"`
+	Country            string   `json:"country"`
+	City               string   `json:"city"`
+	LatencyMS          int64    `json:"latencyMs"`
+	TCPLatencyMS       int64    `json:"tcpLatencyMs"`
+	DownloadSpeed      float64  `json:"downloadSpeed"`
+	ISPType            string   `json:"ispType,omitempty"`
+	ISPOrg             string   `json:"ispOrg,omitempty"`
+	ISPASN             string   `json:"ispAsn,omitempty"`
+	ISPLine            string   `json:"ispLine,omitempty"`
+	ISPSource          string   `json:"ispSource,omitempty"`
+	IPNative           bool     `json:"ipNative"`
+	IPNativeKnown      bool     `json:"ipNativeKnown"`
+	CloudflareIPKnown  bool     `json:"cloudflareIPKnown"`
+	CloudflareOfficial bool     `json:"cloudflareOfficial"`
+	SpeedTested        bool     `json:"speedTested"`
+	SpeedPartial       bool     `json:"speedPartial"`
+	SpeedError         string   `json:"speedError,omitempty"`
+	RouteTraceStatus   string   `json:"routeTraceStatus,omitempty"`
+	RouteTraceError    string   `json:"routeTraceError,omitempty"`
+	RoutePathASNs      []string `json:"routePathAsns,omitempty"`
+	RouteMatchedASNs   []string `json:"routeMatchedAsns,omitempty"`
+	RouteTraceHops     int      `json:"routeTraceHops,omitempty"`
+	RouteTraceReached  bool     `json:"routeTraceReached,omitempty"`
+	RouteTargetHit     bool     `json:"routeTargetHit"`
+	Qualified          bool     `json:"qualified"`
 }
 
 type Summary struct {
@@ -141,6 +215,9 @@ var (
 	runCtx                   context.Context
 	completedQualified       []speedTestResult
 	completedSpeedResults    []speedTestResult
+	candidateASNByIP         map[string]candidateASNInfo
+	candidateASNPrefixIndex  map[netip.Prefix]candidateASNInfo
+	asnPrefixCacheMu         sync.RWMutex
 	outputCreated            bool
 	unqualifiedOutputCreated bool
 	totalCandidates          int
@@ -161,6 +238,9 @@ func Run(ctx context.Context, opts Options, writer io.Writer, onProgress func(Pr
 		config.DataDir = absDataDir
 		if err := os.MkdirAll(config.DataDir, 0o700); err != nil {
 			return Summary{}, fmt.Errorf("创建应用数据目录失败: %w", err)
+		}
+		if err := EnsureDataLayout(config.DataDir); err != nil {
+			return Summary{}, err
 		}
 	}
 	if config.File == "" {
@@ -192,6 +272,8 @@ func Run(ctx context.Context, opts Options, writer io.Writer, onProgress func(Pr
 	countAlive, countQualified, baseLens, totalCandidates = 0, 0, 0, 0
 	ispInfoCache.Clear()
 	ispInfoAttempted.Clear()
+	candidateASNByIP = make(map[string]candidateASNInfo)
+	candidateASNPrefixIndex = make(map[netip.Prefix]candidateASNInfo)
 	completedQualified = nil
 	completedSpeedResults = nil
 	outputCreated = false
@@ -218,11 +300,18 @@ func Run(ctx context.Context, opts Options, writer io.Writer, onProgress func(Pr
 	appendResult := func(r latencyTestResult) {
 		key := r.ip + ":" + strconv.Itoa(r.port)
 		item, tested := measured[key]
+		if strings.TrimSpace(r.routeTraceStatus) == "" {
+			r.routeTraceStatus = "未探测"
+		}
 		result := Result{
 			IP: r.ip, Port: r.port, TLS: r.tls, DataCenter: r.dataCenter,
 			Region: r.region, Country: r.country, City: r.city,
 			LatencyMS: r.latency.Milliseconds(), TCPLatencyMS: r.tcpDuration.Milliseconds(),
-			SpeedTested: tested,
+			SpeedTested: tested, RouteTraceStatus: r.routeTraceStatus, RouteTraceError: r.routeTraceError,
+			RoutePathASNs:    append([]string(nil), r.routePathASNs...),
+			RouteMatchedASNs: append([]string(nil), r.routeMatchedASNs...),
+			RouteTraceHops:   r.routeTraceHops, RouteTraceReached: r.routeTraceReached,
+			RouteTargetHit: r.routeTargetHit,
 		}
 		result.CloudflareIPKnown, result.CloudflareOfficial = cloudflareip.Check(r.ip)
 		if cached, ok := ispInfoCache.Load(r.ip); ok {
@@ -235,6 +324,21 @@ func Run(ctx context.Context, opts Options, writer io.Writer, onProgress func(Pr
 				result.IPNativeKnown = info.NativeKnown
 			}
 		}
+		providerInfo := candidateASNByIP[r.ip]
+		bgpInfo, _ := matchCandidateASNPrefix(r.ip)
+		currentInfo := candidateASNInfo{ASN: result.ISPASN, Org: result.ISPOrg, Source: result.ISPSource}
+		if reconciled, ok, conflict := reconcileCandidateASN(currentInfo, providerInfo, bgpInfo); conflict {
+			result.ISPASN = ""
+			result.ISPOrg = reconciled.Org
+			result.ISPSource = reconciled.Source
+		} else if ok {
+			result.ISPASN = reconciled.ASN
+			if strings.TrimSpace(result.ISPOrg) == "" {
+				result.ISPOrg = reconciled.Org
+			}
+			result.ISPSource = reconciled.Source
+		}
+		result.ISPLine = featureLineForASN(result.ISPASN)
 		if tested {
 			result.DownloadSpeed = item.downloadSpeed
 			result.SpeedPartial = item.speedPartial
@@ -253,6 +357,9 @@ func Run(ctx context.Context, opts Options, writer io.Writer, onProgress func(Pr
 	}
 	sort.SliceStable(summary.Results, func(i, j int) bool {
 		a, b := summary.Results[i], summary.Results[j]
+		if a.RouteTargetHit != b.RouteTargetHit {
+			return a.RouteTargetHit
+		}
 		if a.Qualified != b.Qualified {
 			return a.Qualified
 		}
@@ -280,11 +387,26 @@ func emitProgress(p Progress) {
 	}
 }
 
-var runMu sync.Mutex
+var (
+	runMu    sync.Mutex
+	outputMu sync.Mutex
+)
 
-func printf(format string, args ...any) { _, _ = fmt.Fprintf(output, format, args...) }
-func print(args ...any)                 { _, _ = fmt.Fprint(output, args...) }
-func println(args ...any)               { _, _ = fmt.Fprintln(output, args...) }
+func printf(format string, args ...any) {
+	outputMu.Lock()
+	defer outputMu.Unlock()
+	_, _ = fmt.Fprintf(output, format, args...)
+}
+func print(args ...any) {
+	outputMu.Lock()
+	defer outputMu.Unlock()
+	_, _ = fmt.Fprint(output, args...)
+}
+func println(args ...any) {
+	outputMu.Lock()
+	defer outputMu.Unlock()
+	_, _ = fmt.Fprintln(output, args...)
+}
 
 var (
 	requestURL       = "speed.cloudflare.com/cdn-cgi/trace"
@@ -300,34 +422,124 @@ var (
 	startTime         time.Time
 
 	ipLibs = []ipLibrary{
-		{Name: "txt.zip", Label: "CMliu 中转 IP 总包", Description: "按端口和地区分类的 ZIP 候选库，适合大范围扫描；每日更新。", Format: "ZIP", URLs: []string{"https://zip.cm.edu.kg/"}, MaxAge: 12 * time.Hour},
-		{Name: "cm.txt", Label: "CMliu 全部 IP 列表", Description: "CMliu 中转 IP 汇总 TXT，包含端口标记，适合自行二次测速。", Format: "TXT", URLs: []string{"https://zip.cm.edu.kg/all.txt"}, MaxAge: 12 * time.Hour},
-		{Name: "ip_ProxyIPDB.txt", Label: "IPDB · Proxy IP", Description: "IPDB 代理候选地址，非全部都是 Cloudflare 节点。", Format: "TXT", URLs: []string{
+		{Name: "txt.zip", Label: "CMliu 中转 IP 总包", Description: "按端口和地区分类的 ZIP 候选库，适合大范围扫描；每日更新。", Format: "ZIP", Category: "community-cdn", Tags: []string{"CMliu", "中转", "社区"}, Modes: []string{"cdn", "proxyip", "mihomo"}, Provider: "CMliu", URLs: []string{"https://zip.cm.edu.kg/"}, MaxAge: 12 * time.Hour},
+		{Name: "cm.txt", Label: "CMliu 全部 IP 列表", Description: "CMliu 中转 IP 汇总 TXT，包含端口标记，适合自行二次测速。", Format: "TXT", Category: "community-cdn", Tags: []string{"CMliu", "中转", "社区"}, Modes: []string{"cdn", "proxyip", "mihomo"}, Provider: "CMliu", URLs: []string{"https://zip.cm.edu.kg/all.txt"}, MaxAge: 12 * time.Hour},
+		{Name: "ip_ProxyIPDB.txt", Label: "IPDB · Proxy IP", Description: "IPDB 代理候选地址，非全部都是 Cloudflare 节点。", Format: "TXT", Category: "proxyip-community", Tags: []string{"IPDB", "ProxyIP"}, Modes: []string{"proxyip", "mihomo"}, Provider: "IPDB", URLs: []string{
 			"https://ipdb.api.030101.xyz/?type=proxy&down=true",
 			"https://raw.githubusercontent.com/ymyuuu/IPDB/main/proxy.txt",
 		}, MaxAge: 30 * time.Minute},
-		{Name: "ip_BestProxy.txt", Label: "IPDB · Best Proxy", Description: "第三方筛选的代理候选 IP，实际质量取决于当前网络。", Format: "TXT", URLs: []string{
+		{Name: "ip_BestProxy.txt", Label: "IPDB · Best Proxy", Description: "第三方筛选的代理候选 IP，实际质量取决于当前网络。", Format: "TXT", Category: "proxyip-community", Tags: []string{"IPDB", "BestProxy"}, Modes: []string{"proxyip", "mihomo"}, Provider: "IPDB", URLs: []string{
 			"https://ipdb.api.030101.xyz/?type=bestproxy&down=true",
 			"https://raw.githubusercontent.com/ymyuuu/IPDB/main/bestproxy.txt",
 		}, MaxAge: time.Hour},
-		{Name: "ip_BestCF.txt", Label: "IPDB · Best CF", Description: "第三方 Cloudflare 优选 IP，适合作为本地二次测速的起点。", Format: "TXT", URLs: []string{
+		{Name: "ip_BestCF.txt", Label: "IPDB · Best CF", Description: "第三方 Cloudflare 优选 IP，适合作为本地二次测速的起点。", Format: "TXT", Category: "community-cdn", Tags: []string{"IPDB", "BestCF", "Cloudflare"}, Modes: []string{"cdn", "proxyip", "mihomo"}, Provider: "IPDB", URLs: []string{
 			"https://ipdb.api.030101.xyz/?type=bestcf&down=true",
 			"https://raw.githubusercontent.com/ymyuuu/IPDB/main/bestcf.txt",
 		}, MaxAge: time.Hour},
-		{Name: "ip_CFv4IPDB.txt", Label: "IPDB · Cloudflare IPv4", Description: "Cloudflare IPv4 地址候选列表。", Format: "TXT", URLs: []string{
+		{Name: "ip_HubbyleiBestCF.txt", Label: "Hubbylei 优选 IP", Description: "Hubbylei 独立仓库维护的 Cloudflare 优选 IP 清单；纯 IP 候选，使用默认端口并由本机重新测速，不代表特定运营商线路。", Format: "TXT", Category: "community-cdn", Tags: []string{"Hubbylei", "BestCF", "Cloudflare", "社区优选"}, Modes: []string{"cdn", "proxyip", "mihomo"}, Provider: "hubbylei/bestcf", SourceURL: "https://github.com/hubbylei/bestcf", URLs: []string{"https://raw.githubusercontent.com/hubbylei/bestcf/main/bestcf.txt"}, MaxAge: time.Hour},
+		{Name: "ip_AhangBestCF.txt", Label: "Ahang 路由优选", Description: "Ahang39 独立仓库发布的 Cloudflare 优选列表，包含 IP:端口、地区和历史测速注释；作为通用候选导入，不把注释当成本机测速结果。", Format: "IP:端口 / TXT", Category: "community-cdn", Tags: []string{"Ahang39", "Cloudflare", "社区优选", "测速注释"}, Modes: []string{"cdn", "proxyip", "mihomo"}, Provider: "ahang39/router", SourceURL: "https://github.com/ahang39/router", URLs: []string{"https://raw.githubusercontent.com/ahang39/router/main/all.txt"}, MaxAge: 12 * time.Hour},
+		{Name: "ip_CFv4IPDB.txt", Label: "IPDB · Cloudflare IPv4", Description: "Cloudflare IPv4 地址候选列表。", Format: "TXT", Category: "community-cdn", Tags: []string{"IPDB", "IPv4", "Cloudflare"}, Modes: []string{"cdn"}, Provider: "IPDB", URLs: []string{
 			"https://ipdb.api.030101.xyz/?type=cfv4&down=true",
 		}, MaxAge: 30 * time.Minute},
-		{Name: "ip_CFv6IPDB.txt", Label: "IPDB · Cloudflare IPv6", Description: "Cloudflare IPv6 地址候选列表；需要本机网络支持 IPv6。", Format: "TXT", URLs: []string{
+		{Name: "ip_CFv6IPDB.txt", Label: "IPDB · Cloudflare IPv6", Description: "Cloudflare IPv6 地址候选列表；需要本机网络支持 IPv6。", Format: "TXT", Category: "community-cdn", Tags: []string{"IPDB", "IPv6", "Cloudflare"}, Modes: []string{"cdn"}, Provider: "IPDB", URLs: []string{
 			"https://ipdb.api.030101.xyz/?type=cfv6&down=true",
 		}, MaxAge: 30 * time.Minute},
-		{Name: "ip_CFV4_CIDR.txt", Label: "Cloudflare 官方 IPv4 网段", Description: "Cloudflare 官方公布的 IPv4 CIDR，范围较大，不是测速优选结果。", Format: "CIDR", URLs: []string{"https://www.cloudflare.com/ips-v4"}, MaxAge: 7 * 24 * time.Hour},
-		{Name: "ip_CFV6_CIDR.txt", Label: "Cloudflare 官方 IPv6 网段", Description: "Cloudflare 官方公布的 IPv6 CIDR，范围较大，不是测速优选结果。", Format: "CIDR", URLs: []string{"https://www.cloudflare.com/ips-v6"}, MaxAge: 7 * 24 * time.Hour},
-		{Name: "ip_SVIPBest.txt", Label: "社区优选 · SVIP 高速", Description: "SVIP-S 社区按中国陕西移动网络测速筛选；线路差异较大，建议本地复测。", Format: "TXT", URLs: []string{"https://ips.gaoji.uk/best_ips.txt"}, MaxAge: 12 * time.Hour},
-		{Name: "ip_SVIPFull.txt", Label: "社区优选 · SVIP 全部可用", Description: "SVIP-S 社区各地区延迟候选，适合导入后自行二次测速；测试环境为陕西移动。", Format: "TXT", URLs: []string{"https://ips.gaoji.uk/full_ips.txt"}, MaxAge: 12 * time.Hour},
-		{Name: "ip_LancelotTop100.txt", Label: "社区优选 · Lancelot 电信 Top 100", Description: "IPv4 电信线路独立扫描列表；其他运营商和地区表现可能不同，建议本地复测。", Format: "TXT", URLs: []string{"https://raw.githubusercontent.com/LancelotRar/best-cf-ips/main/best-cf-ip-scanned-top100.txt"}, MaxAge: 12 * time.Hour},
-		{Name: "ip_CleanIP.txt", Label: "社区聚合 · CleanIP 三网候选", Description: "第三方电信、联通、移动候选；若程序请求被 Cloudflare 拦截，可在浏览器下载后选择本地文件导入。", Format: "TXT", URLs: []string{"https://cleanip.io/api/cf-best-ip?format=txt"}, MaxAge: time.Hour},
+		{Name: "ip_CFV4_CIDR.txt", Label: "Cloudflare 官方 IPv4 网段", Description: "Cloudflare 官方公布的 IPv4 CIDR，范围较大，不是测速优选结果；适合按 CIDR 抽样盲扫。", Format: "CIDR", Category: "official-cidr", Tags: []string{"Cloudflare 官方", "IPv4", "CIDR", "盲扫"}, Modes: []string{"cdn"}, Provider: "Cloudflare", SourceURL: "https://www.cloudflare.com/ips-v4", URLs: []string{"https://www.cloudflare.com/ips-v4"}, MaxAge: 7 * 24 * time.Hour},
+		{Name: "ip_CFV6_CIDR.txt", Label: "Cloudflare 官方 IPv6 网段", Description: "Cloudflare 官方公布的 IPv6 CIDR，范围较大，不是测速优选结果；适合按 CIDR 抽样盲扫。", Format: "CIDR", Category: "official-cidr", Tags: []string{"Cloudflare 官方", "IPv6", "CIDR", "盲扫"}, Modes: []string{"cdn"}, Provider: "Cloudflare", SourceURL: "https://www.cloudflare.com/ips-v6", URLs: []string{"https://www.cloudflare.com/ips-v6"}, MaxAge: 7 * 24 * time.Hour},
+		{Name: "ip_AS58807_CMIN2_CIDR.txt", Label: "CMIN2 网段", Description: "合并 IPVerse IPv4 / IPv6、RIPEstat 与 RouteViews 公告前缀（较低可见度路由阈值为 1）；代表 CMIN2 网络归属候选，不证明完整路由。每个前缀抽样后由本机扫描器验证。", Format: "CIDR", Category: "line-cidr", Tags: []string{"CMIN2", "移动", "AS58807", "BGP", "CIDR", "盲扫", "IPVerse"}, Modes: []string{"cdn", "proxyip"}, ProxyIPExcludeFromDefault: true, Provider: "China Mobile International", SourceURL: "https://github.com/ipverse/as-ip-blocks", URLs: []string{"https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS58807&min_peers_seeing=1"}, MaxAge: 24 * time.Hour, BGPASN: "AS58807", IPVerseASN: "AS58807", EnsureBGPASN: "AS58807", CacheRevision: "bgp-origin-v2"},
+		{Name: "ip_AS58453_CMI_CIDR.txt", Label: "CMI 网段", Description: "合并 IPVerse、RIPEstat 与 RouteViews 的 AS58453 公告前缀；这是 CMI，不与 AS58807 CMIN2 混为一类。最终以本机检测和实际路由为准。", Format: "CIDR", Category: "line-cidr", Tags: []string{"CMI", "移动国际", "AS58453", "BGP", "CIDR", "盲扫", "IPVerse"}, Modes: []string{"cdn", "proxyip"}, ProxyIPExcludeFromDefault: true, Provider: "China Mobile International", SourceURL: "https://github.com/ipverse/as-ip-blocks", URLs: []string{"https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS58453&min_peers_seeing=1"}, MaxAge: 24 * time.Hour, BGPASN: "AS58453", IPVerseASN: "AS58453"},
+		{Name: "ip_AS4809_CN2_CIDR.txt", Label: "CN2 网段", Description: "合并 IPVerse、RIPEstat 与 RouteViews 的 AS4809 公告前缀；ASN 只能识别 CN2 网络归属，不能区分 GIA/GIA-E。", Format: "CIDR", Category: "line-cidr", Tags: []string{"CN2", "电信", "AS4809", "BGP", "CIDR", "盲扫", "IPVerse"}, Modes: []string{"cdn", "proxyip"}, ProxyIPExcludeFromDefault: true, Provider: "China Telecom CN2", SourceURL: "https://github.com/ipverse/as-ip-blocks", URLs: []string{"https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS4809&min_peers_seeing=1"}, MaxAge: 24 * time.Hour, BGPASN: "AS4809", IPVerseASN: "AS4809", EnsureBGPASN: "AS4809", CacheRevision: "bgp-origin-v2"},
+		{Name: "ip_AS9929_9929_CIDR.txt", Label: "联通 9929 网段", Description: "合并 IPVerse、RIPEstat 与 RouteViews 的 AS9929 公告前缀；代表 CUII 网络归属候选，不代表完整去回程路径。", Format: "CIDR", Category: "line-cidr", Tags: []string{"9929", "CUII", "联通", "AS9929", "BGP", "CIDR", "盲扫", "IPVerse"}, Modes: []string{"cdn", "proxyip"}, ProxyIPExcludeFromDefault: true, Provider: "China Unicom CUII", SourceURL: "https://github.com/ipverse/as-ip-blocks", URLs: []string{"https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS9929&min_peers_seeing=1"}, MaxAge: 24 * time.Hour, BGPASN: "AS9929", IPVerseASN: "AS9929"},
+		{Name: "ip_AS10099_CUG_CIDR.txt", Label: "联通 10099 网段", Description: "合并 IPVerse、RIPEstat 与 RouteViews 的 AS10099 公告前缀；与 AS9929（CUII）分开维护。", Format: "CIDR", Category: "line-cidr", Tags: []string{"10099", "CUG", "联通", "AS10099", "BGP", "CIDR", "盲扫", "IPVerse"}, Modes: []string{"cdn", "proxyip"}, ProxyIPExcludeFromDefault: true, Provider: "China Unicom CUG", SourceURL: "https://github.com/ipverse/as-ip-blocks", URLs: []string{"https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS10099&min_peers_seeing=1"}, MaxAge: 24 * time.Hour, BGPASN: "AS10099", IPVerseASN: "AS10099"},
+		{Name: "ip_AS906_DMIT_CIDR.txt", Label: "DMIT 网段", Description: "合并 IPVerse、RIPEstat 与 RouteViews 的 AS906 公告前缀；作为 DMIT 网络地址候选盲扫，不保证每个地址提供 Cloudflare 服务。", Format: "CIDR", Category: "line-cidr", Tags: []string{"DMIT", "AS906", "VPS", "BGP", "CIDR", "盲扫", "IPVerse"}, Modes: []string{"cdn", "proxyip"}, ProxyIPExcludeFromDefault: true, Provider: "DMIT", SourceURL: "https://github.com/ipverse/as-ip-blocks", URLs: []string{"https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS906&min_peers_seeing=1"}, MaxAge: 24 * time.Hour, BGPASN: "AS906", IPVerseASN: "AS906"},
+		{Name: "ip_AS25820_IT7_CIDR.txt", Label: "搬瓦工相关网段", Description: "合并 IPVerse、RIPEstat 与 RouteViews 的 AS25820 公告前缀；AS 归属为 IT7 Networks，与 BandwagonHost 有关联，但不代表所有前缀都是搬瓦工实例。", Format: "CIDR", Category: "line-cidr", Tags: []string{"IT7", "搬瓦工", "BandwagonHost", "AS25820", "VPS", "BGP", "CIDR", "盲扫", "IPVerse"}, Modes: []string{"cdn", "proxyip"}, ProxyIPExcludeFromDefault: true, Provider: "IT7 Networks", SourceURL: "https://github.com/ipverse/as-ip-blocks", URLs: []string{"https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS25820&min_peers_seeing=1"}, MaxAge: 24 * time.Hour, BGPASN: "AS25820", IPVerseASN: "AS25820"},
+		{Name: "ip_AS4812_CN2_CIDR.txt", Label: "电信 CN2 网段", Description: "AS4812 公告网段；与 AS4809 分开维护，来自 IPVerse、RIPEstat 与 RouteViews。", Format: "CIDR", Category: "line-cidr", Tags: []string{"电信", "CN2", "AS4812", "BGP", "CIDR", "盲扫", "IPVerse"}, Modes: []string{"cdn", "proxyip"}, ProxyIPExcludeFromDefault: true, Provider: "China Telecom", SourceURL: "https://github.com/ipverse/as-ip-blocks", URLs: []string{"https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS4812&min_peers_seeing=1"}, MaxAge: 24 * time.Hour, BGPASN: "AS4812", IPVerseASN: "AS4812"},
+		{Name: "ip_AS4134_163_CIDR.txt", Label: "电信 163 骨干网", Description: "AS4134 公告网段；合并 IPVerse、RIPEstat 与 RouteViews，用于 163 骨干网络候选抽样，不代表特定产品或完整路由。", Format: "CIDR", Category: "line-cidr", Tags: []string{"电信", "163", "AS4134", "骨干网", "BGP", "CIDR", "盲扫", "IPVerse"}, Modes: []string{"cdn", "proxyip"}, ProxyIPExcludeFromDefault: true, Provider: "China Telecom", SourceURL: "https://github.com/ipverse/as-ip-blocks", URLs: []string{"https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS4134&min_peers_seeing=1"}, MaxAge: 24 * time.Hour, BGPASN: "AS4134", IPVerseASN: "AS4134"},
+		{Name: "ip_AS4837_Unicom169_CIDR.txt", Label: "联通 169 骨干网", Description: "AS4837 公告网段；合并 IPVerse、RIPEstat 与 RouteViews，用于联通 169 骨干网络候选抽样。", Format: "CIDR", Category: "line-cidr", Tags: []string{"联通", "169", "AS4837", "骨干网", "BGP", "CIDR", "盲扫", "IPVerse"}, Modes: []string{"cdn", "proxyip"}, ProxyIPExcludeFromDefault: true, Provider: "China Unicom", SourceURL: "https://github.com/ipverse/as-ip-blocks", URLs: []string{"https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS4837&min_peers_seeing=1"}, MaxAge: 24 * time.Hour, BGPASN: "AS4837", IPVerseASN: "AS4837"},
+		{Name: "ip_AS9808_MobileBackbone_CIDR.txt", Label: "移动骨干网", Description: "AS9808 公告网段；合并 IPVerse、RIPEstat 与 RouteViews，用于移动骨干网络候选抽样，与 CMIN2 / CMI 国际线路分开维护。", Format: "CIDR", Category: "line-cidr", Tags: []string{"移动", "AS9808", "骨干网", "BGP", "CIDR", "盲扫", "IPVerse"}, Modes: []string{"cdn", "proxyip"}, ProxyIPExcludeFromDefault: true, Provider: "China Mobile", SourceURL: "https://github.com/ipverse/as-ip-blocks", URLs: []string{"https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS9808&min_peers_seeing=1"}, MaxAge: 24 * time.Hour, BGPASN: "AS9808", IPVerseASN: "AS9808"},
+		{Name: "ip_AS4538_CERNET_CIDR.txt", Label: "教育网 CERNET", Description: "AS4538 中国教育网公告前缀；合并 IPVerse、RIPEstat 与 RouteViews 数据后按前缀抽样。", Format: "CIDR", Category: "line-cidr", Tags: []string{"教育网", "CERNET", "AS4538", "BGP", "CIDR", "盲扫"}, Modes: []string{"cdn", "proxyip"}, ProxyIPExcludeFromDefault: true, Provider: "CERNET", SourceURL: "https://github.com/ipverse/as-ip-blocks", URLs: []string{"https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS4538&min_peers_seeing=1"}, MaxAge: 24 * time.Hour, BGPASN: "AS4538", IPVerseASN: "AS4538"},
+		{Name: "ip_AS7497_CSTNET_CIDR.txt", Label: "科技网 CSTNET", Description: "AS7497 中国科技网公告前缀；合并 IPVerse、RIPEstat 与 RouteViews 数据后按前缀抽样。", Format: "CIDR", Category: "line-cidr", Tags: []string{"科技网", "CSTNET", "AS7497", "BGP", "CIDR", "盲扫"}, Modes: []string{"cdn", "proxyip"}, ProxyIPExcludeFromDefault: true, Provider: "CSTNET", SourceURL: "https://github.com/ipverse/as-ip-blocks", URLs: []string{"https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS7497&min_peers_seeing=1"}, MaxAge: 24 * time.Hour, BGPASN: "AS7497", IPVerseASN: "AS7497"},
+		{Name: "ip_SVIPBest.txt", Label: "SVIP · 陕西移动优选", Description: "SVIP-S 社区按中国陕西移动网络测速筛选；线路差异较大，建议本地复测。", Format: "TXT", Category: "tri-network-cdn", Tags: []string{"SVIP-S", "移动", "高速"}, Modes: []string{"cdn", "proxyip", "mihomo"}, Provider: "SVIP-S", Region: "中国陕西移动测试环境", URLs: []string{"https://ips.gaoji.uk/best_ips.txt"}, MaxAge: 12 * time.Hour},
+		{Name: "ip_SVIPFull.txt", Label: "SVIP · 陕西移动全量", Description: "SVIP-S 社区各地区延迟候选，适合导入后自行二次测速；测试环境为陕西移动。", Format: "TXT", Category: "tri-network-cdn", Tags: []string{"SVIP-S", "移动", "全量候选"}, Modes: []string{"cdn", "proxyip", "mihomo"}, Provider: "SVIP-S", Region: "中国陕西移动测试环境", URLs: []string{"https://ips.gaoji.uk/full_ips.txt"}, MaxAge: 12 * time.Hour},
+		{Name: "ip_WeTestBest.txt", Label: "WeTest · 三网实测", Description: "WeTest 微测网按电信、联通、移动分组的 Cloudflare 官方 IPv4 优选结果；BestCF 提供公开 TXT 镜像。上游测速网络与本机不同，仍须由本机重新检测。", Format: "TXT", Category: "tri-network-cdn", Tags: []string{"WeTest", "微测网", "电信", "联通", "移动", "Cloudflare 官方", "三网实测"}, Modes: []string{"cdn", "proxyip", "mihomo"}, Provider: "WeTest.vip（BestCF TXT 镜像）", SourceURL: "https://www.wetest.vip/page/cloudflare/address_v4.html", URLs: []string{"https://bestcf.pages.dev/wetest/ipv4.txt"}, MaxAge: 30 * time.Minute},
+		{Name: "ip_UOUINBest.txt", Label: "UOUIN 麒麟 · 三网实测", Description: "UOUIN 麒麟优选按电信、联通、移动和多线分组的 Cloudflare 官方 IPv4 候选，包含上游延迟与速度标签；BestCF 提供公开 TXT 镜像。标签仅作来源参考，最终以本机复测为准。", Format: "TXT", Category: "tri-network-cdn", Tags: []string{"UOUIN", "麒麟优选", "电信", "联通", "移动", "Cloudflare 官方", "三网实测"}, Modes: []string{"cdn", "proxyip", "mihomo"}, Provider: "UOUIN（BestCF TXT 镜像）", SourceURL: "https://api.uouin.com/cloudflare.html", URLs: []string{"https://bestcf.pages.dev/uouin/all.txt"}, MaxAge: 30 * time.Minute},
+		{Name: "ip_LancelotTop100.txt", Label: "Lancelot · 电信 Top 100", Description: "IPv4 电信线路独立扫描列表；其他运营商和地区表现可能不同，建议本地复测。", Format: "TXT", Category: "tri-network-cdn", Tags: []string{"Lancelot", "电信", "Top 100"}, Modes: []string{"cdn", "proxyip", "mihomo"}, Provider: "LancelotRar", Region: "中国电信测试环境", URLs: []string{"https://raw.githubusercontent.com/LancelotRar/best-cf-ips/main/best-cf-ip-scanned-top100.txt"}, MaxAge: 12 * time.Hour},
+		{Name: "ip_CleanIP.txt", Label: "CleanIP · 三网测速候选", Description: "CleanIP 聚合的电信、联通、移动及全网候选；同一缓存同时用于 CDN 与 ProxyIP / Mihomo 候选，所有地址仍由本机或 Worker 重新检测。上游标签不代表特定 ASN 或实际线路。", Format: "TXT", Category: "tri-network-cdn", Tags: []string{"CleanIP", "电信", "联通", "移动", "三网", "ProxyIP"}, Modes: []string{"cdn", "proxyip", "mihomo"}, Provider: "CleanIP", SourceURL: "https://cleanip.io/cf-best-ip", URLs: []string{"https://cleanip.io/api/cf-best-ip?format=txt"}, MaxAge: time.Hour},
+		{Name: "ip_TG-CFBest.txt", Label: "OTC 优选", Description: "由 TG-Proxy-Fetcher 汇总 OTC / DanFeng 社区消息中的 Cloudflare 访问优选节点；上游已剔除 Cloudflare 自身入口，可能包含第三方 VPS / WARP 出站，并非官方 CDN 网段，必须本地复测。", Format: "TXT", Category: "community-cdn", Tags: []string{"OTC", "DanFeng", "Telegram", "社区优选", "VPS", "WARP"}, Modes: []string{"cdn", "proxyip", "mihomo"}, Provider: "skfoa/tg-proxy-fetcher", SourceURL: "https://github.com/skfoa/tg-proxy-fetcher", URLs: []string{"https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/cf_ips.txt"}, MaxAge: 6 * time.Hour},
+		{Name: "ip_TG-ProxyIP.txt", Label: "OTC ProxyIP", Description: "由 TG-Proxy-Fetcher 汇总 @otcjlq、@danfeng_chat 扫描附件中的 ProxyIP 候选，含存活/缓冲节点；非官方数据，需重新进行 ProxyIP 实测。", Format: "TXT", Category: "proxyip-community", Tags: []string{"OTC", "DanFeng", "Telegram", "ProxyIP", "ASN"}, Modes: []string{"proxyip", "mihomo"}, Provider: "skfoa/tg-proxy-fetcher", SourceURL: "https://github.com/skfoa/tg-proxy-fetcher", URLs: []string{"https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/proxyip.txt"}, MaxAge: 6 * time.Hour},
+		{Name: "ip_TG-ProxyIP-Exit-CMIN2.txt", Label: "OTC ProxyIP · CMIN2 出口", Description: "从 OTC proxyip.csv 的 exit_asn 字段筛选 AS58807；目标候选仍使用 ip:port，按出口 ASN 分组而非入口 ASN。当前没有匹配行时会明确报告出口字段未匹配。", Format: "IP:端口", Category: "proxyip-community", Tags: []string{"OTC", "DanFeng", "ProxyIP", "出口 ASN", "CMIN2", "AS58807", "移动"}, Modes: []string{"proxyip", "mihomo"}, Provider: "skfoa/tg-proxy-fetcher", SourceURL: "https://github.com/skfoa/tg-proxy-fetcher", URLs: []string{"https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/proxyip.csv"}, MaxAge: 6 * time.Hour, ProxyIPExitASN: "AS58807"},
+		{Name: "ip_TG-ProxyIP-Exit-CMI.txt", Label: "OTC ProxyIP · CMI 出口", Description: "从 OTC proxyip.csv 的 exit_asn 字段筛选 AS58453；CMI 与 CMIN2 分开显示，候选按出口 ASN 归类。", Format: "IP:端口", Category: "proxyip-community", Tags: []string{"OTC", "DanFeng", "ProxyIP", "出口 ASN", "CMI", "AS58453", "移动国际"}, Modes: []string{"proxyip", "mihomo"}, Provider: "skfoa/tg-proxy-fetcher", SourceURL: "https://github.com/skfoa/tg-proxy-fetcher", URLs: []string{"https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/proxyip.csv"}, MaxAge: 6 * time.Hour, ProxyIPExitASN: "AS58453"},
+		{Name: "ip_TG-ProxyIP-Exit-CN2.txt", Label: "OTC ProxyIP · CN2 出口", Description: "从 OTC proxyip.csv 的 exit_asn 字段筛选 AS4809；不将入口 ASN 误当作实际出口 ASN。", Format: "IP:端口", Category: "proxyip-community", Tags: []string{"OTC", "DanFeng", "ProxyIP", "出口 ASN", "CN2", "AS4809", "电信"}, Modes: []string{"proxyip", "mihomo"}, Provider: "skfoa/tg-proxy-fetcher", SourceURL: "https://github.com/skfoa/tg-proxy-fetcher", URLs: []string{"https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/proxyip.csv"}, MaxAge: 6 * time.Hour, ProxyIPExitASN: "AS4809"},
+		{Name: "ip_TG-ProxyIP-Exit-9929.txt", Label: "OTC ProxyIP · 9929 出口", Description: "从 OTC proxyip.csv 的 exit_asn 字段筛选 AS9929；用于识别 CUII 出口候选，不代表当前本机完整路由。", Format: "IP:端口", Category: "proxyip-community", Tags: []string{"OTC", "DanFeng", "ProxyIP", "出口 ASN", "9929", "AS9929", "CUII", "联通"}, Modes: []string{"proxyip", "mihomo"}, Provider: "skfoa/tg-proxy-fetcher", SourceURL: "https://github.com/skfoa/tg-proxy-fetcher", URLs: []string{"https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/proxyip.csv"}, MaxAge: 6 * time.Hour, ProxyIPExitASN: "AS9929"},
+		{Name: "ip_TG-ProxyIP-Exit-DMIT.txt", Label: "OTC ProxyIP · DMIT 出口", Description: "从 OTC proxyip.csv 的 exit_asn 字段筛选 AS906；按出口 ASN 归类，不与 CDN 入口扫描池混用。", Format: "IP:端口", Category: "proxyip-community", Tags: []string{"OTC", "DanFeng", "ProxyIP", "出口 ASN", "DMIT", "AS906", "VPS"}, Modes: []string{"proxyip", "mihomo"}, Provider: "skfoa/tg-proxy-fetcher", SourceURL: "https://github.com/skfoa/tg-proxy-fetcher", URLs: []string{"https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/proxyip.csv"}, MaxAge: 6 * time.Hour, ProxyIPExitASN: "AS906"},
+		{Name: "ip_TG-ProxyIP-Exit-Bandwagon.txt", Label: "OTC ProxyIP · 搬瓦工 / IT7 出口", Description: "从 OTC proxyip.csv 的 exit_asn 字段筛选 AS25820；AS 归属与 IT7 / BandwagonHost 有关联，但不能代表特定套餐或路由产品。", Format: "IP:端口", Category: "proxyip-community", Tags: []string{"OTC", "DanFeng", "ProxyIP", "出口 ASN", "搬瓦工", "BandwagonHost", "IT7", "AS25820"}, Modes: []string{"proxyip", "mihomo"}, Provider: "skfoa/tg-proxy-fetcher", SourceURL: "https://github.com/skfoa/tg-proxy-fetcher", URLs: []string{"https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/proxyip.csv"}, MaxAge: 6 * time.Hour, ProxyIPExitASN: "AS25820"},
+		{Name: "ip_TG-Scan.txt", Label: "OTC 扫描", Description: "TG-Proxy-Fetcher 扫描附件全量混合池，纯 IP:端口；需上游官方 API / MTProto 模式生成。可手动选作 ProxyIP 目标池，扫描量较大；不加入默认 ProxyIP 聚合。", Format: "IP:端口", Category: "community-cdn", Tags: []string{"OTC", "DanFeng", "ASN", "VPS", "扫描池", "IP:端口"}, Modes: []string{"cdn", "proxyip"}, ProxyIPExcludeFromDefault: true, Provider: "skfoa/tg-proxy-fetcher", SourceURL: "https://github.com/skfoa/tg-proxy-fetcher", URLs: []string{"https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/scan_ips.txt"}, MaxAge: 6 * time.Hour},
+		{Name: "ip_TG-CMIN2.txt", Label: "CMIN2", Description: "只接收 TG-Proxy-Fetcher 结构化 CSV 中明确标记入口 ASN=AS58807 的候选，以及上游真实存在的 AS58807 专属附件；不混入 Cloudflare 官方 AS13335 Anycast 地址，也不把通用存活池伪装成 CMIN2。", Format: "IP:端口", Category: "optimized-line", Tags: []string{"OTC", "DanFeng", "CMIN2", "AS58807", "入口 ASN 精确证据"}, Modes: []string{"cdn"}, Provider: "skfoa/tg-proxy-fetcher", SourceURL: "https://github.com/skfoa/tg-proxy-fetcher", URLs: []string{"https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/scan_ips.csv"}, MaxAge: 6 * time.Hour, CSVASN: "AS58807", EnsureBGPASN: "AS58807", CacheRevision: "tg-asn-origin-v2", SharedSourceID: "tg-proxy-fetcher/scan_ips.csv", AdditionalCSVURLs: []string{"https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/cf_ips.csv"}, SupplementalASNDirectoryURL: "https://api.github.com/repos/skfoa/tg-proxy-fetcher/contents/data/scan_ips?ref=main&per_page=100"},
+		{Name: "ip_TG-CN2.txt", Label: "CN2", Description: "只接收 TG-Proxy-Fetcher 结构化 CSV 中明确标记入口 ASN=AS4809 的候选，以及上游真实存在的 AS4809 专属附件；不混入 Cloudflare 官方 AS13335 Anycast 地址，也不把通用存活池伪装成 CN2。", Format: "IP:端口", Category: "optimized-line", Tags: []string{"OTC", "DanFeng", "CN2", "AS4809", "入口 ASN 精确证据"}, Modes: []string{"cdn"}, Provider: "skfoa/tg-proxy-fetcher", SourceURL: "https://github.com/skfoa/tg-proxy-fetcher", URLs: []string{"https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/scan_ips.csv"}, MaxAge: 6 * time.Hour, CSVASN: "AS4809", EnsureBGPASN: "AS4809", CacheRevision: "tg-asn-origin-v2", SharedSourceID: "tg-proxy-fetcher/scan_ips.csv", AdditionalCSVURLs: []string{"https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/cf_ips.csv"}, SupplementalASNDirectoryURL: "https://api.github.com/repos/skfoa/tg-proxy-fetcher/contents/data/scan_ips?ref=main&per_page=100"},
+		{Name: "ip_TG-9929.txt", Label: "联通 9929", Description: "TG-Proxy-Fetcher · 两份 CSV 按 9929 入口筛选 IP:端口；扫描附件需上游 API 模式。", Format: "IP:端口", Category: "optimized-line", Tags: []string{"OTC", "DanFeng", "9929", "CUII", "联通", "线路候选"}, Modes: []string{"cdn"}, Provider: "skfoa/tg-proxy-fetcher", SourceURL: "https://github.com/skfoa/tg-proxy-fetcher", URLs: []string{"https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/scan_ips.csv"}, MaxAge: 6 * time.Hour, CSVASN: "AS9929", SharedSourceID: "tg-proxy-fetcher/scan_ips.csv", AdditionalCSVURLs: []string{"https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/cf_ips.csv"}},
+		{Name: "ip_TG-CMI.txt", Label: "CMI", Description: "TG-Proxy-Fetcher · 两份 CSV 按 CMI 入口筛选 IP:端口；扫描附件需上游 API 模式。", Format: "IP:端口", Category: "optimized-line", Tags: []string{"OTC", "DanFeng", "CMI", "移动国际", "线路候选"}, Modes: []string{"cdn"}, Provider: "skfoa/tg-proxy-fetcher", SourceURL: "https://github.com/skfoa/tg-proxy-fetcher", URLs: []string{"https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/scan_ips.csv"}, MaxAge: 6 * time.Hour, CSVASN: "AS58453", SharedSourceID: "tg-proxy-fetcher/scan_ips.csv", AdditionalCSVURLs: []string{"https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/cf_ips.csv"}},
+		{Name: "ip_TG-10099.txt", Label: "联通 10099", Description: "TG-Proxy-Fetcher · 两份 CSV 按 10099 入口筛选 IP:端口；扫描附件需上游 API 模式。", Format: "IP:端口", Category: "optimized-line", Tags: []string{"OTC", "DanFeng", "10099", "CUG", "联通", "线路候选"}, Modes: []string{"cdn"}, Provider: "skfoa/tg-proxy-fetcher", SourceURL: "https://github.com/skfoa/tg-proxy-fetcher", URLs: []string{"https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/scan_ips.csv"}, MaxAge: 6 * time.Hour, CSVASN: "AS10099", SharedSourceID: "tg-proxy-fetcher/scan_ips.csv", AdditionalCSVURLs: []string{"https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/cf_ips.csv"}},
+		{Name: "ip_TG-Bandwagon-CF.txt", Label: "搬瓦工", Description: "TG-Proxy-Fetcher · CSV + 搬瓦工分组 TXT · IP:端口；附件需上游 API 模式。", Format: "IP:端口", Category: "optimized-line", Tags: []string{"OTC", "DanFeng", "搬瓦工", "BandwagonHost", "VPS"}, Modes: []string{"cdn", "proxyip", "mihomo"}, Provider: "skfoa/tg-proxy-fetcher", SourceURL: "https://github.com/skfoa/tg-proxy-fetcher", URLs: []string{"https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/scan_ips.csv"}, MaxAge: 6 * time.Hour, CSVASN: "AS25820", SharedSourceID: "tg-proxy-fetcher/scan_ips.csv", AdditionalCSVURLs: []string{"https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/cf_ips.csv"}, SupplementalURLs: []string{"https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/scan_ips/AS25820_BandwagonHost.txt"}},
+		{Name: "ip_TG-DMIT-CF.txt", Label: "DMIT", Description: "TG-Proxy-Fetcher · CSV + DMIT 分组 TXT · IP:端口；附件需上游 API 模式。", Format: "IP:端口", Category: "optimized-line", Tags: []string{"OTC", "DanFeng", "DMIT", "VPS"}, Modes: []string{"cdn", "proxyip", "mihomo"}, Provider: "skfoa/tg-proxy-fetcher", SourceURL: "https://github.com/skfoa/tg-proxy-fetcher", URLs: []string{"https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/scan_ips.csv"}, MaxAge: 6 * time.Hour, CSVASN: "AS906", SharedSourceID: "tg-proxy-fetcher/scan_ips.csv", AdditionalCSVURLs: []string{"https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/cf_ips.csv"}, SupplementalURLs: []string{"https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/scan_ips/AS906_DMIT.txt"}},
+		{Name: "ip_TG-Aeza-CF.txt", Label: "Aeza", Description: "TG-Proxy-Fetcher · AS210644 Aeza 扫描附件；上游启用官方 API 模式时才可能生成，非固定可用源。", Format: "IP:端口", Category: "optimized-line", Tags: []string{"OTC", "Aeza", "AS210644", "VPS"}, Modes: []string{"cdn", "proxyip", "mihomo"}, Provider: "skfoa/tg-proxy-fetcher", SourceURL: "https://github.com/skfoa/tg-proxy-fetcher", URLs: []string{"https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/scan_ips.csv"}, MaxAge: 6 * time.Hour, CSVASN: "AS210644", SharedSourceID: "tg-proxy-fetcher/scan_ips.csv", AdditionalCSVURLs: []string{"https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/cf_ips.csv"}, SupplementalURLs: []string{"https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/scan_ips/AS210644_Aeza.txt"}},
+		{Name: "ip_TG-ByteVirt-CF.txt", Label: "ByteVirt", Description: "TG-Proxy-Fetcher · AS212336 ByteVirt 扫描附件；上游启用官方 API 模式时才可能生成，非固定可用源。", Format: "IP:端口", Category: "optimized-line", Tags: []string{"OTC", "ByteVirt", "AS212336", "VPS"}, Modes: []string{"cdn", "proxyip", "mihomo"}, Provider: "skfoa/tg-proxy-fetcher", SourceURL: "https://github.com/skfoa/tg-proxy-fetcher", URLs: []string{"https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/scan_ips.csv"}, MaxAge: 6 * time.Hour, CSVASN: "AS212336", SharedSourceID: "tg-proxy-fetcher/scan_ips.csv", AdditionalCSVURLs: []string{"https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/cf_ips.csv"}, SupplementalURLs: []string{"https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/scan_ips/AS212336_ByteVirt.txt"}},
+		{Name: "ip_TG-ProxyIP-Carrier.txt", Label: "OTC ISP · 运营商原生网络", Description: "按上游 net_type=isp 提取运营商原生网络候选，可能包含家宽/住宅，也可能是其他 ISP 接入；上游标签不保证每条都是纯住宅线路。", Format: "IP:端口", Category: "proxyip-community", Tags: []string{"OTC", "ISP", "运营商原生网络", "运营商原生宽带", "家宽候选", "住宅候选", "ProxyIP", "net_type=isp"}, Modes: []string{"proxyip", "mihomo"}, Provider: "skfoa/tg-proxy-fetcher", SourceURL: "https://github.com/skfoa/tg-proxy-fetcher", URLs: []string{"https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/proxyip.csv", "https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/proxyip/%E3%80%90ISP_%E8%BF%90%E8%90%A5%E5%95%86%E5%8E%9F%E7%94%9F%E5%AE%BD%E5%B8%A6%E3%80%91.txt", "https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/proxyip/%E3%80%90ISP_%E8%BF%90%E8%90%A5%E5%95%86%E5%8E%9F%E7%94%9F%E5%AE%BD%E5%B8%A6%E3%80%91.json"}, MaxAge: 6 * time.Hour, ProxyIPNetType: "isp", CacheRevision: "otc-proxyip-category-v2"},
+		{Name: "ip_TG-ProxyIP-BIZ.txt", Label: "OTC BIZ · 商业企业专线", Description: "按上游 net_type=business 提取企业专线候选；不等同于住宅 ISP，也不代表 CN2/CMIN2。", Format: "IP:端口", Category: "proxyip-community", Tags: []string{"OTC", "商业专线", "企业网络", "ProxyIP", "net_type=business"}, Modes: []string{"proxyip", "mihomo"}, Provider: "skfoa/tg-proxy-fetcher", SourceURL: "https://github.com/skfoa/tg-proxy-fetcher", URLs: []string{"https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/proxyip.csv", "https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/proxyip/%E3%80%90BIZ_%E5%95%86%E4%B8%9A%E4%BC%81%E4%B8%9A%E4%B8%93%E7%BA%BF%E3%80%91.txt", "https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/proxyip/%E3%80%90BIZ_%E5%95%86%E4%B8%9A%E4%BC%81%E4%B8%9A%E4%B8%93%E7%BA%BF%E3%80%91.json"}, MaxAge: 6 * time.Hour, ProxyIPNetType: "business", CacheRevision: "otc-proxyip-category-v2"},
+		{Name: "ip_TG-ProxyIP-GOV.txt", Label: "OTC GOV · 政务公共网络", Description: "按上游 net_type=government 提取政务公共网络候选；不等同于普通家宽或商业专线。", Format: "IP:端口", Category: "proxyip-community", Tags: []string{"OTC", "政务网络", "公共网络", "ProxyIP", "net_type=government"}, Modes: []string{"proxyip", "mihomo"}, Provider: "skfoa/tg-proxy-fetcher", SourceURL: "https://github.com/skfoa/tg-proxy-fetcher", URLs: []string{"https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/proxyip.csv", "https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/proxyip/%E3%80%90GOV_%E6%94%BF%E5%8A%A1%E5%85%AC%E5%85%B1%E7%BD%91%E7%BB%9C%E3%80%91.txt", "https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/proxyip/%E3%80%90GOV_%E6%94%BF%E5%8A%A1%E5%85%AC%E5%85%B1%E7%BD%91%E7%BB%9C%E3%80%91.json"}, MaxAge: 6 * time.Hour, ProxyIPNetType: "government", CacheRevision: "otc-proxyip-category-v2"},
+		{Name: "ip_TG-ProxyIP-EDU.txt", Label: "OTC EDU · 高校教育科研", Description: "按上游 net_type=education 提取高校教育科研网络候选；不等同于商业专线或精品线路 ASN。", Format: "IP:端口", Category: "proxyip-community", Tags: []string{"OTC", "高校教育", "科研网络", "ProxyIP", "net_type=education"}, Modes: []string{"proxyip", "mihomo"}, Provider: "skfoa/tg-proxy-fetcher", SourceURL: "https://github.com/skfoa/tg-proxy-fetcher", URLs: []string{"https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/proxyip.csv", "https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/proxyip/%E3%80%90EDU_%E9%AB%98%E6%A0%A1%E6%95%99%E8%82%B2%E7%A7%91%E7%A0%94%E3%80%91.txt", "https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/proxyip/%E3%80%90EDU_%E9%AB%98%E6%A0%A1%E6%95%99%E8%82%B2%E7%A7%91%E7%A0%94%E3%80%91.json"}, MaxAge: 6 * time.Hour, ProxyIPNetType: "education", CacheRevision: "otc-proxyip-category-v2"},
+		{Name: "ip_TG-ProxyIP-CF.txt", Label: "OTC CF", Description: "OTC / DanFeng 质检后的 ProxyIP 子集；适合在 ProxyIP / Mihomo 中复测，实际结果以当前 Worker 检测为准。", Format: "TXT", Category: "proxyip-community", Tags: []string{"OTC", "DanFeng", "ProxyIP", "CF 优选", "IP:端口"}, Modes: []string{"proxyip", "mihomo"}, Provider: "skfoa/tg-proxy-fetcher", SourceURL: "https://github.com/skfoa/tg-proxy-fetcher", URLs: []string{"https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/proxyip_cf.txt"}, MaxAge: 6 * time.Hour},
+		{Name: "ip_XGonce-Cloudflare-IP.txt", Label: "社区 ProxyIP · CF Meta IP", Description: "独立社区 ProxyIP CSV；从 result.csv 的 cf-meta-ip 与 端口 列提取候选，保留为单独社区来源，不冒充 CMIN2 / CN2 等线路 ASN。上游描述为约每 6 小时更新，仍需本机复测。", Format: "IP:端口", Category: "proxyip-community", Tags: []string{"xgonce", "Cloudflare_IP", "社区 ProxyIP", "cf-meta-ip", "全球", "独立来源"}, Modes: []string{"proxyip", "mihomo"}, Provider: "xgonce/Cloudflare_IP", SourceURL: "https://github.com/xgonce/Cloudflare_IP", URLs: []string{"https://raw.githubusercontent.com/xgonce/Cloudflare_IP/main/result.csv"}, MaxAge: 6 * time.Hour, ProxyIPCSVFormat: "cf-meta-ip"},
+		{Name: "ip_CFnewProxyIP-JP.txt", Label: "CFnew ProxyIP · 日本", Description: "Cloudflare 官方网段 ProxyIP 社区实测列表；按日本地区预分组。历史测量来自日本节点，不代表本机延迟，建议再次实测。", Format: "TXT", Category: "proxyip-community", Tags: []string{"CFnew", "byJoey", "ProxyIP", "日本", "Cloudflare 官方网段"}, Modes: []string{"proxyip", "mihomo"}, Provider: "byJoey/cfnew-ipdb", Region: "日本", SourceURL: "https://github.com/byJoey/cfnew-ipdb", URLs: []string{"https://raw.githubusercontent.com/byJoey/cfnew-ipdb/main/country/JP.txt"}, MaxAge: 24 * time.Hour},
+		{Name: "ip_CFnewProxyIP-HK.txt", Label: "CFnew ProxyIP · 香港", Description: "Cloudflare 官方网段 ProxyIP 社区实测列表；按香港地区预分组。历史测量来自日本节点，不代表本机延迟，建议再次实测。", Format: "TXT", Category: "proxyip-community", Tags: []string{"CFnew", "byJoey", "ProxyIP", "香港", "Cloudflare 官方网段"}, Modes: []string{"proxyip", "mihomo"}, Provider: "byJoey/cfnew-ipdb", Region: "中国香港", SourceURL: "https://github.com/byJoey/cfnew-ipdb", URLs: []string{"https://raw.githubusercontent.com/byJoey/cfnew-ipdb/main/country/HK.txt"}, MaxAge: 24 * time.Hour},
+		{Name: "ip_CFnewProxyIP-SG.txt", Label: "CFnew ProxyIP · 新加坡", Description: "Cloudflare 官方网段 ProxyIP 社区实测列表；按新加坡地区预分组。历史测量来自日本节点，不代表本机延迟，建议再次实测。", Format: "TXT", Category: "proxyip-community", Tags: []string{"CFnew", "byJoey", "ProxyIP", "新加坡", "Cloudflare 官方网段"}, Modes: []string{"proxyip", "mihomo"}, Provider: "byJoey/cfnew-ipdb", Region: "新加坡", SourceURL: "https://github.com/byJoey/cfnew-ipdb", URLs: []string{"https://raw.githubusercontent.com/byJoey/cfnew-ipdb/main/country/SG.txt"}, MaxAge: 24 * time.Hour},
 	}
 )
+
+const tgProxyFetcherRawBase = "https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/scan_ips"
+const tgProxyFetcherCSV = "https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/scan_ips.csv"
+const tgProxyFetcherCFCSV = "https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/cf_ips.csv"
+
+func tgVPSScanLibrary(id, label, asn, attachment string, extraTags ...string) ipLibrary {
+	tags := []string{"OTC", "VPS", "机房", label, strings.ToUpper(asn)}
+	tags = append(tags, extraTags...)
+	return ipLibrary{
+		Name: id, Label: label,
+		Description: label + " · 按上游 " + strings.ToUpper(asn) + " 分组扫描附件 / 结构化 CSV 入口 ASN 筛选；只是 VPS 机房候选，不代表 CN2/CMIN2 或本机路径。",
+		Format:      "IP:端口", Category: "optimized-line", Tags: tags, Modes: []string{"cdn", "proxyip", "mihomo"},
+		Provider: "skfoa/tg-proxy-fetcher", SourceURL: "https://github.com/skfoa/tg-proxy-fetcher",
+		URLs: []string{tgProxyFetcherCSV}, AdditionalCSVURLs: []string{tgProxyFetcherCFCSV},
+		MaxAge: 6 * time.Hour, CSVASN: strings.ToUpper(asn), SharedSourceID: "tg-proxy-fetcher/scan_ips.csv",
+		SupplementalURLs: []string{tgProxyFetcherRawBase + "/" + attachment},
+	}
+}
+
+func init() {
+	// These names and paths were confirmed from the user's local
+	// tg-proxy-fetcher/data/scan_ips directory listing. Each file remains an
+	// optional supplement: the structured CSV is also checked and 404 does not
+	// turn an unavailable attachment into fabricated candidates.
+	vpsLibraries := []ipLibrary{
+		tgVPSScanLibrary("ip_TG-DigitalOcean-CF.txt", "DigitalOcean", "AS14061", "AS14061_DigitalOcean.txt"),
+		tgVPSScanLibrary("ip_TG-AWS-14618-CF.txt", "Amazon AWS · AS14618", "AS14618", "AS14618_AmazonAWS.txt", "AWS"),
+		tgVPSScanLibrary("ip_TG-AWS-16509-CF.txt", "Amazon AWS · AS16509", "AS16509", "AS16509_AmazonAWS.txt", "AWS"),
+		tgVPSScanLibrary("ip_TG-OVH-CF.txt", "OVH", "AS16276", "AS16276_OVH.txt"),
+		tgVPSScanLibrary("ip_TG-Hetzner-CF.txt", "Hetzner", "AS24940", "AS24940_Hetzner.txt"),
+		tgVPSScanLibrary("ip_TG-Vultr-CF.txt", "Vultr", "AS20473", "AS20473_Vultr.txt"),
+		tgVPSScanLibrary("ip_TG-Contabo-141995-CF.txt", "Contabo · AS141995", "AS141995", "AS141995_Contabo.txt", "Contabo"),
+		tgVPSScanLibrary("ip_TG-Contabo-51167-CF.txt", "Contabo · AS51167", "AS51167", "AS51167_Contabo.txt", "Contabo"),
+		tgVPSScanLibrary("ip_TG-HostHatch-CF.txt", "HostHatch", "AS63473", "AS63473_HostHatchLLC.txt"),
+		tgVPSScanLibrary("ip_TG-Linode-CF.txt", "Linode / Akamai", "AS63949", "AS63949_LinodeAkamai.txt"),
+		tgVPSScanLibrary("ip_TG-TencentCloud-CF.txt", "Tencent Cloud", "AS132203", "AS132203_TencentCloud.txt"),
+		tgVPSScanLibrary("ip_TG-OracleCloud-CF.txt", "Oracle Cloud", "AS31898", "AS31898_OracleCloud.txt"),
+		tgVPSScanLibrary("ip_TG-Netcup-CF.txt", "netcup", "AS197540", "AS197540_Netcup.txt"),
+		tgVPSScanLibrary("ip_TG-UpCloud-CF.txt", "UpCloud", "AS202053", "AS202053_UpCloudLtd.txt"),
+		tgVPSScanLibrary("ip_TG-xTomJapan-CF.txt", "xTom Japan", "AS3258", "AS3258_xTomJapan.txt"),
+		tgVPSScanLibrary("ip_TG-Sakura-CF.txt", "Sakura Internet", "AS9370", "AS9370_SAKURAInternetInc.txt"),
+		tgVPSScanLibrary("ip_TG-Hostkey-CF.txt", "Hostkey", "AS57043", "AS57043_HostkeyBV.txt"),
+		tgVPSScanLibrary("ip_TG-M247-CF.txt", "M247", "AS9009", "AS9009_M247.txt"),
+	}
+	ipLibs = append(ipLibs, vpsLibraries...)
+}
 
 const (
 	tcpTimeout  = 2 * time.Second
@@ -338,27 +550,170 @@ const (
 )
 
 type IPLibraryInfo struct {
-	ID          string `json:"id"`
-	Label       string `json:"label"`
-	Description string `json:"description"`
-	Format      string `json:"format"`
+	ID            string   `json:"id"`
+	Label         string   `json:"label"`
+	Description   string   `json:"description"`
+	Format        string   `json:"format"`
+	Category      string   `json:"category"`
+	Tags          []string `json:"tags"`
+	Modes         []string `json:"modes"`
+	Provider      string   `json:"provider,omitempty"`
+	Region        string   `json:"region,omitempty"`
+	SourceURL     string   `json:"sourceUrl,omitempty"`
+	MaxAgeMinutes int      `json:"maxAgeMinutes"`
 }
 
 type ipLibrary struct {
-	Name        string
+	Name                        string
+	Label                       string
+	Description                 string
+	Format                      string
+	Category                    string
+	Tags                        []string
+	Modes                       []string
+	Provider                    string
+	Region                      string
+	SourceURL                   string
+	URLs                        []string
+	MaxAge                      time.Duration
+	CSVASN                      string   // Filter a shared structured scan CSV by ingress ASN and write IP:port candidates.
+	SharedSourceID              string   // Stable cache identity shared by line variants derived from the same upstream file.
+	BGPASN                      string   // Fetch announced CIDR prefixes for this ASN from RIPEstat.
+	ProxyIPExitASN              string   // Filter OTC ProxyIP candidates by exit_asn, never by ingress asn.
+	ProxyIPNetType              string   // Filter OTC ProxyIP CSV/JSON/TXT category data by net_type (isp/business/government/education).
+	ProxyIPCSVFormat            string   // Structured ProxyIP CSV parser (for example cf-meta-ip).
+	IPVerseASN                  string   // Fetch an independent daily BGP-prefix snapshot from ipverse.
+	AdditionalCSVURLs           []string // Other shared structured CSV candidates, each cached independently.
+	SupplementalURLs            []string // Optional line-specific candidate files merged with the structured sources.
+	EnsureBGPASN                string   // Explicitly refresh route-evidence cache when a feature genuinely requires it.
+	CacheRevision               string   // Optional semantic cache version; stale candidate files are rejected when the revision changes.
+	SupplementalCarrierTag      string   // Optional upstream carrier-test label required for supplemental community candidates (for example 电信/移动).
+	SupplementalSourceName      string   // Human-readable supplemental source name used in logs and result summaries.
+	SupplementalActiveScanPool  bool     // Parse only the upstream healthy/active section in a mixed scan_ips.txt feed.
+	SupplementalASNDirectoryURL string   // Optional GitHub Contents API directory used to discover real AS{ASN}_*.txt scan attachments.
+	ProxyIPExcludeFromDefault   bool     // Keep expensive/manual-only ProxyIP pools selectable without adding them to the default aggregate.
+}
+
+const (
+	legacyPremiumLineBundleID = "premium-line-bundle"
+	optimizedLineBundleID     = "optimized-line-bundle"
+	carrierCIDRBundleID       = "carrier-cidr-bundle"
+)
+
+var optimizedLineLibraryIDs = []string{
+	"ip_TG-CMIN2.txt", "ip_TG-CMI.txt", "ip_TG-CN2.txt", "ip_TG-9929.txt", "ip_TG-10099.txt", "ip_TG-DMIT-CF.txt", "ip_TG-Bandwagon-CF.txt", "ip_TG-Aeza-CF.txt", "ip_TG-ByteVirt-CF.txt",
+	"ip_TG-DigitalOcean-CF.txt", "ip_TG-AWS-14618-CF.txt", "ip_TG-AWS-16509-CF.txt", "ip_TG-OVH-CF.txt", "ip_TG-Hetzner-CF.txt", "ip_TG-Vultr-CF.txt",
+	"ip_TG-Contabo-141995-CF.txt", "ip_TG-Contabo-51167-CF.txt", "ip_TG-HostHatch-CF.txt", "ip_TG-Linode-CF.txt", "ip_TG-TencentCloud-CF.txt",
+	"ip_TG-OracleCloud-CF.txt", "ip_TG-Netcup-CF.txt", "ip_TG-UpCloud-CF.txt", "ip_TG-xTomJapan-CF.txt", "ip_TG-Sakura-CF.txt", "ip_TG-Hostkey-CF.txt", "ip_TG-M247-CF.txt",
+}
+
+var carrierCIDRLibraryIDs = []string{
+	"ip_AS58807_CMIN2_CIDR.txt", "ip_AS58453_CMI_CIDR.txt", "ip_AS4809_CN2_CIDR.txt",
+	"ip_AS9929_9929_CIDR.txt", "ip_AS10099_CUG_CIDR.txt", "ip_AS906_DMIT_CIDR.txt", "ip_AS25820_IT7_CIDR.txt",
+	"ip_AS4812_CN2_CIDR.txt", "ip_AS4134_163_CIDR.txt", "ip_AS4837_Unicom169_CIDR.txt", "ip_AS9808_MobileBackbone_CIDR.txt",
+	"ip_AS4538_CERNET_CIDR.txt", "ip_AS7497_CSTNET_CIDR.txt",
+}
+
+type ipLibraryBundle struct {
+	ID          string
 	Label       string
 	Description string
-	Format      string
-	URLs        []string
-	MaxAge      time.Duration
+	Category    string
+	Tags        []string
+	Members     []string
+}
+
+var carrierLineBundles = []ipLibraryBundle{
+	{
+		ID: optimizedLineBundleID, Label: "精品线路综合", Category: "optimized-line-bundle",
+		Description: "汇总有明确入口 ASN 证据的 CMIN2 / CMI / CN2 / 联通线路候选，以及 DMIT、搬瓦工、Aeza、ByteVirt、DigitalOcean、AWS、OVH、Hetzner、Vultr 等 VPS 扫描附件；VPS 仅代表机房来源，不自动等同精品线路。",
+		Tags:        []string{"OTC", "CMIN2", "CMI", "CN2", "联通", "DMIT", "搬瓦工", "Aeza", "ByteVirt", "DigitalOcean", "AWS", "OVH", "Hetzner", "Vultr", "VPS", "IP:端口"}, Members: optimizedLineLibraryIDs,
+	},
+	{
+		ID: carrierCIDRBundleID, Label: "运营商网段综合", Category: "line-cidr-bundle",
+		Description: "合并 CMIN2 / CMI、CN2、163、联通 9929 / 10099 / 4837、移动骨干、教育网、科技网、DMIT、搬瓦工相关 BGP 网段，按前缀抽样；可手动选作 ProxyIP 目标池，不计入默认 ProxyIP 聚合。",
+		Tags:        []string{"CIDR", "BGP", "CMIN2", "CMI", "CN2", "163", "联通", "移动", "教育网", "科技网", "DMIT", "搬瓦工"}, Members: carrierCIDRLibraryIDs,
+	},
+}
+
+func legacyIPLibraryID(id string) string {
+	switch strings.TrimSpace(id) {
+	case legacyPremiumLineBundleID, "vps-line-bundle":
+		return optimizedLineBundleID
+	case "mobile-line-bundle":
+		return "ip_TG-CMIN2.txt"
+	case "telecom-line-bundle":
+		return "ip_TG-CN2.txt"
+	case "unicom-line-bundle":
+		return "ip_TG-9929.txt"
+	case "dmit-line-bundle":
+		return "ip_TG-DMIT-CF.txt"
+	case "bandwagon-line-bundle":
+		return "ip_TG-Bandwagon-CF.txt"
+	default:
+		return strings.TrimSpace(id)
+	}
+}
+
+func ipLibraryBundleMembers(id string) []string {
+	id = legacyIPLibraryID(id)
+	for _, bundle := range carrierLineBundles {
+		if strings.EqualFold(bundle.ID, id) {
+			return append([]string(nil), bundle.Members...)
+		}
+	}
+	return nil
 }
 
 func AvailableIPLibraries() []IPLibraryInfo {
-	result := make([]IPLibraryInfo, 0, len(ipLibs))
+	result := make([]IPLibraryInfo, 0, len(ipLibs)+len(carrierLineBundles))
 	for _, lib := range ipLibs {
-		result = append(result, IPLibraryInfo{ID: lib.Name, Label: lib.Label, Description: lib.Description, Format: lib.Format})
+		if len(lib.Modes) == 0 {
+			continue
+		}
+		sourceURL := lib.SourceURL
+		if sourceURL == "" && len(lib.URLs) > 0 {
+			sourceURL = lib.URLs[0]
+		}
+		result = append(result, IPLibraryInfo{
+			ID: lib.Name, Label: lib.Label, Description: lib.Description, Format: lib.Format,
+			Category: lib.Category, Tags: append([]string(nil), lib.Tags...), Modes: append([]string(nil), lib.Modes...),
+			Provider: lib.Provider, Region: lib.Region, SourceURL: sourceURL,
+			MaxAgeMinutes: int(lib.MaxAge / time.Minute),
+		})
+	}
+	for _, bundle := range carrierLineBundles {
+		provider := "OTC 结构化候选"
+		sourceURL := "https://github.com/skfoa/tg-proxy-fetcher"
+		if bundle.ID == carrierCIDRBundleID {
+			provider = "IPVerse + RIPEstat BGP"
+			sourceURL = "https://github.com/ipverse/as-ip-blocks"
+		}
+		modes := []string{"cdn"}
+		if bundle.ID == carrierCIDRBundleID {
+			modes = append(modes, "proxyip")
+		}
+		result = append(result, IPLibraryInfo{
+			ID: bundle.ID, Label: bundle.Label, Description: bundle.Description,
+			Format: "组合来源", Category: bundle.Category,
+			Tags: append([]string(nil), bundle.Tags...), Modes: modes,
+			Provider: provider, SourceURL: sourceURL, MaxAgeMinutes: 360,
+		})
 	}
 	return result
+}
+
+func librarySupportsMode(lib ipLibrary, mode string) bool {
+	for _, supported := range lib.Modes {
+		if strings.EqualFold(strings.TrimSpace(supported), strings.TrimSpace(mode)) {
+			return true
+		}
+	}
+	return false
+}
+
+func libraryInDefaultProxyIPAggregate(lib ipLibrary) bool {
+	return librarySupportsMode(lib, "proxyip") && !lib.ProxyIPExcludeFromDefault
 }
 
 type IPPort struct {
@@ -372,15 +727,22 @@ type probeJob struct {
 }
 
 type latencyTestResult struct {
-	ip          string
-	port        int
-	tls         bool
-	dataCenter  string
-	region      string
-	country     string
-	city        string
-	latency     time.Duration
-	tcpDuration time.Duration
+	ip                string
+	port              int
+	tls               bool
+	dataCenter        string
+	region            string
+	country           string
+	city              string
+	latency           time.Duration
+	tcpDuration       time.Duration
+	routeTraceStatus  string
+	routeTraceError   string
+	routePathASNs     []string
+	routeMatchedASNs  []string
+	routeTraceHops    int
+	routeTraceReached bool
+	routeTargetHit    bool
 }
 
 type speedTestResult struct {
@@ -388,6 +750,456 @@ type speedTestResult struct {
 	downloadSpeed float64
 	speedPartial  bool
 	speedError    string
+}
+
+type featureLine struct {
+	ISP  string
+	Line string
+}
+
+// featureLines align ASN labels with the NTrace / ip-Batch-Track route taxonomy.
+// They classify network ownership only; an ASN label is not proof of end-to-end
+// route quality or a specific carrier product.
+var featureLines = map[string]featureLine{
+	"AS4134":   {ISP: "中国电信", Line: "163 骨干"},
+	"AS4812":   {ISP: "中国电信", Line: "CN2"},
+	"AS4809":   {ISP: "中国电信", Line: "CN2"},
+	"AS4837":   {ISP: "中国联通", Line: "169 骨干"},
+	"AS9929":   {ISP: "中国联通", Line: "CUII（A 网）"},
+	"AS10099":  {ISP: "中国联通", Line: "CUG"},
+	"AS9808":   {ISP: "中国移动", Line: "CMNET"},
+	"AS58453":  {ISP: "中国移动", Line: "CMI"},
+	"AS58807":  {ISP: "中国移动", Line: "CMIN2"},
+	"AS4538":   {ISP: "中国教育网", Line: "CERNET"},
+	"AS7497":   {ISP: "中国科技网", Line: "CSTNET"},
+	"AS906":    {ISP: "DMIT", Line: "DMIT"},
+	"AS25820":  {ISP: "IT7 Networks", Line: "搬瓦工"},
+	"AS210644": {ISP: "Aeza", Line: "Aeza VPS"},
+	"AS212336": {ISP: "ByteVirt", Line: "ByteVirt VPS"},
+}
+
+func featureLineForASN(rawASN string) string {
+	for _, token := range strings.Fields(strings.ToUpper(strings.TrimSpace(rawASN))) {
+		token = strings.Trim(token, "\"',;:()[]{}<>")
+		if !strings.HasPrefix(token, "AS") || len(token) <= 2 {
+			continue
+		}
+		if _, err := strconv.ParseUint(strings.TrimPrefix(token, "AS"), 10, 32); err != nil {
+			continue
+		}
+		if line, ok := featureLines[token]; ok {
+			return line.Line
+		}
+	}
+	return ""
+}
+
+type candidateASNInfo struct {
+	ASN    string
+	Org    string
+	Source string
+}
+
+func rememberCandidateASN(jobs []probeJob, asn, org, source string) {
+	asn = strings.ToUpper(strings.TrimSpace(asn))
+	if asn == "" {
+		return
+	}
+	if candidateASNByIP == nil {
+		candidateASNByIP = make(map[string]candidateASNInfo)
+	}
+	info := candidateASNInfo{ASN: asn, Org: strings.TrimSpace(org), Source: strings.TrimSpace(source)}
+	for _, job := range jobs {
+		if existing, exists := candidateASNByIP[job.IP]; exists {
+			if existing.ASN != "" && existing.ASN != info.ASN {
+				candidateASNByIP[job.IP] = candidateASNInfo{
+					Org: "多 ASN 来源候选", Source: "多个来源 ASN 不一致；不自动标注",
+				}
+			}
+			continue
+		}
+		// Do not re-label an address that was already found ambiguous in another source.
+		candidateASNByIP[job.IP] = info
+	}
+}
+
+// rememberCandidateASNFromEvidence keeps structured CSV evidence and upstream
+// ASN-named attachment claims distinct. Mixed live-pool candidates remain
+// unclassified; attachment claims are explicitly marked as upstream grouping.
+func rememberCandidateASNFromEvidence(fileName string, jobs []probeJob, lib ipLibrary) {
+	evidence, err := loadOptimizedLineEvidence(fileName)
+	if err != nil || !strings.EqualFold(strings.TrimSpace(evidence.ASN), strings.TrimSpace(lib.CSVASN)) {
+		return
+	}
+	if len(evidence.IPs) == 0 && len(evidence.ASNGroupFiles) == 0 {
+		return
+	}
+	evidenceIPs := make(map[string]struct{}, len(evidence.IPs))
+	for _, rawIP := range evidence.IPs {
+		if address, parseErr := netip.ParseAddr(strings.TrimSpace(rawIP)); parseErr == nil && address.IsValid() {
+			evidenceIPs[address.Unmap().String()] = struct{}{}
+		}
+	}
+	verifiedJobs := make([]probeJob, 0, len(jobs))
+	for _, job := range jobs {
+		if _, exists := evidenceIPs[job.IP]; exists {
+			verifiedJobs = append(verifiedJobs, job)
+		}
+	}
+	if len(verifiedJobs) > 0 {
+		rememberCandidateASN(verifiedJobs, evidence.ASN, "", evidence.Source)
+	}
+	for _, group := range evidence.ASNGroupFiles {
+		if !strings.EqualFold(strings.TrimSpace(group.ASN), strings.TrimSpace(lib.CSVASN)) {
+			continue
+		}
+		groupIPs := make(map[string]struct{}, len(group.IPs))
+		for _, rawIP := range group.IPs {
+			if address, parseErr := netip.ParseAddr(strings.TrimSpace(rawIP)); parseErr == nil && address.IsValid() {
+				groupIPs[address.Unmap().String()] = struct{}{}
+			}
+		}
+		groupJobs := make([]probeJob, 0, len(jobs))
+		for _, job := range jobs {
+			if _, exists := groupIPs[job.IP]; exists {
+				groupJobs = append(groupJobs, job)
+			}
+		}
+		if len(groupJobs) > 0 {
+			source := fmt.Sprintf("TG-Proxy-Fetcher 按 ASN 分组附件 %s 的文件名声明入口 %s（上游分组证据，非本机 BGP/Traceroute 实测）", filepath.Base(group.FileName), evidence.ASN)
+			rememberCandidateASN(groupJobs, evidence.ASN, "", source)
+		}
+	}
+}
+
+// reconcileCandidateASN requires independent ASN evidence to agree before a
+// result is assigned one ASN. A provider CSV field is an upstream claim; a
+// local BGP longest-prefix match is a separate network-registration source.
+func reconcileCandidateASN(primary candidateASNInfo, provider, bgp candidateASNInfo) (candidateASNInfo, bool, bool) {
+	evidence := []candidateASNInfo{primary, provider, bgp}
+	unique := make(map[string][]string)
+	orgByASN := make(map[string]string)
+	ambiguousSources := make([]string, 0)
+	for _, item := range evidence {
+		asn := strings.ToUpper(strings.TrimSpace(item.ASN))
+		if asn == "" {
+			org := strings.TrimSpace(item.Org)
+			source := strings.TrimSpace(item.Source)
+			if strings.Contains(org, "多 ASN") || strings.Contains(org, "多起源") || strings.Contains(source, "不自动标注") {
+				detail := source
+				if detail == "" {
+					detail = org
+				}
+				if detail != "" && !containsString(ambiguousSources, detail) {
+					ambiguousSources = append(ambiguousSources, detail)
+				}
+			}
+			continue
+		}
+		if _, ok := unique[asn]; !ok {
+			unique[asn] = nil
+		}
+		source := strings.TrimSpace(item.Source)
+		if source != "" && !containsString(unique[asn], source) {
+			unique[asn] = append(unique[asn], source)
+		}
+		if orgByASN[asn] == "" && strings.TrimSpace(item.Org) != "" {
+			orgByASN[asn] = strings.TrimSpace(item.Org)
+		}
+	}
+	if len(unique) == 0 && len(ambiguousSources) == 0 {
+		return candidateASNInfo{}, false, false
+	}
+	if len(unique) > 1 || len(ambiguousSources) > 0 {
+		asns := make([]string, 0, len(unique))
+		for asn := range unique {
+			asns = append(asns, asn)
+		}
+		sort.Strings(asns)
+		parts := make([]string, 0, len(asns))
+		for _, asn := range asns {
+			source := strings.Join(unique[asn], ", ")
+			if source == "" {
+				source = "来源未注明"
+			}
+			parts = append(parts, asn+"（"+source+"）")
+		}
+		for _, source := range ambiguousSources {
+			parts = append(parts, "已歧义标记（"+source+"）")
+		}
+		return candidateASNInfo{Org: "多源 ASN 冲突", Source: "ASN 证据不一致或存在多起源歧义，不自动标注：" + strings.Join(parts, "；")}, false, true
+	}
+	for _, item := range evidence {
+		asn := strings.ToUpper(strings.TrimSpace(item.ASN))
+		if asn != "" {
+			item.ASN = asn
+			item.Org = orgByASN[asn]
+			item.Source = strings.Join(unique[asn], "；")
+			return item, true, false
+		}
+	}
+	return candidateASNInfo{}, false, false
+}
+
+func containsString(items []string, target string) bool {
+	for _, item := range items {
+		if item == target {
+			return true
+		}
+	}
+	return false
+}
+
+func loadCachedCandidateASNPrefixes() {
+	asnPrefixCacheMu.Lock()
+	defer asnPrefixCacheMu.Unlock()
+	premiumCachesReady := premiumBGPOriginCachesReady(config.DataDir)
+	for _, lib := range ipLibs {
+		if lib.BGPASN == "" {
+			continue
+		}
+		fileName := dataPath(lib.Name)
+		info, err := os.Stat(fileName)
+		if err != nil || info.IsDir() || info.Size() == 0 || time.Since(info.ModTime()) < 0 || time.Since(info.ModTime()) > 7*24*time.Hour {
+			continue
+		}
+		asn := strings.ToUpper(strings.TrimSpace(lib.BGPASN))
+		if !libraryCacheRevisionMatches(lib, fileName) {
+			// Never load legacy/unversioned carrier CIDR files into the shared
+			// candidate ASN index. Otherwise an old broad /16 could bypass the
+			// stricter cache gate used by the local community prefilter.
+			continue
+		}
+		if (asn == "AS4809" || asn == "AS58807") && !premiumCachesReady {
+			// The two premium origins are loaded as a pair to detect MOAS. If one
+			// is missing/stale, do not label prefixes from only the other cache.
+			continue
+		}
+		if err := rememberCandidateASNPrefixes(fileName, lib.BGPASN, lib.Provider); err != nil {
+			printf("读取本地 ASN 前缀标注缓存失败 %s: %v\n", lib.Name, err)
+		}
+	}
+}
+
+const (
+	supplementalASNCacheFreshFor = 24 * time.Hour
+	supplementalASNCacheMaxStale = 7 * 24 * time.Hour
+)
+
+// ensureASNPrefixCaches refreshes the registered BGP CIDR files
+// used by local candidate-origin classification and optional explicit
+// traceroute evidence. It deliberately writes to the same files used by the
+// standalone CIDR libraries, so the prefix cache has one owner and freshness
+// policy. It identifies the candidate IP's BGP origin ASN, not the path ASN.
+func ensureASNPrefixCaches(libraries []ipLibrary, dataDir string) {
+	asnPrefixCacheMu.Lock()
+	defer asnPrefixCacheMu.Unlock()
+	wanted := make(map[string]struct{})
+	for _, lib := range libraries {
+		asn := strings.ToUpper(strings.TrimSpace(lib.EnsureBGPASN))
+		if asn != "" {
+			wanted[asn] = struct{}{}
+		}
+	}
+	if len(wanted) == 0 {
+		return
+	}
+	// CN2 and CMIN2 must be loaded together so an identical prefix announced
+	// by both networks is marked ambiguous even when the user selected only one.
+	if _, needsCN2 := wanted["AS4809"]; needsCN2 {
+		wanted["AS58807"] = struct{}{}
+	}
+	if _, needsCMIN2 := wanted["AS58807"]; needsCMIN2 {
+		wanted["AS4809"] = struct{}{}
+	}
+
+	orderedASNs := make([]string, 0, len(wanted))
+	for asn := range wanted {
+		orderedASNs = append(orderedASNs, asn)
+	}
+	sort.Strings(orderedASNs)
+	for _, asn := range orderedASNs {
+		lib, ok := findBGPASNLibrary(asn)
+		if !ok {
+			printf("未找到 %s 对应的 BGP CIDR 地址库，跳过该 ASN 的补充证据更新。\n", asn)
+			continue
+		}
+		path := dataPathUnder(dataDir, lib.Name)
+		if err := ensureASNPrefixCacheFile(path, lib); err != nil {
+			printf("%s 独立 BGP 前缀缓存暂不可用：%v；旧版本/未验证缓存不会参与 ASN 判定，本次社区候选 ASN 本地预筛可能不完整，仍会保留结构化 CSV 候选。\n", asn, err)
+		}
+	}
+}
+
+func premiumBGPOriginCachesReady(dataDir string) bool {
+	for _, asn := range []string{"AS4809", "AS58807"} {
+		lib, ok := findBGPASNLibrary(asn)
+		if !ok || strings.TrimSpace(lib.CacheRevision) == "" {
+			return false
+		}
+		fileName := dataPathUnder(dataDir, lib.Name)
+		info, err := os.Stat(fileName)
+		if err != nil || info.IsDir() || info.Size() == 0 {
+			return false
+		}
+		age := time.Since(info.ModTime())
+		if age < 0 || age > supplementalASNCacheMaxStale || !libraryCacheRevisionMatches(lib, fileName) {
+			return false
+		}
+		if _, err := countScannableASNPrefixes(fileName); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
+func findBGPASNLibrary(asn string) (ipLibrary, bool) {
+	asn = strings.ToUpper(strings.TrimSpace(asn))
+	for _, lib := range ipLibs {
+		if strings.EqualFold(strings.TrimSpace(lib.BGPASN), asn) && strings.EqualFold(strings.TrimSpace(lib.Format), "CIDR") {
+			return lib, true
+		}
+	}
+	return ipLibrary{}, false
+}
+
+func ensureASNPrefixCacheFile(fileName string, lib ipLibrary) error {
+	asn := strings.ToUpper(strings.TrimSpace(lib.BGPASN))
+	if asn == "" {
+		return errors.New("BGP ASN 未配置")
+	}
+	validCache := false
+	cacheAge := time.Duration(-1)
+	if info, err := os.Stat(fileName); err == nil && !info.IsDir() && info.Size() > 0 {
+		cacheAge = time.Since(info.ModTime())
+		revisionOK := libraryCacheRevisionMatches(lib, fileName)
+		if !revisionOK && strings.TrimSpace(lib.CacheRevision) != "" {
+			printf("%s 本地 BGP 前缀缓存缺少当前版本标记，旧网段不参与 ASN 判断，将重新获取权威前缀。\n", asn)
+		}
+		if revisionOK && cacheAge >= 0 && cacheAge <= supplementalASNCacheMaxStale {
+			if _, readErr := countScannableASNPrefixes(fileName); readErr == nil {
+				validCache = true
+			}
+		}
+	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("检查缓存失败: %w", err)
+	}
+
+	if validCache && cacheAge < supplementalASNCacheFreshFor {
+		printf("%s BGP 证据缓存仍在 24 小时有效期内。\n", asn)
+		return nil
+	}
+
+	ripeURL := ""
+	if len(lib.URLs) > 0 {
+		ripeURL = lib.URLs[0]
+	}
+	printf("独立更新 %s BGP 前缀证据（IPVerse IPv4/IPv6 + RIPEstat + RouteViews）...\n", asn)
+	if err := downloadCombinedASNCIDRLibrary(fileName, asn, ripeURL); err != nil {
+		if validCache {
+			printf("%s BGP 更新失败，回退到最近 7 天内且版本已验证的缓存（可能未包含最新路由变化）。\n", asn)
+			return nil
+		}
+		return fmt.Errorf("更新失败且没有 7 天内版本有效的缓存: %w", err)
+	}
+	if err := writeLibraryCacheRevision(lib, fileName); err != nil {
+		return fmt.Errorf("写入 %s BGP 缓存版本标记失败: %w", asn, err)
+	}
+	if count, err := countScannableASNPrefixes(fileName); err != nil {
+		return fmt.Errorf("更新后的 %s BGP 缓存校验失败: %w", asn, err)
+	} else {
+		printf("%s 独立 BGP 证据缓存已就绪：%d 条有效前缀。\n", asn, count)
+	}
+	return nil
+}
+
+func countScannableASNPrefixes(fileName string) (int, error) {
+	file, err := os.Open(fileName)
+	if err != nil {
+		return 0, err
+	}
+	defer file.Close()
+	scanner := bufio.NewScanner(file)
+	scanner.Buffer(make([]byte, 4096), 1<<20)
+	count := 0
+	for scanner.Scan() {
+		prefix, parseErr := netip.ParsePrefix(strings.TrimSpace(scanner.Text()))
+		if parseErr == nil && isScannableAnnouncedPrefix(prefix.Masked()) {
+			count++
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return 0, err
+	}
+	if count == 0 {
+		return 0, errors.New("没有可扫描的有效 BGP CIDR 前缀")
+	}
+	return count, nil
+}
+
+func rememberCandidateASNPrefixes(fileName, asn, org string) error {
+	file, err := os.Open(fileName)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	info := candidateASNInfo{ASN: strings.ToUpper(strings.TrimSpace(asn)), Org: strings.TrimSpace(org), Source: "IPVerse / RIPEstat / RouteViews / 补充 BGP 种子前缀匹配"}
+	if candidateASNPrefixIndex == nil {
+		candidateASNPrefixIndex = make(map[netip.Prefix]candidateASNInfo)
+	}
+	scanner := bufio.NewScanner(file)
+	scanner.Buffer(make([]byte, 4096), 1<<20)
+	valid := 0
+	for scanner.Scan() {
+		prefix, parseErr := netip.ParsePrefix(strings.TrimSpace(scanner.Text()))
+		if parseErr != nil {
+			continue
+		}
+		prefix = prefix.Masked()
+		if !isScannableAnnouncedPrefix(prefix) {
+			continue
+		}
+		// A valid prefix remains useful even when it is already indexed. In
+		// particular, a second ASN may make it ambiguous; that is not an empty
+		// or invalid cache and must not be reported as a load failure.
+		valid++
+		if existing, exists := candidateASNPrefixIndex[prefix]; exists {
+			if existing.ASN != info.ASN {
+				existing.ASN = ""
+				existing.Org = "多起源前缀"
+				existing.Source = "RIPEstat 多 ASN 重叠；不自动标注"
+				candidateASNPrefixIndex[prefix] = existing
+			}
+			continue
+		}
+		candidateASNPrefixIndex[prefix] = info
+	}
+	if err := scanner.Err(); err != nil {
+		return err
+	}
+	if valid == 0 {
+		return errors.New("ASN 前缀缓存中没有有效 CIDR")
+	}
+	return nil
+}
+
+func matchCandidateASNPrefix(rawIP string) (candidateASNInfo, bool) {
+	addr, err := netip.ParseAddr(strings.TrimSpace(rawIP))
+	if err != nil {
+		return candidateASNInfo{}, false
+	}
+	addr = addr.Unmap()
+	// Longest-prefix lookup is O(32) for IPv4 / O(128) for IPv6 instead of
+	// scanning every cached BGP prefix for every result row.
+	for bits := addr.BitLen(); bits >= 0; bits-- {
+		prefix := netip.PrefixFrom(addr, bits).Masked()
+		if info, ok := candidateASNPrefixIndex[prefix]; ok {
+			// A prefix originated by multiple selected ASNs is ambiguous. Do not
+			// make a false positive ASN assertion; let external ISP lookup fill it.
+			return info, info.ASN != ""
+		}
+	}
+	return candidateASNInfo{}, false
 }
 
 type location struct {
@@ -414,7 +1226,7 @@ func run() error {
 	if !config.CheckGPT && !config.SkipNetworkCheck && !autoNetworkDetection() {
 		return nil
 	}
-	if strings.TrimSpace(config.DirectIP) == "" {
+	if strings.TrimSpace(config.DirectIP) == "" && len(config.InputFiles) == 0 {
 		if err := resolveInputFile(); err != nil {
 			return err
 		}
@@ -439,9 +1251,23 @@ func run() error {
 		}
 		jobs = makeProbeJobs(targets, config.EnableTLS)
 	} else {
-		resetOutFileName(config.File)
+		if len(config.InputFiles) > 0 {
+			if len(config.InputFiles) == 1 {
+				resetOutFileName(config.InputFiles[0])
+			} else {
+				config.OutputFile = "result_MultiSource.csv"
+			}
+		} else {
+			resetOutFileName(config.File)
+		}
 		config.OutputFile = dataPath(config.OutputFile)
-		if strings.EqualFold(strings.TrimSpace(config.File), "all") {
+		if len(config.InputFiles) > 0 {
+			var err error
+			jobs, err = loadSelectedIPLibraries(config.InputFiles)
+			if err != nil {
+				return fmt.Errorf("加载所选 IP 库失败: %w", err)
+			}
+		} else if strings.EqualFold(strings.TrimSpace(config.File), "all") {
 			var err error
 			jobs, err = loadAllIPLibraries()
 			if err != nil {
@@ -518,6 +1344,10 @@ func validateFlags() error {
 	}
 	if config.MaxThreads < 1 {
 		config.MaxThreads = 1
+	}
+	if config.MaxThreads > 1000 {
+		config.MaxThreads = 1000
+		printf("并发线程数超过安全上限，已限制为 1000\n")
 	}
 	if config.SpeedTestThreads < 0 {
 		return errors.New("-speedtest 不能小于 0")
@@ -625,17 +1455,205 @@ func resolveInputFile() error {
 }
 
 func loadAllIPLibraries() ([]probeJob, error) {
-	buckets := make([][]probeJob, 0, len(ipLibs))
-	var failures []error
+	selected := make([]ipLibrary, 0, len(ipLibs))
 	for _, lib := range ipLibs {
-		if err := checkIPLib(lib); err != nil {
+		if librarySupportsMode(lib, "cdn") {
+			selected = append(selected, lib)
+		}
+	}
+	return loadIPLibrarySetJobs(selected, true)
+}
+
+func normalizeSelectedIPLibraryIDs(ids []string) []string {
+	unique := make([]string, 0, len(ids))
+	seen := make(map[string]struct{}, len(ids))
+	for _, rawID := range ids {
+		id := legacyIPLibraryID(rawID)
+		if id == "" {
+			continue
+		}
+		if strings.EqualFold(id, "all") {
+			return []string{"all"}
+		}
+		folded := strings.ToLower(id)
+		if _, exists := seen[folded]; exists {
+			continue
+		}
+		seen[folded] = struct{}{}
+		unique = append(unique, id)
+	}
+	if len(unique) <= 1 {
+		return unique
+	}
+
+	optimizedSet := make(map[string]struct{}, len(optimizedLineLibraryIDs))
+	for _, id := range optimizedLineLibraryIDs {
+		optimizedSet[strings.ToLower(id)] = struct{}{}
+	}
+	cidrSet := make(map[string]struct{}, len(carrierCIDRLibraryIDs))
+	for _, id := range carrierCIDRLibraryIDs {
+		cidrSet[strings.ToLower(id)] = struct{}{}
+	}
+	optimizedCount, cidrCount := 0, 0
+	for _, id := range unique {
+		if strings.EqualFold(id, optimizedLineBundleID) {
+			return []string{optimizedLineBundleID}
+		}
+		if strings.EqualFold(id, carrierCIDRBundleID) {
+			return []string{carrierCIDRBundleID}
+		}
+		if _, ok := optimizedSet[strings.ToLower(id)]; ok {
+			optimizedCount++
+		}
+		if _, ok := cidrSet[strings.ToLower(id)]; ok {
+			cidrCount++
+		}
+	}
+	if optimizedCount >= 2 && cidrCount == 0 {
+		return []string{optimizedLineBundleID}
+	}
+	if cidrCount >= 2 && optimizedCount == 0 {
+		return []string{carrierCIDRBundleID}
+	}
+	// Mixed or legacy arbitrary multi-source selections are never combined
+	// implicitly. Keep the first source to preserve the single-source contract.
+	return unique[:1]
+}
+
+func selectedRouteEvidenceASNs() []string {
+	if strings.TrimSpace(config.DirectIP) != "" {
+		return nil
+	}
+	ids := append([]string(nil), config.InputFiles...)
+	if len(ids) == 0 && strings.TrimSpace(config.File) != "" {
+		ids = []string{config.File}
+	}
+	ids = normalizeSelectedIPLibraryIDs(ids)
+	if len(ids) == 0 || strings.EqualFold(ids[0], "all") {
+		return nil
+	}
+	selectedIDs := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if members := ipLibraryBundleMembers(id); len(members) > 0 {
+			selectedIDs = append(selectedIDs, members...)
+		} else {
+			selectedIDs = append(selectedIDs, legacyIPLibraryID(id))
+		}
+	}
+	seen := make(map[string]struct{})
+	var targets []string
+	for _, lib := range ipLibs {
+		selected := false
+		for _, id := range selectedIDs {
+			if strings.EqualFold(lib.Name, id) {
+				selected = true
+				break
+			}
+		}
+		if !selected {
+			continue
+		}
+		asn := strings.ToUpper(strings.TrimSpace(lib.CSVASN))
+		if asn == "" {
+			asn = strings.ToUpper(strings.TrimSpace(lib.BGPASN))
+		}
+		if asn != "AS4809" && asn != "AS58807" {
+			continue
+		}
+		if _, exists := seen[asn]; exists {
+			continue
+		}
+		seen[asn] = struct{}{}
+		targets = append(targets, asn)
+	}
+	sort.Strings(targets)
+	return targets
+}
+
+func loadSelectedIPLibraries(ids []string) ([]probeJob, error) {
+	ids = normalizeSelectedIPLibraryIDs(ids)
+	if len(ids) == 0 {
+		return nil, errors.New("没有选择 CDN IP 库；请选择来源或导入本地文件")
+	}
+	if strings.EqualFold(ids[0], "all") {
+		return loadAllIPLibraries()
+	}
+
+	selected := make([]ipLibrary, 0, max(len(optimizedLineLibraryIDs), len(carrierCIDRLibraryIDs)))
+	id := legacyIPLibraryID(ids[0])
+	if memberIDs := ipLibraryBundleMembers(id); len(memberIDs) > 0 {
+		for _, bundleID := range memberIDs {
+			for index := range ipLibs {
+				if strings.EqualFold(ipLibs[index].Name, bundleID) && librarySupportsMode(ipLibs[index], "cdn") {
+					selected = append(selected, ipLibs[index])
+					break
+				}
+			}
+		}
+		if len(selected) == 0 {
+			return nil, fmt.Errorf("%s 没有配置可用来源", id)
+		}
+		return loadIPLibrarySetJobs(selected, false)
+	}
+
+	for index := range ipLibs {
+		if strings.EqualFold(ipLibs[index].Name, id) {
+			if !librarySupportsMode(ipLibs[index], "cdn") {
+				return nil, fmt.Errorf("%s 不是 CDN 扫描来源", ipLibs[index].Label)
+			}
+			selected = append(selected, ipLibs[index])
+			return loadIPLibrarySetJobs(selected, false)
+		}
+	}
+	return nil, fmt.Errorf("未知的内置 IP 库: %s", id)
+}
+
+func loadIPLibrarySetJobs(libraries []ipLibrary, allMode bool) ([]probeJob, error) {
+	ensureASNPrefixCaches(libraries, config.DataDir)
+	loadCachedCandidateASNPrefixes()
+	buckets := make([][]probeJob, 0, len(libraries))
+	var failures []error
+	sourceCandidateLimit := config.MaxCandidates
+	if sourceCandidateLimit > 0 && len(libraries) > 1 {
+		sourceCandidateLimit = (sourceCandidateLimit + len(libraries) - 1) / len(libraries)
+	}
+	type libraryCheckResult struct{ err error }
+	checkResults := make([]libraryCheckResult, len(libraries))
+	semaphore := make(chan struct{}, 4)
+	var checkWG sync.WaitGroup
+	for index, lib := range libraries {
+		index, lib := index, lib
+		checkWG.Add(1)
+		go func() {
+			defer checkWG.Done()
+			semaphore <- struct{}{}
+			defer func() { <-semaphore }()
+			checkResults[index].err = checkIPLib(lib)
+		}()
+	}
+	checkWG.Wait()
+
+	for index, lib := range libraries {
+		if err := checkResults[index].err; err != nil {
 			printf("跳过无法获取的地址库 %s: %v\n", lib.Name, err)
 			failures = append(failures, fmt.Errorf("%s: %w", lib.Name, err))
 			continue
 		}
+		path := dataPath(lib.Name)
+		isCIDRSource := strings.EqualFold(lib.Format, "CIDR")
+		prefixASN := lib.BGPASN
+		if prefixASN != "" {
+			// Keep cache reads consistent with on-demand BGP refreshes from
+			// the line-trace service.
+			asnPrefixCacheMu.Lock()
+			rememberErr := rememberCandidateASNPrefixes(path, prefixASN, lib.Provider)
+			asnPrefixCacheMu.Unlock()
+			if err := rememberErr; err != nil {
+				printf("ASN 前缀标注暂不可用 %s: %v\n", lib.Name, err)
+			}
+		}
 		var current []probeJob
 		var err error
-		path := dataPath(lib.Name)
 		if strings.EqualFold(filepath.Ext(path), ".zip") {
 			name := "ip_all_" + strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)) + "_unZiped.txt"
 			infos, unzipErr := task.UnZip2txtFile(path, dataPath(name))
@@ -646,13 +1664,20 @@ func loadAllIPLibraries() ([]probeJob, error) {
 			} else {
 				current, err = loadProbeJobs(dataPath(name), config.EnableTLS)
 			}
-		} else if isOfficialCloudflareCIDRLibrary(lib.Name) {
-			// "all" includes better IP sources; keep official address-space
-			// expansion deliberately small so it cannot dominate the candidate pool.
-			perPrefix := min(config.CIDRSamples, 4)
-			current, err = loadOfficialCloudflareCIDRJobs(path, perPrefix)
+		} else if isCIDRSource {
+			perPrefix := config.CIDRSamples
+			if allMode {
+				// In "all sources" mode, sample CIDR sources lightly so they do not
+				// crowd out curated lists. Dedicated CIDR selections use full settings.
+				perPrefix = min(perPrefix, 2)
+			}
+			if estimate, estimateErr := estimateCIDRAddressSpace(path); estimateErr == nil {
+				printf("CIDR 地址空间估算 %s：%d 个前缀，IPv4 %s 个地址，IPv6 %s 个地址；本来源候选上限 %d，每前缀抽样上限 %d。网段地址总量不等于本次抽样量。\n",
+					lib.Label, estimate.PrefixCount, formatAddressCount(estimate.IPv4), formatAddressCount(estimate.IPv6), sourceCandidateLimit, perPrefix)
+			}
+			current, err = loadCIDRProbeJobs(path, perPrefix, sourceCandidateLimit)
 		} else {
-			current, err = loadProbeJobs(path, effectiveTLS(lib.Name, config.EnableTLS))
+			current, err = loadProbeJobsWithLimit(path, effectiveTLS(lib.Name, config.EnableTLS), sourceCandidateLimit)
 		}
 		if err != nil {
 			printf("跳过无法解析的地址库 %s: %v\n", lib.Name, err)
@@ -660,20 +1685,55 @@ func loadAllIPLibraries() ([]probeJob, error) {
 			continue
 		}
 		if len(current) > 0 {
+			printf("来源 %s：生成 %d 个候选 IP（%d 个 IP:端口任务）\n", lib.Label, uniqueProbeIPCount(current), len(current))
+			if lib.CSVASN != "" {
+				rememberCandidateASNFromEvidence(path, current, lib)
+			}
 			buckets = append(buckets, current)
 		}
 	}
 
-	// Round-robin across sources so the first large library cannot consume the
-	// entire candidate budget before later built-in sources are represented.
+	// Make every built-in community CDN list available first. checkIPLib only
+	// downloads missing/expired files; fresh files are reused from data/ip-lists.
+	// The following ASN pass itself is local-only and does not probe the network.
+	needsCommunityASNFilter := false
+	for _, lib := range libraries {
+		targetASN := strings.ToUpper(strings.TrimSpace(lib.CSVASN))
+		if targetASN == "AS4809" || targetASN == "AS58807" {
+			needsCommunityASNFilter = true
+			break
+		}
+	}
+	if needsCommunityASNFilter {
+		prepareCommunityCandidateCaches()
+	}
+
+	// Local-only origin-ASN prefilter: reuse the community files now cached in
+	// data/ip-lists and the local BGP longest-prefix index. It performs no DNS,
+	// HTTP, socket, ping, or traceroute operations. Only exact origin-ASN
+	// matches are admitted; Cloudflare official Anycast (normally AS13335) is
+	// counted but explicitly excluded from CN2/CMIN2 origin pools.
+	for _, lib := range libraries {
+		targetASN := strings.ToUpper(strings.TrimSpace(lib.CSVASN))
+		if targetASN != "AS4809" && targetASN != "AS58807" {
+			continue
+		}
+		communityJobs, stats := loadCommunityCandidatesByOriginASN(targetASN, config.DataDir)
+		printf("社区优选 IP 本地 ASN 快速预筛（无网络）：缓存来源 %d 个、读取 %d 个唯一 IP；Cloudflare 官方网段 %d 个；%s 精确起源 ASN 命中 %d 个；其他/未知 ASN %d 个。追加 %d 个候选。\n",
+			stats.Sources, stats.UniqueIPs, stats.CloudflareOfficial, targetASN, stats.TargetMatches, stats.OtherOrUnknown, len(communityJobs))
+		if len(communityJobs) > 0 {
+			buckets = append(buckets, communityJobs)
+		}
+	}
+
+	// Round-robin across selected sources so a large BGP range cannot consume
+	// the entire candidate budget before curated community sources are represented.
 	jobs := make([]probeJob, 0)
 	seen := make(map[IPPort]struct{})
 	selectedIPs := make(map[string]struct{})
 	maxLen := 0
 	for _, bucket := range buckets {
-		if len(bucket) > maxLen {
-			maxLen = len(bucket)
-		}
+		maxLen = max(maxLen, len(bucket))
 	}
 	for index := 0; index < maxLen; index++ {
 		for _, bucket := range buckets {
@@ -692,13 +1752,13 @@ func loadAllIPLibraries() ([]probeJob, error) {
 	}
 	if len(jobs) == 0 {
 		if len(failures) > 0 {
-			return nil, fmt.Errorf("所有内置地址库均不可用: %w", errors.Join(failures...))
+			return nil, fmt.Errorf("所选来源均没有可用候选: %w", errors.Join(failures...))
 		}
-		return nil, errors.New("全部内置地址库没有有效 IP")
+		return nil, errors.New("所选 IP 库没有有效 IP")
 	}
-	printf("全部内置地址库合并完成：%d 个唯一 IP，%d 个 IP:端口检测目标", len(selectedIPs), len(jobs))
+	printf("IP 库合并完成：%d 个唯一 IP，%d 个 IP:端口检测目标", len(selectedIPs), len(jobs))
 	if len(failures) > 0 {
-		printf("；%d 个来源获取失败", len(failures))
+		printf("；%d 个来源获取失败（其余来源继续扫描）", len(failures))
 	}
 	println()
 	return jobs, nil
@@ -797,30 +1857,51 @@ func isOfficialCloudflareCIDRLibrary(name string) bool {
 	return base == "ip_cfv4_cidr.txt" || base == "ip_cfv6_cidr.txt"
 }
 
-func loadOfficialCloudflareCIDRJobs(fileName string, perPrefixLimit int) ([]probeJob, error) {
+func isCIDRLibrary(name string) bool {
+	base := strings.ToLower(filepath.Base(name))
+	for _, lib := range ipLibs {
+		if !strings.EqualFold(filepath.Base(lib.Name), base) {
+			continue
+		}
+		if strings.EqualFold(lib.Format, "CIDR") {
+			return true
+		}
+	}
+	return isOfficialCloudflareCIDRLibrary(name)
+}
+
+func loadCIDRProbeJobs(fileName string, perPrefixLimit, candidateLimit int) ([]probeJob, error) {
 	file, err := os.Open(fileName)
 	if err != nil {
-		return nil, fmt.Errorf("打开 Cloudflare 官方 CIDR 文件失败: %w", err)
+		return nil, fmt.Errorf("打开 CIDR 地址库失败: %w", err)
 	}
 	defer file.Close()
-	targets, err := parseOfficialCloudflareCIDRWithPorts(file, defaultPorts(config), 0, perPrefixLimit)
+	targets, err := parseCIDRWithPorts(file, defaultPorts(config), candidateLimit, perPrefixLimit)
 	if err != nil {
-		return nil, fmt.Errorf("解析 Cloudflare 官方 CIDR 失败: %w", err)
+		return nil, fmt.Errorf("解析 ASN / CIDR 地址库失败: %w", err)
 	}
 	return makeProbeJobs(targets, config.EnableTLS), nil
 }
 
+func loadOfficialCloudflareCIDRJobs(fileName string, perPrefixLimit int) ([]probeJob, error) {
+	return loadCIDRProbeJobs(fileName, perPrefixLimit, config.MaxCandidates)
+}
+
 func loadProbeJobs(fileName string, tls bool) ([]probeJob, error) {
+	return loadProbeJobsWithLimit(fileName, tls, config.MaxCandidates)
+}
+
+func loadProbeJobsWithLimit(fileName string, tls bool, candidateLimit int) ([]probeJob, error) {
 	file, err := os.Open(fileName)
 	if err != nil {
 		return nil, fmt.Errorf("打开 IP 文件失败: %w", err)
 	}
 	defer file.Close()
 	var targets []IPPort
-	if isOfficialCloudflareCIDRLibrary(fileName) {
-		targets, err = parseOfficialCloudflareCIDRWithPorts(file, defaultPorts(config), config.MaxCandidates, config.CIDRSamples)
+	if isCIDRLibrary(fileName) {
+		targets, err = parseCIDRWithPorts(file, defaultPorts(config), candidateLimit, config.CIDRSamples)
 	} else {
-		targets, err = parseIPTargetsWithPortsLimited(file, defaultPorts(config), config.MaxCandidates)
+		targets, err = parseIPTargetsWithPortsLimited(file, defaultPorts(config), candidateLimit)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("读取 IP 文件失败: %w", err)
@@ -829,6 +1910,10 @@ func loadProbeJobs(fileName string, tls bool) ([]probeJob, error) {
 }
 
 func parseASNFiles(fileInfos []task.FileInfo) ([]probeJob, error) {
+	return parseASNFilesWithLimit(fileInfos, config.MaxCandidates)
+}
+
+func parseASNFilesWithLimit(fileInfos []task.FileInfo, candidateLimit int) ([]probeJob, error) {
 	jobs := make([]probeJob, 0)
 	seen := make(map[IPPort]struct{})
 	selectedIPs := make(map[string]struct{})
@@ -838,14 +1923,21 @@ func parseASNFiles(fileInfos []task.FileInfo) ([]probeJob, error) {
 			// ZIP entry metadata carries an explicit source port; preserve it.
 			ports = []int{info.Port}
 		}
-		targets, err := parseIPTargetsWithPortsLimited(bytes.NewReader(info.Content), ports, 0)
+		remaining := 0
+		if candidateLimit > 0 {
+			remaining = candidateLimit - len(selectedIPs)
+			if remaining <= 0 {
+				return jobs, nil
+			}
+		}
+		targets, err := parseIPTargetsWithPortsLimited(bytes.NewReader(info.Content), ports, remaining)
 		if err != nil {
 			return nil, fmt.Errorf("解析 ASN IP 列表失败: %w", err)
 		}
 		for _, target := range targets {
 			if _, selected := selectedIPs[target.IP]; !selected {
-				if config.MaxCandidates > 0 && len(selectedIPs) >= config.MaxCandidates {
-					continue
+				if candidateLimit > 0 && len(selectedIPs) >= candidateLimit {
+					return jobs, nil
 				}
 				selectedIPs[target.IP] = struct{}{}
 			}
@@ -942,9 +2034,122 @@ func ReadProxyIPCandidatesWithDataDir(fileName string, fallbackPort, limit int, 
 	runMu.Lock()
 	defer runMu.Unlock()
 	previous := config
+	if config.CIDRSamples < 1 {
+		config.CIDRSamples = DefaultOptions().CIDRSamples
+	}
+	if config.MaxCandidates < 1 {
+		config.MaxCandidates = DefaultOptions().MaxCandidates
+	}
 	config.DataDir = strings.TrimSpace(dataDir)
 	defer func() { config = previous }()
+	if err := EnsureDataLayout(config.DataDir); err != nil {
+		return nil, err
+	}
 	return readProxyIPCandidates(fileName, fallbackPort, limit)
+}
+
+// ProxyIPCandidateSource groups candidates by their registered source for the
+// ProxyIP tab. Errors are kept per-source so one stale upstream does not block
+// the other configured community libraries.
+type ProxyIPCandidateSource struct {
+	LibraryID  string
+	Label      string
+	Candidates []IPPort
+	Error      string
+}
+
+// proxyIPLibraryPriority keeps known productive categories near the front of
+// the ProxyIP source picker and the fair default merge. Missing premium-exit
+// groups remain selectable but are visually/operationally secondary.
+func proxyIPLibraryPriority(library ipLibrary) int {
+	id := strings.ToLower(strings.TrimSpace(library.Name))
+	switch {
+	case strings.Contains(id, "proxyip-carrier"),
+		strings.Contains(id, "proxyip-exit-dmit"),
+		strings.Contains(id, "proxyip-exit-bandwagon"):
+		return 0
+	case strings.Contains(id, "proxyip-biz"),
+		strings.Contains(id, "proxyip-gov"),
+		strings.Contains(id, "proxyip-edu"),
+		id == "ip_tg-proxyip.txt",
+		strings.Contains(id, "proxyip-cf"):
+		return 1
+	case strings.Contains(id, "proxyip-exit-cmin2"),
+		strings.Contains(id, "proxyip-exit-cmi"),
+		strings.Contains(id, "proxyip-exit-cn2"),
+		strings.Contains(id, "proxyip-exit-9929"),
+		strings.Contains(id, "proxyip-exit-10099"):
+		return 3
+	default:
+		return 2
+	}
+}
+
+// ReadProxyIPCandidateSourcesWithDataDir refreshes/reads sources included in
+// the default ProxyIP aggregate using the scanner's own cache and parser.
+// Manual-only sources remain available through AvailableIPLibraries and
+// ReadProxyIPCandidatesWithDataDir when the user explicitly selects them.
+func ReadProxyIPCandidateSourcesWithDataDir(fallbackPort, perSourceLimit int, dataDir string) ([]ProxyIPCandidateSource, error) {
+	runMu.Lock()
+	defer runMu.Unlock()
+	previous := config
+	config.DataDir = strings.TrimSpace(dataDir)
+	defer func() { config = previous }()
+	if err := EnsureDataLayout(config.DataDir); err != nil {
+		return nil, err
+	}
+	if fallbackPort < 1 || fallbackPort > 65535 {
+		fallbackPort = 443
+	}
+	if perSourceLimit <= 0 {
+		perSourceLimit = 250
+	}
+	libraries := make([]ipLibrary, 0)
+	for _, library := range ipLibs {
+		if libraryInDefaultProxyIPAggregate(library) {
+			libraries = append(libraries, library)
+		}
+	}
+	// Put sources that have produced practical candidates first. Empty or
+	// sparse premium-exit groups stay available, but do not dominate the
+	// default ProxyIP aggregate.
+	sort.SliceStable(libraries, func(i, j int) bool {
+		return proxyIPLibraryPriority(libraries[i]) < proxyIPLibraryPriority(libraries[j])
+	})
+	sources := make([]ProxyIPCandidateSource, len(libraries))
+	semaphore := make(chan struct{}, 4)
+	var wg sync.WaitGroup
+	for index, library := range libraries {
+		index, library := index, library
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			semaphore <- struct{}{}
+			defer func() { <-semaphore }()
+			source := ProxyIPCandidateSource{LibraryID: library.Name, Label: library.Label}
+			if err := checkIPLib(library); err != nil {
+				source.Error = err.Error()
+				sources[index] = source
+				return
+			}
+			items, err := readProxyIPFile(dataPath(library.Name), fallbackPort, perSourceLimit)
+			if err != nil {
+				source.Error = err.Error()
+			} else {
+				source.Candidates = items
+			}
+			sources[index] = source
+		}()
+	}
+	wg.Wait()
+	for _, source := range sources {
+		if source.Error != "" {
+			printf("ProxyIP 候选来源 %s 获取/解析失败：%s\n", source.Label, source.Error)
+			continue
+		}
+		printf("ProxyIP 候选来源 %s：读取 %d 个候选。\n", source.Label, len(source.Candidates))
+	}
+	return sources, nil
 }
 
 func readProxyIPCandidates(fileName string, fallbackPort, limit int) ([]IPPort, error) {
@@ -962,47 +2167,127 @@ func readProxyIPCandidates(fileName string, fallbackPort, limit int) ([]IPPort, 
 		fallbackPort = 443
 	}
 	if strings.EqualFold(fileName, "all") {
-		all := make([]IPPort, 0)
+		perSource := 250
+		if limit > 0 {
+			proxySources := 0
+			for _, library := range ipLibs {
+				if libraryInDefaultProxyIPAggregate(library) {
+					proxySources++
+				}
+			}
+			if proxySources > 0 {
+				perSource = max(50, (limit+proxySources-1)/proxySources)
+			}
+		}
+		var buckets [][]IPPort
 		for _, library := range ipLibs {
-			if err := checkIPLib(library); err != nil {
+			if !libraryInDefaultProxyIPAggregate(library) {
 				continue
 			}
-			remaining := 0
-			if limit > 0 {
-				remaining = limit - len(all)
-				if remaining <= 0 {
+			if err := checkIPLib(library); err != nil {
+				printf("ProxyIP 候选来源 %s 跳过：%v\n", library.Label, err)
+				continue
+			}
+			items, err := readProxyIPFile(dataPath(library.Name), fallbackPort, perSource)
+			if err != nil {
+				printf("ProxyIP 候选来源 %s 解析失败：%v\n", library.Label, err)
+				continue
+			}
+			printf("ProxyIP 候选来源 %s：读取 %d 个候选。\n", library.Label, len(items))
+			if len(items) > 0 {
+				buckets = append(buckets, items)
+			}
+		}
+		all := make([]IPPort, 0)
+		seen := make(map[IPPort]struct{})
+		maxLen := 0
+		for _, bucket := range buckets {
+			maxLen = max(maxLen, len(bucket))
+		}
+		for i := 0; i < maxLen; i++ {
+			for _, bucket := range buckets {
+				if i >= len(bucket) {
+					continue
+				}
+				item := bucket[i]
+				if _, exists := seen[item]; exists {
+					continue
+				}
+				if limit > 0 && len(all) >= limit {
+					return all, nil
+				}
+				seen[item] = struct{}{}
+				all = append(all, item)
+			}
+		}
+		if len(all) == 0 {
+			return nil, errors.New("所有内置 ProxyIP 来源均未提供可解析候选")
+		}
+		return all, nil
+	}
+	// The operator CIDR bundle is a deliberate manual-only ProxyIP target pool.
+	// Its members are sampled with the same configured per-prefix CIDR budget.
+	if members := ipLibraryBundleMembers(fileName); len(members) > 0 {
+		var combined []IPPort
+		var failures []error
+		for _, memberID := range members {
+			var member *ipLibrary
+			for index := range ipLibs {
+				if strings.EqualFold(ipLibs[index].Name, memberID) {
+					member = &ipLibs[index]
 					break
 				}
 			}
-			items, err := readProxyIPCandidates(library.Name, fallbackPort, remaining)
-			if err == nil {
-				all = append(all, items...)
+			if member == nil || !librarySupportsMode(*member, "proxyip") {
+				continue
 			}
+			if err := checkIPLib(*member); err != nil {
+				failures = append(failures, fmt.Errorf("%s: %w", member.Label, err))
+				continue
+			}
+			items, err := readProxyIPFile(dataPath(member.Name), fallbackPort, limit)
+			if err != nil {
+				failures = append(failures, fmt.Errorf("%s: %w", member.Label, err))
+				continue
+			}
+			combined = append(combined, items...)
 		}
-		return dedupeIPPorts(all, limit), nil
+		combined = dedupeIPPorts(combined, limit)
+		if len(combined) > 0 {
+			return combined, nil
+		}
+		if len(failures) > 0 {
+			return nil, fmt.Errorf("运营商网段综合没有可用候选：%w", errors.Join(failures...))
+		}
+		return nil, errors.New("所选组合来源没有可用于 ProxyIP 的网段候选")
 	}
-	// Built-in library IDs are downloaded/refreshed through the same validated
-	// cache path as the scanner when they have not been materialized yet.
+
+	// Built-in IDs resolve to the same categorized cache file as CDN scans.
+	resolved := fileName
+	builtIn := false
 	for _, library := range ipLibs {
 		if strings.EqualFold(fileName, library.Name) {
-			path := dataPath(library.Name)
-			if info, err := os.Stat(path); err != nil || info.IsDir() || info.Size() == 0 {
-				if err := checkIPLib(library); err != nil {
-					return nil, err
-				}
+			builtIn = true
+			if !librarySupportsMode(library, "proxyip") {
+				return nil, fmt.Errorf("%s 不是 ProxyIP 候选来源；Cloudflare 官方 CDN 网段不能用作 ProxyIP", library.Label)
 			}
+			if err := checkIPLib(library); err != nil {
+				return nil, err
+			}
+			resolved = dataPath(library.Name)
 			break
 		}
 	}
-	resolved := fileName
-	if !filepath.IsAbs(resolved) {
-		if config.DataDir != "" {
-			candidate := filepath.Join(config.DataDir, resolved)
-			if _, err := os.Stat(candidate); err == nil {
-				resolved = candidate
-			}
+	if !builtIn && !filepath.IsAbs(resolved) && config.DataDir != "" {
+		candidate := filepath.Join(config.DataDir, resolved)
+		if _, err := os.Stat(candidate); err == nil {
+			resolved = candidate
 		}
 	}
+	return readProxyIPFile(resolved, fallbackPort, limit)
+}
+
+func readProxyIPFile(resolved string, fallbackPort, limit int) ([]IPPort, error) {
 	if info, err := os.Stat(resolved); err != nil || info.IsDir() {
 		if err != nil {
 			return nil, fmt.Errorf("IP 地址库尚未下载或文件不存在：%s: %w", resolved, err)

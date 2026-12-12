@@ -284,13 +284,14 @@
                     <option value="otc-xyz">OTC 分享 · proxyip.otc.xyz.ci</option>
                     <option value="otc-kz">OTC 分享 · proxyip.otc.kz.ci</option>
                     <option value="otc-pvf">OTC 分享 · proxyip.otc.pvf.cc</option>
+                    <option value="otc-cfproxy">OTC 检测 · cfproxy.xyz</option>
                   </select><p class="field-hint">OTC 分享 API 支持分别返回反代有效性与是否同时属于优选；服务节点可按实际可用情况切换。</p></div>
                 <div class="worker-only field-group proxyip-endpoint-field" id="workerEndpointField"><label for="workerEndpoint">自定义 API 地址 <em>优先级最高</em></label><input id="workerEndpoint" type="text" inputmode="url" spellcheck="false" autocomplete="url"
                     placeholder="check.test.domain.com" />
                   <p class="field-hint">填写 API 根地址即可，支持域名或 IP；无需手动填写协议，未指定时自动补为 https://，明确填写 http:// 或 https:// 时保持原样。域名由本机 DNS 解析。不要附带测试 IP。此处地址优先于自动 API 下拉选择；留空才使用所选服务。支持自动识别 CloudflareBestIP Worker、CMLiu、ToiCF、OTC 等协议。<a class="brand-link" href="https://github.com/sinspired/CloudflareBestIP/tree/main/deploy/proxyip-worker" target="_blank" rel="noreferrer">自建 Worker 部署说明</a></p>
                   <details class="proxyip-api-credits">
                     <summary>接口来源与协议兼容</summary>
-                    <p class="field-hint"><strong>实际使用的 OTC 分享服务：</strong><a class="brand-link" href="https://llllllll.loc.cc" target="_blank" rel="noreferrer">llllllll.loc.cc</a>、<a class="brand-link" href="https://proxyip.otc.xyz.ci" target="_blank" rel="noreferrer">xyz.ci</a>、<a class="brand-link" href="https://proxyip.otc.kz.ci" target="_blank" rel="noreferrer">kz.ci</a>、<a class="brand-link" href="https://proxyip.otc.pvf.cc" target="_blank" rel="noreferrer">pvf.cc</a>；<a class="brand-link" href="https://t.me/otcfxq" target="_blank" rel="noreferrer">OTC Telegram 频道</a>。目前未找到可确认属于该 API 的公开 GitHub 源码仓库。</p>
+                    <p class="field-hint"><strong>实际使用的 OTC 分享服务：</strong><a class="brand-link" href="https://llllllll.loc.cc" target="_blank" rel="noreferrer">llllllll.loc.cc</a>、<a class="brand-link" href="https://proxyip.otc.xyz.ci" target="_blank" rel="noreferrer">xyz.ci</a>、<a class="brand-link" href="https://proxyip.otc.kz.ci" target="_blank" rel="noreferrer">kz.ci</a>、<a class="brand-link" href="https://proxyip.otc.pvf.cc" target="_blank" rel="noreferrer">pvf.cc</a>、<a class="brand-link" href="https://cfproxy.xyz" target="_blank" rel="noreferrer">cfproxy.xyz</a>；<a class="brand-link" href="https://t.me/otcfxq" target="_blank" rel="noreferrer">OTC Telegram 频道</a>。目前未找到可确认属于该 API 的公开 GitHub 源码仓库。</p>
                     <p class="field-hint"><strong>兼容的检测接口：</strong><a class="brand-link" href="https://github.com/cmliu/CF-Workers-CheckProxyIP" target="_blank" rel="noreferrer">CMLiu GitHub</a> · <a class="brand-link" href="https://t.me/CMLiussss_channel" target="_blank" rel="noreferrer">Telegram 频道</a>；<a class="brand-link" href="https://github.com/ToiCF/CF-Workers-CheckProxyIP" target="_blank" rel="noreferrer">ToiCF GitHub</a> · <a class="brand-link" href="https://t.me/Enkelte_notif" target="_blank" rel="noreferrer">Telegram 频道</a>。</p>
                     <p class="field-hint">同时兼容本项目 CloudflareBestIP Worker。自建 Worker 的检测实现参考 ToiCF 的 TLSClient 与 CMLiu 的证书 SAN/CN 检查。</p>
                   </details>
@@ -366,8 +367,15 @@
                   </div>
                   <p class="field-hint mihomo-concurrency-note">解锁检测使用独立的全局并发（80）；下载测速不会占用解锁检测队列。</p>
                 </section>
-                <div class="field-group proxyip-library-field mihomo-candidate-only"><label for="proxyipLibrarySelect">候选地址来源</label><select id="proxyipLibrarySelect">
-                    <option value="default">默认组合：ProxyIPDB + BestProxy + EdgeTunnel 示例</option>
+                <div class="field-group proxyip-library-field mihomo-candidate-only">
+                  <label for="proxyipLibrarySelect">ProxyIP 候选来源</label>
+                  <p class="field-hint">这里只显示 ProxyIP / Mihomo 候选库；「三网优化」按运营商出口筛选。运营商 CIDR 与 OTC 全量扫描池可手动选作 ProxyIP 目标，不计入默认 ProxyIP 聚合；Cloudflare 官方网段不作为 ProxyIP 候选。</p>
+                  <div class="source-library-browser proxyip-library-browser">
+                    <div class="source-category-filters" id="proxyipLibraryFilters" role="group" aria-label="ProxyIP 来源标签筛选"></div>
+                    <input id="proxyipLibrarySearch" type="search" aria-label="搜索 ProxyIP 来源" placeholder="搜索名称或线路标签…" autocomplete="off" />
+                  </div>
+                  <select id="proxyipLibrarySelect">
+                    <option value="default">全部来源（自动合并去重）</option>
                   </select>
                 </div>
                 <div class="proxyip-actions proxyip-import-actions mihomo-candidate-only"><button class="button button-secondary"
@@ -384,21 +392,40 @@
 
               <form id="scanForm">
                 <div class="field-group source-group">
-                  <label for="librarySelect">IP 地址库 <em id="libraryCount">内置来源</em></label>
-                  <div class="source-row">
-                    <select id="librarySelect" aria-label="选择内置 IP 地址库">
-                      <option value="txt.zip">正在加载内置 IP 库…</option>
-                    </select>
-                    <button class="button button-secondary" id="chooseFile" type="button">浏览文件</button>
+                  <div class="source-heading-block">
+                    <div class="source-heading-line">
+                      <label class="source-title" for="libraryPickerTrigger">IP 地址库</label>
+                      <span class="source-count" id="libraryCount">· 正在加载来源</span>
+                    </div>
                   </div>
-                  <p class="field-hint source-description" id="sourceDescription">选择内置地址库，或点击“浏览文件”导入本地 IP 文件。</p>
+                  <div class="source-category-block">
+                    <div class="source-category-filters" id="libraryCategoryFilters" role="group" aria-label="官方网段、运营商网段、精品线路、三网优化、社区优选"></div>
+                  </div>
+                  <div class="source-selection-row">
+                    <div id="libraryPicker" class="source-picker">
+                      <button id="libraryPickerTrigger" class="source-picker-trigger" type="button" aria-expanded="false" aria-controls="libraryPickerPanel">
+                        <span id="libraryPickerLabel">选择来源</span>
+                        <span class="source-picker-chevron" aria-hidden="true">▾</span>
+                      </button>
+                      <div id="libraryPickerPanel" class="source-picker-panel" hidden>
+                        <div class="source-library-browser">
+                          <input id="librarySearch" type="search" aria-label="搜索来源名称、线路或运营商" placeholder="搜索名称或线路：CMIN2、CN2、DMIT、搬瓦工、OTC…" autocomplete="off" />
+                          <div id="libraryOptionList" class="source-picker-options" role="listbox" aria-label="IP 地址来源列表"></div>
+                        </div>
+                      </div>
+                      <!-- Internal state only; a hidden input cannot render a second native dropdown. -->
+                      <input id="librarySelectionValue" type="hidden" value="__local" aria-hidden="true" />
+                    </div>
+                    <button class="button button-secondary source-local-file-button" id="chooseFile" type="button">本地文件</button>
+                  </div>
+                  <p class="field-hint source-description" id="sourceDescription">运营商网段执行 CIDR 抽样；优化线路使用 OTC 预筛 IP:端口；社区优选使用已整理的候选 IP。</p>
                   <details class="source-custom-details">
                     <summary>高级：手动指定文件路径或网络地址</summary>
                     <div class="source-custom-field">
                       <label for="inputFile">自定义文件路径 / HTTP(S) 地址</label>
                       <input id="inputFile" name="inputFile" type="text" spellcheck="false"
                         placeholder="例如 /storage/emulated/0/Download/ip.txt 或 https://example.com/ip.txt" />
-                      <p class="field-hint">普通使用无需填写。浏览本地文件或选择内置库时，此项会自动更新；只有需要手动指定已有路径或下载地址时才使用。</p>
+                      <p class="field-hint">普通使用无需填写。选择本地文件或选择内置库时，此项会自动更新；只有需要手动指定已有路径或下载地址时才使用。</p>
                     </div>
                   </details>
                 </div>
@@ -432,6 +459,10 @@
                 <div class="settings-section-heading settings-section-heading-spaced">
                   <strong>检测参数</strong>
                   <span>常用参数保持简洁，其余选项收纳在高级设置中</span>
+                </div>
+                <div class="scan-preset-row">
+                  <span id="scanPresetStatus" aria-live="polite">选中来源后推荐参数会自动匹配；手动设置始终优先</span>
+                  <button id="applyRecommendedPreset" type="button" class="scan-preset-reset" disabled>恢复推荐参数</button>
                 </div>
                 <div class="quick-settings">
                   <div class="field-group"><label for="maxThreads">延迟并发</label><input id="maxThreads" name="maxThreads"
@@ -559,8 +590,18 @@
                         <div class="result-toolbar-main" id="resultToolbarMain">
                           <div class="result-toolbar-group result-toolbar-group-view">
                             <div class="result-view-switch" role="group" aria-label="结果视图">
-                              <button id="resultViewCards" type="button" aria-pressed="false">卡片</button>
-                              <button id="resultViewList" type="button" aria-pressed="true">列表</button>
+                              <button id="resultViewCards" type="button" aria-label="卡片视图" title="卡片视图" aria-pressed="false">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.3"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.3"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.3"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.3"/></svg>
+                                <span>卡片</span>
+                              </button>
+                              <button id="resultViewList" type="button" aria-label="列表视图" title="列表视图" aria-pressed="true">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5h11M9 12h11M9 19h11"/><circle cx="4.5" cy="5" r=".8" fill="currentColor" stroke="none"/><circle cx="4.5" cy="12" r=".8" fill="currentColor" stroke="none"/><circle cx="4.5" cy="19" r=".8" fill="currentColor" stroke="none"/></svg>
+                                <span>列表</span>
+                              </button>
+                              <button id="resultViewToggle" class="result-view-mobile-toggle" type="button" aria-label="切换结果视图" title="切换结果视图" aria-pressed="false">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.3"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.3"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.3"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.3"/></svg>
+                                <span>卡片</span>
+                              </button>
                             </div>
                             <details class="result-column-settings" id="resultColumnSettings">
                               <summary aria-label="设置当前视图显示的信息" title="设置当前视图显示的信息"><svg viewBox="0 0 24 24" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="2" y1="14" x2="6" y2="14"></line><line x1="10" y1="8" x2="14" y2="8"></line><line x1="18" y1="16" x2="22" y2="16"></line></svg></summary>
@@ -676,6 +717,26 @@
         <div class="mobile-update-actions">
           <button class="mobile-update-later" id="mobileUpdateLater" type="button">稍后</button>
           <button class="mobile-update-download" id="mobileUpdateDownload" type="button">下载更新</button>
+        </div>
+      </section>
+    </div>
+
+    <div class="mobile-update-backdrop" id="cdnLineFallbackBackdrop" hidden>
+      <section class="mobile-update-dialog cdn-line-fallback-dialog" role="dialog" aria-modal="true" aria-labelledby="cdnLineFallbackTitle" aria-describedby="cdnLineFallbackDescription">
+        <div class="mobile-update-heading">
+          <span class="mobile-update-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M7 4v6m10-6v6M5 13h14v7H5z"></path></svg>
+          </span>
+          <span class="mobile-update-kicker">SCAN SOURCE FALLBACK</span>
+          <h2 id="cdnLineFallbackTitle">当前线路暂无预筛候选</h2>
+        </div>
+        <p class="cdn-line-fallback-description" id="cdnLineFallbackDescription">当前精品线路没有可用的 IP:端口候选。可以改用对应运营商 CIDR 网段进行抽样扫描。</p>
+        <div class="mobile-update-notes">
+          CIDR 地址空间通常比预筛候选大得多，扫描时间更长、候选数量也更多。系统将采用 CIDR 参数预设，但你手动修改过的参数仍优先保留。
+        </div>
+        <div class="mobile-update-actions">
+          <button class="mobile-update-later" id="cdnLineFallbackCancel" type="button">取消</button>
+          <button class="mobile-update-download" id="cdnLineFallbackAccept" type="button">改用 CIDR 扫描</button>
         </div>
       </section>
     </div>

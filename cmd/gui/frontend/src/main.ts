@@ -107,21 +107,21 @@ setupWindowControls();
 
 type ScanProgress = { phase: string; done: number; total: number; alive: number; qualified: number; message?: string };
 type ProxyIPStatus = "valid" | "invalid" | "untested" | "skipped";
-type ScanResult = { ip: string; port: number; tls: boolean; dataCenter: string; region: string; country: string; city: string; latencyMs: number; tcpLatencyMs: number; downloadSpeed: number; ispType?: string; ispOrg?: string; ispAsn?: string; ispSource?: string; ipNative: boolean; ipNativeKnown: boolean; cloudflareIPKnown: boolean; cloudflareOfficial: boolean; speedTested: boolean; speedPartial: boolean; speedError?: string; qualified: boolean; proxyIPStatus?: ProxyIPStatus; proxyIPProvider?: string; proxyIPMessage?: string };
+type ScanResult = { ip: string; port: number; tls: boolean; dataCenter: string; region: string; country: string; city: string; latencyMs: number; tcpLatencyMs: number; downloadSpeed: number; ispType?: string; ispOrg?: string; ispAsn?: string; ispLine?: string; ispSource?: string; ipNative: boolean; ipNativeKnown: boolean; cloudflareIPKnown: boolean; cloudflareOfficial: boolean; speedTested: boolean; speedPartial: boolean; speedError?: string; qualified: boolean; proxyIPStatus?: ProxyIPStatus; proxyIPProvider?: string; proxyIPMessage?: string };
 type ScanSummary = {
   stopped: boolean; total: number; alive: number; qualified: number; outputFile: string; elapsedSeconds: number;
   results: ScanResult[];
 };
 type ScanOptions = {
-  inputFile: string; directIP: string; port: number; defaultPorts: number[]; maxThreads: number; speedTestThreads: number;
+  inputFile: string; inputFiles: string[]; directIP: string; port: number; defaultPorts: number[]; maxThreads: number; speedTestThreads: number;
   speedLimit: number; requestNum: number; enableTLS: boolean; tcpLimit: number; httpLimit: number;
   lossLimit: number; speedTestURL: string; sniDomain: string; httpHost: string; probePath: string; tcpAttempts: number; speedTestRounds: number;
   multipleNum: number; countries: string; excludedCountries: string; cidrSamples: number; maxCandidates: number;
   downloadTestAll: boolean; downloadTestEnabled: boolean; autoProxyIPCheck: boolean;
   ipInfoAPIKey: string; ipInfoAPIKeyProxyCheck: string; ipInfoAPIKeyIPLocate: string; ipInfoAPIKeyIPData: string;
-  workerEndpoint?: string; workerToken?: string; workerProvider?: "auto" | "manual"; workerAPIChoice?: "wasmer" | "otc-loc" | "otc-xyz" | "otc-kz" | "otc-pvf"; proxyIPCandidates?: string; subscriptionInput?: string; proxyIPLibrary?: string; taskMode?: "cdn" | "proxyip" | "mihomo"; mihomoMediaCheck?: boolean; mihomoSpeedTest?: boolean; mihomoSpeedTestURL?: string; mihomoSpeedConcurrency?: number; mihomoMode: "original" | "proxyip" | "server"; mihomoConcurrency: number; statusBarTheme?: "light" | "dark";
+  workerEndpoint?: string; workerToken?: string; workerProvider?: "auto" | "manual"; workerAPIChoice?: "wasmer" | "otc-loc" | "otc-xyz" | "otc-kz" | "otc-pvf" | "otc-cfproxy"; proxyIPCandidates?: string; subscriptionInput?: string; proxyIPLibrary?: string; taskMode?: "cdn" | "proxyip" | "mihomo"; mihomoMediaCheck?: boolean; mihomoSpeedTest?: boolean; mihomoSpeedTestURL?: string; mihomoSpeedConcurrency?: number; mihomoMode: "original" | "proxyip" | "server"; mihomoConcurrency: number; statusBarTheme?: "light" | "dark";
 };
-type IPLibraryInfo = { id: string; label: string; description: string; format: string };
+type IPLibraryInfo = { id: string; label: string; description: string; format: string; category: string; tags: string[]; modes: string[]; provider?: string; region?: string; sourceUrl?: string; maxAgeMinutes: number };
 type AppUpdateInfo = {
   hasUpdate: boolean;
   currentVersion: string;
@@ -169,12 +169,44 @@ const logUnreadLabel = document.querySelector<HTMLElement>("#logUnreadLabel")!;
 const toastStack = document.querySelector<HTMLElement>("#toastStack")!;
 const resultFilter = document.querySelector<HTMLSelectElement>("#resultFilter")!;
 const resultSortSelect = document.querySelector<HTMLSelectElement>("#resultSortSelect")!;
-const librarySelect = document.querySelector<HTMLSelectElement>("#librarySelect")!;
+const librarySelectionValue = document.querySelector<HTMLInputElement>("#librarySelectionValue")!;
+const libraryPickerTrigger = document.querySelector<HTMLButtonElement>("#libraryPickerTrigger")!;
+const libraryPickerLabel = document.querySelector<HTMLElement>("#libraryPickerLabel")!;
+const scanPresetStatus = document.querySelector<HTMLElement>("#scanPresetStatus")!;
+const applyRecommendedPresetButton = document.querySelector<HTMLButtonElement>("#applyRecommendedPreset")!;
+const libraryPickerPanel = document.querySelector<HTMLElement>("#libraryPickerPanel")!;
+const libraryOptionList = document.querySelector<HTMLElement>("#libraryOptionList")!;
 const proxyipLibrarySelect = document.querySelector<HTMLSelectElement>("#proxyipLibrarySelect")!;
 const inputFile = document.querySelector<HTMLInputElement>("#inputFile")!;
 const sourceDescription = document.querySelector<HTMLElement>("#sourceDescription")!;
+const libraryCategoryFilters = document.querySelector<HTMLElement>("#libraryCategoryFilters")!;
+const librarySearchInput = document.querySelector<HTMLInputElement>("#librarySearch")!;
+const proxyipLibraryFilters = document.querySelector<HTMLElement>("#proxyipLibraryFilters")!;
+const proxyipLibrarySearchInput = document.querySelector<HTMLInputElement>("#proxyipLibrarySearch")!;
 
 let libraries: IPLibraryInfo[] = [];
+let selectedLibraryIDs: string[] = ["all"];
+type CDNLibraryCategory = "official" | "carrier" | "optimized" | "tri-network" | "community";
+let activeLibraryCategory: CDNLibraryCategory = "carrier";
+const librarySelectionStorageKey = "cloudflare-best-ip.library-selection-by-category.v1";
+const savedLibraryByCategory: Partial<Record<CDNLibraryCategory, string>> = (() => {
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(librarySelectionStorageKey) || "{}") as Record<string, unknown>;
+    const result: Partial<Record<CDNLibraryCategory, string>> = {};
+    for (const category of ["official", "carrier", "optimized", "tri-network", "community"] as const) {
+      const value = parsed[category];
+      if (typeof value === "string" && value.trim()) result[category] = value.trim();
+    }
+    return result;
+  } catch {
+    return {};
+  }
+})();
+// No-candidate optimized sources are moved to the bottom and shown with a secondary style
+// for this app session; they remain selectable and can be retried by the user.
+const temporarilyUnavailableOptimizedSources = new Set<string>();
+let pendingCDNCIDRFallback: { optimizedID: string; cidrID: string; optimizedLabel: string; cidrLabel: string } | null = null;
+let activeProxyIPTag = "all";
 let running = false;
 let starting = false;
 let stopping = false;
@@ -189,6 +221,12 @@ let effectiveTheme: "light" | "dark" = "light";
 let lastSummary: ScanSummary | null = null;
 let lastScanRequestNum = 0;
 let lastScanDownloadTestAll = false;
+
+const scanPresetOverrideStorageKey = "cloudflare-best-ip.scan-preset-overrides.v1";
+const scanPresetFieldIDs = ["maxThreads", "speedTestThreads", "requestNum", "maxCandidates", "cidrSamples", "downloadTestEnabled"] as const;
+type ScanPresetFieldID = typeof scanPresetFieldIDs[number];
+const manualScanPresetOverrides = new Set<ScanPresetFieldID>();
+let scanPresetOverridesReady = false;
 
 const logHistory: string[] = [];
 const maxLogHistory = 10000;
@@ -426,16 +464,16 @@ const proxyIPAPIChoices: Record<NonNullable<ScanOptions["workerAPIChoice"]>, str
   "otc-xyz": "https://proxyip.otc.xyz.ci",
   "otc-kz": "https://proxyip.otc.kz.ci",
   "otc-pvf": "https://proxyip.otc.pvf.cc",
+  "otc-cfproxy": "https://cfproxy.xyz",
 };
 const otcSharedAPIHosts = new Set([
-  "llllllll.loc.cc", "proxyip.otc.xyz.ci", "proxyip.otc.kz.ci", "proxyip.otc.pvf.cc",
+  "llllllll.loc.cc", "proxyip.otc.xyz.ci", "proxyip.otc.kz.ci", "proxyip.otc.pvf.cc", "cfproxy.xyz",
 ]);
-const edgeTunnelExampleProxyIP = "proxyip.cmliussss.net:443";
 
 const defaultMihomoSpeedTestURL = "https://cachefly.cachefly.net/50mb.test";
 
 const fallbackOptions: ScanOptions = {
-  inputFile: "all", directIP: "", port: 443, defaultPorts: [443], maxThreads: 500,
+  inputFile: "all", inputFiles: [], directIP: "", port: 443, defaultPorts: [443], maxThreads: 500,
   speedTestThreads: 10, speedLimit: 1, requestNum: 100, enableTLS: true,
   tcpLimit: 2000, httpLimit: 9999, lossLimit: 0.5,
   speedTestURL: "speed.cloudflare.com/__down?bytes=200000000", sniDomain: "", httpHost: "", probePath: "", tcpAttempts: 4, speedTestRounds: 1,
@@ -484,6 +522,7 @@ function syncCDNTestOptionsUI() {
 }
 
 byId<HTMLInputElement>("downloadTestEnabled").addEventListener("change", () => {
+  markManualScanPresetOverride("downloadTestEnabled");
   syncCDNTestOptionsUI();
   scheduleSettingsSave();
 });
@@ -657,6 +696,7 @@ setCDNProxyIPButtonState("check");
 
 function setRunning(next: boolean, preparing = false) {
   running = next;
+  updateScanPresetStatus();
   starting = next && preparing;
   if (!next) stopping = false;
   startButton.disabled = next;
@@ -3116,6 +3156,18 @@ const ispTypeLabels: Record<string, string> = {
   military: "军事", education: "教育",
 };
 
+function compactASNLineText(asn?: string, line?: string): string {
+  const rawASN = (asn || "").trim();
+  const asnLabel = rawASN
+    ? (/^AS/i.test(rawASN) ? rawASN.toUpperCase() : (/^\d+$/.test(rawASN) ? `AS${rawASN}` : rawASN))
+    : "";
+  const lineLabel = (line || "").trim()
+    .replace(/[（(]\s*AS\d+\s*[）)]/gi, "")
+    .replace(/相关$/, "")
+    .trim();
+  return [asnLabel, lineLabel].filter(Boolean).join(" · ") || "—";
+}
+
 function displayISPType(val?: string): string {
   const label = (val || "").trim();
   return ispTypeLabels[label.toLowerCase()] || label;
@@ -3171,12 +3223,12 @@ function csvCell(val: string | number | boolean): string {
 
 function resultsCSV(items: ScanResult[]): string {
   const rows: (string | number | boolean)[][] = [
-    ["IP地址", "端口", "Cloudflare 官方 IP", "TLS", "数据中心", "地区", "城市", "网络类型", "ISP / Company", "ASN", "IP 属性", "检测数据源", "TCP延迟(ms)", "HTTP延迟(ms)", "下载速度(MB/s)", "测速状态", "优选达标", "ProxyIP 状态", "EdgeTunnel 导入行"],
+    ["IP地址", "端口", "Cloudflare 官方 IP", "TLS", "数据中心", "地区", "城市", "网络类型", "ISP / Company", "ASN", "线路标记", "IP 属性", "检测数据源", "TCP延迟(ms)", "HTTP延迟(ms)", "下载速度(MB/s)", "测速状态", "优选达标", "ProxyIP 状态", "EdgeTunnel 导入行"],
   ];
   for (const item of items) {
     rows.push([
       item.ip, item.port, item.cloudflareIPKnown ? (item.cloudflareOfficial ? "是" : "否") : "未知", item.tls, item.dataCenter, item.region, item.city,
-      displayISPType(item.ispType), item.ispOrg || "", item.ispAsn || "", item.ipNativeKnown ? (item.ipNative ? "原生" : "广播") : "未知", item.ispSource || "",
+      displayISPType(item.ispType), item.ispOrg || "", item.ispAsn || "", (item.ispLine || "").replace(/[（(]\s*AS\d+\s*[）)]/gi, "").replace(/相关$/, "").trim(), item.ipNativeKnown ? (item.ipNative ? "原生" : "广播") : "未知", item.ispSource || "",
       item.tcpLatencyMs, item.latencyMs, item.speedTested ? item.downloadSpeed : "",
       !item.speedTested ? "未测速" : item.speedError ? "失败" : item.speedPartial ? "采样" : "完成",
       item.qualified,
@@ -3346,12 +3398,22 @@ function setResultView(view: "cards" | "list", manual = false) {
     preferredResultView = view;
     resultViewManuallyChosen = true;
   }
-  const effectiveView = window.innerWidth <= 760 ? "cards" : view;
+  const effectiveView = view;
   if (resultView === effectiveView && resultSection.dataset.view === effectiveView) return;
   resultView = effectiveView;
   resultSection.dataset.view = effectiveView;
   byId<HTMLButtonElement>("resultViewCards").setAttribute("aria-pressed", String(effectiveView === "cards"));
   byId<HTMLButtonElement>("resultViewList").setAttribute("aria-pressed", String(effectiveView === "list"));
+  const viewToggle = byId<HTMLButtonElement>("resultViewToggle");
+  const currentLabel = effectiveView === "cards" ? "卡片" : "列表";
+  const nextLabel = effectiveView === "cards" ? "列表" : "卡片";
+  const viewIcon = effectiveView === "cards"
+    ? '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.3"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.3"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.3"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.3"/></svg>'
+    : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5h11M9 12h11M9 19h11"/><circle cx="4.5" cy="5" r=".8" fill="currentColor" stroke="none"/><circle cx="4.5" cy="12" r=".8" fill="currentColor" stroke="none"/><circle cx="4.5" cy="19" r=".8" fill="currentColor" stroke="none"/></svg>';
+  viewToggle.innerHTML = `${viewIcon}<span>${currentLabel}</span>`;
+  viewToggle.setAttribute("aria-pressed", String(effectiveView === "cards"));
+  viewToggle.setAttribute("aria-label", `当前为${currentLabel}视图，切换到${nextLabel}视图`);
+  viewToggle.title = `当前：${currentLabel}视图 · 点击切换到${nextLabel}视图`;
   byId<HTMLElement>("resultColumnSettings").hidden = false;
   renderResultColumnSettings();
   if (effectiveView !== "list") closeResultColumnMenu();
@@ -3364,11 +3426,9 @@ function scheduleResponsiveResultView() {
   if (resultViewResizeFrame) return;
   resultViewResizeFrame = window.requestAnimationFrame(() => {
     resultViewResizeFrame = 0;
-    const next = window.innerWidth <= 760
-      ? "cards"
-      : resultViewManuallyChosen
-        ? preferredResultView
-        : window.innerWidth >= 1101 ? "list" : "cards";
+    const next = resultViewManuallyChosen
+      ? preferredResultView
+      : window.innerWidth >= 1101 ? "list" : "cards";
     setResultView(next);
     scheduleResponsiveColumnVisibility();
   });
@@ -3376,6 +3436,9 @@ function scheduleResponsiveResultView() {
 
 byId<HTMLButtonElement>("resultViewCards").addEventListener("click", () => setResultView("cards", true));
 byId<HTMLButtonElement>("resultViewList").addEventListener("click", () => setResultView("list", true));
+byId<HTMLButtonElement>("resultViewToggle").addEventListener("click", () => {
+  setResultView(resultView === "cards" ? "list" : "cards", true);
+});
 window.addEventListener("resize", scheduleResponsiveResultView);
 setResultView(resultView);
 
@@ -3774,7 +3837,7 @@ function renderCDNCard(item: ScanResult, container: ParentNode = resultCards) {
   if (isCardFieldVisible("tcp")) appendCardField(card.fields, "TCP 延迟", item.tcpLatencyMs > 0 ? `${item.tcpLatencyMs} ms` : "—", "metric");
   if (isCardFieldVisible("type")) appendCardField(card.fields, "网络类型", compactISPType(item.ispType) || displayISPType(item.ispType) || "未知", "metric metric-type");
   if (isCardFieldVisible("company")) appendCardField(card.fields, "ISP / Company", item.ispOrg || "—", "wide");
-  if (isCardFieldVisible("asn")) appendCardField(card.fields, "ASN", item.ispAsn || "—");
+  if (isCardFieldVisible("asn")) appendCardField(card.fields, "ASN / 线路", compactASNLineText(item.ispAsn, item.ispLine));
   if (isCardFieldVisible("location")) appendCardField(card.fields, "数据中心", item.dataCenter || "未知");
   if (isCardFieldVisible("tls")) appendCardField(card.fields, "TLS", item.tls ? "已启用" : "未启用");
   if (isCardFieldVisible("native")) appendCardField(card.fields, "IP 属性", item.ipNativeKnown ? (item.ipNative ? "原生" : "广播") : "未知");
@@ -4157,8 +4220,9 @@ function renderProxyIPSummary(summary: ProxyIPTaskSummary) {
   const invalidCount = summary.invalid ?? allResults.filter(item => !item.success && !item.runtime_error && !item.skipped).length;
   const skippedCount = summary.skipped ?? allResults.filter(item => Boolean(item.skipped)).length;
   const untestedCount = allResults.filter(item => Boolean(item.runtime_error)).length + Math.max(0, summary.total - allResults.length);
-  const cdnSummary = (summary.cdnChecked || 0) > 0 ? ` · CDN 通过 ${summary.cdnReachable || 0}/${summary.cdnChecked}` : "";
-  setResultCount(`${summary.success} 可用 · ${invalidCount} 无效 · ${skippedCount} 官方 IP · ${untestedCount} 异常 / 未检测${cdnSummary} · ${allResults.length} 已返回`);
+  setResultCount(items.length === allResults.length
+    ? `${items.length} 条结果`
+    : `${items.length}/${allResults.length} 条结果`);
   if (!items.length) {
     const emptyText = summary.serviceError || (resultFilter.value === "proxy-valid" && summary.success === 0
       ? `未发现可用 ProxyIP。候选 ${summary.total} 个 · 无效 ${invalidCount} 个 · 官方 IP ${skippedCount} 个 · 异常/未检测 ${untestedCount} 个；可切换筛选查看详情。`
@@ -4240,7 +4304,7 @@ function renderCDNRow(item: ScanResult, columns: CDNColumnSpec[], container: Par
       }
       case "tls": appendCDNCell(row, "tls", item.tls ? "TLS" : "NoTLS"); break;
       case "company": appendCDNCell(row, "company", item.ispOrg || "—", item.ispOrg || "Company 未查询"); break;
-      case "asn": appendCDNCell(row, "asn", item.ispAsn || "—", item.ispAsn || "ASN 未查询"); break;
+      case "asn": appendCDNCell(row, "asn", compactASNLineText(item.ispAsn, item.ispLine), compactASNLineText(item.ispAsn, item.ispLine) === "—" ? "ASN 未查询" : compactASNLineText(item.ispAsn, item.ispLine)); break;
     }
   }
   appendRowCopyButton(row, resultKey(item));
@@ -4555,7 +4619,7 @@ async function downloadResults(kind: "txt" | "csv") {
 
 function readOptions(): ScanOptions {
   return {
-    inputFile: value("inputFile").trim(), directIP: value("directIP").trim(),
+    inputFile: value("inputFile").trim(), inputFiles: taskMode === "cdn" && selectedLibraryIDs.length > 0 ? [...selectedLibraryIDs] : [], directIP: value("directIP").trim(),
     sniDomain: value("sniDomain").trim(), httpHost: value("httpHost").trim(), probePath: value("probePath").trim(), tcpAttempts: Number(value("tcpAttempts")), speedTestRounds: Number(value("speedTestRounds")),
     port: firstSelectedDefaultPort(), defaultPorts: selectedDefaultPorts(), maxThreads: Number(value("maxThreads")),
     speedTestThreads: Number(value("speedTestThreads")), speedLimit: Number(value("speedLimit")),
@@ -4576,94 +4640,685 @@ function readOptions(): ScanOptions {
   };
 }
 
-function selectSource(file: string) {
-  inputFile.value = file;
-  const library = libraries.find(item => item.id === file);
-  if (file === "all") {
-    librarySelect.value = "all";
-    sourceDescription.textContent = "依次获取全部内置地址库，合并并去重；候选总数受上方“候选 IP 上限”控制。";
-  } else if (library) {
-    librarySelect.value = library.id;
-    sourceDescription.textContent = `${library.description} · ${library.format}`;
-  } else {
-    librarySelect.value = "__local";
-    if (/^https?:\/\//i.test(file)) {
-      sourceDescription.textContent = "已设置自定义下载地址；开始时会下载并验证内容是否包含 IP。";
-      sourceDescription.title = file;
-    } else if (file) {
-      const displayName = file.split(/[\\/]/).filter(Boolean).pop() || file;
-      sourceDescription.textContent = `已选择本地文件或路径：${displayName}。程序不会覆盖原文件。`;
-      sourceDescription.title = file;
-    } else {
-      sourceDescription.textContent = "请选择内置地址库，或点击“浏览文件”导入本地 IP 文件。";
-      sourceDescription.removeAttribute("title");
-    }
+function librarySupportsMode(library: IPLibraryInfo, mode: string): boolean {
+  return !library.modes?.length || library.modes.includes(mode);
+}
+
+function libraryDisplayCategory(library: IPLibraryInfo): CDNLibraryCategory {
+  if (library.category === "official-cidr") return "official";
+  if (["line-cidr", "line-cidr-bundle"].includes(library.category)) return "carrier";
+  if (["optimized-line", "optimized-line-bundle"].includes(library.category)) return "optimized";
+  if (library.category === "tri-network-cdn") return "tri-network";
+  return "community";
+}
+
+function isVisibleCDNLibrary(library: IPLibraryInfo): boolean {
+  return librarySupportsMode(library, "cdn") && library.id !== "vps-line-bundle";
+}
+
+function librarySearchText(library: IPLibraryInfo): string {
+  const description = library.description.replace(/\bAS\d+\b/gi, "");
+  // Keep ASN/technical aliases searchable without exposing them in the visible list.
+  return [library.label, description, library.provider, library.region, ...(library.tags || [])]
+    .filter(Boolean).join(" ").toLocaleLowerCase();
+}
+
+function libraryHasTag(library: IPLibraryInfo, tag: string): boolean {
+  if (tag === "all") return true;
+  const text = librarySearchText(library);
+  const matchers: Record<string, RegExp> = {
+    "IPv4": /ipv4/i,
+    "IPv6": /ipv6/i,
+    "盲扫": /cidr|盲扫/i,
+    "移动": /移动|china mobile|cmin2|\bcmi\b/i,
+    "电信": /电信|telecom|cn2/i,
+    "联通": /联通|unicom|cuii|cug|9929|10099/i,
+    "VPS 机房": /vps|dmit|搬瓦工|bandwagon|it7|机房/i,
+    "综合扫描": /综合扫描|精品线路|扫描池|OTC 扫描/i,
+    "三网": /三网|电信|联通|移动/i,
+    "社区聚合": /社区|cmliu|svip|cleanip|lancelot|ipdb|otc/i,
+    "地区列表": /日本|香港|新加坡|地区|区域/i,
+    "OTC": /otc|danfeng/i,
+    "社区来源": /社区|xgonce|cfnew|ipdb|byjoey/i,
+    "三网优化": /运营商|运营商网段|精品线路|cmin2|cmi|cn2|9929|10099|58453|58807|4809|4134|4837|9808|移动|电信|联通/i,
+    "精品线路出口": /出口 ASN|CMIN2|CMI|CN2|9929|DMIT|Bandwagon|AS58807|AS58453|AS4809|AS906|AS25820/i,
+    "运营商原生宽带": /运营商原生网络|运营商原生宽带|net_type=isp/i,
+    "家宽/住宅候选": /家宽候选|住宅候选|residential/i,
+    "商业专线": /商业专线|企业网络|net_type=business/i,
+    "政务网络": /政务网络|公共网络|net_type=government/i,
+    "教育科研": /高校教育|科研网络|net_type=education/i,
+    "日本": /日本|\bjp\b/i,
+    "香港": /香港|\bhk\b/i,
+    "新加坡": /新加坡|\bsg\b/i,
+  };
+  const matcher = matchers[tag];
+  return matcher ? matcher.test(text) : (library.tags || []).some(item => item.toLocaleLowerCase() === tag.toLocaleLowerCase());
+}
+
+const sparseOptimizedSourceIDs = new Set([
+  "ip_TG-CMIN2.txt", "ip_TG-CMI.txt", "ip_TG-CN2.txt", "ip_TG-9929.txt", "ip_TG-10099.txt",
+]);
+const preferredCarrierCIDRSourceIDs = new Map([
+  ["ip_AS906_DMIT_CIDR.txt", 0],
+  ["ip_AS25820_IT7_CIDR.txt", 1],
+  ["carrier-cidr-bundle", 2],
+]);
+const preferredOptimizedSourceIDs = new Map([
+  ["ip_TG-DMIT-CF.txt", 0],
+  ["ip_TG-Bandwagon-CF.txt", 1],
+]);
+const secondaryOptimizedSourceIDs = new Set([
+  "ip_TG-CMIN2.txt", "ip_TG-CMI.txt", "ip_TG-CN2.txt", "ip_TG-9929.txt", "ip_TG-10099.txt",
+]);
+
+function isSecondaryCDNSource(library: IPLibraryInfo): boolean {
+  return temporarilyUnavailableOptimizedSources.has(library.id) || secondaryOptimizedSourceIDs.has(library.id);
+}
+
+function cdnLibraryPriority(library: IPLibraryInfo): number {
+  if (temporarilyUnavailableOptimizedSources.has(library.id)) return 100;
+  if (library.category === "line-cidr" || library.category === "line-cidr-bundle") {
+    return preferredCarrierCIDRSourceIDs.get(library.id) ?? 10;
   }
+  if (library.category === "optimized-line") {
+    const preferred = preferredOptimizedSourceIDs.get(library.id);
+    if (preferred !== undefined) return preferred;
+    if (secondaryOptimizedSourceIDs.has(library.id)) return 20;
+    return 8; // Other VPS / upstream-provided optimized candidates.
+  }
+  if (library.category === "optimized-line-bundle") return 5;
+  return 10;
+}
+
+function filteredCDNLibraries(): IPLibraryInfo[] {
+  const query = librarySearchInput.value.trim().toLocaleLowerCase();
+  return libraries.filter(isVisibleCDNLibrary)
+    .filter(library => libraryDisplayCategory(library) === activeLibraryCategory)
+    .filter(library => !query || librarySearchText(library).includes(query))
+    .sort((a, b) => cdnLibraryPriority(a) - cdnLibraryPriority(b));
+}
+
+function libraryCategoryLabel(category: typeof activeLibraryCategory): string {
+  const labels: Record<CDNLibraryCategory, string> = {
+    official: "官方网段",
+    carrier: "运营商网段",
+    optimized: "精品线路",
+    "tri-network": "三网优化",
+    community: "社区优选",
+  };
+  return labels[category];
+}
+
+function renderLibraryCategoryFilters() {
+  const cdnLibraries = libraries.filter(isVisibleCDNLibrary);
+  const options: Array<{ category: CDNLibraryCategory; label: string }> = [
+    { category: "official", label: "官方网段" },
+    { category: "carrier", label: "运营商网段" },
+    { category: "optimized", label: "精品线路" },
+    { category: "tri-network", label: "三网优化" },
+    { category: "community", label: "社区优选" },
+  ];
+  clearChildren(libraryCategoryFilters);
+  for (const item of options) {
+    const count = cdnLibraries.filter(library => libraryDisplayCategory(library) === item.category).length;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `source-category-chip source-category-chip-main${activeLibraryCategory === item.category ? " active" : ""}`;
+    button.dataset.libraryCategory = item.category;
+    button.textContent = item.label;
+    button.setAttribute("aria-pressed", activeLibraryCategory === item.category ? "true" : "false");
+    button.title = `${count} 个来源`;
+    libraryCategoryFilters.appendChild(button);
+  }
+}
+
+function renderTagFilterButtons(container: HTMLElement, items: IPLibraryInfo[], activeTag: string,
+  choices: string[], dataKey: "libraryTag" | "proxyipTag") {
+  clearChildren(container);
+  const allButton = document.createElement("button");
+  allButton.type = "button";
+  allButton.className = `source-category-chip${activeTag === "all" ? " active" : ""}`;
+  allButton.dataset[dataKey] = "all";
+  allButton.textContent = "全部";
+  allButton.setAttribute("aria-pressed", activeTag === "all" ? "true" : "false");
+  container.appendChild(allButton);
+  for (const tag of choices) {
+    const count = items.filter(item => libraryHasTag(item, tag)).length;
+    if (!count) continue;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `source-category-chip${activeTag === tag ? " active" : ""}`;
+    button.dataset[dataKey] = tag;
+    button.textContent = tag;
+    button.title = `${count} 个来源`;
+    button.setAttribute("aria-pressed", activeTag === tag ? "true" : "false");
+    container.appendChild(button);
+  }
+}
+
+function selectedLibraryLabel(id: string): string {
+  if (id === "all") return "全部来源（跨分类）";
+  if (id === "__local") {
+    const source = inputFile.value.trim();
+    if (!source || source === "__local") return "选择来源";
+    if (/^https?:\/\//i.test(source)) return "自定义网络地址";
+    return source.split(/[\\/]/).filter(Boolean).pop() || "本地文件";
+  }
+  return libraries.find(item => item.id === id)?.label || id;
+}
+
+function setLibraryPickerSummary() {
+  const selected = selectedLibraryIDs[0] || "__local";
+  const customSource = inputFile.value.trim();
+  const hasCustomSource = !!customSource && customSource !== "__local" && customSource !== "__multi__";
+  const label = selectedLibraryIDs.length
+    ? selectedLibraryLabel(selected)
+    : hasCustomSource ? selectedLibraryLabel("__local") : "选择来源";
+  libraryPickerLabel.textContent = label;
+  libraryPickerTrigger.setAttribute("aria-label", `选择 IP 地址库来源：${label}`);
+  updateScanPresetStatus();
+}
+
+function sourceProviderShortName(library: IPLibraryInfo): string {
+  if (library.provider === "skfoa/tg-proxy-fetcher") return "TG-Proxy-Fetcher（OTC + DanFeng）";
+  if (library.provider === "Cloudflare") return "Cloudflare 官方";
+  if (library.provider === "LancelotRar") return "Lancelot 社区";
+  return library.provider || "社区数据源";
+}
+
+function libraryOptionHint(library: IPLibraryInfo): string {
+  if (temporarilyUnavailableOptimizedSources.has(library.id)) return "本轮暂无预筛候选 · 次级来源";
+  if (sparseOptimizedSourceIDs.has(library.id)) return "预筛候选较少 · 次级来源";
+  const provider = sourceProviderShortName(library);
+  if (library.category === "line-cidr-bundle") return "IPVerse + RIPEstat + RouteViews · CIDR · 大规模抽样";
+  if (library.category === "optimized-line-bundle") return `${provider} · 精品线路 + VPS 候选`;
+  if (library.category === "official-cidr") {
+    return library.id === "ip_CFV4_CIDR.txt"
+      ? "Cloudflare 官方 · IPv4 CIDR · 建议约 5–7 万候选"
+      : "Cloudflare 官方 · IPv6 CIDR · 建议 10 万以上候选";
+  }
+  if (library.category === "line-cidr" || library.format === "CIDR") return "IPVerse + RIPEstat + RouteViews · BGP CIDR · 大规模抽样";
+  if (library.category === "optimized-line") {
+    if (library.id === "ip_TG-CMIN2.txt") return `${provider} · CMIN2 入口筛选`;
+    if (library.id === "ip_TG-CN2.txt") return `${provider} · CN2 入口筛选`;
+    return `${provider} · VPS 机房扫描候选`;
+  }
+  if (library.category === "tri-network-cdn") return `${provider} · 三网环境测速样本，不是 ASN 认证`;
+  if (library.id === "ip_TG-CFBest.txt") return `${provider} · TXT · 日常精选 IP:端口`;
+  if (library.id === "ip_TG-Scan.txt") return `${provider} · TXT · 汇总扫描池`;
+  const format = library.format || "IP 列表";
+  return `${provider} · ${format} · 上游候选`;
+}
+
+function cidrFallbackForOptimizedSource(id: string): { id: string; label: string } | null {
+  const single: Record<string, { id: string; label: string }> = {
+    "ip_TG-CMIN2.txt": { id: "ip_AS58807_CMIN2_CIDR.txt", label: "CMIN2 网段" },
+    "ip_TG-CMI.txt": { id: "ip_AS58453_CMI_CIDR.txt", label: "CMI 网段" },
+    "ip_TG-CN2.txt": { id: "ip_AS4809_CN2_CIDR.txt", label: "CN2 网段" },
+    "ip_TG-9929.txt": { id: "ip_AS9929_9929_CIDR.txt", label: "联通 9929 网段" },
+    "ip_TG-10099.txt": { id: "ip_AS10099_CUG_CIDR.txt", label: "联通 10099 网段" },
+    "ip_TG-DMIT-CF.txt": { id: "ip_AS906_DMIT_CIDR.txt", label: "DMIT 网段" },
+    "ip_TG-Bandwagon-CF.txt": { id: "ip_AS25820_IT7_CIDR.txt", label: "搬瓦工相关网段" },
+  };
+  if (id === "optimized-line-bundle") return { id: "carrier-cidr-bundle", label: "运营商网段综合" };
+  return single[id] || null;
+}
+
+function persistLibrarySelectionByCategory(): void {
+  try {
+    window.localStorage.setItem(librarySelectionStorageKey, JSON.stringify(savedLibraryByCategory));
+  } catch {
+    // Category memory is a convenience; storage may be unavailable in private or restricted WebViews.
+  }
+}
+
+function rememberCurrentCategoryLibrary(): void {
+  const selected = selectedLibraryIDs[0] || "";
+  if (!selected || selected === "all" || selected === "__local" || selected === "__multi__") return;
+  const library = libraries.find(item => item.id === selected && librarySupportsMode(item, "cdn"));
+  if (!library || libraryDisplayCategory(library) !== activeLibraryCategory) return;
+  savedLibraryByCategory[activeLibraryCategory] = selected;
+  persistLibrarySelectionByCategory();
+}
+
+function rememberedLibraryForCategory(category: CDNLibraryCategory): string {
+  const selected = savedLibraryByCategory[category] || "";
+  if (!selected) return "";
+  const library = libraries.find(item => item.id === selected && librarySupportsMode(item, "cdn"));
+  if (!library || libraryDisplayCategory(library) !== category) {
+    delete savedLibraryByCategory[category];
+    persistLibrarySelectionByCategory();
+    return "";
+  }
+  return selected;
+}
+
+function libraryScanExplanation(library: IPLibraryInfo): string {
+  if (library.category === "official-cidr") return "Cloudflare 官方网段，按 CIDR 抽样。";
+  if (library.category === "line-cidr-bundle" || library.category === "line-cidr") return "按运营商 BGP 前缀抽样，本机复测。";
+  if (library.category === "optimized-line-bundle") return "精品线路与 VPS 候选 · 本机复测。";
+  if (library.category === "optimized-line") {
+    if (library.id === "ip_TG-CMIN2.txt") return "CMIN2 入口候选 · 本机复测。";
+    if (library.id === "ip_TG-CN2.txt") return "CN2 入口候选 · 本机复测。";
+    return "VPS 机房候选 · 本机复测。";
+  }
+  if (library.category === "tri-network-cdn") return "三网表现样本 · 不代表精品 ASN。";
+  if (library.id === "ip_TG-Scan.txt") return "OTC / DanFeng 混合扫描候选，本机复测。";
+  if (library.id === "ip_TG-CFBest.txt") return "频道日常发布的 Cloudflare 候选，本机复测。";
+  return "社区候选；本机重新测速。";
+}
+
+
+function setSelectedLibraries(ids: string[], applyDefaults = false) {
+  const unique = Array.from(new Set(ids.map(id => migrateLibrarySourceID(id.trim())).filter(Boolean)));
+  // Keep migration/collapse deterministic even when saved settings are restored
+  // before the asynchronous source catalog has finished loading.
+  const optimizedIDs = new Set([
+    "ip_TG-CMIN2.txt", "ip_TG-CMI.txt", "ip_TG-CN2.txt", "ip_TG-9929.txt",
+    "ip_TG-10099.txt", "ip_TG-DMIT-CF.txt", "ip_TG-Bandwagon-CF.txt", "ip_TG-Aeza-CF.txt", "ip_TG-ByteVirt-CF.txt",
+    "ip_TG-DigitalOcean-CF.txt", "ip_TG-AWS-14618-CF.txt", "ip_TG-AWS-16509-CF.txt",
+    "ip_TG-OVH-CF.txt", "ip_TG-Hetzner-CF.txt", "ip_TG-Vultr-CF.txt",
+    "ip_TG-Contabo-141995-CF.txt", "ip_TG-Contabo-51167-CF.txt", "ip_TG-HostHatch-CF.txt",
+    "ip_TG-Linode-CF.txt", "ip_TG-TencentCloud-CF.txt", "ip_TG-OracleCloud-CF.txt",
+    "ip_TG-Netcup-CF.txt", "ip_TG-UpCloud-CF.txt", "ip_TG-xTomJapan-CF.txt",
+    "ip_TG-Sakura-CF.txt", "ip_TG-Hostkey-CF.txt", "ip_TG-M247-CF.txt",
+  ]);
+  const carrierCIDRIDs = new Set([
+    "ip_AS58807_CMIN2_CIDR.txt", "ip_AS58453_CMI_CIDR.txt", "ip_AS4809_CN2_CIDR.txt",
+    "ip_AS9929_9929_CIDR.txt", "ip_AS10099_CUG_CIDR.txt", "ip_AS906_DMIT_CIDR.txt",
+    "ip_AS25820_IT7_CIDR.txt",
+    "ip_AS4812_CN2_CIDR.txt", "ip_AS4134_163_CIDR.txt",
+    "ip_AS4837_Unicom169_CIDR.txt", "ip_AS9808_MobileBackbone_CIDR.txt",
+    "ip_AS4538_CERNET_CIDR.txt", "ip_AS7497_CSTNET_CIDR.txt",
+  ]);
+  if (unique.includes("all")) {
+    selectedLibraryIDs = ["all"];
+  } else if (unique.includes("optimized-line-bundle") || (unique.length > 1 && unique.every(id => optimizedIDs.has(id)))) {
+    selectedLibraryIDs = ["optimized-line-bundle"];
+    activeLibraryCategory = "optimized";
+  } else if (unique.includes("carrier-cidr-bundle") || (unique.length > 1 && unique.every(id => carrierCIDRIDs.has(id)))) {
+    selectedLibraryIDs = ["carrier-cidr-bundle"];
+    activeLibraryCategory = "carrier";
+  } else {
+    const candidate = unique[0] || "";
+    const valid = !candidate || libraries.length === 0 || libraries.some(item => item.id === candidate && librarySupportsMode(item, "cdn"));
+    selectedLibraryIDs = candidate && valid ? [candidate] : [];
+    const chosenLibrary = libraries.find(item => item.id === selectedLibraryIDs[0]);
+    if (chosenLibrary) activeLibraryCategory = libraryDisplayCategory(chosenLibrary);
+  }
+
+  // Every category remembers its last selected source independently. The
+  // active category may change later without discarding this selection.
+  rememberCurrentCategoryLibrary();
+  renderLibraryCategoryFilters();
+  if (selectedLibraryIDs[0] === "all") inputFile.value = "all";
+  else if (selectedLibraryIDs.length) inputFile.value = selectedLibraryIDs[0];
+  else if (inputFile.value === "all" || inputFile.value === "__multi__" || libraries.some(item => item.id === inputFile.value)) inputFile.value = "";
+
+  renderCDNLibraryOptions();
+  setLibraryPickerSummary();
+  if (selectedLibraryIDs.length === 0) {
+    sourceDescription.textContent = `已切换到「${libraryCategoryLabel(activeLibraryCategory)}」，请选择该分类下的来源。`;
+    sourceDescription.removeAttribute("title");
+  } else if (selectedLibraryIDs[0] === "all") {
+    sourceDescription.textContent = "跨分类合并所有可用来源。CIDR 来源按网段抽样，IP:端口 来源直接读取候选；总量较大，实际候选数受候选 IP 上限限制。";
+    sourceDescription.removeAttribute("title");
+  } else {
+    const library = libraries.find(item => item.id === selectedLibraryIDs[0]);
+    if (library) updateSourceDescription(library);
+  }
+  if (applyDefaults) applyLibraryAutoDefaults(selectedLibraryIDs);
+}
+
+function renderCDNLibraryOptions() {
+  const filtered = filteredCDNLibraries();
+  const selected = selectedLibraryIDs[0] || "__local";
+  clearChildren(libraryOptionList);
+
+  const addVisibleOption = (id: string, labelText: string, hintText: string, secondary = false) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.disabled = false;
+    button.className = `source-picker-option${selected === id ? " active" : ""}${secondary ? " secondary" : ""}`;
+    button.dataset.librarySource = id;
+    button.setAttribute("role", "option");
+    button.setAttribute("aria-selected", selected === id ? "true" : "false");
+    button.setAttribute("aria-disabled", "false");
+    button.setAttribute("aria-label", hintText ? `${labelText}；${hintText}` : labelText);
+    const text = document.createElement("span");
+    text.className = "source-picker-option-text";
+    const title = document.createElement("strong");
+    title.className = "source-picker-option-title";
+    title.textContent = labelText;
+    text.appendChild(title);
+    if (hintText) {
+      const hint = document.createElement("small");
+      hint.className = "source-picker-option-hint";
+      hint.textContent = hintText;
+      text.appendChild(hint);
+    }
+    button.appendChild(text);
+    if (selected === id) {
+      const check = document.createElement("span");
+      check.className = "source-picker-option-check";
+      check.setAttribute("aria-hidden", "true");
+      check.textContent = "✓";
+      button.appendChild(check);
+    }
+    libraryOptionList.appendChild(button);
+  };
+
+  addVisibleOption("all", "全部来源（跨分类）", "合并官方网段、运营商与社区候选 · 扫描量较大");
+  for (const library of filtered) {
+    const secondary = isSecondaryCDNSource(library);
+    addVisibleOption(library.id, library.label, libraryOptionHint(library), secondary);
+  }
+  librarySelectionValue.value = selected;
+
+  if (filtered.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "source-picker-empty";
+    empty.textContent = /otc/i.test(librarySearchInput.value) && activeLibraryCategory !== "community"
+      ? "OTC 优选和 OTC 扫描位于“社区优选”分类，请切换分类后搜索。"
+      : "当前分类下没有匹配的来源，请更换搜索词或切换分类。";
+    libraryOptionList.appendChild(empty);
+  }
+}
+
+function proxyIPLibraryPriority(library: IPLibraryInfo): number {
+  const id = library.id.toLowerCase();
+  if (id.includes("proxyip-carrier") || id.includes("proxyip-exit-dmit") || id.includes("proxyip-exit-bandwagon")) return 0;
+  if (id.includes("proxyip-biz") || id.includes("proxyip-gov") || id.includes("proxyip-edu") || id === "ip_tg-proxyip.txt" || id.includes("proxyip-cf")) return 1;
+  if (["proxyip-exit-cmin2", "proxyip-exit-cmi", "proxyip-exit-cn2", "proxyip-exit-9929", "proxyip-exit-10099"].some(token => id.includes(token))) return 3;
+  return 2;
+}
+
+function filteredProxyIPLibraries(): IPLibraryInfo[] {
+  const query = proxyipLibrarySearchInput.value.trim().toLocaleLowerCase();
+  return libraries.filter(item => librarySupportsMode(item, "proxyip"))
+    .filter(item => libraryHasTag(item, activeProxyIPTag))
+    .filter(item => !query || librarySearchText(item).includes(query))
+    .sort((a, b) => proxyIPLibraryPriority(a) - proxyIPLibraryPriority(b));
+}
+
+function renderProxyIPLibraryFilters() {
+  const sources = libraries.filter(item => librarySupportsMode(item, "proxyip"));
+  const choices = ["精品线路出口", "社区来源", "运营商原生宽带", "家宽/住宅候选", "商业专线", "政务网络", "教育科研", "三网优化", "日本", "香港", "新加坡", "OTC"];
+  renderTagFilterButtons(proxyipLibraryFilters, sources, activeProxyIPTag, choices, "proxyipTag");
+}
+
+function renderProxyIPLibraryOptions() {
+  const previousValue = proxyipLibrarySelect.value;
+  clearChildren(proxyipLibrarySelect);
+  const addOption = (value: string, label: string, disabled = false) => {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = label;
+    option.disabled = disabled;
+    proxyipLibrarySelect.appendChild(option);
+  };
+  const requestedRaw = previousValue && previousValue !== "__no_filter_matches__"
+    ? previousValue
+    : (savedProxyIPLibrary || "default");
+  // Migrate the retired sample from older settings to the safe aggregate.
+  const requested = requestedRaw === "edgetunnel-example" ? "default" : requestedRaw;
+  const filtered = filteredProxyIPLibraries();
+
+  // Aggregate / previous-scan choices are global actions, not individual
+  // source entries. Keep them out of every tag-filtered dropdown.
+  if (activeProxyIPTag === "all") {
+    addOption("default", "全部来源（自动合并去重）");
+    addOption("__scan_current__", "使用上次 CDN 扫描结果");
+  }
+  for (const library of filtered) addOption(library.id, library.label);
+
+  if (filtered.length === 0) addOption("__no_filter_matches__", "当前标签暂无来源", true);
+
+  const special = activeProxyIPTag === "all" && ["default", "__scan_current__"].includes(requested);
+  const visible = filtered.some(item => item.id === requested);
+  const selected = special || visible
+    ? requested
+    : (filtered[0]?.id || "__no_filter_matches__");
+  const valid = Array.from(proxyipLibrarySelect.options).some(option => option.value === selected && !option.disabled);
+  proxyipLibrarySelect.value = valid ? selected : "__no_filter_matches__";
+
+  // Do not persist the disabled empty-state placeholder. Keep the last valid
+  // source so switching back to 全部 / another tag can restore a useful value.
+  if (valid) {
+    const normalizedSelection = selected;
+    if (savedProxyIPLibrary !== normalizedSelection || requestedRaw !== normalizedSelection) {
+      savedProxyIPLibrary = normalizedSelection;
+      scheduleSettingsSave();
+    }
+  } else if (savedProxyIPLibrary === "edgetunnel-example") {
+    savedProxyIPLibrary = "default";
+    scheduleSettingsSave();
+  }
+}
+
+function updateSourceDescription(library: IPLibraryInfo) {
+  sourceDescription.textContent = libraryScanExplanation(library);
+  const details = library.description.replace(/\s{2,}/g, " ").trim();
+  sourceDescription.title = [details, library.sourceUrl ? `数据源：${library.sourceUrl}` : ""].filter(Boolean).join("\n");
+}
+
+function migrateLibrarySourceID(sourceID: string): string {
+  const legacySourceIDs: Record<string, string> = {
+    // Old mixed line bundles now migrate to the corresponding OTC curated
+    // source. CIDR sources retain their own IDs and live in a separate category.
+    "premium-line-bundle": "optimized-line-bundle",
+    "vps-line-bundle": "optimized-line-bundle",
+    "mobile-line-bundle": "ip_TG-CMIN2.txt",
+    "telecom-line-bundle": "ip_TG-CN2.txt",
+    "unicom-line-bundle": "ip_TG-9929.txt",
+    "dmit-line-bundle": "ip_TG-DMIT-CF.txt",
+    "bandwagon-line-bundle": "ip_TG-Bandwagon-CF.txt",
+  };
+  return legacySourceIDs[sourceID] || sourceID;
+}
+
+function selectSource(file: string) {
+  const library = libraries.find(item => item.id === file);
+  if (library && !librarySupportsMode(library, "cdn")) {
+    setSelectedLibraries(["all"], false);
+    sourceDescription.textContent = `「${library.label}」是 ProxyIP / Mihomo 专用候选库，不能作为 CDN 入口来源；请在 ProxyIP 或 Mihomo 页面选择该库。`;
+    if (library.sourceUrl) sourceDescription.title = `数据源：${library.sourceUrl}`;
+    return;
+  }
+  if (library || file === "all") {
+    setSelectedLibraries([file], false);
+    return;
+  }
+  selectedLibraryIDs = [];
+  inputFile.value = file;
+  renderCDNLibraryOptions();
+  setLibraryPickerSummary();
+  if (/^https?:\/\//i.test(file)) {
+    sourceDescription.textContent = "已设置自定义下载地址；开始时会下载并验证内容是否包含 IP。";
+    sourceDescription.title = file;
+  } else if (file) {
+    const displayName = file.split(/[\\/]/).filter(Boolean).pop() || file;
+    sourceDescription.textContent = `已选择本地文件或路径：${displayName}。程序不会覆盖原文件。`;
+    sourceDescription.title = file;
+  } else {
+    sourceDescription.textContent = "运营商网段按 CIDR 抽样；精品线路收录运营商与 VPS 候选；三网优化按测试环境整理；社区优选提供通用候选。";
+    sourceDescription.removeAttribute("title");
+  }
+}
+
+function recommendedScanPreset(sourceIDs: string[]): {
+  maxThreads: number; speedTestThreads: number; requestNum: number;
+  maxCandidates: number; cidrSamples: number; downloadTestEnabled: boolean; description: string;
+} {
+  const id = sourceIDs[0] || "";
+  const library = libraries.find(item => item.id === id);
+  if (id === "all") return {
+    maxThreads: 1200, speedTestThreads: 8, requestNum: 200, maxCandidates: 120000,
+    cidrSamples: 2, downloadTestEnabled: false, description: "跨分类综合扫描 · CIDR 轻抽样",
+  };
+  if (library?.category === "official-cidr") {
+    const isV6 = library.id === "ip_CFV6_CIDR.txt";
+    return {
+      maxThreads: 1200, speedTestThreads: 8, requestNum: 200,
+      maxCandidates: isV6 ? 120000 : 65000,
+      cidrSamples: isV6 ? 100000 : 65000,
+      downloadTestEnabled: false,
+      description: isV6 ? "官方 IPv6 大地址空间盲扫" : "官方 IPv4 网段盲扫",
+    };
+  }
+  if (library?.category === "line-cidr" || library?.category === "line-cidr-bundle") return {
+    maxThreads: 1200, speedTestThreads: 8, requestNum: 200,
+    maxCandidates: 120000, cidrSamples: 100000,
+    downloadTestEnabled: false, description: "运营商 CIDR 大样本盲扫",
+  };
+  if (library?.category === "optimized-line-bundle") return {
+    maxThreads: 900, speedTestThreads: 12, requestNum: 150,
+    maxCandidates: 10000, cidrSamples: 64,
+    downloadTestEnabled: true, description: "多线路 OTC 预筛候选复测",
+  };
+  if (library?.category === "optimized-line") return {
+    maxThreads: 800, speedTestThreads: 10, requestNum: 100,
+    maxCandidates: 5000, cidrSamples: 64,
+    downloadTestEnabled: true, description: "单线路 OTC 预筛候选复测",
+  };
+  if (library?.id === "ip_TG-CFBest.txt" || library?.id === "ip_BestCF.txt") return {
+    maxThreads: 650, speedTestThreads: 10, requestNum: 80,
+    maxCandidates: 1000, cidrSamples: 64,
+    downloadTestEnabled: true, description: "高命中社区优选小样本复测",
+  };
+  if (library?.id === "ip_TG-Scan.txt" || library?.id === "txt.zip" || library?.id === "cm.txt") return {
+    maxThreads: 800, speedTestThreads: 10, requestNum: 120,
+    maxCandidates: 10000, cidrSamples: 64,
+    downloadTestEnabled: true, description: "社区多线路候选池",
+  };
+  if (library?.category === "community-cdn") return {
+    maxThreads: 700, speedTestThreads: 10, requestNum: 100,
+    maxCandidates: 5000, cidrSamples: 64,
+    downloadTestEnabled: true, description: "社区预选 IP 候选复测",
+  };
+  return {
+    maxThreads: 700, speedTestThreads: 10, requestNum: 100,
+    maxCandidates: 5000, cidrSamples: 64,
+    downloadTestEnabled: true, description: "通用候选扫描",
+  };
+}
+
+function persistManualScanPresetOverrides() {
+  try {
+    window.localStorage.setItem(scanPresetOverrideStorageKey, JSON.stringify([...manualScanPresetOverrides]));
+  } catch { /* Some embedded WebViews may disable local storage. */ }
+}
+
+function hydrateManualScanPresetOverrides() {
+  manualScanPresetOverrides.clear();
+  try {
+    const raw = window.localStorage.getItem(scanPresetOverrideStorageKey);
+    if (raw !== null) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          if ((scanPresetFieldIDs as readonly string[]).includes(item)) {
+            manualScanPresetOverrides.add(item as ScanPresetFieldID);
+          }
+        }
+      }
+    }
+  } catch { /* Fall back to an empty manual-override set. */ }
+  // Never infer manual edits by comparing with generic app defaults: those
+  // values may be an automatically applied preset from a previous source.
+  // Persist an empty set too, so future launches keep that distinction.
+  persistManualScanPresetOverrides();
+  scanPresetOverridesReady = true;
+  updateScanPresetStatus();
+}
+
+function markManualScanPresetOverride(id: ScanPresetFieldID) {
+  if (!scanPresetOverridesReady) return;
+  manualScanPresetOverrides.add(id);
+  persistManualScanPresetOverrides();
+  updateScanPresetStatus();
+}
+
+function updateScanPresetStatus() {
+  if (!scanPresetStatus || !applyRecommendedPresetButton) return;
+  const id = selectedLibraryIDs[0] || "";
+  if (!id) {
+    scanPresetStatus.textContent = "选择来源后自动匹配参数；手动调整始终优先";
+    applyRecommendedPresetButton.disabled = running || !id;
+    return;
+  }
+  const recommended = recommendedScanPreset(selectedLibraryIDs);
+  const changedCount = manualScanPresetOverrides.size;
+  scanPresetStatus.textContent = changedCount
+    ? `${recommended.description} · 保留 ${changedCount} 项手动设置`
+    : `${recommended.description} · 已应用推荐参数`;
+  applyRecommendedPresetButton.disabled = running;
+  applyRecommendedPresetButton.title = "清除手动覆盖，并将当前来源的推荐参数应用到所有参数项";
+}
+
+function applyLibraryAutoDefaults(sourceIDs: string[], force = false) {
+  const defaults = recommendedScanPreset(sourceIDs);
+  const numericFields: Array<Exclude<ScanPresetFieldID, "downloadTestEnabled">> = [
+    "maxThreads", "speedTestThreads", "requestNum", "maxCandidates", "cidrSamples",
+  ];
+  for (const id of numericFields) {
+    if (force || !manualScanPresetOverrides.has(id)) setValue(id, defaults[id]);
+  }
+  if (force || !manualScanPresetOverrides.has("downloadTestEnabled")) {
+    byId<HTMLInputElement>("downloadTestEnabled").checked = defaults.downloadTestEnabled;
+  }
+  syncCDNTestOptionsUI();
+  updateScanPresetStatus();
+  scheduleSettingsSave();
+}
+
+applyRecommendedPresetButton.addEventListener("click", () => {
+  if (running) return;
+  manualScanPresetOverrides.clear();
+  persistManualScanPresetOverrides();
+  applyLibraryAutoDefaults(selectedLibraryIDs, true);
+  addToast("已采用当前来源的推荐参数", "success");
+});
+
+for (const id of scanPresetFieldIDs) {
+  if (id === "downloadTestEnabled") continue;
+  const input = byId<HTMLInputElement>(id);
+  input.addEventListener("input", () => markManualScanPresetOverride(id));
+  input.addEventListener("change", () => markManualScanPresetOverride(id));
 }
 
 async function loadLibraries() {
   try {
     libraries = await ScanService.GetIPLibraries() as IPLibraryInfo[];
-    byId<HTMLElement>("libraryCount").textContent = `内置 ${libraries.length} 个`;
-    clearChildren(librarySelect);
-    const all = document.createElement("option");
-    all.value = "all";
-    all.textContent = "全部内置 IP 库（合并去重）";
-    librarySelect.appendChild(all);
-    for (const library of libraries) {
-      const option = document.createElement("option");
-      option.value = library.id;
-      option.textContent = library.label;
-      librarySelect.appendChild(option);
+    const formerCommunitySelection = savedLibraryByCategory.community;
+    if (formerCommunitySelection) {
+      const formerLibrary = libraries.find(item => item.id === formerCommunitySelection);
+      if (formerLibrary && libraryDisplayCategory(formerLibrary) === "tri-network" && !savedLibraryByCategory["tri-network"]) {
+        savedLibraryByCategory["tri-network"] = formerCommunitySelection;
+        delete savedLibraryByCategory.community;
+        persistLibrarySelectionByCategory();
+      }
     }
-    const local = document.createElement("option");
-    local.value = "__local";
-    local.textContent = "本地文件 / 自定义 URL";
-    librarySelect.appendChild(local);
-
-    clearChildren(proxyipLibrarySelect);
-    const allProxy = document.createElement("option");
-    allProxy.value = "default";
-    allProxy.textContent = "默认组合：ProxyIPDB + BestProxy + EdgeTunnel 示例";
-    proxyipLibrarySelect.appendChild(allProxy);
-    const edgeTunnelExample = document.createElement("option");
-    edgeTunnelExample.value = "edgetunnel-example";
-    edgeTunnelExample.textContent = `EdgeTunnel 文档示例 · ${edgeTunnelExampleProxyIP}`;
-    proxyipLibrarySelect.appendChild(edgeTunnelExample);
-    for (const library of libraries) {
-      const option = document.createElement("option");
-      option.value = library.id;
-      option.textContent = `${library.label} · ${library.format}`;
-      proxyipLibrarySelect.appendChild(option);
-    }
-    const scanCurrent = document.createElement("option");
-    scanCurrent.value = "__scan_current__";
-    scanCurrent.textContent = "当前 CDN 地址库 / 自定义文件";
-    proxyipLibrarySelect.appendChild(scanCurrent);
-    const preferredLibrary = savedProxyIPLibrary || "default";
-    proxyipLibrarySelect.value = preferredLibrary === "default" || preferredLibrary === "__scan_current__" || preferredLibrary === "all" || preferredLibrary === "edgetunnel-example"
-      ? preferredLibrary
-      : (libraries.some(item => item.id === preferredLibrary) ? preferredLibrary : "default");
-    proxyipLibrarySelect.addEventListener("change", scheduleSettingsSave);
-    selectSource(inputFile.value || fallbackOptions.inputFile);
+    inputFile.value = migrateLibrarySourceID(inputFile.value.trim());
+    const visibleCDNSources = libraries.filter(isVisibleCDNLibrary);
+    const bundledSourceCount = visibleCDNSources.filter(item => item.category.endsWith("-bundle")).length;
+    byId<HTMLElement>("libraryCount").textContent = `· 内置 ${visibleCDNSources.length} 项来源`;
+    byId<HTMLElement>("libraryCount").title = `${visibleCDNSources.length - bundledSourceCount} 个单项 IP 源 + ${bundledSourceCount} 个综合来源`;
+    renderLibraryCategoryFilters();
+    renderProxyIPLibraryFilters();
+    renderProxyIPLibraryOptions();
+    const currentInput = inputFile.value.trim();
+    if (selectedLibraryIDs.length) setSelectedLibraries(selectedLibraryIDs, false);
+    else if (currentInput && currentInput !== "__multi__") selectSource(currentInput);
+    else setSelectedLibraries(["all"], false);
   } catch (error) {
     libraries = [];
     byId<HTMLElement>("libraryCount").textContent = "加载失败";
-    clearChildren(librarySelect);
-    const failed = document.createElement("option");
-    failed.value = "__unavailable";
-    failed.disabled = true;
-    failed.textContent = "内置 IP 库读取失败";
-    librarySelect.appendChild(failed);
-    const local = document.createElement("option");
-    local.value = "__local";
-    local.textContent = "本地文件 / 自定义 URL";
-    librarySelect.appendChild(local);
+    librarySelectionValue.value = "__local";
     addLog(`读取内置 IP 库清单失败：${String(error)}`);
     selectSource(inputFile.value || fallbackOptions.inputFile);
   }
 }
-
 function applyDefaults(defaults: ScanOptions) {
   const keys: Array<keyof ScanOptions> = ["maxThreads", "speedTestThreads", "speedLimit", "requestNum", "sniDomain", "httpHost", "probePath", "tcpAttempts", "speedTestRounds", "tcpLimit", "httpLimit", "lossLimit", "speedTestURL", "multipleNum", "cidrSamples", "maxCandidates", "countries", "excludedCountries", "ipInfoAPIKey", "ipInfoAPIKeyProxyCheck", "ipInfoAPIKeyIPLocate", "ipInfoAPIKeyIPData"];
   for (const key of keys) {
@@ -4675,7 +5330,13 @@ function applyDefaults(defaults: ScanOptions) {
   for (const input of Array.from(document.querySelectorAll<HTMLInputElement>("[data-default-port]"))) {
     input.checked = configuredPorts.includes(Number(input.dataset.defaultPort));
   }
-  selectSource(defaults.inputFile || fallbackOptions.inputFile);
+  const storedInputFiles = Array.isArray(defaults.inputFiles) ? defaults.inputFiles : [];
+  const legacyInputFile = migrateLibrarySourceID(defaults.inputFile || fallbackOptions.inputFile);
+  const restoredLibraries = storedInputFiles.length
+    ? storedInputFiles.map(migrateLibrarySourceID)
+    : (legacyInputFile === "all" || libraries.some(item => item.id === legacyInputFile) ? [legacyInputFile] : []);
+  setSelectedLibraries(restoredLibraries, false);
+  if (restoredLibraries.length === 0 && legacyInputFile !== "all") selectSource(legacyInputFile);
   setValue("directIP", defaults.directIP || "");
   byId<HTMLInputElement>("enableTLS").checked = defaults.enableTLS;
   byId<HTMLInputElement>("downloadTestAll").checked = defaults.downloadTestAll;
@@ -4688,6 +5349,7 @@ async function loadAppSettings() {
   try {
     const settings = await ScanService.GetDefaults() as ScanOptions;
     applyDefaults({ ...fallbackOptions, ...settings });
+    hydrateManualScanPresetOverrides();
     let savedEndpoint = normalizeProxyCheckEndpoint(settings.workerEndpoint || "");
     const retiredEndpoints = [
       "https://check.proxyip.cmliussss.net",
@@ -4717,14 +5379,15 @@ async function loadAppSettings() {
     syncMihomoSpeedTargetUI();
     setMihomoMode(settings.mihomoMode === "proxyip" || settings.mihomoMode === "server" ? settings.mihomoMode : "original", false);
     savedProxyIPLibrary = settings.proxyIPLibrary || "default";
-    if (Array.from(proxyipLibrarySelect.options).some(option => option.value === savedProxyIPLibrary)) {
-      proxyipLibrarySelect.value = savedProxyIPLibrary;
-    }
+    if (savedProxyIPLibrary === "edgetunnel-example") savedProxyIPLibrary = "default";
+    renderProxyIPLibraryFilters();
+    renderProxyIPLibraryOptions();
     if (settings.taskMode === "proxyip") setTaskMode("proxyip");
     else if (settings.taskMode === "mihomo") setTaskMode("mihomo");
     settingsReady = true;
   } catch (error) {
     applyDefaults(fallbackOptions);
+    hydrateManualScanPresetOverrides();
     byId<HTMLSelectElement>("workerProvider").value = "auto";
     byId<HTMLSelectElement>("workerAPIChoice").value = "wasmer";
     setValue("workerEndpoint", "");
@@ -4744,7 +5407,8 @@ function collectAppSettings(): ScanOptions {
     workerAPIChoice: workerAPIChoiceSelect.value as ScanOptions["workerAPIChoice"],
     proxyIPCandidates: byId<HTMLTextAreaElement>("proxyipInput").value,
     subscriptionInput: byId<HTMLTextAreaElement>("subscriptionInput").value,
-    proxyIPLibrary: proxyipLibrarySelect.value || savedProxyIPLibrary || "default",
+    proxyIPLibrary: proxyipLibrarySelect.value && proxyipLibrarySelect.value !== "__no_filter_matches__"
+      ? proxyipLibrarySelect.value : (savedProxyIPLibrary || "default"),
     statusBarTheme: effectiveTheme,
     taskMode,
   };
@@ -4771,9 +5435,9 @@ function scheduleSettingsSave() {
 async function startScan() {
   if (running) return;
   const options = readOptions();
-  if (!options.directIP && !options.inputFile) {
-    addLog("请填写 IP 文件路径，或输入需要直接检测的 IP。");
-    focusMobileControl("librarySelect");
+  if (!options.directIP && !options.inputFile && options.inputFiles.length === 0) {
+    addLog("请至少选择一个 IP 库、指定本地文件，或输入需要直接检测的 IP。");
+    focusMobileControl("libraryPickerTrigger");
     return;
   }
   const invalidOption = firstInvalidCDNOption();
@@ -4847,17 +5511,21 @@ async function startProxyIPScan() {
   if (!input) {
     try {
       const selected = proxyipLibrarySelect.value || savedProxyIPLibrary || "default";
+      if (selected === "__no_filter_matches__") {
+        throw new Error("当前标签下没有候选来源，请切换标签或选择全部来源。");
+      }
       const port = firstSelectedDefaultPort();
       sourceLabel = proxyipLibrarySelect.selectedOptions[0]?.textContent?.trim() || selected;
       if (selected === "default" || selected === "all") {
         input = "@default";
-      } else if (selected === "edgetunnel-example") {
-        input = edgeTunnelExampleProxyIP;
       } else {
         let source = selected;
         if (source === "__scan_current__") {
           const customPath = byId<HTMLInputElement>("inputFile").value.trim();
-          source = customPath || librarySelect.value;
+          if (selectedLibraryIDs.length > 1 && !customPath) {
+            throw new Error("当前 CDN 扫描选择了多个 IP 库；请先完成扫描，再从最近一次结果导入 ProxyIP 候选。");
+          }
+          source = customPath || (selectedLibraryIDs[0] || librarySelectionValue.value);
           if (/^https?:\/\//i.test(source)) source = "last";
           if (source === "__local" && customPath === "") {
             throw new Error("当前选择的是本地自定义文件，但没有指定文件路径；请先选择本地文件或完成一次 CDN 测速。");
@@ -4968,18 +5636,20 @@ async function startCDNProxyIPCheck(automatic = false) {
 
 async function loadSelectedMihomoCandidates(): Promise<string[]> {
   const selected = proxyipLibrarySelect.value || savedProxyIPLibrary || "default";
+  if (selected === "__no_filter_matches__") throw new Error("当前标签下没有候选来源，请切换标签或选择全部来源。");
   let source = selected;
-  if (source === "__scan_current__") source = byId<HTMLInputElement>("inputFile").value.trim() || librarySelect.value;
-  if (source === "__scan_current__") source = librarySelect.value;
+  if (source === "__scan_current__") {
+    const customPath = byId<HTMLInputElement>("inputFile").value.trim();
+    if (selectedLibraryIDs.length > 1 && !customPath) throw new Error("当前选择了多个 CDN IP 库；请先扫描，再从最近一次结果导入 Mihomo 候选。");
+    source = customPath || selectedLibraryIDs[0] || librarySelectionValue.value;
+  }
   if (/^https?:\/\//i.test(source)) source = "last";
   if (source === "last" && (!lastSummary?.results?.length)) {
     throw new Error("当前自定义地址库尚无测速结果，请先下载/扫描该地址库");
   }
   const port = firstSelectedDefaultPort();
   let candidates: string[];
-  if (source === "edgetunnel-example") {
-    candidates = [edgeTunnelExampleProxyIP];
-  } else if (source === "last") {
+  if (source === "last") {
     candidates = (lastSummary?.results || []).map(item => `${item.ip.includes(":") ? `[${item.ip}]` : item.ip}:${item.port}`);
   } else {
     const input = source === "default" ? "@default" : `@library|${port}|${source}`;
@@ -5136,6 +5806,13 @@ function setTaskMode(mode: "cdn" | "proxyip" | "mihomo") {
   byId<HTMLElement>("proxyipStatus").textContent = "";
   if (mode === "proxyip") {
     byId<HTMLElement>("mihomoCandidateHint").textContent = "可直接粘贴候选；留空时使用内置地址库。";
+    const remembered = savedProxyIPLibrary || "default";
+    if (remembered !== "default" && remembered !== "__scan_current__" && remembered !== "all") {
+      const selectedSource = libraries.find(item => item.id === remembered && librarySupportsMode(item, "proxyip"));
+      if (selectedSource && !libraryHasTag(selectedSource, activeProxyIPTag)) activeProxyIPTag = "all";
+    }
+    renderProxyIPLibraryFilters();
+    renderProxyIPLibraryOptions();
   }
   const candidateGroup = byId<HTMLTextAreaElement>("proxyipInput").closest(".field-group");
   const candidateLabel = candidateGroup ? candidateGroup.querySelector("label em") : null;
@@ -6091,29 +6768,134 @@ document.addEventListener("pointerdown", clearKeyboardNavigation, true);
 document.addEventListener("mousedown", clearKeyboardNavigation, true);
 document.addEventListener("touchstart", clearKeyboardNavigation, { capture: true, passive: true });
 
-librarySelect.addEventListener("change", () => {
-  const selected = librarySelect.value;
-  const library = libraries.find(item => item.id === selected);
-  if (selected === "all") selectSource("all");
-  else if (library) selectSource(library.id);
-  else selectSource("");
+libraryPickerTrigger.addEventListener("click", () => {
+  const opening = libraryPickerPanel.hidden;
+  libraryPickerPanel.hidden = !opening;
+  libraryPickerTrigger.setAttribute("aria-expanded", opening ? "true" : "false");
+  if (opening) {
+    renderCDNLibraryOptions();
+    librarySearchInput.focus();
+  }
+});
+
+libraryOptionList.addEventListener("click", event => {
+  const option = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>("[data-library-source]");
+  if (!option) return;
+  const selected = option.dataset.librarySource || "__local";
+  librarySelectionValue.value = selected;
+  librarySelectionValue.dispatchEvent(new Event("change", { bubbles: true }));
+  libraryPickerPanel.hidden = true;
+  libraryPickerTrigger.setAttribute("aria-expanded", "false");
+});
+
+document.addEventListener("click", event => {
+  const target = event.target as Node | null;
+  const picker = byId<HTMLElement>("libraryPicker");
+  if (target && picker && !picker.contains(target)) {
+    libraryPickerPanel.hidden = true;
+    libraryPickerTrigger.setAttribute("aria-expanded", "false");
+  }
+});
+
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && !libraryPickerPanel.hidden) {
+    libraryPickerPanel.hidden = true;
+    libraryPickerTrigger.setAttribute("aria-expanded", "false");
+    libraryPickerTrigger.focus();
+  }
+});
+
+librarySelectionValue.addEventListener("change", () => {
+  const selected = librarySelectionValue.value;
+  if (selected === "all" || selected === "premium-line-bundle" || selected === "optimized-line-bundle" || selected === "carrier-cidr-bundle" || libraries.some(item => item.id === selected && librarySupportsMode(item, "cdn"))) {
+    setSelectedLibraries([selected], true);
+    scheduleSettingsSave();
+  } else if (selected === "__local") {
+    selectedLibraryIDs = [];
+    inputFile.value = "";
+    sourceDescription.textContent = "点击“本地文件”，或在高级设置中填写自定义文件路径 / HTTP(S) 地址。";
+    sourceDescription.removeAttribute("title");
+    setLibraryPickerSummary();
+    renderCDNLibraryOptions();
+    scheduleSettingsSave();
+  }
+});
+
+libraryCategoryFilters.addEventListener("click", event => {
+  const button = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>("[data-library-category]");
+  if (!button) return;
+  const rawCategory = button.dataset.libraryCategory || "carrier";
+  if (!["official", "carrier", "optimized", "tri-network", "community"].includes(rawCategory)) return;
+  const nextCategory = rawCategory as typeof activeLibraryCategory;
+  if (nextCategory === activeLibraryCategory) return;
+
+  // Save the selection in the category being left, then restore the last
+  // selection for the category being entered. Each category has its own slot.
+  rememberCurrentCategoryLibrary();
+  activeLibraryCategory = nextCategory;
+  librarySearchInput.value = "";
+
+  const remembered = rememberedLibraryForCategory(nextCategory);
+  if (remembered) {
+    selectedLibraryIDs = [remembered];
+    inputFile.value = remembered;
+    librarySelectionValue.value = remembered;
+  } else {
+    selectedLibraryIDs = [];
+    if (inputFile.value === "all" || libraries.some(item => item.id === inputFile.value)) inputFile.value = "";
+    librarySelectionValue.value = "__local";
+    sourceDescription.textContent = `已切换到「${libraryCategoryLabel(nextCategory)}」，请选择该分类下的来源。`;
+    sourceDescription.removeAttribute("title");
+  }
+
+  renderLibraryCategoryFilters();
+  renderCDNLibraryOptions();
+  setLibraryPickerSummary();
+  if (selectedLibraryIDs.length) {
+    const library = libraries.find(item => item.id === selectedLibraryIDs[0]);
+    if (library) updateSourceDescription(library);
+    applyLibraryAutoDefaults(selectedLibraryIDs);
+  }
+  persistLibrarySelectionByCategory();
+  scheduleSettingsSave();
+});
+
+librarySearchInput.addEventListener("input", () => {
+  renderCDNLibraryOptions();
+});
+
+proxyipLibraryFilters.addEventListener("click", event => {
+  const button = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>("[data-proxyip-tag]");
+  if (!button) return;
+  activeProxyIPTag = button.dataset.proxyipTag || "all";
+  renderProxyIPLibraryFilters();
+  renderProxyIPLibraryOptions();
+});
+
+proxyipLibrarySearchInput.addEventListener("input", () => {
+  renderProxyIPLibraryOptions();
+});
+
+proxyipLibrarySelect.addEventListener("change", () => {
+  savedProxyIPLibrary = proxyipLibrarySelect.value || "default";
   scheduleSettingsSave();
 });
 
 inputFile.addEventListener("input", () => {
   const sourceValue = inputFile.value.trim();
+  if (sourceValue === "__multi__") return;
   const library = libraries.find(item => item.id === sourceValue);
-  if (sourceValue === "all") {
-    librarySelect.value = "all";
-    sourceDescription.textContent = "依次获取全部内置地址库，合并并去重；候选总数受上方“候选 IP 上限”控制。";
-  } else if (library) {
-    librarySelect.value = library.id;
-    sourceDescription.textContent = `${library.description} · ${library.format}`;
+  if (sourceValue === "all" || library) {
+    setSelectedLibraries([sourceValue], false);
   } else {
-    librarySelect.value = "__local";
+    // Typing a custom path/URL switches away from built-in multi-selection.
+    selectedLibraryIDs = [];
+    librarySelectionValue.value = "__local";
+    renderCDNLibraryOptions();
+    setLibraryPickerSummary();
     sourceDescription.textContent = /^https?:\/\//i.test(sourceValue)
       ? "自定义 HTTP(S) 地址；开始时下载到临时目录，并验证内容确实包含 IP。"
-      : sourceValue ? "本地文件或自定义路径；程序不会覆盖该文件。" : "请选择内置地址库、浏览本地文件或粘贴 HTTP(S) 地址。";
+      : sourceValue ? "本地文件或自定义路径；程序不会覆盖该文件。" : "请选择内置地址库、选择本地文件或粘贴 HTTP(S) 地址。";
   }
   scheduleSettingsSave();
 });
@@ -6529,6 +7311,35 @@ updateNotes?.addEventListener("click", event => {
 });
 const updateTriggers = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-update-trigger]"));
 const updateLater = byId<HTMLButtonElement>("mobileUpdateLater");
+const cdnLineFallbackBackdrop = byId<HTMLDivElement>("cdnLineFallbackBackdrop");
+const cdnLineFallbackAccept = byId<HTMLButtonElement>("cdnLineFallbackAccept");
+const cdnLineFallbackCancel = byId<HTMLButtonElement>("cdnLineFallbackCancel");
+let pendingCDNCIDRFallbackChoice: { optimizedID: string; cidrID: string; optimizedLabel: string; cidrLabel: string } | null = null;
+
+function closeCDNLineFallback(accepted: boolean) {
+  const pending = pendingCDNCIDRFallbackChoice;
+  if (!pending) return;
+  pendingCDNCIDRFallbackChoice = null;
+  if (cdnLineFallbackBackdrop) cdnLineFallbackBackdrop.hidden = true;
+  if (accepted) {
+    setSelectedLibraries([pending.cidrID], true);
+    scheduleSettingsSave();
+    addLog(`已切换至 ${pending.cidrLabel}，即将使用 CIDR 网段抽样重新启动扫描。`);
+    window.setTimeout(() => { void startScan(); }, 80);
+    return;
+  }
+  temporarilyUnavailableOptimizedSources.add(pending.optimizedID);
+  setSelectedLibraries([], false);
+  renderCDNLibraryOptions();
+  setLibraryPickerSummary();
+  addLog(`已暂时将「${pending.optimizedLabel}」精品线路候选降级（仅本次会话）；可改选 CIDR 网段，或重启后再次尝试。`);
+}
+
+cdnLineFallbackAccept?.addEventListener("click", () => closeCDNLineFallback(true));
+cdnLineFallbackCancel?.addEventListener("click", () => closeCDNLineFallback(false));
+cdnLineFallbackBackdrop?.addEventListener("click", event => {
+  if (event.target === cdnLineFallbackBackdrop) closeCDNLineFallback(false);
+});
 
 const triggerUpdateHaptic = () => {
   try { void Events.Emit("app:haptic", {}).catch(() => undefined); } catch { /* desktop/runtime fallback */ }
@@ -6582,7 +7393,13 @@ if (updateBackdrop) {
 }
 
 document.addEventListener("keydown", event => {
-  if (event.key === "Escape" && updateBackdrop && !updateBackdrop.hidden) {
+  if (event.key !== "Escape") return;
+  if (cdnLineFallbackBackdrop && !cdnLineFallbackBackdrop.hidden) {
+    triggerUpdateHaptic();
+    closeCDNLineFallback(false);
+    return;
+  }
+  if (updateBackdrop && !updateBackdrop.hidden) {
     triggerUpdateHaptic();
     closeUpdateModal();
   }
@@ -6646,13 +7463,54 @@ if (isMobileRuntime && appVersion !== "dev" && appVersion !== "unknown") {
 try {
   Events.On("app:update-available", event => showAppUpdate(eventData<AppUpdateInfo>(event)));
   void Events.Emit("app:update-ui-ready", {});
-  Events.On("scan:state", event => setRunning(Boolean(eventData<{ running: boolean }>(event).running)));
+  Events.On("scan:state", event => {
+    const isRunning = Boolean(eventData<{ running: boolean }>(event).running);
+    setRunning(isRunning);
+    if (!isRunning && pendingCDNCIDRFallback) {
+      const pending = pendingCDNCIDRFallback;
+      pendingCDNCIDRFallback = null;
+      window.setTimeout(() => {
+        const cidrLibrary = libraries.find(item => item.id === pending.cidrID && librarySupportsMode(item, "cdn"));
+        if (!cidrLibrary) {
+          temporarilyUnavailableOptimizedSources.add(pending.optimizedID);
+          setSelectedLibraries([], false);
+          renderCDNLibraryOptions();
+          addLog(`当前 ${pending.optimizedLabel} 优选候选为空，且未配置对应 CIDR 来源；该精品线路已在本次会话暂时降级。`);
+          return;
+        }
+        pendingCDNCIDRFallbackChoice = pending;
+        if (cdnLineFallbackBackdrop) {
+          const title = byId<HTMLElement>("cdnLineFallbackTitle");
+          const description = byId<HTMLElement>("cdnLineFallbackDescription");
+          if (title) title.textContent = `${pending.optimizedLabel} 暂无预筛候选`;
+          if (description) description.textContent = `当前「${pending.optimizedLabel}」没有可用的 IP:端口候选。可以改用「${pending.cidrLabel}」CIDR 网段进行抽样扫描。`;
+          cdnLineFallbackBackdrop.hidden = false;
+          cdnLineFallbackAccept?.focus();
+        } else {
+          closeCDNLineFallback(false);
+        }
+      }, 0);
+    }
+  });
   Events.On("scan:progress", event => updateProgress(eventData<ScanProgress>(event)));
   Events.On("scan:log", event => addLog(eventData<{ message: string }>(event).message));
   Events.On("scan:error", event => {
     const message = eventData<{ message: string }>(event).message;
     addLog(`错误：${message}`);
     byId<HTMLElement>("metricOutput").textContent = "执行失败";
+    const selectedID = selectedLibraryIDs[0] || "";
+    const fallback = cidrFallbackForOptimizedSource(selectedID);
+    const isNoPrefilterMatch = message.includes("共享结构化表没有匹配的入口线路候选")
+      || message.includes("当前线路没有预筛候选");
+    if (taskMode === "cdn" && isNoPrefilterMatch && fallback) {
+      const cidrLibrary = libraries.find(item => item.id === fallback.id);
+      pendingCDNCIDRFallback = {
+        optimizedID: selectedID,
+        cidrID: fallback.id,
+        optimizedLabel: selectedLibraryLabel(selectedID),
+        cidrLabel: cidrLibrary?.label || fallback.label,
+      };
+    }
   });
   Events.On("scan:complete", event => {
     const summary = eventData<ScanSummary>(event);
@@ -6933,7 +7791,18 @@ workerTokenInput.addEventListener("input", scheduleSettingsSave);
 
 loadProxyIPLibraryButton.addEventListener("click", async () => {
   let sourceInput = proxyipLibrarySelect.value;
-  if (sourceInput === "__scan_current__") sourceInput = byId<HTMLInputElement>("inputFile").value.trim() || librarySelect.value;
+  if (sourceInput === "__no_filter_matches__") {
+    proxyipLibraryStatus.textContent = "当前标签下没有候选来源，请切换标签或选择全部来源。";
+    return;
+  }
+  if (sourceInput === "__scan_current__") {
+    const customPath = byId<HTMLInputElement>("inputFile").value.trim();
+    if (selectedLibraryIDs.length > 1 && !customPath) {
+      proxyipLibraryStatus.textContent = "当前选择了多个 CDN IP 库；请先扫描，再从最近一次结果导入。";
+      return;
+    }
+    sourceInput = customPath || selectedLibraryIDs[0] || librarySelectionValue.value;
+  }
   const source = /^https?:\/\//i.test(sourceInput) ? "last" : sourceInput;
   const port = firstSelectedDefaultPort();
   if (source === "last" && !lastSummary) {
@@ -6943,17 +7812,13 @@ loadProxyIPLibraryButton.addEventListener("click", async () => {
   loadProxyIPLibraryButton.disabled = true;
   proxyipLibraryStatus.textContent = "正在读取候选地址…";
   try {
-    const candidates = source === "edgetunnel-example"
-      ? [edgeTunnelExampleProxyIP]
-      : (await ScanService.CheckProxyIPInput(source === "default" ? "@default" : `@library|${port}|${source}`) as ProxyIPCheckItem[]).map(item => item.candidate).filter(Boolean);
+    const candidates = (await ScanService.CheckProxyIPInput(source === "default" ? "@default" : `@library|${port}|${source}`) as ProxyIPCheckItem[]).map(item => item.candidate).filter(Boolean);
     if (!candidates.length) throw new Error("当前 IP 库没有可解析的 IP 候选");
     const merged = Array.from(new Set(proxyipInput.value.split(/[\s,;]+/).filter(Boolean).concat(candidates)));
     proxyipInput.value = merged.join("\n");
     scheduleSettingsSave();
     const modeHint = taskMode === "mihomo" ? "" : "候选将在开始检测时按当前任务模式验证。";
-    proxyipLibraryStatus.textContent = source === "edgetunnel-example"
-      ? `已追加 EdgeTunnel 示例 ${edgeTunnelExampleProxyIP}${modeHint ? `。${modeHint}` : "。"}`
-      : `已追加 ${candidates.length} 个候选；去重后共 ${merged.length} 个${modeHint ? `。${modeHint}` : "。"}`;
+    proxyipLibraryStatus.textContent = `已追加 ${candidates.length} 个候选；去重后共 ${merged.length} 个${modeHint ? `。${modeHint}` : "。"}`;
   } catch (error) {
     proxyipLibraryStatus.textContent = `读取失败：${String(error)}。请先下载/扫描该地址库，或确认文件路径有效。`;
   } finally {
@@ -7421,11 +8286,15 @@ setValue("workerEndpoint", "");
 syncWorkerEndpointVisibility();
 void (async () => {
   await Promise.all([loadAppSettings(), loadLibraries()]);
+  // Apply source-specific recommendations after saved settings and the source
+  // catalog are both ready; fields marked as manually edited remain untouched.
+  if (selectedLibraryIDs.length) applyLibraryAutoDefaults(selectedLibraryIDs);
   if (subscriptionInput.value.trim()) await parseSubscriptionInput(false);
-  const preferredLibrary = savedProxyIPLibrary || "default";
-  proxyipLibrarySelect.value = preferredLibrary === "default" || preferredLibrary === "__scan_current__" || preferredLibrary === "all" || preferredLibrary === "edgetunnel-example"
+  const preferredLibrary = savedProxyIPLibrary === "edgetunnel-example" ? "default" : (savedProxyIPLibrary || "default");
+  proxyipLibrarySelect.value = preferredLibrary === "default" || preferredLibrary === "__scan_current__" || preferredLibrary === "all"
     ? preferredLibrary
     : (libraries.some(item => item.id === preferredLibrary) ? preferredLibrary : "default");
+  renderProxyIPLibraryOptions();
   restoreCachedSummaries();
   await saveAppSettings();
 })();

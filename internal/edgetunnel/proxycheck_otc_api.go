@@ -25,6 +25,7 @@ var otcSharedAPIHosts = map[string]struct{}{
 	"proxyip.otc.xyz.ci": {},
 	"proxyip.otc.kz.ci":  {},
 	"proxyip.otc.pvf.cc": {},
+	"cfproxy.xyz":        {},
 }
 
 func isOTCSharedAPIHost(host string) bool {

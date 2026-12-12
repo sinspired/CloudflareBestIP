@@ -10,11 +10,33 @@ CloudflareBestIP 是一个使用 Go 编写的 Cloudflare IP 优选与代理检�
 
 ![preview](./docs/img/preview.png)
 
+
+## CDN 地址库与线路来源
+
+CDN 来源分为官方网段、运营商 CIDR、精品线路 IP:端口、三网优化样本和社区优选。运营商网段从 IPVerse ASN IPv4 / IPv6 聚合文件、RIPEstat 公告前缀和 RouteViews ASN API 并发获取；多源合并去重后再按每前缀样本数和总候选上限抽样。RouteViews 匿名 API 按每秒一次限流，且其采集点只是全球路由视图的一部分；用户提供的 `ip-Batch-Track` 硬编码前缀只作为补充种子，不代表完整 ASN 地址空间。
+
+TG-Proxy-Fetcher（[skfoa/tg-proxy-fetcher](https://github.com/skfoa/tg-proxy-fetcher)）聚合 OTC 与 DanFeng 社区来源。CN2 / CMIN2 优化线路只读取 `data/scan_ips.csv`、`data/cf_ips.csv` 中逐行入口 `asn` 精确命中的候选，以及 GitHub Contents API 实际列出的 `AS4809_*.txt` / `AS58807_*.txt` 专属扫描附件；不把混合 `scan_ips.txt` 当作精品线路来源，也不猜测专属文件名。选择线路时还会对社区优选缓存做 64 worker 本地起源 ASN 预筛，不逐 IP 发网络请求。普通 Cloudflare Anycast IP 通常起源于 AS13335；它的起源 ASN 不等于本机到它的路径 ASN。ProxyIP 的 `proxyip.csv` / `exit_asn` 仍属于独立流程，出口 ASN 不当作 CDN 入口 ASN。
+
+多来源下载支持并发：同一个上游文件使用共享缓存，不同文件独立缓存；运营商网段综合扫描最多并发检查 4 个上游，每个 ASN 并发请求 IPVerse IPv4 / IPv6、RIPEstat 与 RouteViews（RouteViews 自身执行全局 1 请求/秒节流）。CN2 / CMIN2 优化线路不使用 CleanIP 的“电信/移动”标签，也不使用 TG 的混合 `scan_ips.txt` 存活池冒充目标线路；只接受 TG 结构化 CSV 中逐行入口 `asn` 精确命中，以及上游目录 API 确认存在的 `AS4809_*.txt` / `AS58807_*.txt` 专属附件。选择 CN2 / CMIN2 时，程序还会准备全部内置社区 CDN 候选缓存（新鲜文件直接复用，最多 4 个来源并发更新），随后用本机缓存的 BGP 最长前缀对社区候选执行 64 worker 的纯本地 ASN 起源筛选；每个来源最多读取 100,000 个 IP（最终联网测速仍受全局候选上限控制），只把真实起源 ASN 为 AS4809 / AS58807 的 IP 放入对应线路候选，并排除 Cloudflare 官方 AS13335 Anycast 地址。该筛选不运行 traceroute、不打开命令行窗口，也不证明访问路径经过某 ASN。BGP 前缀缓存独立维护，24 小时内复用，更新失败最多使用 7 天内有效旧缓存。普通社区优选保留 Hubbylei、Ahang、CleanIP 等通用候选，由本机重新测速。ProxyIP Tab 默认组合复用所有内置 ProxyIP 兼容 IP 库，按来源轮询去重，最多预取 1500 个端点。所有下载列表、缓存、结果和临时文件统一进入项目 `data/` 分类目录；旧版根目录文件会在首次运行时迁移。完整文件结构、线路映射和来源扩展约定见 [`docs/ip-library-sources.md`](docs/ip-library-sources.md)。
+
+### 线路与 CIDR 参考项目
+
+- [Raymond520888/ip-Batch-Track](https://github.com/Raymond520888/ip-Batch-Track)：参考其运营商线路与 ASN 映射；其中的静态前缀仅作为补充种子，不替代实时 BGP 公告数据。
+- [ipverse/as-ip-blocks](https://github.com/ipverse/as-ip-blocks)：当前运营商 CIDR 的主要聚合前缀来源。
+- [RouteViews ASN API](https://api.routeviews.org/docs/)：独立的路由观测补充来源；匿名请求需限制为每秒 1 次，且只覆盖其参与的部分全球采集视图。
+- [nxtrace/NTrace-core](https://github.com/nxtrace/NTrace-core)：路由跟踪与网络测量工具，可供未来路径分析参考，不作为 CIDR 数据源。
+- [Medium1992/MikroTik_IPlist](https://github.com/Medium1992/MikroTik_IPlist)：RouterOS 地址列表/路由脚本项目，可供未来导入格式扩展参考，当前不直接作为 CIDR 输入。
+
+
 ## 功能
 
 ### CDN IP 优选
 
 - 使用内置 IP 地址库，也支持导入本地 TXT、ZIP、CIDR 文件或填写自定义下载地址。
+- IP 地址库按官方网段、运营商网段、精品线路、三网优化、社区优选五类组织；分类之间分别记住上次选择，单次任务仍采用单一来源或明确的综合来源。三网优化只代表第三方在电信/联通/移动测试环境中的表现，不等于 CN2 / CMIN2 等 ASN 认证。
+- 精品线路从 `skfoa/tg-proxy-fetcher` 获取；覆盖 CMIN2、CMI、CN2、联通 9929 / 10099，以及 DMIT、搬瓦工、Aeza、ByteVirt 等上游明确列出的 VPS 扫描附件。线路候选按结构化 CSV 入口 ASN 筛选；对应的机房附件只有上游实际生成时才可下载。没有匹配数据时来源会降级显示，不把普通 Cloudflare Anycast 候选冒充精品线路。
+- 线路 CIDR 并发从 IPVerse ASN 聚合文件与 RIPEstat 获取公告前缀，按前缀抽样并经过同一 Go 扫描器的 TCP / TLS / HTTP / Cloudflare 特征及下载速度验证。AS4809 只标注 CN2 网络，不凭 ASN 推断 GIA / GIA-E；AS25820 标注 IT7 网络并说明与 BandwagonHost 的关联。
+- GitHub 数据下载优先使用系统代理；GitHub Proxy 回退使用 `Proxy:nil` 绕过系统代理。数据文件上限 50 MiB，下载验证成功后才替换旧缓存。
 - 并发检测 TCP 连通性、TLS / HTTP 响应、延迟和下载速度。
 - 显示 Cloudflare 官方公布的 CDN 网段归属、机房位置、国家地区、ASN、ISP / Company 和网络类型等信息。Cloudflare ASN 所有权与官方 CDN 网段是两种不同信息。
 - 支持国家筛选、延迟和速度门槛、并发控制及结果数量限制。
@@ -24,7 +46,7 @@ CloudflareBestIP 是一个使用 Go 编写的 Cloudflare IP 优选与代理检�
 
 ### Worker ProxyIP 筛选
 
-通过 Cloudflare Worker 或 OTC API 检查 ProxyIP 候选。自动模式使用内置服务，也可填写自定义 API 地址；自定义地址优先。手动模式必须填写 API 地址，程序会自动识别接口协议。
+通过 Cloudflare Worker 或 OTC 检测服务检查 ProxyIP 候选。内置「OTC 运营商」地址库直接读取 TG-Proxy-Fetcher 的 `data/proxyip.csv`，按结构化字段 `net_type=isp` 提取运营商原生宽带，再转换为统一 IP:端口；不再依赖可能未生成的 `data/proxyip/〖ISP_运营商原生宽带〗.txt` 附件。自动模式使用内置服务，也可填写自定义 API 地址；自定义地址优先。手动模式必须填写 API 地址，程序会自动识别接口协议。
 
 支持本项目 Worker、ToiCF、CMLiu、OTC 分享接口及旧版 OTC / Wasmer API。检测以接口返回的有效性字段为准，HTTP 200 不代表候选可用。域名会由程序解析，无需手动填写 IP。超时、临时错误或响应格式异常会标记为“异常 / 未检测”，不会直接判为无效。
 
@@ -45,6 +67,30 @@ CDN 扫描设置提供「下载测速」开关：关闭后仍执行 TCP / TLS / 
 结果重点显示代理测活、Cloudflare CDN 和平台可用性；详细状态与失败原因可在卡片详情中查看。支持 ChatGPT / OpenAI、Google、YouTube、Netflix、Disney+、Gemini 和 TikTok，并可选测速。
 
 **ProxyIP 是回退中转地址，Server 是客户端连接入口。** Cloudflare 官方 CDN IP 可作为 Server 候选，不应作为 ProxyIP 候选。ASN 组织名称不能代替官方网段判断。平台标签仅表示检测端点返回的地区和可访问性，不保证账号权益或全部功能可用。
+
+## 本地数据目录
+
+桌面版所有运行数据统一存放在项目/程序目录下的 `data/`：
+
+| 目录 | 内容 |
+|---|---|
+| `data/ip-lists/` | 各内置 IP 库下载文件、CIDR、ASN 证据 sidecar 与解压列表 |
+| `data/cache/sources/` | TG CSV、GitHub 共享上游原始文件缓存 |
+| `data/cache/locations.json` | Cloudflare 机房位置数据库缓存 |
+| `data/results/cdn/` | CDN / CN2 / CMIN2 等扫描结果 |
+| `data/results/unqualified/` | 未达标结果 |
+| `data/results/proxyip/` | ProxyIP 结果 |
+| `data/results/mihomo/` | Mihomo / EdgeTunnel 检测结果 |
+| `data/results/exports/` | 应用生成的导出文件 |
+| `data/tmp/` | 下载、解压和合并过程中的临时文件 |
+
+旧版直接写在项目根目录的 `ip_*.txt`、`result*.csv`、位置数据库和共享 CSV 缓存会在新版首次启动时迁移到对应目录；已有 `data/` 中较新的文件优先保留。`data/` 已加入 `.gitignore`，不会混入源码提交。
+
+## CN2 / CMIN2 候选与 ProxyIP 来源
+
+CN2（AS4809）与 CMIN2（AS58807）的 CIDR 网段按当前 BGP 公告更新；扫描这些网段产生的是地址候选，不保证每个地址都提供 Cloudflare 服务。选择 CN2 / CMIN2 时，程序也会复用社区优选列表，对唯一 IP 使用 64 个 Go worker 在本地进行起源 ASN 最长前缀匹配，不逐个发起网络探测；只有 IP 自身起源 ASN 精确命中目标网络时才进入对应补充候选。Cloudflare 官方 Anycast 地址通常属于 AS13335，即使用户访问它的路径经过 CN2 / CMIN2，也不会变成 AS4809 / AS58807 起源地址。要判断访问路径经过哪个 ASN，需要独立 traceroute / Looking Glass / AS_PATH 测量，不能由目标 IP 的归属 ASN 推断。普通 CDN 扫描不自动启动 traceroute。
+
+ProxyIP 默认组合会从所有已注册 ProxyIP 来源复用缓存与统一解析器，按来源轮询、去重后最多取 1500 条；单个来源不可用不阻断其他来源。
 
 ## 下载
 
@@ -129,7 +175,13 @@ CLI 默认输出 `result.csv`。ASN / ISP 信息可使用 `-api`、`-proxycheck-
 | SVIP-S      | 高速优选和全部可用列表；测试环境为中国陕西移动             | [svip-s/cloudflare_ip](https://github.com/svip-s/cloudflare_ip)                       |
 | LancelotRar | 电信线路扫描 Top 100                                       | [LancelotRar/best-cf-ips](https://github.com/LancelotRar/best-cf-ips)                 |
 | CleanIP     | 电信、联通、移动等社区候选聚合                             | [CleanIP](https://cleanip.io/cf-best-ip)                                              |
+| Hubbylei    | 独立 Cloudflare 优选 IP 清单                               | [hubbylei/bestcf](https://github.com/hubbylei/bestcf)                                |
+| Ahang       | Cloudflare 优选 IP:端口列表，含上游地区/测速注释            | [ahang39/router](https://github.com/ahang39/router)                                  |
+| TG-Proxy-Fetcher（OTC + DanFeng） | 独立社区仓库（非 OTC 官方仓库），汇总 OTC 与 DanFeng 社区的日常优选、扫描附件和 ProxyIP 数据（频道以导出记录为准） | [skfoa/tg-proxy-fetcher](https://github.com/skfoa/tg-proxy-fetcher) |
+| CFnew       | Cloudflare 官方网段中的社区 ProxyIP 实测；日本 / 香港 / 新加坡分区 | [byJoey/cfnew-ipdb](https://github.com/byJoey/cfnew-ipdb)                         |
 | Cloudflare  | 官方 IPv4 / IPv6 地址段                                    | [IPv4](https://www.cloudflare.com/ips-v4) · [IPv6](https://www.cloudflare.com/ips-v6) |
+
+地址库分类、TG-Proxy-Fetcher 实际使用文件、入口 ASN 筛选、共享缓存及后续增加其他优化线路仓库的方法见 [IP 地址库分类与数据来源](docs/ip-library-sources.md)。社区候选均由本机 Go 扫描器重新检测；ProxyIP 候选仍走现有 Worker / Mihomo 验证流程。线路标签用于筛选候选，不代表路由质量保证。
 
 Cloudflare 机房代码和位置数据参考 [LufsX 的 Cloudflare 数据中心 IATA 列表](https://github.com/LufsX/Cloudflare-Data-Center-IATA-Code-list)，并以 Cloudflare 的 [Locations 数据](https://speed.cloudflare.com/locations) 作为来源之一。IP 的 ASN、ISP 和网络类型信息默认通过无需 API Key 的 [IP Info](https://ip-info.com/docs) 与 [NoToolkit IP→ASN](https://api.notoolkit.com/try/ip) 查询，并以 [SeeIP](https://seeip.org/) 和 [ipapi.is 匿名接口](https://ipapi.is/free-tier.html) 补充；配置 API Key 后，还可使用 [ipapi.is](https://ipapi.is/)、[proxycheck.io](https://proxycheck.io/)、[iplocate.io](https://iplocate.io/) 和 [ipdata.co](https://ipdata.co/) 获取更完整的 VPN、代理及机房分类。免费数据的覆盖范围以各服务实际返回字段为准。
 
@@ -187,3 +239,11 @@ Android 发布包需要配置固定签名文件和 GitHub Actions Secrets，步�
   第三方代码和数据分别适用其上游许可证及使用条款；Worker 上游代码的具体说明见 [`THIRD_PARTY_NOTICES.md`](deploy/proxyip-worker/THIRD_PARTY_NOTICES.md)。
 
 本工具用于网络连通性测试和学习研究。请仅检测你拥有或获准使用的 IP、Worker 和代理节点，并遵守所在地法律法规及相关服务条款。
+
+## 外部数据源与方法参考
+
+- [skfoa/tg-proxy-fetcher](https://github.com/skfoa/tg-proxy-fetcher)：独立社区采集项目，聚合 OTC 与 DanFeng 频道，并输出日常优选、结构化扫描 CSV、可选 per-AS TXT 和 ProxyIP 数据；本项目只请求已确认存在的可选文件，不动态猜测 ASN 文件名。
+- [RIPEstat Announced Prefixes API](https://stat.ripe.net/docs/data-api/api-endpoints/announced-prefixes/)：按 ASN 获取当前公告的 BGP 前缀，用于动态 CIDR 候选库。
+- [PeeringDB AS58807](https://www.peeringdb.com/asn/58807)、[AS4809](https://www.peeringdb.com/asn/4809)、[AS9929](https://www.peeringdb.com/asn/9929)、[AS10099](https://www.peeringdb.com/asn/10099)：核对 CMIN2、CN2、联通 CUII / CUG 的 ASN 网络名称；ASN 不用于证明 GIA/GIA-E 的实际路由质量。
+- [AS906 / DMIT 的 BGP 概况](https://pikonetwork.com/asn/AS906)：辅助核对 DMIT 网络公告信息。
+- [Cloudflare 官方 IPv4 / IPv6 地址范围](https://www.cloudflare.com/ips/)：官方 Cloudflare CIDR 来源。
