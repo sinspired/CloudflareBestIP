@@ -7082,15 +7082,10 @@ document.addEventListener("pointerdown", clearKeyboardNavigation, true);
 document.addEventListener("mousedown", clearKeyboardNavigation, true);
 document.addEventListener("touchstart", clearKeyboardNavigation, { capture: true, passive: true });
 
-function setLibraryPickerOpen(open: boolean) {
-  libraryPickerPanel.hidden = !open;
-  libraryPickerTrigger.setAttribute("aria-expanded", open ? "true" : "false");
-  libraryPickerTrigger.closest<HTMLElement>(".source-group")?.classList.toggle("is-picker-open", open);
-}
-
 libraryPickerTrigger.addEventListener("click", () => {
   const opening = libraryPickerPanel.hidden;
-  setLibraryPickerOpen(opening);
+  libraryPickerPanel.hidden = !opening;
+  libraryPickerTrigger.setAttribute("aria-expanded", opening ? "true" : "false");
   if (opening) {
     renderCDNLibraryOptions();
     librarySearchInput.focus();
@@ -7103,18 +7098,23 @@ libraryOptionList.addEventListener("click", event => {
   const selected = option.dataset.librarySource || "__local";
   librarySelectionValue.value = selected;
   librarySelectionValue.dispatchEvent(new Event("change", { bubbles: true }));
-  setLibraryPickerOpen(false);
+  libraryPickerPanel.hidden = true;
+  libraryPickerTrigger.setAttribute("aria-expanded", "false");
 });
 
 document.addEventListener("click", event => {
   const target = event.target as Node | null;
   const picker = byId<HTMLElement>("libraryPicker");
-  if (target && picker && !picker.contains(target)) setLibraryPickerOpen(false);
+  if (target && picker && !picker.contains(target)) {
+    libraryPickerPanel.hidden = true;
+    libraryPickerTrigger.setAttribute("aria-expanded", "false");
+  }
 });
 
 document.addEventListener("keydown", event => {
   if (event.key === "Escape" && !libraryPickerPanel.hidden) {
-    setLibraryPickerOpen(false);
+    libraryPickerPanel.hidden = true;
+    libraryPickerTrigger.setAttribute("aria-expanded", "false");
     libraryPickerTrigger.focus();
   }
 });
