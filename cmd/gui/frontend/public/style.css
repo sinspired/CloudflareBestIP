@@ -1679,6 +1679,8 @@ html[data-effective-theme="dark"] .cf-cloud-proxyip { color: #31ae72; }
 .source-category-chip-main { min-height: 1.28rem; padding: 0.075rem 0.46rem; font-size: 0.55rem; }
 .source-selection-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0.36rem; width: 100%; min-width: 0; }
 .source-picker { position: relative; width: 100%; min-width: 0; }
+/* backdrop-filter creates a stacking context; raise the owning card while its popup is open. */
+html.is-mobile .source-group.is-picker-open { position: relative; z-index: 60; }
 .source-picker-trigger { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; width: 100%; min-width: 0; height: 1.9rem; min-height: 1.9rem; padding: 0 0.58rem; border: 1px solid var(--line); border-radius: 0.48rem; background: var(--surface-card); color: var(--ink); text-align: left; font-size: 0.63rem; font-weight: 650; cursor: pointer; box-shadow: 0 1px 2px var(--shadow-soft); transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease; }
 .source-picker-trigger > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .source-picker-trigger:hover { border-color: var(--accent-border); background: var(--surface-hover); }
