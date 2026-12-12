@@ -6928,6 +6928,100 @@ if (window.visualViewport) {
 /* --------------------------------------------------------------------------
    Navigation, Events & Initialization
    -------------------------------------------------------------------------- */
+const helpPage = byId<HTMLElement>("helpPage");
+const helpOpenButton = byId<HTMLButtonElement>("openHelpCenter");
+const helpBackButton = byId<HTMLButtonElement>("helpPageBack");
+const helpPageContent = byId<HTMLElement>("helpPageContent");
+const helpTabs = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-help-tab]"));
+const helpPanels = Array.from(document.querySelectorAll<HTMLElement>("[data-help-panel]"));
+let helpPreviousFocus: HTMLElement | null = null;
+type HelpSection = "project" | "clinic";
+
+function setHelpSection(section: HelpSection, moveFocus = false) {
+  helpTabs.forEach(tab => {
+    const active = tab.dataset.helpTab === section;
+    tab.classList.toggle("active", active);
+    tab.setAttribute("aria-selected", String(active));
+    tab.tabIndex = active ? 0 : -1;
+  });
+  helpPanels.forEach(panel => {
+    const active = panel.dataset.helpPanel === section;
+    panel.classList.toggle("active", active);
+    panel.hidden = !active;
+  });
+  helpPageContent.scrollTop = 0;
+  if (moveFocus) helpPageContent.focus();
+}
+
+function openHelpCenter(section: HelpSection = "clinic") {
+  if (!helpPage.hidden) {
+    setHelpSection(section);
+    return;
+  }
+  helpPreviousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : helpOpenButton;
+  setHelpSection(section);
+  helpPage.hidden = false;
+  document.querySelector<HTMLElement>(".app-shell")?.classList.add("help-open");
+  helpOpenButton.setAttribute("aria-expanded", "true");
+  helpBackButton.focus();
+}
+
+function closeHelpCenter() {
+  if (helpPage.hidden) return;
+  helpPage.hidden = true;
+  document.querySelector<HTMLElement>(".app-shell")?.classList.remove("help-open");
+  helpOpenButton.setAttribute("aria-expanded", "false");
+  const restoreTarget = helpPreviousFocus && helpPreviousFocus.isConnected ? helpPreviousFocus : helpOpenButton;
+  helpPreviousFocus = null;
+  restoreTarget.focus();
+}
+
+helpOpenButton.addEventListener("click", () => openHelpCenter());
+helpBackButton.addEventListener("click", closeHelpCenter);
+helpTabs.forEach(tab => {
+  tab.addEventListener("click", () => {
+    const section = tab.dataset.helpTab === "clinic" ? "clinic" : "project";
+    setHelpSection(section);
+  });
+  tab.addEventListener("keydown", event => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight" && event.key !== "Home" && event.key !== "End") return;
+    event.preventDefault();
+    const current = helpTabs.indexOf(tab);
+    const next = event.key === "Home" ? 0 : event.key === "End" ? helpTabs.length - 1
+      : (current + (event.key === "ArrowRight" ? 1 : -1) + helpTabs.length) % helpTabs.length;
+    helpTabs[next]?.focus();
+    helpTabs[next]?.click();
+  });
+});
+
+document.addEventListener("keydown", event => {
+  if (helpPage.hidden) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    closeHelpCenter();
+    return;
+  }
+  if (event.key !== "Tab") return;
+  const focusable = Array.from(helpPage.querySelectorAll<HTMLElement>(
+    'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+  )).filter(element => !element.hidden && element.getClientRects().length > 0);
+  if (!focusable.length) {
+    event.preventDefault();
+    helpBackButton.focus();
+    return;
+  }
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  if (event.shiftKey && (document.activeElement === first || !helpPage.contains(document.activeElement))) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && (document.activeElement === last || !helpPage.contains(document.activeElement))) {
+    event.preventDefault();
+    first.focus();
+  }
+}, true);
+
 const taskModeButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(".task-mode-switch button"));
 taskModeButtons.forEach(button => {
   button.addEventListener("click", () => {
@@ -6952,6 +7046,7 @@ taskModeButtons.forEach(button => {
 });
 
 window.addEventListener("keydown", event => {
+  if (!helpPage.hidden) return;
   if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.repeat) return;
   const target = event.target as HTMLElement | null;
   if (target && target.closest("input, textarea, select, [contenteditable='true'], [role='textbox']")) return;

@@ -570,7 +570,7 @@
                         autocomplete="off" /></div>
                     <div class="field-group"><label for="ipInfoAPIKeyIPData">ipdata.co API Key <em>可选</em></label><input
                         id="ipInfoAPIKeyIPData" name="ipInfoAPIKeyIPData" type="password" autocomplete="off" /></div>
-                    <p class="field-hint full">无需 Key 也会查询候选 IP：IP Info 提供地区和基础网络类型，NoToolkit 补充 ASN 及注册国家；SeeIP、ipapi.is 匿名接口作为补充。免费数据不提供完整的 VPN、代理风险识别，配置 API Key 可获取更详细的分类。全部达标 IP 均会查询；达标不足 20 个时，按 TCP 延迟优先补充至 20 个候选。未开启下载测速时，查询延迟排名前 100 个候选。</p>
+                    <p class="field-hint full">无需 Key 也会查询候选 IP：IP Info 提供地区和基础网络类型，NoToolkit 补充 ASN 及注册国家；SeeIP、ipapi.is 匿名接口作为补充。免费数据不提供完整的 VPN、代理风险识别，配置 API Key 可获取更详细的分类。全部达标 IP 均会查询；达标不足 200 个时，按 TCP 延迟优先补充至 200 个候选。未开启下载测速时，查询延迟排名前 200 个候选。</p>
                   </div>
                 </details>
               </form>
@@ -591,7 +591,16 @@
               <section class="panel activity-panel" id="activityPanel">
                 <div class="panel-heading activity-panel-heading">
                   <div class="activity-panel-title">
-                    <h2>检测结果</h2>
+                    <div class="activity-panel-title-row">
+                      <h2>检测结果</h2>
+                      <button class="result-help-button" id="openHelpCenter" type="button" aria-label="打开帮助中心" title="帮助中心" aria-haspopup="dialog" aria-expanded="false">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <circle cx="12" cy="12" r="9"></circle>
+                          <path d="M9.7 9a2.35 2.35 0 1 1 3.9 1.77c-.95.82-1.6 1.2-1.6 2.73"></path>
+                          <path d="M12 17.2h.01"></path>
+                        </svg>
+                      </button>
+                    </div>
                     <small class="result-hint" id="resultHint">TXT 格式：IP:端口#名称；备注包含地区、机房、速度和延迟。</small>
                   </div>
                   <div class="activity-heading-status"><span class="run-state" id="runState">待命</span></div>
@@ -715,6 +724,155 @@
         </div><!-- .workspace-content -->
       </div><!-- .workspace-shell -->
     </main>
+
+    <section class="help-page" id="helpPage" hidden aria-labelledby="helpPageTitle" aria-modal="true" role="dialog">
+      <div class="help-page-frame">
+        <header class="help-page-header">
+          <button class="help-back-button" id="helpPageBack" type="button" aria-label="返回检测界面">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14.5 5-7 7 7 7"></path><path d="M8 12h12"></path></svg>
+            <span>返回检测</span>
+          </button>
+          <div class="help-page-heading">
+            <span class="help-page-kicker">CLOUDFLARE BEST IP · HELP CENTER</span>
+            <h1 id="helpPageTitle">帮助中心</h1>
+            <p>先看结论，再决定哪些事值得在意。</p>
+          </div>
+          <span class="help-page-version" data-app-version>dev</span>
+        </header>
+
+        <div class="help-page-layout">
+          <nav class="help-page-nav" role="tablist" aria-label="帮助中心栏目">
+            <button class="help-nav-item active" type="button" role="tab" data-help-tab="clinic" aria-selected="true" aria-controls="helpClinicPanel">
+              <span class="help-nav-icon help-nav-icon-clinic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 8.7c0 5.1-8.8 11-8.8 11s-8.8-5.9-8.8-11a4.7 4.7 0 0 1 8.8-2.2 4.7 4.7 0 0 1 8.8 2.2Z"></path><path d="M8.5 12h2l1.2-2.2 2.1 4.4 1.2-2.2h1.5"></path></svg></span>
+              <span class="help-nav-copy"><strong>心理诊所</strong><small>拆解营销概念 · 缓解不必要的焦虑</small></span>
+              <svg class="help-nav-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"></path></svg>
+            </button>
+            <button class="help-nav-item" type="button" role="tab" data-help-tab="project" aria-selected="false" aria-controls="helpProjectPanel">
+              <span class="help-nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v5M12 7.5h.01"></path></svg></span>
+              <span class="help-nav-copy"><strong>项目与结果说明</strong><small>项目介绍 · 指标解读 · 数据边界</small></span>
+              <svg class="help-nav-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"></path></svg>
+            </button>
+            <div class="help-nav-note"><span class="help-nav-note-mark" aria-hidden="true"></span><span>以可验证的数据为依据，不制造指标焦虑。</span></div>
+          </nav>
+
+          <div class="help-page-content" id="helpPageContent" tabindex="-1">
+            <section class="help-content-panel" id="helpProjectPanel" role="tabpanel" data-help-panel="project" aria-labelledby="helpProjectTitle" hidden>
+              <div class="help-hero">
+                <div class="help-hero-copy">
+                  <span class="help-eyebrow">ABOUT THE PROJECT</span>
+                  <h2 id="helpProjectTitle">项目与检测结果</h2>
+                  <p>这是一款网络测量与候选筛选工具。先看清每项数据的测量范围，再决定它是否符合你的实际需求。</p>
+                </div>
+                <span class="help-hero-art help-hero-art-project" aria-hidden="true"><svg viewBox="0 0 120 120" fill="none"><circle cx="60" cy="60" r="43" stroke="currentColor" stroke-width="1.5" opacity=".25"></circle><circle cx="60" cy="60" r="28" stroke="currentColor" stroke-width="1.5" opacity=".5"></circle><path d="M60 17v16m0 54v16M17 60h16m54 0h16M30 30l11 11m38 38 11 11M90 30 79 41M41 79 30 90" stroke="currentColor" stroke-width="2" stroke-linecap="round" opacity=".5"></path><circle cx="60" cy="60" r="6" fill="currentColor"></circle><path d="m60 60 20-20" stroke="currentColor" stroke-width="3" stroke-linecap="round"></path></svg></span>
+              </div>
+
+              <section class="help-topic-section" aria-labelledby="helpAboutHeading">
+                <div class="help-section-heading"><div><span class="help-section-kicker">01 / OVERVIEW</span><h3 id="helpAboutHeading">先了解这款工具</h3></div><p>它能测什么，也不能替你决定什么</p></div>
+                <div class="help-card-grid help-card-grid-two">
+                  <article class="help-article-card">
+                    <div class="help-article-head"><span class="help-card-index">A1</span><div><h4>这款工具能做什么？</h4><p class="help-article-subtitle">测量网络表现，筛选可用候选</p></div></div><p class="help-article-verdict"><strong>要点：</strong>它负责检测和筛选，不给机场、IP 或线路打“绝对分数”。</p><ul class="help-article-list"><li>CDN：从当前设备检测连通性、延迟和可选下载速度。</li><li>ProxyIP：通过所选远端服务预筛中转候选。</li><li>Mihomo / EdgeTunnel：实际建立代理连接，检查指定服务。</li></ul><p class="help-article-note"><strong>记住：</strong>检测通过不等于所有地区、网站和时间都稳定；最终以自己的实际使用为准。</p></article>
+                  <article class="help-article-card">
+                    <div class="help-article-head"><span class="help-card-index">A2</span><div><h4>先分清数据从哪里来</h4><p class="help-article-subtitle">本机检测、远端探测、数据库标签各有边界</p></div></div><p class="help-article-verdict"><strong>要点：</strong>每项结果只描述特定时间、位置、目标和配置下的表现。</p><ul class="help-article-list"><li>CDN 连通性和测速由当前设备发起。</li><li>ProxyIP 结果来自远端 Worker / API，探测位置不一定与你相同。</li><li>ASN、ISP、地区和网络类型通常来自外部数据库，不是实时线路质量证明。</li></ul><p class="help-article-note"><strong>记住：</strong>看结果时先确认检测模式和测试位置，不要把不同来源的数据当成同一种测量。</p></article>
+                </div>
+              </section>
+
+              <section class="help-topic-section" aria-labelledby="helpCDNHeading">
+                <div class="help-section-heading"><div><span class="help-section-kicker">02 / CDN RESULTS</span><h3 id="helpCDNHeading">CDN 检测结果怎么读</h3></div><p>别把不同指标混成一个“好坏分数”</p></div>
+                <div class="help-card-grid">
+                  <article class="help-article-card">
+                    <div class="help-article-head"><span class="help-card-index">B1</span><div><h4>可用、达标和各项指标</h4><p class="help-article-subtitle">连得上、延迟低、速度快是不同概念</p></div></div><p class="help-article-verdict"><strong>要点：</strong>“可用”表示通过当前连通性检查；“达标”表示还满足你设置的筛选条件。</p><ul class="help-article-list"><li>TCP：建立 TCP 连接所需时间，不是 ICMP Ping。</li><li>HTTP 延迟：应用层请求耗时；下载速度：到指定测速端点的实际吞吐采样。</li><li>POP / 机房：本次响应的 Cloudflare 边缘标识，不代表完整路由路径。</li><li>关闭下载测速时，“未测速”不是 0 MB/s。</li></ul><p class="help-article-note"><strong>记住：</strong>先分清连通性、时延和吞吐，再按自己的使用需求筛选。提高门槛只会减少候选，不保证体验同比提升。</p></article>
+                  <article class="help-article-card">
+                    <div class="help-article-head"><span class="help-card-index">B2</span><div><h4>IP 归属与运营商信息</h4><p class="help-article-subtitle">数据库标签是线索，不是身份认证</p></div></div><p class="help-article-verdict"><strong>要点：</strong>ASN 是网络编号；ISP、组织名、地区和网络类型是数据源的记录或分类。</p><ul class="help-article-list"><li>不同数据库的字段、覆盖范围和更新时间不同，同一个 IP 可能显示不同标签。</li><li>未开启下载测速：查询最多 100 个低 TCP 延迟可用 IP；不足 100 个则全部查询。</li><li>开启下载测速：达标数达到 20 个时查询全部达标 IP；少于 20 个时查询全部可用 IP。</li><li>Cloudflare ASN 不等于 Cloudflare 官方 CDN 网段，两者判断不同。</li></ul><p class="help-article-note"><strong>记住：</strong>标签只能辅助了解网络归属，不能单独证明家宽属性、线路质量或平台可用性。</p><div class="help-article-sources">参考：<a href="https://support.maxmind.com/knowledge-base/articles/maxmind-ip-network-data" target="_blank" rel="noreferrer">MaxMind：IP 网络数据</a> · <a href="https://support.maxmind.com/knowledge-base/articles/maxmind-geolocation-accuracy" target="_blank" rel="noreferrer">GeoIP 准确性说明</a></div></article>
+                  <article class="help-article-card help-article-resource">
+                    <div class="help-article-head"><span class="help-card-index">B3</span><div><h4>下载测速会给目标端带来负担</h4><p class="help-article-subtitle">测速数据由被测 IP 背后的服务端发回</p></div></div>
+                    <p class="help-article-verdict"><strong>要点：</strong>测速不是本地空跑数字：程序会直连被测 IP 并下载数据，数据由目标端发回。真正承压的是目标端资源。</p>
+                    <ul class="help-article-list">
+                      <li>IP 地址不会被“测坏”；承担负担的是背后的服务器 / 边缘节点、出口带宽和连接资源。</li>
+                      <li>默认测速请求约 200 MB 样本，单轮最多采样 10 秒；实际下载量取决于速度和是否提前结束。</li>
+                      <li>实际测速的地址和轮数越多，累计出站流量越大；并发越高，瞬时压力越集中，共享节点还可能影响其他业务。</li>
+                    </ul>
+                    <p class="help-article-action"><strong>建议：</strong>先用 TCP / TLS / HTTP 做连通性初筛。确有必要时，只挑少量候选、低并发、少轮数测速，结果够用就停。</p>
+                  </article>
+                  <article class="help-article-card">
+                    <div class="help-article-head"><span class="help-card-index">B4</span><div><h4>ProxyIP 检测怎么看？</h4><p class="help-article-subtitle">中转候选、出口 IP 和本机体验不是一回事</p></div></div><p class="help-article-verdict"><strong>要点：</strong>检测通过表示所选远端服务按其规则确认候选可用，不代表本机使用体验一定更好。</p><ul class="help-article-list"><li>候选 IP 是中转入口；出口 IP 是请求最终对外呈现的地址。</li><li>出口 ASN 描述出口网络，不能替代候选 IP 的归属信息。</li><li>Cloudflare 官方 CDN 网段会被排除，它们不是要寻找的 ProxyIP 目标。</li><li>超时或未完成探测属于异常 / 未检测，不应直接算作无效。</li></ul><p class="help-article-note"><strong>记住：</strong>远端预筛后，还要放进自己的节点和网络环境验证。</p></article>
+                  <article class="help-article-card">
+                    <div class="help-article-head"><span class="help-card-index">B5</span><div><h4>Mihomo / EdgeTunnel 实测</h4><p class="help-article-subtitle">实际代理链路测试，比单测 IP 更接近使用场景</p></div></div><p class="help-article-verdict"><strong>要点：</strong>结果反映当前设备经所选代理配置访问指定目标时的表现。</p><ul class="help-article-list"><li>原节点：直接测试导入的节点。</li><li>ProxyIP 注入 / Server 替换：按所选模式调整入口后再测。</li><li>平台通过只说明测试端点当时可访问，不验证账号权益、全部内容或所有地区。</li></ul><p class="help-article-note"><strong>记住：</strong>某个平台未通过，不代表节点完全不可用；通过也不保证账号的所有功能都正常。</p><div class="help-article-sources">参考：<a href="https://wiki.metacubex.one/config/rules/" target="_blank" rel="noreferrer">Mihomo：流量规则</a></div></article>
+                  <article class="help-article-card">
+                    <div class="help-article-head"><span class="help-card-index">B6</span><div><h4>数据来源与局限</h4><p class="help-article-subtitle">任何数据库和单次检测都有适用范围</p></div></div><p class="help-article-verdict"><strong>要点：</strong>归属、地理位置、网络类型、风险识别和平台可用性，是不同问题。</p><ul class="help-article-list"><li>数据库可能有覆盖空白、更新延迟或分类差异。</li><li>第三方服务可能限流、维护或暂时不可达；未取得数据不等于事实不存在。</li><li>IP 会重新分配，路由和平台策略也会变化。</li></ul><p class="help-article-note"><strong>记住：</strong>把结果当作当下的参考，不要当成永久认证、服务商排名或对用户身份的判断。</p></article>
+                </div>
+              </section>
+            </section>
+
+            
+
+            <section class="help-content-panel active" id="helpClinicPanel" role="tabpanel" data-help-panel="clinic" aria-labelledby="helpClinicTitle">
+              <div class="help-hero help-hero-clinic">
+                <div class="help-hero-copy">
+                  <span class="help-eyebrow">NETWORK MYTHS & FACTS</span>
+                  <h2 id="helpClinicTitle">心理诊所</h2>
+                  <p>把标签冒充事实、把一个检查项炒成恐慌，不是技术结论。这里直接拆解代理圈最常见的营销泡沫。</p>
+                </div>
+                <span class="help-hero-art help-hero-art-clinic" aria-hidden="true"><svg viewBox="0 0 120 120" fill="none"><path d="M60 98S17 69 17 42c0-13 9-22 22-22 10 0 17 6 21 14 4-8 11-14 21-14 13 0 22 9 22 22 0 27-43 56-43 56Z" stroke="currentColor" stroke-width="2" opacity=".38"></path><path d="M28 60h17l8-16 15 34 8-18h16" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"></path></svg></span>
+              </div>
+
+              <div class="help-clinic-intro"><span class="help-clinic-intro-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M3 12h18"></path></svg></span><p>家宽标签不是平台通行证，DNS 检测也不是隐私事故通知。这里不讲圈内鄙视链，只把普通用户真正需要判断的事说清楚：哪些数据只是参考，哪些情况才值得排查。测速请尊重目标端资源，够用就停。</p></div>
+
+              <section class="help-topic-section" aria-labelledby="helpClinicTopicsHeading">
+                <div class="help-section-heading"><div><span class="help-section-kicker">01 / MYTHS & FACTS</span><h3 id="helpClinicTopicsHeading">六个常见误区</h3></div><p>先看结论，不必为营销词内耗</p></div>
+                <div class="help-card-grid">
+                  <article class="help-article-card help-article-clinic help-article-myth-exposed">
+                    <div class="help-article-head"><span class="help-card-index">C1</span><div><h4>家宽崇拜：别把 IP 标签当成身价</h4><p class="help-article-subtitle">第三方查询结果，不是平台的准入凭证</p></div></div>
+                    <p class="help-article-verdict"><strong>先说结论：</strong>Ping0、IPpure 一类网站的“住宅 / 家宽”标签只是第三方分类，数据来源、口径和更新时间未必统一，可能错标或过期；它不是平台认证。</p>
+                    <ul class="help-article-list">
+                      <li>机场营销常把“住宅”包装成独享、低风控、AI / 流媒体通行证。一个标签证明不了这些结论。</li>
+                      <li>平台面对家庭、公司、学校、酒店和手机网络等各类用户，按自己的地区、账号和使用规则决定是否提供服务。有的平台限制代理或共享出口，不等于只认家宽。</li>
+                      <li>即使来源确实是住宅网络，也不代表独享、稳定或永远不受限。</li>
+                    </ul>
+                    <p class="help-article-action"><strong>普通用户记住：</strong>别为查询网站的“家宽”标签加价、换线或反复查库。常用服务能稳定用，比第三方标签更有意义；遇到限制，按平台提示处理。</p>
+                    <div class="help-article-sources">参考：<a href="https://support.maxmind.com/knowledge-base/articles/maxmind-geolocation-accuracy" target="_blank" rel="noreferrer">MaxMind：IP 地理数据准确性</a> · <a href="https://help.netflix.com/en/node/277" target="_blank" rel="noreferrer">Netflix：VPN / Proxy 提示</a></div>
+                  </article>
+
+                  <article class="help-article-card help-article-clinic help-article-myth-exposed">
+                    <div class="help-article-head"><span class="help-card-index">C2</span><div><h4>DNS 泄露焦虑：别把查询标签当成身份暴露</h4><p class="help-article-subtitle">平台访问、个人隐私和担心被发现，是不同的问题</p></div></div>
+                    <p class="help-article-verdict"><strong>先说结论：</strong>代理客户端可以按域名指定 DNS，并控制 DNS 上游连接走代理还是直连。看到 AliDNS 或大陆解析器，可能只是规则指定的上游；真正要查的是查询有没有偏离预期代理路径，不是解析器的地理标签。</p>
+                    <ul class="help-article-list">
+                      <li><strong>担心平台拒绝访问或封号：</strong>解析器位置、返回的 CDN IP、网页访问出口不是一回事。大陆 DNS 或大陆 IP 不等于你从大陆访问；平台规则因地区、账号和行为而异，但不能把单个 DNS 标签当成通用封号原因。</li>
+                      <li><strong>担心国家知道自己在翻墙：</strong>DNS 测试只说明本次测试请求由哪些解析器回答，不是监控报告，不能证明监管部门掌握了你的完整浏览记录。</li>
+                      <li><strong>担心隐私暴露：</strong>解析器会处理你查询的域名，可能接触查询元数据；但这不等于看到 HTTPS 内容、账号密码或私信。</li>
+                    </ul>
+                    <p class="help-article-action"><strong>普通用户记住：</strong>确认规则指定了哪个 DNS，以及 DNS 上游是否按预期走代理。服务正常，不用围着 DNS 标签反复折腾；有故障再核对配置和平台提示。</p>
+                    <div class="help-article-sources">参考：<a href="https://wiki.metacubex.one/config/dns/" target="_blank" rel="noreferrer">Mihomo：DNS 规则与上游配置</a></div>
+                  </article>
+
+                  <article class="help-article-card help-article-clinic">
+                    <div class="help-article-head"><span class="help-card-index">C3</span><div><h4>IP 纯净度：有统一分数吗？</h4><p class="help-article-subtitle">不存在适用于所有网站的“纯净度总分”</p></div></div><p class="help-article-verdict"><strong>先说结论：</strong>黑名单、代理识别和风险评分用途不同，不能合并成一个绝对结论。</p><ul class="help-article-list"><li>邮件反垃圾名单不等于网页、AI 或流媒体的通用拦截名单。</li><li>一个数据源未收录，只代表该来源没有相关记录，不代表全网信誉完美。</li><li>具体平台会按自己的业务、地区和风控规则判断访问。</li></ul><p class="help-article-action"><strong>建议：</strong>别追逐来历不明的高分。针对真正使用的服务验证；遇到拦截，记录错误信息并按平台渠道处理。</p><div class="help-article-sources">参考：<a href="https://www.spamhaus.org/faqs/policy-blocklist-pbl/" target="_blank" rel="noreferrer">Spamhaus：PBL 用途与限制</a></div></article>
+
+                  <article class="help-article-card help-article-clinic help-article-resource">
+                    <div class="help-article-head"><span class="help-card-index">C4</span><div><h4>测速会消耗目标 IP 的资源</h4><p class="help-article-subtitle">每次下载都由被测端向你回传数据</p></div></div>
+                    <p class="help-article-verdict"><strong>先说结论：</strong>每次下载都由被测 IP 背后的服务端向你回传数据，消耗目标端的出口带宽和流量额度，不只是你自己的网络流量。</p>
+                    <ul class="help-article-list">
+                      <li>IP 地址本身不会被“测坏”；真正承担负担的是背后的服务器 / 边缘节点、共享出口和连接资源。</li>
+                      <li>实际测速的地址越多、轮数越多，累计出站流量越大；并发越高，瞬时带宽与连接压力越集中。</li>
+                      <li>共享节点可能因此挤占正常业务资源；按流量计费或设有限额的服务，也可能增加成本或触发服务商限制。</li>
+                    </ul>
+                    <p class="help-article-action"><strong>请适度测速：</strong>不要为了刷新数字、排行榜或“每个 IP 都测一遍”而反复测速。先做连通性筛选；确有必要时，只挑少量候选、低并发测少量轮次，结果够用就停。</p>
+                  </article>
+
+                  <article class="help-article-card help-article-clinic">
+                    <div class="help-article-head"><span class="help-card-index">C5</span><div><h4>客户端与协议：没有鄙视链</h4><p class="help-article-subtitle">工具适合自己，比圈内排名更重要</p></div></div><p class="help-article-verdict"><strong>先说结论：</strong>客户端、代理核心、协议和节点是不同层次，不存在脱离场景的绝对第一名。</p><ul class="help-article-list"><li>稳定维护、系统兼容、服务端支持和配置正确，比名称更重要。</li><li>新协议或更多功能，不代表所有设备和网络都会更快。</li><li>TUN、规则分流、UDP、DNS 等功能按实际需要启用即可。</li></ul><p class="help-article-action"><strong>建议：</strong>选择可信、持续维护、容易配置的工具。能稳定完成自己的任务，就没有必要为了别人的评价频繁换客户端。</p><div class="help-article-sources">参考：<a href="https://wiki.metacubex.one/config/rules/" target="_blank" rel="noreferrer">Mihomo：规则配置</a> · <a href="https://wiki.metacubex.one/config/proxy-groups/" target="_blank" rel="noreferrer">Mihomo：代理组</a></div></article>
+
+                  <article class="help-article-card help-article-clinic">
+                    <div class="help-article-head"><span class="help-card-index">C6</span><div><h4>AI、流媒体与办公网络</h4><p class="help-article-subtitle">公司网络并不天然“不合格”</p></div></div><p class="help-article-verdict"><strong>先说结论：</strong>在公司网络使用 AI、YouTube 或 Netflix 并不奇怪；能否访问取决于网络策略、地区、账号和平台规则。</p><ul class="help-article-list"><li>公司 IT 可能限制特定域名或应用；这是网络管理策略，不是家宽认证。</li><li>平台访问也可能受地区、账号套餐、内容授权和风控影响。</li></ul><p class="help-article-action"><strong>建议：</strong>先确认公司政策和平台报错，再检查账号地区与服务规则。不要把一次访问失败直接归因于“不是家宽”。</p><div class="help-article-sources">参考：<a href="https://help.openai.com/zh-hans-cn/articles/9247338-network-recommendations-for-chatgpt-errors-on-web-and-apps" target="_blank" rel="noreferrer">OpenAI：企业网络建议</a> · <a href="https://support.google.com/youtube/answer/6159254?hl=zh-Hans" target="_blank" rel="noreferrer">YouTube：访问问题</a> · <a href="https://help.netflix.com/en/node/277" target="_blank" rel="noreferrer">Netflix：VPN / Proxy</a></div></article>
+                </div>
+              </section>
+
+              <div class="help-clinic-closing"><strong>记住这句话</strong><p>第三方家宽标签不是平台认证，DNS 测试结果也不是封号通知或监控证明。它们只能提供有限线索，不能代替平台规则和实际故障证据。常用服务正常，就安心使用；真遇到限制，再按官方提示排查。测速少量、必要，够用即停。</p></div>
+            </section>
+          </div>
+        </div>
+        <footer class="help-page-footer"><span>Cloudflare Best IP</span><span>让数据服务于体验，不让指标制造焦虑。</span></footer>
+      </div>
+    </section>
 
     <div class="mobile-update-backdrop" id="mobileUpdateBackdrop" hidden>
       <section class="mobile-update-dialog" role="dialog" aria-modal="true" aria-labelledby="mobileUpdateTitle">
