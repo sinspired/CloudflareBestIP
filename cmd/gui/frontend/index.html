@@ -512,6 +512,13 @@
                             <label class="default-port-chip"><input type="checkbox" data-default-port="2086" /><span>2086</span></label>
                             <label class="default-port-chip"><input type="checkbox" data-default-port="2095" /><span>2095</span></label>
                           </div>
+                          <div class="custom-http-port-editor">
+                            <div class="custom-http-port-entry">
+                              <input id="customHTTPPortsInput" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="多个端口用逗号或空格分隔，如 5000, 3001" aria-label="自定义 HTTP 端口" />
+                              <button id="addCustomHTTPPorts" type="button">添加</button>
+                            </div>
+                            <div class="custom-http-port-chips" id="customHTTPPortChips" aria-label="已添加的自定义 HTTP 端口"></div>
+                          </div>
                         </div>
                         <div class="default-port-group">
                           <strong>HTTPS</strong>
@@ -525,7 +532,7 @@
                           </div>
                         </div>
                       </div>
-                      <p class="field-hint">默认仅选中 443；已指定端口的地址保持原样。HTTP 端口使用普通 HTTP，HTTPS 端口使用 TLS（受上方 TLS 检测开关控制）。</p>
+                      <p class="field-hint">默认仅选中 443；已指定端口的地址保持原样。HTTP 组支持自定义多个端口（如 5000、3001），自定义端口按普通 HTTP 探测；HTTPS 端口使用 TLS（受上方 TLS 检测开关控制）。</p>
                     </div>
                     <div class="field-group"><label for="tcpLimit">TCP 延迟上限 <small>ms</small></label><input
                         id="tcpLimit" name="tcpLimit" type="number" min="0" /></div>

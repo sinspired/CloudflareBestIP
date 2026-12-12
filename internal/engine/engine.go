@@ -33,6 +33,7 @@ type Options struct {
 	OutputFile                  string
 	DefaultPort                 int
 	DefaultPorts                []int
+	CustomHTTPPorts             []int
 	MaxThreads                  int
 	SpeedTestThreads            int
 	SpeedLimit                  float64
@@ -1339,8 +1340,11 @@ func validateFlags() error {
 		if config.DefaultPort < 1 || config.DefaultPort > 65535 {
 			return errors.New("端口必须在 1-65535 之间")
 		}
-	} else if len(NormalizeCloudflarePorts(config.DefaultPorts)) != len(config.DefaultPorts) {
-		return errors.New("默认端口只能选择 Cloudflare 支持的端口，且不能重复")
+	} else if len(NormalizeDefaultPorts(config.DefaultPorts)) != len(config.DefaultPorts) {
+		return errors.New("默认端口必须在 1–65535 之间，且不能重复")
+	}
+	if len(NormalizeCustomHTTPPorts(config.CustomHTTPPorts)) != len(config.CustomHTTPPorts) {
+		return errors.New("自定义 HTTP 端口必须为 1–65535 之间的唯一端口，且不能重复 Cloudflare 内置端口")
 	}
 	if config.MaxThreads < 1 {
 		config.MaxThreads = 1
@@ -1847,7 +1851,7 @@ func appendUniqueProbeJob(jobs *[]probeJob, seen map[IPPort]struct{}, job probeJ
 func makeProbeJobs(targets []IPPort, tls bool) []probeJob {
 	jobs := make([]probeJob, 0, len(targets))
 	for _, target := range targets {
-		jobs = append(jobs, probeJob{IPPort: target, TLS: useTLSForPort(tls, target.Port)})
+		jobs = append(jobs, probeJob{IPPort: target, TLS: useTLSForPort(tls, target.Port, config.CustomHTTPPorts)})
 	}
 	return jobs
 }
@@ -1941,7 +1945,7 @@ func parseASNFilesWithLimit(fileInfos []task.FileInfo, candidateLimit int) ([]pr
 				}
 				selectedIPs[target.IP] = struct{}{}
 			}
-			job := probeJob{IPPort: target, TLS: useTLSForPort(info.TLS, target.Port)}
+			job := probeJob{IPPort: target, TLS: useTLSForPort(info.TLS, target.Port, config.CustomHTTPPorts)}
 			appendUniqueProbeJob(&jobs, seen, job)
 		}
 	}

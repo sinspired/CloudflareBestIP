@@ -79,6 +79,7 @@ export interface ScanOptions {
      */
     "port": number;
     "defaultPorts": number[] | null;
+    "customHTTPPorts": number[] | null;
     "maxThreads": number;
     "speedTestThreads": number;
     "speedLimit": number;

@@ -905,34 +905,32 @@ func handleQualifiedResults(results []speedTestResult) bool {
 	}
 
 	tags := make([]string, len(results))
-	tagCount := min(ispEnrichmentTargetCount, len(results))
-	if config.SpeedTestThreads > 0 {
-		// Every qualified IP is selected for enrichment, even when the count
-		// exceeds the fallback candidate limit.
-		tagCount = len(results)
-		base := strings.TrimSuffix(filepath.Base(config.OutputFile), filepath.Ext(config.OutputFile))
-		if _, suffix, ok := strings.Cut(base, "_"); ok {
-			base = suffix
-		}
-		jobs := make(chan int)
-		workers := min(4, tagCount)
-		var wg sync.WaitGroup
-		for range workers {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				for index := range jobs {
-					r := results[index].latencyTestResult
-					tags[index] = getIPTag(r.ip, r.country, base)
-				}
-			}()
-		}
-		for index := 0; index < tagCount; index++ {
-			jobs <- index
-		}
-		close(jobs)
-		wg.Wait()
+	tagCount := len(results)
+	base := strings.TrimSuffix(filepath.Base(config.OutputFile), filepath.Ext(config.OutputFile))
+	if _, suffix, ok := strings.Cut(base, "_"); ok {
+		base = suffix
 	}
+	jobs := make(chan int)
+	workers := min(4, tagCount)
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for index := range jobs {
+				r := results[index].latencyTestResult
+				// Enrichment ran before writing. Read only cached metadata here so
+				// IPs excluded by the 100/20 selection policy do not trigger extra
+				// per-address API calls while exporting the CSV.
+				tags[index] = getCachedIPTag(r.ip, r.country, base)
+			}
+		}()
+	}
+	for index := 0; index < tagCount; index++ {
+		jobs <- index
+	}
+	close(jobs)
+	wg.Wait()
 
 	println("\n正在写入测速结果...")
 	for i, result := range results {
@@ -1008,16 +1006,16 @@ func handleUnqualifiedResults(results []speedTestResult) bool {
 	return true
 }
 
-const ispEnrichmentTargetCount = 200
-
-func ispEnrichmentLimit(qualifiedCount int) int {
-	return max(ispEnrichmentTargetCount, qualifiedCount)
-}
+const (
+	ispNoSpeedEnrichmentLimit         = 100
+	ispSparseQualifiedEnrichmentCount = 20
+)
 
 // selectISPEnrichmentTargets ranks API enrichment candidates deterministically:
-// all qualified results first, then the lowest-TCP-latency remainder.
+// all qualified results first, then the lowest-TCP-latency remainder. A limit
+// of zero means all unique IPs; a positive limit caps the number of IPs.
 func selectISPEnrichmentTargets(qualifiedResults []speedTestResult, latencyResults []latencyTestResult, limit int) []string {
-	if limit <= 0 {
+	if limit < 0 {
 		return nil
 	}
 	qualified := append([]speedTestResult(nil), qualifiedResults...)
@@ -1037,10 +1035,14 @@ func selectISPEnrichmentTargets(qualifiedResults []speedTestResult, latencyResul
 		}
 		return latency[i].ip < latency[j].ip
 	})
-	targets := make([]string, 0, min(limit, len(qualified)+len(latency)))
-	seen := make(map[string]struct{}, limit)
+	capacity := len(qualified) + len(latency)
+	if limit > 0 && capacity > limit {
+		capacity = limit
+	}
+	targets := make([]string, 0, capacity)
+	seen := make(map[string]struct{}, capacity)
 	add := func(ip string) {
-		if ip == "" || len(targets) >= limit {
+		if ip == "" || (limit > 0 && len(targets) >= limit) {
 			return
 		}
 		if _, exists := seen[ip]; exists {
@@ -1058,14 +1060,29 @@ func selectISPEnrichmentTargets(qualifiedResults []speedTestResult, latencyResul
 	return targets
 }
 
-// enrichTopISPInfo queries every qualified IP. When fewer than 200 qualify,
-// it fills the remaining slots with the lowest-latency alive candidates.
+// chooseISPEnrichmentTargets avoids needless API calls while retaining useful
+// coverage. Without download testing, query every alive IP for small scans and
+// cap larger scans at the 100 lowest-latency unique IPs. With download testing,
+// query all qualified IPs once there are at least 20; when fewer qualify, query
+// all alive IPs so sparse speed-test results do not hide useful IP metadata.
+func chooseISPEnrichmentTargets(speedTestEnabled bool, qualifiedResults []speedTestResult, aliveResults []latencyTestResult) []string {
+	if speedTestEnabled {
+		qualified := selectISPEnrichmentTargets(qualifiedResults, nil, 0)
+		if len(qualified) >= ispSparseQualifiedEnrichmentCount {
+			return qualified
+		}
+		return selectISPEnrichmentTargets(nil, aliveResults, 0)
+	}
+	return selectISPEnrichmentTargets(nil, aliveResults, ispNoSpeedEnrichmentLimit)
+}
+
+// enrichTopISPInfo only queries addresses selected by chooseISPEnrichmentTargets.
 func enrichTopISPInfo(ctx context.Context) {
 	if len(totalResultChan) == 0 || ctx.Err() != nil {
 		return
 	}
-	limit := ispEnrichmentLimit(len(completedQualified))
-	targets := selectISPEnrichmentTargets(completedQualified, totalResultChan, limit)
+	speedTestEnabled := config.SpeedTestThreads > 0
+	targets := chooseISPEnrichmentTargets(speedTestEnabled, completedQualified, totalResultChan)
 	if len(targets) == 0 {
 		return
 	}
@@ -1075,7 +1092,17 @@ func enrichTopISPInfo(ctx context.Context) {
 		ispInfoAttempted.Store(ip, struct{}{})
 	}
 
-	printf("正在查询 %d 个候选 IP 的运营商信息（达标 IP 全部优先，其他候选按延迟补充；免费接口默认启用，API Key 可补充 VPN、代理等分类）\n", len(targets))
+	strategy := "未测速：最多查询 100 个低延迟可用 IP"
+	if speedTestEnabled {
+		if len(selectISPEnrichmentTargets(completedQualified, nil, 0)) < ispSparseQualifiedEnrichmentCount {
+			strategy = "测速达标不足 20 个：查询全部可用 IP"
+		} else {
+			strategy = "测速达标达到 20 个：查询全部达标 IP"
+		}
+	} else if len(selectISPEnrichmentTargets(nil, totalResultChan, 0)) < ispNoSpeedEnrichmentLimit {
+		strategy = "未测速：可用 IP 少于 100 个，全部查询"
+	}
+	printf("正在查询 %d 个候选 IP 的运营商信息（%s；免费接口默认启用，API Key 可补充 VPN、代理等分类）\n", len(targets), strategy)
 	var queried atomic.Int32
 	var progressMu sync.Mutex
 	total := len(targets)
@@ -1173,6 +1200,15 @@ func enrichTopISPInfo(ctx context.Context) {
 	reportProgress(fmt.Sprintf("运营商信息查询完成 %d/%d", int(queried.Load()), total))
 }
 
+func getCachedIPTag(ip, dataCenterCountry, tag string) string {
+	cached, ok := ispInfoCache.Load(ip)
+	if !ok {
+		return ""
+	}
+	info, _ := cached.(*task.ISPInfo)
+	return formatIPTag(info, dataCenterCountry, tag)
+}
+
 func getIPTag(ip, dataCenterCountry, tag string) string {
 	var info *task.ISPInfo
 	if cached, ok := ispInfoCache.Load(ip); ok {
@@ -1198,6 +1234,10 @@ func getIPTag(ip, dataCenterCountry, tag string) string {
 			ispInfoCache.Store(ip, info)
 		}
 	}
+	return formatIPTag(info, dataCenterCountry, tag)
+}
+
+func formatIPTag(info *task.ISPInfo, dataCenterCountry, tag string) string {
 	if info == nil {
 		return ""
 	}

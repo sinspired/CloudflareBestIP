@@ -32,7 +32,8 @@ func TestSettingsPersistAcrossServiceInstances(t *testing.T) {
 	settings.StatusBarTheme = "dark"
 	settings.DownloadTestEnabled = false
 	settings.AutoProxyIPCheck = false
-	settings.DefaultPorts = []int{443, 2083, 8443}
+	settings.DefaultPorts = []int{443, 2083, 8443, 5000, 3001}
+	settings.CustomHTTPPorts = []int{5000, 3001}
 
 	payload, err := json.Marshal(settings)
 	if err != nil {
@@ -56,8 +57,11 @@ func TestSettingsPersistAcrossServiceInstances(t *testing.T) {
 	if loaded.DownloadTestEnabled || loaded.AutoProxyIPCheck {
 		t.Fatalf("disabled scan toggles were not restored: download=%t autoProxyIP=%t", loaded.DownloadTestEnabled, loaded.AutoProxyIPCheck)
 	}
-	if len(loaded.DefaultPorts) != 3 || loaded.DefaultPorts[0] != 443 || loaded.DefaultPorts[1] != 2083 || loaded.DefaultPorts[2] != 8443 {
+	if len(loaded.DefaultPorts) != 5 || loaded.DefaultPorts[0] != 443 || loaded.DefaultPorts[1] != 2083 || loaded.DefaultPorts[2] != 8443 || loaded.DefaultPorts[3] != 5000 || loaded.DefaultPorts[4] != 3001 {
 		t.Fatalf("default ports were not restored: %v", loaded.DefaultPorts)
+	}
+	if len(loaded.CustomHTTPPorts) != 2 || loaded.CustomHTTPPorts[0] != 5000 || loaded.CustomHTTPPorts[1] != 3001 {
+		t.Fatalf("custom HTTP ports were not restored: %v", loaded.CustomHTTPPorts)
 	}
 }
 
@@ -387,7 +391,7 @@ func TestLegacyCustomDefaultPortMigratesWhenSupported(t *testing.T) {
 		t.Fatal(err)
 	}
 	legacy := service.defaultScanOptions()
-	legacy.Port = 2083
+	legacy.Port = 5000
 	payload, err := json.Marshal(legacy)
 	if err != nil {
 		t.Fatal(err)
@@ -409,8 +413,11 @@ func TestLegacyCustomDefaultPortMigratesWhenSupported(t *testing.T) {
 	}
 
 	loaded := New(nil).GetDefaults()
-	if len(loaded.DefaultPorts) != 1 || loaded.DefaultPorts[0] != 2083 {
-		t.Fatalf("migrated default ports = %v, want [2083]", loaded.DefaultPorts)
+	if len(loaded.DefaultPorts) != 1 || loaded.DefaultPorts[0] != 5000 {
+		t.Fatalf("migrated default ports = %v, want [5000]", loaded.DefaultPorts)
+	}
+	if len(loaded.CustomHTTPPorts) != 1 || loaded.CustomHTTPPorts[0] != 5000 {
+		t.Fatalf("migrated custom HTTP ports = %v, want [5000]", loaded.CustomHTTPPorts)
 	}
 }
 

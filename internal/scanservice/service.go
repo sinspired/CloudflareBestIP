@@ -43,6 +43,7 @@ type ScanOptions struct {
 	DirectIP               string   `json:"directIP"`
 	Port                   int      `json:"port"` // Legacy single-port fallback for older settings and library import paths.
 	DefaultPorts           []int    `json:"defaultPorts"`
+	CustomHTTPPorts        []int    `json:"customHTTPPorts"`
 	MaxThreads             int      `json:"maxThreads"`
 	SpeedTestThreads       int      `json:"speedTestThreads"`
 	SpeedLimit             float64  `json:"speedLimit"`
@@ -686,16 +687,21 @@ func (s *ScanService) loadSettings() (ScanOptions, error) {
 	}
 	if _, exists := savedFields["defaultPorts"]; !exists {
 		if saved.Port > 0 && saved.Port != 443 {
-			legacyPorts := engine.NormalizeCloudflarePorts([]int{saved.Port})
+			legacyPorts := engine.NormalizeDefaultPorts([]int{saved.Port})
 			if len(legacyPorts) > 0 {
 				defaults.DefaultPorts = legacyPorts
+				// Older settings stored only one fallback port. Non-Cloudflare
+				// ports now migrate as custom HTTP so they are not probed with TLS.
+				if !engine.IsCloudflareHTTPPort(saved.Port) && !engine.IsCloudflareHTTPSPort(saved.Port) {
+					defaults.CustomHTTPPorts = []int{saved.Port}
+				}
 			}
 		}
 		if len(defaults.DefaultPorts) == 0 {
 			defaults.DefaultPorts = engine.DefaultCloudflarePorts()
 		}
 	} else {
-		defaults.DefaultPorts = engine.NormalizeCloudflarePorts(saved.DefaultPorts)
+		defaults.DefaultPorts = engine.NormalizeDefaultPorts(saved.DefaultPorts)
 		// The previous release selected 443, 8443 and 2096 by default.
 		// Migrate that untouched preset to the new single-port default while
 		// preserving other saved selections.
@@ -706,6 +712,8 @@ func (s *ScanService) loadSettings() (ScanOptions, error) {
 			defaults.DefaultPorts = engine.DefaultCloudflarePorts()
 		}
 	}
+	defaults.CustomHTTPPorts = engine.NormalizeCustomHTTPPorts(defaults.CustomHTTPPorts)
+	defaults.DefaultPorts = engine.IncludeCustomHTTPPorts(defaults.DefaultPorts, defaults.CustomHTTPPorts)
 	if strings.TrimSpace(defaults.WorkerEndpoint) == "" && strings.ToLower(strings.TrimSpace(defaults.WorkerProvider)) != "manual" {
 		defaults.WorkerEndpoint = defaultProxyIPWorkerEndpoint
 	}
@@ -816,7 +824,9 @@ func (s *ScanService) saveSettings(settings ScanOptions) error {
 	if settings.MihomoConcurrency > maxMihomoConcurrency {
 		settings.MihomoConcurrency = maxMihomoConcurrency
 	}
-	settings.DefaultPorts = engine.NormalizeCloudflarePorts(settings.DefaultPorts)
+	settings.DefaultPorts = engine.NormalizeDefaultPorts(settings.DefaultPorts)
+	settings.CustomHTTPPorts = engine.NormalizeCustomHTTPPorts(settings.CustomHTTPPorts)
+	settings.DefaultPorts = engine.IncludeCustomHTTPPorts(settings.DefaultPorts, settings.CustomHTTPPorts)
 	if len(settings.DefaultPorts) == 0 {
 		settings.DefaultPorts = engine.DefaultCloudflarePorts()
 	}
@@ -886,7 +896,7 @@ func (s *ScanService) proxyIPDataDir() (string, error) {
 func (s *ScanService) defaultScanOptions() ScanOptions {
 	o := engine.DefaultOptions()
 	return ScanOptions{
-		InputFile: o.File, Port: o.DefaultPort, DefaultPorts: engine.DefaultCloudflarePorts(), MaxThreads: o.MaxThreads,
+		InputFile: o.File, Port: o.DefaultPort, DefaultPorts: engine.DefaultCloudflarePorts(), CustomHTTPPorts: nil, MaxThreads: o.MaxThreads,
 		SpeedTestThreads: o.SpeedTestThreads, SpeedLimit: o.SpeedLimit,
 		RequestNum: o.RequestNum, EnableTLS: o.EnableTLS, TCPLimit: o.TCPLimit,
 		HTTPLimit: o.HTTPLimit, LossLimit: o.LossLimit, SpeedTestURL: o.SpeedTestURL,
@@ -915,8 +925,13 @@ func (s *ScanService) Start(options ScanOptions) error {
 	if options.Port == 0 {
 		options.Port = defaults.Port
 	}
-	options.DefaultPorts = engine.NormalizeCloudflarePorts(options.DefaultPorts)
+	options.DefaultPorts = engine.NormalizeDefaultPorts(options.DefaultPorts)
+	options.CustomHTTPPorts = engine.NormalizeCustomHTTPPorts(options.CustomHTTPPorts)
+	options.DefaultPorts = engine.IncludeCustomHTTPPorts(options.DefaultPorts, options.CustomHTTPPorts)
 	if len(options.DefaultPorts) == 0 {
+		if len(options.CustomHTTPPorts) == 0 {
+			options.CustomHTTPPorts = append([]int(nil), defaults.CustomHTTPPorts...)
+		}
 		options.DefaultPorts = append([]int(nil), defaults.DefaultPorts...)
 	}
 	if len(options.DefaultPorts) == 0 {
@@ -993,6 +1008,7 @@ func (s *ScanService) run(ctx context.Context, options ScanOptions) {
 	o.InputFiles = append([]string(nil), options.InputFiles...)
 	o.DefaultPort = options.Port
 	o.DefaultPorts = append([]int(nil), options.DefaultPorts...)
+	o.CustomHTTPPorts = append([]int(nil), options.CustomHTTPPorts...)
 	o.MaxThreads = options.MaxThreads
 	o.SpeedTestThreads = options.SpeedTestThreads
 	if !options.DownloadTestEnabled {

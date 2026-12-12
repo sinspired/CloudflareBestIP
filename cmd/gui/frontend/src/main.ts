@@ -113,7 +113,7 @@ type ScanSummary = {
   results: ScanResult[];
 };
 type ScanOptions = {
-  inputFile: string; inputFiles: string[]; directIP: string; port: number; defaultPorts: number[]; maxThreads: number; speedTestThreads: number;
+  inputFile: string; inputFiles: string[]; directIP: string; port: number; defaultPorts: number[]; customHTTPPorts: number[]; maxThreads: number; speedTestThreads: number;
   speedLimit: number; requestNum: number; enableTLS: boolean; tcpLimit: number; httpLimit: number;
   lossLimit: number; speedTestURL: string; sniDomain: string; httpHost: string; probePath: string; tcpAttempts: number; speedTestRounds: number;
   multipleNum: number; countries: string; excludedCountries: string; cidrSamples: number; maxCandidates: number;
@@ -473,7 +473,7 @@ const otcSharedAPIHosts = new Set([
 const defaultMihomoSpeedTestURL = "https://cachefly.cachefly.net/50mb.test";
 
 const fallbackOptions: ScanOptions = {
-  inputFile: "all", inputFiles: [], directIP: "", port: 443, defaultPorts: [443], maxThreads: 500,
+  inputFile: "all", inputFiles: [], directIP: "", port: 443, defaultPorts: [443], customHTTPPorts: [], maxThreads: 500,
   speedTestThreads: 10, speedLimit: 1, requestNum: 100, enableTLS: true,
   tcpLimit: 2000, httpLimit: 9999, lossLimit: 0.5,
   speedTestURL: "speed.cloudflare.com/__down?bytes=200000000", sniDomain: "", httpHost: "", probePath: "", tcpAttempts: 4, speedTestRounds: 1,
@@ -491,9 +491,96 @@ const value = (id: string) => byId<HTMLInputElement>(id).value;
 const setValue = (id: string, v: string | number) => { byId<HTMLInputElement>(id).value = String(v); };
 const checked = (id: string) => byId<HTMLInputElement>(id).checked;
 
-const selectedDefaultPorts = () => Array.from(document.querySelectorAll<HTMLInputElement>("[data-default-port]:checked"))
-  .map(input => Number(input.dataset.defaultPort))
-  .filter(port => Number.isInteger(port) && port > 0);
+let selectedCustomHTTPPorts: number[] = [];
+const cloudflareHTTPPortSet = new Set([80, 8080, 8880, 2052, 2082, 2086, 2095]);
+const cloudflareHTTPSPortSet = new Set([443, 2053, 2083, 2087, 2096, 8443]);
+const selectedDefaultPorts = () => Array.from(new Set([
+  ...Array.from(document.querySelectorAll<HTMLInputElement>("[data-default-port]:checked"))
+    .map(input => Number(input.dataset.defaultPort))
+    .filter(port => Number.isInteger(port) && port >= 1 && port <= 65535),
+  ...selectedCustomHTTPPorts,
+]));
+
+function renderCustomHTTPPortChips() {
+  const container = byId<HTMLElement>("customHTTPPortChips");
+  clearChildren(container);
+  for (const port of selectedCustomHTTPPorts) {
+    const chip = document.createElement("span");
+    chip.className = "custom-http-port-chip";
+    const label = document.createElement("span");
+    label.textContent = String(port);
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "custom-http-port-remove";
+    remove.textContent = "×";
+    remove.title = `移除 HTTP 端口 ${port}`;
+    remove.setAttribute("aria-label", `移除自定义 HTTP 端口 ${port}`);
+    remove.addEventListener("click", () => {
+      selectedCustomHTTPPorts = selectedCustomHTTPPorts.filter(item => item !== port);
+      renderCustomHTTPPortChips();
+      scheduleSettingsSave();
+    });
+    chip.append(label, remove);
+    container.appendChild(chip);
+  }
+  container.hidden = selectedCustomHTTPPorts.length === 0;
+}
+
+function addCustomHTTPPortsFromInput() {
+  const input = byId<HTMLInputElement>("customHTTPPortsInput");
+  const tokens = input.value.trim().split(/[\s,，;；]+/).filter(Boolean);
+  if (!tokens.length) {
+    addToast("请输入一个或多个 HTTP 端口", "warning");
+    input.focus();
+    return;
+  }
+  const invalid: string[] = [];
+  let added = 0;
+  for (const token of tokens) {
+    if (!/^\d+$/.test(token)) {
+      invalid.push(token);
+      continue;
+    }
+    const port = Number(token);
+    if (!Number.isSafeInteger(port) || port < 1 || port > 65535) {
+      invalid.push(token);
+      continue;
+    }
+    if (cloudflareHTTPPortSet.has(port)) {
+      const preset = document.querySelector<HTMLInputElement>(`[data-default-port="${port}"]`);
+      if (preset && !preset.checked) {
+        preset.checked = true;
+        added++;
+      }
+      continue;
+    }
+    if (cloudflareHTTPSPortSet.has(port)) {
+      invalid.push(`${token}(属于 HTTPS)`);
+      continue;
+    }
+    if (!selectedCustomHTTPPorts.includes(port)) {
+      selectedCustomHTTPPorts.push(port);
+      added++;
+    }
+  }
+  selectedCustomHTTPPorts.sort((a, b) => a - b);
+  renderCustomHTTPPortChips();
+  if (added > 0) {
+    input.value = "";
+    scheduleSettingsSave();
+  }
+  if (invalid.length) addToast(`已添加 ${added} 个端口；已忽略无效或 HTTPS 端口：${invalid.join("、")}`, "warning");
+  else if (added > 0) addToast(`已添加 ${added} 个 HTTP 端口`, "success");
+  else addToast("这些端口已存在，无需重复添加", "warning");
+}
+
+byId<HTMLButtonElement>("addCustomHTTPPorts").addEventListener("click", addCustomHTTPPortsFromInput);
+byId<HTMLInputElement>("customHTTPPortsInput").addEventListener("keydown", event => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    addCustomHTTPPortsFromInput();
+  }
+});
 const firstSelectedDefaultPort = () => {
   const ports = selectedDefaultPorts();
   const httpsPort = ports.find(port => [443, 2053, 2083, 2087, 2096, 8443].includes(port));
@@ -656,7 +743,7 @@ function firstInvalidCDNOption(): { id: string; label: string; reason: string } 
     { id: "cidrSamples", label: "CIDR 随机抽样数", min: 1, max: 100000, integer: true },
   ];
   if (selectedDefaultPorts().length === 0) {
-    return { id: "defaultPort443", label: "无端口 IP 默认端口", reason: "至少选择一个 Cloudflare 支持的端口" };
+    return { id: "defaultPort443", label: "无端口 IP 默认端口", reason: "至少选择一个有效默认端口" };
   }
   for (const rule of rules) {
     if (!checked("downloadTestEnabled") && ["speedTestThreads", "speedLimit", "requestNum", "speedTestRounds", "multipleNum"].includes(rule.id)) continue;
@@ -3580,6 +3667,20 @@ function setResultSkeleton(visible: boolean, phase: "idle" | "loading" = running
   }
 }
 
+function renderEmptyResultState(message: string, mode: ResultMode) {
+  const empty = document.createElement("p");
+  empty.className = "result-cards-empty";
+  empty.setAttribute("role", "status");
+  empty.textContent = message;
+  resultCards.appendChild(empty);
+
+  const row = resultBody.insertRow();
+  const cell = row.insertCell();
+  cell.colSpan = visibleResultColumnCount(mode);
+  cell.className = "table-empty";
+  cell.textContent = message;
+}
+
 function filteredProxyIPResults(): ProxyIPWorkerResult[] {
   if (!lastProxyIPSummary) return [];
   const results = lastProxyIPSummary.results || [];
@@ -4227,10 +4328,7 @@ function renderProxyIPSummary(summary: ProxyIPTaskSummary) {
     const emptyText = summary.serviceError || (resultFilter.value === "proxy-valid" && summary.success === 0
       ? `未发现可用 ProxyIP。候选 ${summary.total} 个 · 无效 ${invalidCount} 个 · 官方 IP ${skippedCount} 个 · 异常/未检测 ${untestedCount} 个；可切换筛选查看详情。`
       : summary.total === 0 ? "检测服务未解析出候选；检查输入和 DNS 接口。" : "当前筛选条件下没有可显示的结果。");
-    const empty = document.createElement("p"); empty.className = "result-cards-empty"; empty.textContent = emptyText;
-    resultCards.appendChild(empty);
-    const row = resultBody.insertRow(); const cell = row.insertCell(); cell.colSpan = visibleResultColumnCount("proxyip"); cell.className = "table-empty";
-    cell.textContent = emptyText;
+    renderEmptyResultState(emptyText, "proxyip");
   } else {
     startIncrementalResultRender(
       items,
@@ -4357,13 +4455,7 @@ function renderSummary(summary: ScanSummary) {
         : `${items.length} 条可用`);
   if (!items.length) {
     const emptyMsg = cdnFacetCount > 0 ? "没有符合当前多维筛选条件的结果；可以清除部分筛选条件。" : resultFilter.value.startsWith("proxyip-") ? "没有符合当前 ProxyIP 状态的结果。" : summary.alive === 0 ? "没有发现可用节点" : resultFilter.value === "qualified" ? speedNotRun ? "本次已关闭下载测速，没有进行优选达标判定；切换到「可用」查看连通性结果。" : "没有达到速度阈值的节点；切换到「可用」可查看完整结果。" : "没有可展示的检测结果";
-    const row = resultBody.insertRow();
-    const cell = row.insertCell();
-    cell.colSpan = columns.length;
-    cell.className = "table-empty";
-    cell.textContent = emptyMsg;
-    const empty = document.createElement("p"); empty.className = "result-cards-empty"; empty.textContent = emptyMsg;
-    resultCards.appendChild(empty);
+    renderEmptyResultState(emptyMsg, "cdn");
     updateResultActions();
     return;
   }
@@ -4621,7 +4713,7 @@ function readOptions(): ScanOptions {
   return {
     inputFile: value("inputFile").trim(), inputFiles: taskMode === "cdn" && selectedLibraryIDs.length > 0 ? [...selectedLibraryIDs] : [], directIP: value("directIP").trim(),
     sniDomain: value("sniDomain").trim(), httpHost: value("httpHost").trim(), probePath: value("probePath").trim(), tcpAttempts: Number(value("tcpAttempts")), speedTestRounds: Number(value("speedTestRounds")),
-    port: firstSelectedDefaultPort(), defaultPorts: selectedDefaultPorts(), maxThreads: Number(value("maxThreads")),
+    port: firstSelectedDefaultPort(), defaultPorts: selectedDefaultPorts(), customHTTPPorts: [...selectedCustomHTTPPorts], maxThreads: Number(value("maxThreads")),
     speedTestThreads: Number(value("speedTestThreads")), speedLimit: Number(value("speedLimit")),
     requestNum: Number(value("requestNum")), enableTLS: checked("enableTLS"),
     tcpLimit: Number(value("tcpLimit")), httpLimit: Number(value("httpLimit")),
@@ -5330,6 +5422,10 @@ function applyDefaults(defaults: ScanOptions) {
   for (const input of Array.from(document.querySelectorAll<HTMLInputElement>("[data-default-port]"))) {
     input.checked = configuredPorts.includes(Number(input.dataset.defaultPort));
   }
+  selectedCustomHTTPPorts = Array.from(new Set((Array.isArray(defaults.customHTTPPorts) ? defaults.customHTTPPorts : [])
+    .map(Number).filter(port => Number.isSafeInteger(port) && port >= 1 && port <= 65535
+      && !cloudflareHTTPPortSet.has(port) && !cloudflareHTTPSPortSet.has(port)))).sort((a, b) => a - b);
+  renderCustomHTTPPortChips();
   const storedInputFiles = Array.isArray(defaults.inputFiles) ? defaults.inputFiles : [];
   const legacyInputFile = migrateLibrarySourceID(defaults.inputFile || fallbackOptions.inputFile);
   const restoredLibraries = storedInputFiles.length
@@ -7270,10 +7366,7 @@ function renderMihomoSummary(summary: MihomoSummary) {
       : resultFilter.value === "qualified"
         ? mode === "proxyip" ? "没有 CDN 可达的节点。" : "没有检测到有可用服务的节点。"
         : "没有可展示的 Mihomo 检测结果。");
-    const row = resultBody.insertRow(); const cell = row.insertCell(); cell.colSpan = visibleResultColumnCount("mihomo"); cell.className = "table-empty";
-    cell.textContent = emptyMsg;
-    const empty = document.createElement("p"); empty.className = "result-cards-empty"; empty.textContent = emptyMsg;
-    resultCards.appendChild(empty);
+    renderEmptyResultState(emptyMsg, "mihomo");
   } else {
     startIncrementalResultRender(
       items,

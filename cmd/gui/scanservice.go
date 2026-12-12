@@ -18,6 +18,7 @@ type ScanOptions struct {
 	DirectIP               string   `json:"directIP"`
 	Port                   int      `json:"port"`
 	DefaultPorts           []int    `json:"defaultPorts"`
+	CustomHTTPPorts        []int    `json:"customHTTPPorts"`
 	MaxThreads             int      `json:"maxThreads"`
 	SpeedTestThreads       int      `json:"speedTestThreads"`
 	SpeedLimit             float64  `json:"speedLimit"`
@@ -108,7 +109,7 @@ type ScanService struct {
 func (s *ScanService) GetDefaults() ScanOptions {
 	o := engine.DefaultOptions()
 	return ScanOptions{
-		InputFile: o.File, Port: o.DefaultPort, DefaultPorts: engine.DefaultCloudflarePorts(), MaxThreads: o.MaxThreads,
+		InputFile: o.File, Port: o.DefaultPort, DefaultPorts: engine.DefaultCloudflarePorts(), CustomHTTPPorts: nil, MaxThreads: o.MaxThreads,
 		SpeedTestThreads: o.SpeedTestThreads, SpeedLimit: o.SpeedLimit,
 		RequestNum: o.RequestNum, EnableTLS: o.EnableTLS, TCPLimit: o.TCPLimit,
 		HTTPLimit: o.HTTPLimit, LossLimit: o.LossLimit, SpeedTestURL: o.SpeedTestURL,
@@ -126,7 +127,9 @@ func (s *ScanService) Start(options ScanOptions) error {
 	if options.Port == 0 {
 		options.Port = defaults.Port
 	}
-	options.DefaultPorts = engine.NormalizeCloudflarePorts(options.DefaultPorts)
+	options.DefaultPorts = engine.NormalizeDefaultPorts(options.DefaultPorts)
+	options.CustomHTTPPorts = engine.NormalizeCustomHTTPPorts(options.CustomHTTPPorts)
+	options.DefaultPorts = engine.IncludeCustomHTTPPorts(options.DefaultPorts, options.CustomHTTPPorts)
 	if len(options.DefaultPorts) == 0 {
 		options.DefaultPorts = append([]int(nil), defaults.DefaultPorts...)
 	}
@@ -196,6 +199,7 @@ func (s *ScanService) run(ctx context.Context, options ScanOptions) {
 	o.InputFiles = append([]string(nil), options.InputFiles...)
 	o.DefaultPort = options.Port
 	o.DefaultPorts = append([]int(nil), options.DefaultPorts...)
+	o.CustomHTTPPorts = append([]int(nil), options.CustomHTTPPorts...)
 	o.MaxThreads = options.MaxThreads
 	o.SpeedTestThreads = options.SpeedTestThreads
 	o.SpeedLimit = options.SpeedLimit

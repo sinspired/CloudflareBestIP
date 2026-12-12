@@ -13,10 +13,13 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/sinspired/CloudflareBestIP/task"
 )
 
 func TestCalculateDownloadSpeed(t *testing.T) {
@@ -323,6 +326,32 @@ func TestCloudflarePortGroupsAndDefaults(t *testing.T) {
 	}
 }
 
+func TestNormalizeDefaultAndCustomHTTPPorts(t *testing.T) {
+	if got, want := NormalizeDefaultPorts([]int{443, 5000, 3001, 0, 65536, 5000}), []int{443, 5000, 3001}; !equalPorts(got, want) {
+		t.Fatalf("NormalizeDefaultPorts() = %v, want %v", got, want)
+	}
+	if got, want := NormalizeCustomHTTPPorts([]int{5000, 3001, 80, 443, 8443, 65536, 5000}), []int{5000, 3001}; !equalPorts(got, want) {
+		t.Fatalf("NormalizeCustomHTTPPorts() = %v, want %v", got, want)
+	}
+	if got, want := IncludeCustomHTTPPorts([]int{443, 80}, []int{5000, 3001, 5000}), []int{443, 80, 5000, 3001}; !equalPorts(got, want) {
+		t.Fatalf("IncludeCustomHTTPPorts() = %v, want %v", got, want)
+	}
+}
+
+func TestCustomHTTPPortsAreProbedWithoutTLS(t *testing.T) {
+	for _, port := range []int{5000, 3001} {
+		if useTLSForPort(true, port, []int{5000, 3001}) {
+			t.Errorf("custom HTTP port %d was incorrectly marked TLS", port)
+		}
+	}
+	if !useTLSForPort(true, 8443, []int{5000, 3001}) {
+		t.Fatal("Cloudflare HTTPS port 8443 should remain TLS")
+	}
+	if useTLSForPort(true, 8080, []int{5000, 3001}) {
+		t.Fatal("Cloudflare HTTP port 8080 should remain plain HTTP")
+	}
+}
+
 func TestValidateFlagsAcceptsMultiPortSelectionWithoutLegacyPort(t *testing.T) {
 	previous := config
 	t.Cleanup(func() { config = previous })
@@ -336,14 +365,31 @@ func TestValidateFlagsAcceptsMultiPortSelectionWithoutLegacyPort(t *testing.T) {
 
 	config = DefaultOptions()
 	config.DefaultPorts = []int{443, 8081}
-	if err := validateFlags(); err == nil {
-		t.Fatal("validateFlags() accepted a port not supported by Cloudflare")
+	if err := validateFlags(); err != nil {
+		t.Fatalf("validateFlags() rejected a valid custom default port: %v", err)
 	}
 
 	config = DefaultOptions()
 	config.DefaultPorts = []int{443, 443}
 	if err := validateFlags(); err == nil {
 		t.Fatal("validateFlags() accepted duplicate default ports")
+	}
+}
+
+func TestValidateFlagsAcceptsAndRejectsCustomHTTPPorts(t *testing.T) {
+	previous := config
+	t.Cleanup(func() { config = previous })
+
+	config = DefaultOptions()
+	config.DefaultPorts = []int{443, 5000, 3001}
+	config.CustomHTTPPorts = []int{5000, 3001}
+	if err := validateFlags(); err != nil {
+		t.Fatalf("validateFlags() rejected valid custom HTTP ports: %v", err)
+	}
+
+	config.CustomHTTPPorts = []int{5000, 443}
+	if err := validateFlags(); err == nil {
+		t.Fatal("validateFlags() accepted an HTTPS preset as a custom HTTP port")
 	}
 }
 
@@ -375,6 +421,30 @@ func TestParseIPTargetsWithPortsExpandsOnlyPortlessAddresses(t *testing.T) {
 		{IP: "2001:db8::1", Port: 8443},
 		{IP: "2001:db8::1", Port: 2096},
 		{IP: "2001:db8::2", Port: 8443},
+	}
+	if len(targets) != len(want) {
+		t.Fatalf("got %d targets, want %d: %#v", len(targets), len(want), targets)
+	}
+	for index := range want {
+		if targets[index] != want[index] {
+			t.Errorf("target[%d] = %#v, want %#v", index, targets[index], want[index])
+		}
+	}
+}
+
+func TestParseIPTargetsWithCustomHTTPPortsExpandsPortlessAddresses(t *testing.T) {
+	input := strings.NewReader("192.0.2.10\n192.0.2.11:12345\n")
+	ports := IncludeCustomHTTPPorts([]int{443, 80}, []int{5000, 3001})
+	targets, err := parseIPTargetsWithPortsLimited(input, ports, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []IPPort{
+		{IP: "192.0.2.10", Port: 443},
+		{IP: "192.0.2.10", Port: 80},
+		{IP: "192.0.2.10", Port: 5000},
+		{IP: "192.0.2.10", Port: 3001},
+		{IP: "192.0.2.11", Port: 12345},
 	}
 	if len(targets) != len(want) {
 		t.Fatalf("got %d targets, want %d: %#v", len(targets), len(want), targets)
@@ -875,64 +945,90 @@ func TestSelectISPEnrichmentTargetsUsesLatencyWhenSpeedTestDisabled(t *testing.T
 	}
 }
 
-func TestISPEnrichmentQueriesAllQualifiedAndFillsTo200(t *testing.T) {
-	if got := ispEnrichmentLimit(31); got != 200 {
-		t.Fatalf("ispEnrichmentLimit(31) = %d, want 200", got)
-	}
-	if got := ispEnrichmentLimit(217); got != 217 {
-		t.Fatalf("ispEnrichmentLimit(217) = %d, want 217", got)
-	}
+func TestGetCachedIPTagOnlyUsesExistingIPMetadata(t *testing.T) {
+	const cachedIP = "192.0.2.240"
+	const uncachedIP = "192.0.2.241"
+	ispInfoCache.Delete(cachedIP)
+	ispInfoCache.Delete(uncachedIP)
+	t.Cleanup(func() {
+		ispInfoCache.Delete(cachedIP)
+		ispInfoCache.Delete(uncachedIP)
+	})
 
-	latency := make([]latencyTestResult, 240)
-	for i := range latency {
-		latency[i] = latencyTestResult{
-			ip:          fmt.Sprintf("198.18.0.%d", i+1),
-			tcpDuration: time.Duration(i+1) * time.Millisecond,
-		}
+	if got := getCachedIPTag(uncachedIP, "JP", "scan"); got != "" {
+		t.Fatalf("uncached IP unexpectedly produced metadata tag %q", got)
 	}
-
-	qualified := make([]speedTestResult, 31)
-	for i := range qualified {
-		qualified[i] = speedTestResult{
-			latencyTestResult: latencyTestResult{
-				ip:          fmt.Sprintf("203.0.113.%d", i+1),
-				tcpDuration: time.Duration(i+1) * time.Millisecond,
-			},
-			downloadSpeed: float64(len(qualified) - i),
-		}
-	}
-
-	limit := ispEnrichmentLimit(len(qualified))
-	got := selectISPEnrichmentTargets(qualified, latency, limit)
-	if len(got) != ispEnrichmentTargetCount {
-		t.Fatalf("selected %d candidates, want %d", len(got), ispEnrichmentTargetCount)
-	}
-	for _, result := range qualified {
-		found := false
-		for _, ip := range got {
-			if ip == result.ip {
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Errorf("qualified IP %s was not selected", result.ip)
-		}
-	}
-	if got[len(qualified)] != latency[0].ip {
-		t.Fatalf("first fallback candidate = %q, want lowest-latency IP %q", got[len(qualified)], latency[0].ip)
+	ispInfoCache.Store(cachedIP, &task.ISPInfo{
+		CountryCode: "JP", Org: "Example Network", ASN: "AS64500", Details: "ISP", NativeKnown: true, IsNative: true,
+	})
+	if got := getCachedIPTag(cachedIP, "JP", "scan"); got == "" {
+		t.Fatal("cached IP metadata did not produce a tag")
 	}
 }
 
-func TestISPEnrichmentLimitExceeds200WhenQualifiedCountDoes(t *testing.T) {
-	qualified := make([]speedTestResult, ispEnrichmentTargetCount+17)
-	for i := range qualified {
-		qualified[i].latencyTestResult.ip = fmt.Sprintf("198.19.0.%d", i+1)
+func TestChooseISPEnrichmentTargetsWithoutSpeedTestUsesAllBelow100AndCapsAt100(t *testing.T) {
+	makeAlive := func(count int) []latencyTestResult {
+		items := make([]latencyTestResult, count)
+		for i := range items {
+			items[i] = latencyTestResult{ip: fmt.Sprintf("198.18.0.%d", i+1), tcpDuration: time.Duration(i+1) * time.Millisecond}
+		}
+		return items
 	}
-	limit := ispEnrichmentLimit(len(qualified))
-	got := selectISPEnrichmentTargets(qualified, nil, limit)
+
+	below := chooseISPEnrichmentTargets(false, nil, makeAlive(99))
+	if len(below) != 99 {
+		t.Fatalf("selected %d IPs for a 99-IP scan, want all 99", len(below))
+	}
+
+	above := chooseISPEnrichmentTargets(false, nil, makeAlive(150))
+	if len(above) != ispNoSpeedEnrichmentLimit {
+		t.Fatalf("selected %d IPs for a 150-IP scan, want %d", len(above), ispNoSpeedEnrichmentLimit)
+	}
+	if above[0] != "198.18.0.1" || above[len(above)-1] != "198.18.0.100" {
+		t.Fatalf("selected IPs are not the 100 lowest-latency unique addresses: first=%q last=%q", above[0], above[len(above)-1])
+	}
+}
+
+func TestChooseISPEnrichmentTargetsWithSpeedTestUsesAllAliveWhenQualifiedBelow20(t *testing.T) {
+	alive := make([]latencyTestResult, 50)
+	for i := range alive {
+		alive[i] = latencyTestResult{ip: fmt.Sprintf("198.19.0.%d", i+1), tcpDuration: time.Duration(i+1) * time.Millisecond}
+	}
+	qualified := make([]speedTestResult, 19)
+	for i := range qualified {
+		qualified[i] = speedTestResult{latencyTestResult: latencyTestResult{ip: fmt.Sprintf("203.0.113.%d", i+1)}, downloadSpeed: float64(i + 1)}
+	}
+
+	got := chooseISPEnrichmentTargets(true, qualified, alive)
+	if len(got) != len(alive) {
+		t.Fatalf("selected %d IPs when only 19 qualified, want all %d alive IPs", len(got), len(alive))
+	}
+	if got[0] != alive[0].ip || got[len(got)-1] != alive[len(alive)-1].ip {
+		t.Fatalf("sparse qualified fallback should return all alive IPs by latency order; first=%q last=%q", got[0], got[len(got)-1])
+	}
+}
+
+func TestChooseISPEnrichmentTargetsWithSpeedTestUsesAllQualifiedAt20OrMore(t *testing.T) {
+	alive := []latencyTestResult{{ip: "192.0.2.100", tcpDuration: time.Millisecond}}
+	qualified := make([]speedTestResult, 20)
+	for i := range qualified {
+		qualified[i] = speedTestResult{
+			latencyTestResult: latencyTestResult{ip: fmt.Sprintf("203.0.113.%d", i+1), tcpDuration: time.Duration(i+1) * time.Millisecond},
+			downloadSpeed:     float64(20 - i),
+		}
+	}
+
+	got := chooseISPEnrichmentTargets(true, qualified, alive)
 	if len(got) != len(qualified) {
-		t.Fatalf("selected %d qualified IPs, want all %d", len(got), len(qualified))
+		t.Fatalf("selected %d IPs when 20 qualified, want all %d qualified IPs only", len(got), len(qualified))
+	}
+	for _, result := range qualified {
+		if !slices.Contains(got, result.ip) {
+			t.Errorf("qualified IP %s was not selected", result.ip)
+		}
+	}
+	if slices.Contains(got, alive[0].ip) {
+		t.Fatalf("nonqualified alive IP %s should not be selected after reaching 20 qualified IPs", alive[0].ip)
 	}
 }
 
