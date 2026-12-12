@@ -15,10 +15,11 @@ import (
 type ScanOptions struct {
 	InputFile              string   `json:"inputFile"`
 	InputFiles             []string `json:"inputFiles,omitempty"`
+	InputSources           []string `json:"inputSources,omitempty"`
 	DirectIP               string   `json:"directIP"`
 	Port                   int      `json:"port"`
 	DefaultPorts           []int    `json:"defaultPorts"`
-	CustomHTTPPorts        []int    `json:"customHTTPPorts"`
+	CustomHTTPSPorts        []int    `json:"customHttpsPorts"`
 	MaxThreads             int      `json:"maxThreads"`
 	SpeedTestThreads       int      `json:"speedTestThreads"`
 	SpeedLimit             float64  `json:"speedLimit"`
@@ -109,7 +110,7 @@ type ScanService struct {
 func (s *ScanService) GetDefaults() ScanOptions {
 	o := engine.DefaultOptions()
 	return ScanOptions{
-		InputFile: o.File, Port: o.DefaultPort, DefaultPorts: engine.DefaultCloudflarePorts(), CustomHTTPPorts: nil, MaxThreads: o.MaxThreads,
+		InputFile: o.File, Port: o.DefaultPort, DefaultPorts: engine.DefaultCloudflarePorts(), CustomHTTPSPorts: nil, MaxThreads: o.MaxThreads,
 		SpeedTestThreads: o.SpeedTestThreads, SpeedLimit: o.SpeedLimit,
 		RequestNum: o.RequestNum, EnableTLS: o.EnableTLS, TCPLimit: o.TCPLimit,
 		HTTPLimit: o.HTTPLimit, LossLimit: o.LossLimit, SpeedTestURL: o.SpeedTestURL,
@@ -121,15 +122,15 @@ func (s *ScanService) GetDefaults() ScanOptions {
 
 func (s *ScanService) Start(options ScanOptions) error {
 	defaults := s.GetDefaults()
-	if options.InputFile == "" {
+	if options.InputFile == "" && len(options.InputFiles) == 0 && len(options.InputSources) == 0 && strings.TrimSpace(options.DirectIP) == "" {
 		options.InputFile = defaults.InputFile
 	}
 	if options.Port == 0 {
 		options.Port = defaults.Port
 	}
 	options.DefaultPorts = engine.NormalizeDefaultPorts(options.DefaultPorts)
-	options.CustomHTTPPorts = engine.NormalizeCustomHTTPPorts(options.CustomHTTPPorts)
-	options.DefaultPorts = engine.IncludeCustomHTTPPorts(options.DefaultPorts, options.CustomHTTPPorts)
+	options.CustomHTTPSPorts = engine.NormalizeCustomHTTPSPorts(options.CustomHTTPSPorts)
+	options.DefaultPorts = engine.IncludeCustomHTTPSPorts(options.DefaultPorts, options.CustomHTTPSPorts)
 	if len(options.DefaultPorts) == 0 {
 		options.DefaultPorts = append([]int(nil), defaults.DefaultPorts...)
 	}
@@ -197,9 +198,10 @@ func (s *ScanService) run(ctx context.Context, options ScanOptions) {
 		o.File = options.InputFile
 	}
 	o.InputFiles = append([]string(nil), options.InputFiles...)
+	o.InputSources = append([]string(nil), options.InputSources...)
 	o.DefaultPort = options.Port
 	o.DefaultPorts = append([]int(nil), options.DefaultPorts...)
-	o.CustomHTTPPorts = append([]int(nil), options.CustomHTTPPorts...)
+	o.CustomHTTPSPorts = append([]int(nil), options.CustomHTTPSPorts...)
 	o.MaxThreads = options.MaxThreads
 	o.SpeedTestThreads = options.SpeedTestThreads
 	o.SpeedLimit = options.SpeedLimit

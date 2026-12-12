@@ -30,10 +30,11 @@ type Options struct {
 	DirectIP                    string
 	File                        string
 	InputFiles                  []string
+	InputSources                []string
 	OutputFile                  string
 	DefaultPort                 int
 	DefaultPorts                []int
-	CustomHTTPPorts             []int
+	CustomHTTPSPorts            []int
 	MaxThreads                  int
 	SpeedTestThreads            int
 	SpeedLimit                  float64
@@ -1227,7 +1228,7 @@ func run() error {
 	if !config.CheckGPT && !config.SkipNetworkCheck && !autoNetworkDetection() {
 		return nil
 	}
-	if strings.TrimSpace(config.DirectIP) == "" && len(config.InputFiles) == 0 {
+	if strings.TrimSpace(config.DirectIP) == "" && len(config.InputFiles) == 0 && len(config.InputSources) == 0 {
 		if err := resolveInputFile(); err != nil {
 			return err
 		}
@@ -1252,29 +1253,34 @@ func run() error {
 		}
 		jobs = makeProbeJobs(targets, config.EnableTLS)
 	} else {
+		var sourceFailures []error
 		if len(config.InputFiles) > 0 {
-			if len(config.InputFiles) == 1 {
+			if len(config.InputFiles) == 1 && len(config.InputSources) == 0 {
 				resetOutFileName(config.InputFiles[0])
 			} else {
 				config.OutputFile = "result_MultiSource.csv"
 			}
-		} else {
+		} else if len(config.InputSources) == 0 {
 			resetOutFileName(config.File)
 		}
-		config.OutputFile = dataPath(config.OutputFile)
+
 		if len(config.InputFiles) > 0 {
 			var err error
 			jobs, err = loadSelectedIPLibraries(config.InputFiles)
 			if err != nil {
-				return fmt.Errorf("加载所选 IP 库失败: %w", err)
+				if len(config.InputSources) == 0 {
+					return fmt.Errorf("加载所选 IP 库失败: %w", err)
+				}
+				printf("所选内置来源暂时不可用，继续尝试自定义来源：%v\n", err)
+				sourceFailures = append(sourceFailures, fmt.Errorf("内置来源: %w", err))
 			}
-		} else if strings.EqualFold(strings.TrimSpace(config.File), "all") {
+		} else if len(config.InputSources) == 0 && strings.EqualFold(strings.TrimSpace(config.File), "all") {
 			var err error
 			jobs, err = loadAllIPLibraries()
 			if err != nil {
 				return fmt.Errorf("加载全部内置 IP 库失败: %w", err)
 			}
-		} else if strings.EqualFold(filepath.Ext(config.File), ".zip") {
+		} else if len(config.InputSources) == 0 && strings.EqualFold(filepath.Ext(config.File), ".zip") {
 			zipName := strings.TrimSuffix(filepath.Base(config.File), filepath.Ext(config.File))
 			unzipName := dataPath("ip_" + cases.Title(language.English).String(zipName) + "_unZiped.txt")
 			fileInfos, err := task.UnZip2txtFile(config.File, unzipName)
@@ -1292,13 +1298,45 @@ func run() error {
 					return err
 				}
 			}
-		} else {
+		} else if len(config.InputSources) == 0 {
 			var err error
 			jobs, err = loadProbeJobs(config.File, effectiveTLS(config.File, config.EnableTLS))
 			if err != nil {
 				return err
 			}
 		}
+
+		if len(config.InputSources) > 0 {
+			seen := make(map[IPPort]struct{}, len(jobs))
+			for _, job := range jobs {
+				seen[job.IPPort] = struct{}{}
+			}
+			for _, source := range config.InputSources {
+				if err := runCtx.Err(); err != nil {
+					return err
+				}
+				sourceJobs, sourceErr := loadCustomInputSourceJobs(source)
+				if sourceErr != nil {
+					printf("跳过自定义来源 %q：%v\n", source, sourceErr)
+					sourceFailures = append(sourceFailures, fmt.Errorf("%s: %w", source, sourceErr))
+					continue
+				}
+				before := len(jobs)
+				for _, job := range sourceJobs {
+					appendUniqueProbeJob(&jobs, seen, job)
+				}
+				printf("自定义来源 %s：读取 %d 个 IP:端口任务，新增 %d 个\n", filepath.Base(source), len(sourceJobs), len(jobs)-before)
+			}
+			if len(config.InputFiles) > 0 || len(config.InputSources) > 1 {
+				config.OutputFile = "result_MultiSource.csv"
+			} else if len(config.InputFiles) == 0 && len(config.InputSources) == 1 && config.OutputFile == "result.csv" {
+				resetOutFileName(config.InputSources[0])
+			}
+			if len(jobs) == 0 && len(sourceFailures) > 0 {
+				return fmt.Errorf("所选文件 / HTTP(S) / 内置来源均加载失败: %w", errors.Join(sourceFailures...))
+			}
+		}
+		config.OutputFile = dataPath(config.OutputFile)
 	}
 	if len(jobs) == 0 {
 		return errors.New("没有读取到有效的 IP 地址")
@@ -1343,8 +1381,8 @@ func validateFlags() error {
 	} else if len(NormalizeDefaultPorts(config.DefaultPorts)) != len(config.DefaultPorts) {
 		return errors.New("默认端口必须在 1–65535 之间，且不能重复")
 	}
-	if len(NormalizeCustomHTTPPorts(config.CustomHTTPPorts)) != len(config.CustomHTTPPorts) {
-		return errors.New("自定义 HTTP 端口必须为 1–65535 之间的唯一端口，且不能重复 Cloudflare 内置端口")
+	if len(NormalizeCustomHTTPSPorts(config.CustomHTTPSPorts)) != len(config.CustomHTTPSPorts) {
+		return errors.New("自定义 HTTPS 端口必须为 1–65535 之间的唯一端口，且不能重复 Cloudflare 内置端口")
 	}
 	if config.MaxThreads < 1 {
 		config.MaxThreads = 1
@@ -1394,6 +1432,94 @@ func parseCountryCodes(value string) map[string]struct{} {
 		}
 	}
 	return result
+}
+
+// loadCustomInputSourceJobs loads one manually-added local path or HTTP(S) URL.
+// Multiple sources are merged by run(); endpoint deduplication is applied there.
+func loadCustomInputSourceJobs(source string) ([]probeJob, error) {
+	fileName, err := resolveCustomInputSource(source)
+	if err != nil {
+		return nil, err
+	}
+	if strings.EqualFold(filepath.Ext(fileName), ".zip") || isZipFile(fileName) {
+		base := strings.TrimSuffix(filepath.Base(fileName), filepath.Ext(fileName))
+		if base == "" || base == "." {
+			base = "Custom"
+		}
+		unzipName := dataPath("ip_custom_" + cases.Title(language.English).String(base) + "_" + strconv.FormatInt(time.Now().UnixNano(), 10) + "_unZiped.txt")
+		fileInfos, unzipErr := task.UnZip2txtFile(fileName, unzipName)
+		if unzipErr != nil {
+			return nil, fmt.Errorf("解压 ZIP 文件失败: %w", unzipErr)
+		}
+		if len(fileInfos) > 0 {
+			jobs, parseErr := parseASNFiles(fileInfos)
+			if parseErr != nil {
+				return nil, fmt.Errorf("解析 ZIP 内 ASN 文件失败: %w", parseErr)
+			}
+			return jobs, nil
+		}
+		jobs, loadErr := loadProbeJobs(unzipName, effectiveTLS(source, config.EnableTLS))
+		if loadErr != nil {
+			return nil, loadErr
+		}
+		return jobs, nil
+	}
+	jobs, err := loadProbeJobs(fileName, effectiveTLS(source, config.EnableTLS))
+	if err != nil {
+		return nil, err
+	}
+	return jobs, nil
+}
+
+// resolveCustomInputSource validates and resolves a local file or downloads an
+// HTTP(S) source into the application temp area without mutating config.File.
+func resolveCustomInputSource(source string) (string, error) {
+	source = strings.TrimSpace(source)
+	if source == "" {
+		return "", errors.New("来源地址为空")
+	}
+	isWindowsDrivePath := len(source) >= 3 && ((source[0] >= 'A' && source[0] <= 'Z') || (source[0] >= 'a' && source[0] <= 'z')) && source[1] == ':' && (source[2] == '\\' || source[2] == '/')
+	if parsed, err := url.Parse(source); err == nil && parsed.IsAbs() && !isWindowsDrivePath {
+		scheme := strings.ToLower(parsed.Scheme)
+		if scheme != "http" && scheme != "https" {
+			return "", fmt.Errorf("不支持的 URL 协议 %q", parsed.Scheme)
+		}
+		if parsed.Host == "" {
+			return "", errors.New("HTTP(S) 地址缺少主机名")
+		}
+		ext := strings.ToLower(filepath.Ext(parsed.Path))
+		if ext != ".zip" {
+			ext = ".txt"
+		}
+		dir := filepath.Join(tempRootDir(), "CloudflareBestIP", "ip-lists")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return "", fmt.Errorf("创建自定义 IP 库缓存目录失败: %w", err)
+		}
+		fileName := filepath.Join(dir, "custom-"+strconv.FormatInt(time.Now().UnixNano(), 10)+ext)
+		if err := downloadFile(parsed.String(), fileName); err != nil {
+			return "", fmt.Errorf("下载 HTTP(S) 来源失败: %w", err)
+		}
+		if isZipFile(fileName) && !strings.EqualFold(filepath.Ext(fileName), ".zip") {
+			zipName := strings.TrimSuffix(fileName, filepath.Ext(fileName)) + ".zip"
+			if err := os.Rename(fileName, zipName); err != nil {
+				return "", fmt.Errorf("识别 ZIP 文件失败: %w", err)
+			}
+			fileName = zipName
+		}
+		return fileName, nil
+	}
+
+	fileName := source
+	if !filepath.IsAbs(fileName) && strings.TrimSpace(config.DataDir) != "" {
+		privatePath := dataPath(fileName)
+		if _, statErr := os.Stat(privatePath); statErr == nil {
+			fileName = privatePath
+		}
+	}
+	if _, err := os.Stat(fileName); err != nil {
+		return "", fmt.Errorf("文件不存在或无法访问: %w", err)
+	}
+	return fileName, nil
 }
 
 func resolveInputFile() error {
@@ -1851,7 +1977,7 @@ func appendUniqueProbeJob(jobs *[]probeJob, seen map[IPPort]struct{}, job probeJ
 func makeProbeJobs(targets []IPPort, tls bool) []probeJob {
 	jobs := make([]probeJob, 0, len(targets))
 	for _, target := range targets {
-		jobs = append(jobs, probeJob{IPPort: target, TLS: useTLSForPort(tls, target.Port, config.CustomHTTPPorts)})
+		jobs = append(jobs, probeJob{IPPort: target, TLS: useTLSForPort(tls, target.Port)})
 	}
 	return jobs
 }
@@ -1945,7 +2071,7 @@ func parseASNFilesWithLimit(fileInfos []task.FileInfo, candidateLimit int) ([]pr
 				}
 				selectedIPs[target.IP] = struct{}{}
 			}
-			job := probeJob{IPPort: target, TLS: useTLSForPort(info.TLS, target.Port, config.CustomHTTPPorts)}
+			job := probeJob{IPPort: target, TLS: useTLSForPort(info.TLS, target.Port)}
 			appendUniqueProbeJob(&jobs, seen, job)
 		}
 	}

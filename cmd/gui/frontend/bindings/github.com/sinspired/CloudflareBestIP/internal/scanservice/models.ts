@@ -72,6 +72,7 @@ export interface ScanLog {
 export interface ScanOptions {
     "inputFile": string;
     "inputFiles"?: string[] | null;
+    "inputSources"?: string[] | null;
     "directIP": string;
 
     /**
@@ -79,7 +80,7 @@ export interface ScanOptions {
      */
     "port": number;
     "defaultPorts": number[] | null;
-    "customHTTPPorts": number[] | null;
+    "customHttpsPorts": number[] | null;
     "maxThreads": number;
     "speedTestThreads": number;
     "speedLimit": number;

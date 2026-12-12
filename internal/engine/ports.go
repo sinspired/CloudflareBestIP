@@ -1,8 +1,8 @@
 package engine
 
 // Cloudflare's published proxy ports are split by the protocol Cloudflare
-// expects on the proxied connection. Users may add additional HTTP ports for
-// third-party reverse proxies; those custom ports are tracked separately.
+// expects on the proxied connection. Users may add additional HTTPS ports for
+// third-party reverse proxies; those custom ports are TLS-probed by default.
 var (
 	cloudflareHTTPPorts  = []int{80, 8080, 8880, 2052, 2082, 2086, 2095}
 	cloudflareHTTPSPorts = []int{443, 2053, 2083, 2087, 2096, 8443}
@@ -51,15 +51,15 @@ func NormalizeCloudflarePorts(ports []int) []int {
 	return NormalizeDefaultPorts(ports)
 }
 
-// IncludeCustomHTTPPorts merges custom HTTP ports into the selected fallback
+// IncludeCustomHTTPSPorts merges custom HTTPS ports into the selected fallback
 // port list without reordering existing selections or introducing duplicates.
-func IncludeCustomHTTPPorts(defaultPorts, customHTTPPorts []int) []int {
+func IncludeCustomHTTPSPorts(defaultPorts, customHTTPSPorts []int) []int {
 	ports := NormalizeDefaultPorts(defaultPorts)
-	seen := make(map[int]struct{}, len(ports)+len(customHTTPPorts))
+	seen := make(map[int]struct{}, len(ports)+len(customHTTPSPorts))
 	for _, port := range ports {
 		seen[port] = struct{}{}
 	}
-	for _, port := range NormalizeCustomHTTPPorts(customHTTPPorts) {
+	for _, port := range NormalizeCustomHTTPSPorts(customHTTPSPorts) {
 		if _, exists := seen[port]; exists {
 			continue
 		}
@@ -69,9 +69,9 @@ func IncludeCustomHTTPPorts(defaultPorts, customHTTPPorts []int) []int {
 	return ports
 }
 
-// NormalizeCustomHTTPPorts returns valid custom HTTP ports only. Published
+// NormalizeCustomHTTPSPorts returns valid custom HTTPS ports only. Published
 // Cloudflare ports are already represented by the built-in HTTP/HTTPS groups.
-func NormalizeCustomHTTPPorts(ports []int) []int {
+func NormalizeCustomHTTPSPorts(ports []int) []int {
 	if len(ports) == 0 {
 		return nil
 	}
@@ -112,16 +112,7 @@ func IsCloudflareHTTPSPort(port int) bool {
 	return false
 }
 
-func isCustomHTTPPort(port int, customHTTPPorts []int) bool {
-	for _, custom := range customHTTPPorts {
-		if custom == port {
-			return true
-		}
-	}
-	return false
-}
-
-// defaultPorts returns the configured GUI multi-port selection. Custom HTTP
+// defaultPorts returns the configured GUI multi-port selection. Custom HTTPS
 // ports are automatically included so every portless address expands to them.
 // CLI callers continue to use DefaultPort when DefaultPorts is empty.
 func defaultPorts(opts Options) []int {
@@ -132,17 +123,12 @@ func defaultPorts(opts Options) []int {
 	if len(ports) == 0 {
 		ports = []int{443}
 	}
-	return IncludeCustomHTTPPorts(ports, opts.CustomHTTPPorts)
+	return IncludeCustomHTTPSPorts(ports, opts.CustomHTTPSPorts)
 }
 
-func useTLSForPort(enabled bool, port int, customHTTPPortSets ...[]int) bool {
-	if !enabled || IsCloudflareHTTPPort(port) {
-		return false
-	}
-	for _, customHTTPPorts := range customHTTPPortSets {
-		if isCustomHTTPPort(port, customHTTPPorts) {
-			return false
-		}
-	}
-	return true
+// useTLSForPort uses TLS for every non-Cloudflare-HTTP port when TLS probing
+// is enabled. User-defined ports are treated as HTTPS by default; HTTP-only
+// endpoints can still be supplied through the explicit HTTP input modes.
+func useTLSForPort(enabled bool, port int) bool {
+	return enabled && !IsCloudflareHTTPPort(port)
 }

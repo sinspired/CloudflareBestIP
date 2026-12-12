@@ -326,28 +326,31 @@ func TestCloudflarePortGroupsAndDefaults(t *testing.T) {
 	}
 }
 
-func TestNormalizeDefaultAndCustomHTTPPorts(t *testing.T) {
+func TestNormalizeDefaultAndCustomHTTPSPorts(t *testing.T) {
 	if got, want := NormalizeDefaultPorts([]int{443, 5000, 3001, 0, 65536, 5000}), []int{443, 5000, 3001}; !equalPorts(got, want) {
 		t.Fatalf("NormalizeDefaultPorts() = %v, want %v", got, want)
 	}
-	if got, want := NormalizeCustomHTTPPorts([]int{5000, 3001, 80, 443, 8443, 65536, 5000}), []int{5000, 3001}; !equalPorts(got, want) {
-		t.Fatalf("NormalizeCustomHTTPPorts() = %v, want %v", got, want)
+	if got, want := NormalizeCustomHTTPSPorts([]int{5000, 3001, 80, 443, 8443, 65536, 5000}), []int{5000, 3001}; !equalPorts(got, want) {
+		t.Fatalf("NormalizeCustomHTTPSPorts() = %v, want %v", got, want)
 	}
-	if got, want := IncludeCustomHTTPPorts([]int{443, 80}, []int{5000, 3001, 5000}), []int{443, 80, 5000, 3001}; !equalPorts(got, want) {
-		t.Fatalf("IncludeCustomHTTPPorts() = %v, want %v", got, want)
+	if got, want := IncludeCustomHTTPSPorts([]int{443, 80}, []int{5000, 3001, 5000}), []int{443, 80, 5000, 3001}; !equalPorts(got, want) {
+		t.Fatalf("IncludeCustomHTTPSPorts() = %v, want %v", got, want)
 	}
 }
 
-func TestCustomHTTPPortsAreProbedWithoutTLS(t *testing.T) {
+func TestCustomHTTPSPortsAreProbedWithTLS(t *testing.T) {
 	for _, port := range []int{5000, 3001} {
-		if useTLSForPort(true, port, []int{5000, 3001}) {
-			t.Errorf("custom HTTP port %d was incorrectly marked TLS", port)
+		if !useTLSForPort(true, port) {
+			t.Errorf("custom HTTPS port %d was not marked TLS", port)
 		}
 	}
-	if !useTLSForPort(true, 8443, []int{5000, 3001}) {
+	if useTLSForPort(false, 5000) {
+		t.Fatal("custom HTTPS port should respect the global TLS switch")
+	}
+	if !useTLSForPort(true, 8443) {
 		t.Fatal("Cloudflare HTTPS port 8443 should remain TLS")
 	}
-	if useTLSForPort(true, 8080, []int{5000, 3001}) {
+	if useTLSForPort(true, 8080) {
 		t.Fatal("Cloudflare HTTP port 8080 should remain plain HTTP")
 	}
 }
@@ -376,20 +379,20 @@ func TestValidateFlagsAcceptsMultiPortSelectionWithoutLegacyPort(t *testing.T) {
 	}
 }
 
-func TestValidateFlagsAcceptsAndRejectsCustomHTTPPorts(t *testing.T) {
+func TestValidateFlagsAcceptsAndRejectsCustomHTTPSPorts(t *testing.T) {
 	previous := config
 	t.Cleanup(func() { config = previous })
 
 	config = DefaultOptions()
 	config.DefaultPorts = []int{443, 5000, 3001}
-	config.CustomHTTPPorts = []int{5000, 3001}
+	config.CustomHTTPSPorts = []int{5000, 3001}
 	if err := validateFlags(); err != nil {
-		t.Fatalf("validateFlags() rejected valid custom HTTP ports: %v", err)
+		t.Fatalf("validateFlags() rejected valid custom HTTPS ports: %v", err)
 	}
 
-	config.CustomHTTPPorts = []int{5000, 443}
+	config.CustomHTTPSPorts = []int{5000, 443}
 	if err := validateFlags(); err == nil {
-		t.Fatal("validateFlags() accepted an HTTPS preset as a custom HTTP port")
+		t.Fatal("validateFlags() accepted an HTTPS preset as a custom HTTPS port")
 	}
 }
 
@@ -432,9 +435,9 @@ func TestParseIPTargetsWithPortsExpandsOnlyPortlessAddresses(t *testing.T) {
 	}
 }
 
-func TestParseIPTargetsWithCustomHTTPPortsExpandsPortlessAddresses(t *testing.T) {
+func TestParseIPTargetsWithCustomHTTPSPortsExpandsPortlessAddresses(t *testing.T) {
 	input := strings.NewReader("192.0.2.10\n192.0.2.11:12345\n")
-	ports := IncludeCustomHTTPPorts([]int{443, 80}, []int{5000, 3001})
+	ports := IncludeCustomHTTPSPorts([]int{443, 80}, []int{5000, 3001})
 	targets, err := parseIPTargetsWithPortsLimited(input, ports, 0)
 	if err != nil {
 		t.Fatal(err)

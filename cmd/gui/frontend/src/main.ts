@@ -113,7 +113,7 @@ type ScanSummary = {
   results: ScanResult[];
 };
 type ScanOptions = {
-  inputFile: string; inputFiles: string[]; directIP: string; port: number; defaultPorts: number[]; customHTTPPorts: number[]; maxThreads: number; speedTestThreads: number;
+  inputFile: string; inputFiles: string[]; inputSources: string[]; directIP: string; port: number; defaultPorts: number[]; customHttpsPorts: number[]; maxThreads: number; speedTestThreads: number;
   speedLimit: number; requestNum: number; enableTLS: boolean; tcpLimit: number; httpLimit: number;
   lossLimit: number; speedTestURL: string; sniDomain: string; httpHost: string; probePath: string; tcpAttempts: number; speedTestRounds: number;
   multipleNum: number; countries: string; excludedCountries: string; cidrSamples: number; maxCandidates: number;
@@ -178,6 +178,7 @@ const libraryPickerPanel = document.querySelector<HTMLElement>("#libraryPickerPa
 const libraryOptionList = document.querySelector<HTMLElement>("#libraryOptionList")!;
 const proxyipLibrarySelect = document.querySelector<HTMLSelectElement>("#proxyipLibrarySelect")!;
 const inputFile = document.querySelector<HTMLInputElement>("#inputFile")!;
+let customInputSources: string[] = [];
 const sourceDescription = document.querySelector<HTMLElement>("#sourceDescription")!;
 const libraryCategoryFilters = document.querySelector<HTMLElement>("#libraryCategoryFilters")!;
 const librarySearchInput = document.querySelector<HTMLInputElement>("#librarySearch")!;
@@ -473,7 +474,7 @@ const otcSharedAPIHosts = new Set([
 const defaultMihomoSpeedTestURL = "https://cachefly.cachefly.net/50mb.test";
 
 const fallbackOptions: ScanOptions = {
-  inputFile: "all", inputFiles: [], directIP: "", port: 443, defaultPorts: [443], customHTTPPorts: [], maxThreads: 500,
+  inputFile: "all", inputFiles: [], inputSources: [], directIP: "", port: 443, defaultPorts: [443], customHttpsPorts: [], maxThreads: 500,
   speedTestThreads: 10, speedLimit: 1, requestNum: 100, enableTLS: true,
   tcpLimit: 2000, httpLimit: 9999, lossLimit: 0.5,
   speedTestURL: "speed.cloudflare.com/__down?bytes=200000000", sniDomain: "", httpHost: "", probePath: "", tcpAttempts: 4, speedTestRounds: 1,
@@ -484,6 +485,124 @@ const fallbackOptions: ScanOptions = {
 };
 
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const customInputSourceInput = byId<HTMLTextAreaElement>("customInputSourceInput");
+const customInputSourceList = byId<HTMLElement>("customInputSourceList");
+
+function customInputSourceLabel(source: string): string {
+  if (/^https?:\/\//i.test(source)) {
+    try {
+      const url = new URL(source);
+      return `${url.host}${url.pathname}`;
+    } catch { return source; }
+  }
+  return source.split(/[\\/]/).filter(Boolean).pop() || source;
+}
+
+function renderCustomInputSources() {
+  clearChildren(customInputSourceList);
+  customInputSources.forEach((source, index) => {
+    const chip = document.createElement("span");
+    chip.className = "custom-input-source-chip";
+    chip.title = source;
+    const label = document.createElement("span");
+    label.textContent = customInputSourceLabel(source);
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "custom-input-source-remove";
+    remove.textContent = "×";
+    remove.title = "移除此来源";
+    remove.setAttribute("aria-label", `移除自定义来源 ${customInputSourceLabel(source)}`);
+    remove.addEventListener("click", () => {
+      customInputSources = customInputSources.filter((_, itemIndex) => itemIndex !== index);
+      renderCustomInputSources();
+      setLibraryPickerSummary();
+      updateCustomSourceDescription();
+      scheduleSettingsSave();
+    });
+    chip.append(label, remove);
+    customInputSourceList.appendChild(chip);
+  });
+  customInputSourceList.hidden = customInputSources.length === 0;
+}
+
+function updateCustomSourceDescription() {
+  if (customInputSources.length) {
+    const count = customInputSources.length;
+    const hasBuiltIn = selectedLibraryIDs.length > 0;
+    sourceDescription.textContent = `已添加 ${count} 个自定义文件 / HTTP(S) 地址${hasBuiltIn ? "，将与所选内置来源合并" : ""}；扫描时会分别读取并按 IP:端口去重。`;
+    sourceDescription.title = customInputSources.join("\n");
+    return;
+  }
+  if (selectedLibraryIDs.length === 0 || selectedLibraryIDs[0] === "all") {
+    sourceDescription.textContent = "运营商网段执行 CIDR 抽样；优化线路使用 OTC 预筛 IP:端口；社区优选使用已整理的候选 IP。";
+    sourceDescription.title = "";
+  } else if (selectedLibraryIDs.length === 1) {
+    const selectedLibrary = libraries.find(item => item.id === selectedLibraryIDs[0]);
+    if (selectedLibrary) updateSourceDescription(selectedLibrary);
+  } else {
+    sourceDescription.textContent = `已选择 ${selectedLibraryIDs.length} 个内置来源；扫描时会合并并去重。`;
+    sourceDescription.title = selectedLibraryIDs.join("\n");
+  }
+}
+
+function addCustomInputSources(sources: string[], showFeedback = true) {
+  const normalized = sources.map(source => source.trim().replace(/^['\"]|['\"]$/g, "")).filter(Boolean);
+  if (!normalized.length) {
+    if (showFeedback) addToast("请填写文件路径或 HTTP(S) 地址", "warning");
+    return 0;
+  }
+  const invalid: string[] = [];
+  let added = 0;
+  for (const source of normalized) {
+    if (/^https?:/i.test(source)) {
+      try {
+        const parsed = new URL(source);
+        if (!parsed.hostname || !["http:", "https:"].includes(parsed.protocol)) throw new Error("invalid URL");
+      } catch {
+        invalid.push(source);
+        continue;
+      }
+    }
+    if (!customInputSources.some(item => item.toLocaleLowerCase() === source.toLocaleLowerCase())) {
+      customInputSources.push(source);
+      added++;
+    }
+  }
+  if (added > 0) {
+    // The implicit "all sources" default should not unexpectedly expand when
+    // the user adds a private/custom source. A specifically selected library
+    // can still be combined with custom sources.
+    if (selectedLibraryIDs.length === 1 && selectedLibraryIDs[0] === "all") {
+      setSelectedLibraries([], false);
+      inputFile.value = "";
+    }
+    renderCustomInputSources();
+    setLibraryPickerSummary();
+    updateCustomSourceDescription();
+    scheduleSettingsSave();
+  }
+  if (showFeedback) {
+    if (invalid.length) addToast(`已添加 ${added} 个来源；以下地址无效：${invalid.join("、")}`, "warning");
+    else if (added) addToast(`已添加 ${added} 个自定义来源`, "success");
+    else addToast("这些来源已经添加", "warning");
+  }
+  return added;
+}
+
+function addCustomInputSourcesFromInput() {
+  const raw = customInputSourceInput.value.trim();
+  const sources = raw.split(/\r?\n/).map(item => item.trim()).filter(Boolean);
+  const added = addCustomInputSources(sources);
+  if (added > 0) customInputSourceInput.value = "";
+}
+
+byId<HTMLButtonElement>("addCustomInputSources").addEventListener("click", addCustomInputSourcesFromInput);
+customInputSourceInput.addEventListener("keydown", event => {
+  if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+    event.preventDefault();
+    addCustomInputSourcesFromInput();
+  }
+});
 
 // Compact icon + label; text-only fallback is not needed because the SVG is inline.
 
@@ -491,46 +610,46 @@ const value = (id: string) => byId<HTMLInputElement>(id).value;
 const setValue = (id: string, v: string | number) => { byId<HTMLInputElement>(id).value = String(v); };
 const checked = (id: string) => byId<HTMLInputElement>(id).checked;
 
-let selectedCustomHTTPPorts: number[] = [];
+let selectedCustomHTTPSPorts: number[] = [];
 const cloudflareHTTPPortSet = new Set([80, 8080, 8880, 2052, 2082, 2086, 2095]);
 const cloudflareHTTPSPortSet = new Set([443, 2053, 2083, 2087, 2096, 8443]);
 const selectedDefaultPorts = () => Array.from(new Set([
   ...Array.from(document.querySelectorAll<HTMLInputElement>("[data-default-port]:checked"))
     .map(input => Number(input.dataset.defaultPort))
     .filter(port => Number.isInteger(port) && port >= 1 && port <= 65535),
-  ...selectedCustomHTTPPorts,
+  ...selectedCustomHTTPSPorts,
 ]));
 
-function renderCustomHTTPPortChips() {
-  const container = byId<HTMLElement>("customHTTPPortChips");
+function renderCustomHTTPSPortChips() {
+  const container = byId<HTMLElement>("customHTTPSPortChips");
   clearChildren(container);
-  for (const port of selectedCustomHTTPPorts) {
+  for (const port of selectedCustomHTTPSPorts) {
     const chip = document.createElement("span");
-    chip.className = "custom-http-port-chip";
+    chip.className = "custom-https-port-chip";
     const label = document.createElement("span");
     label.textContent = String(port);
     const remove = document.createElement("button");
     remove.type = "button";
-    remove.className = "custom-http-port-remove";
+    remove.className = "custom-https-port-remove";
     remove.textContent = "×";
-    remove.title = `移除 HTTP 端口 ${port}`;
-    remove.setAttribute("aria-label", `移除自定义 HTTP 端口 ${port}`);
+    remove.title = `移除 HTTPS 端口 ${port}`;
+    remove.setAttribute("aria-label", `移除自定义 HTTPS 端口 ${port}`);
     remove.addEventListener("click", () => {
-      selectedCustomHTTPPorts = selectedCustomHTTPPorts.filter(item => item !== port);
-      renderCustomHTTPPortChips();
+      selectedCustomHTTPSPorts = selectedCustomHTTPSPorts.filter(item => item !== port);
+      renderCustomHTTPSPortChips();
       scheduleSettingsSave();
     });
     chip.append(label, remove);
     container.appendChild(chip);
   }
-  container.hidden = selectedCustomHTTPPorts.length === 0;
+  container.hidden = selectedCustomHTTPSPorts.length === 0;
 }
 
-function addCustomHTTPPortsFromInput() {
-  const input = byId<HTMLInputElement>("customHTTPPortsInput");
+function addCustomHTTPSPortsFromInput() {
+  const input = byId<HTMLInputElement>("customHttpsPortsInput");
   const tokens = input.value.trim().split(/[\s,，;；]+/).filter(Boolean);
   if (!tokens.length) {
-    addToast("请输入一个或多个 HTTP 端口", "warning");
+    addToast("请输入一个或多个 HTTPS 端口", "warning");
     input.focus();
     return;
   }
@@ -546,7 +665,10 @@ function addCustomHTTPPortsFromInput() {
       invalid.push(token);
       continue;
     }
-    if (cloudflareHTTPPortSet.has(port)) {
+    if (cloudflareHTTPPortSet.has(port) || cloudflareHTTPSPortSet.has(port)) {
+      // Official Cloudflare ports already have dedicated preset chips. If a
+      // user types one here, select its preset rather than duplicating it as
+      // a custom port.
       const preset = document.querySelector<HTMLInputElement>(`[data-default-port="${port}"]`);
       if (preset && !preset.checked) {
         preset.checked = true;
@@ -554,31 +676,27 @@ function addCustomHTTPPortsFromInput() {
       }
       continue;
     }
-    if (cloudflareHTTPSPortSet.has(port)) {
-      invalid.push(`${token}(属于 HTTPS)`);
-      continue;
-    }
-    if (!selectedCustomHTTPPorts.includes(port)) {
-      selectedCustomHTTPPorts.push(port);
+    if (!selectedCustomHTTPSPorts.includes(port)) {
+      selectedCustomHTTPSPorts.push(port);
       added++;
     }
   }
-  selectedCustomHTTPPorts.sort((a, b) => a - b);
-  renderCustomHTTPPortChips();
+  selectedCustomHTTPSPorts.sort((a, b) => a - b);
+  renderCustomHTTPSPortChips();
   if (added > 0) {
     input.value = "";
     scheduleSettingsSave();
   }
-  if (invalid.length) addToast(`已添加 ${added} 个端口；已忽略无效或 HTTPS 端口：${invalid.join("、")}`, "warning");
-  else if (added > 0) addToast(`已添加 ${added} 个 HTTP 端口`, "success");
+  if (invalid.length) addToast(`已添加 ${added} 个端口；已忽略无效端口：${invalid.join("、")}`, "warning");
+  else if (added > 0) addToast(`已添加 ${added} 个端口`, "success");
   else addToast("这些端口已存在，无需重复添加", "warning");
 }
 
-byId<HTMLButtonElement>("addCustomHTTPPorts").addEventListener("click", addCustomHTTPPortsFromInput);
-byId<HTMLInputElement>("customHTTPPortsInput").addEventListener("keydown", event => {
+byId<HTMLButtonElement>("addCustomHTTPSPorts").addEventListener("click", addCustomHTTPSPortsFromInput);
+byId<HTMLInputElement>("customHttpsPortsInput").addEventListener("keydown", event => {
   if (event.key === "Enter") {
     event.preventDefault();
-    addCustomHTTPPortsFromInput();
+    addCustomHTTPSPortsFromInput();
   }
 });
 const firstSelectedDefaultPort = () => {
@@ -4711,9 +4829,9 @@ async function downloadResults(kind: "txt" | "csv") {
 
 function readOptions(): ScanOptions {
   return {
-    inputFile: value("inputFile").trim(), inputFiles: taskMode === "cdn" && selectedLibraryIDs.length > 0 ? [...selectedLibraryIDs] : [], directIP: value("directIP").trim(),
+    inputFile: value("inputFile").trim(), inputFiles: taskMode === "cdn" && selectedLibraryIDs.length > 0 ? [...selectedLibraryIDs] : [], inputSources: [...customInputSources], directIP: value("directIP").trim(),
     sniDomain: value("sniDomain").trim(), httpHost: value("httpHost").trim(), probePath: value("probePath").trim(), tcpAttempts: Number(value("tcpAttempts")), speedTestRounds: Number(value("speedTestRounds")),
-    port: firstSelectedDefaultPort(), defaultPorts: selectedDefaultPorts(), customHTTPPorts: [...selectedCustomHTTPPorts], maxThreads: Number(value("maxThreads")),
+    port: firstSelectedDefaultPort(), defaultPorts: selectedDefaultPorts(), customHttpsPorts: [...selectedCustomHTTPSPorts], maxThreads: Number(value("maxThreads")),
     speedTestThreads: Number(value("speedTestThreads")), speedLimit: Number(value("speedLimit")),
     requestNum: Number(value("requestNum")), enableTLS: checked("enableTLS"),
     tcpLimit: Number(value("tcpLimit")), httpLimit: Number(value("httpLimit")),
@@ -4891,21 +5009,18 @@ function renderTagFilterButtons(container: HTMLElement, items: IPLibraryInfo[], 
 function selectedLibraryLabel(id: string): string {
   if (id === "all") return "全部来源（跨分类）";
   if (id === "__local") {
-    const source = inputFile.value.trim();
-    if (!source || source === "__local") return "选择来源";
-    if (/^https?:\/\//i.test(source)) return "自定义网络地址";
-    return source.split(/[\\/]/).filter(Boolean).pop() || "本地文件";
+    const source = customInputSources[0] || "";
+    if (!source) return "选择来源";
+    return customInputSourceLabel(source);
   }
   return libraries.find(item => item.id === id)?.label || id;
 }
 
 function setLibraryPickerSummary() {
   const selected = selectedLibraryIDs[0] || "__local";
-  const customSource = inputFile.value.trim();
-  const hasCustomSource = !!customSource && customSource !== "__local" && customSource !== "__multi__";
   const label = selectedLibraryIDs.length
     ? selectedLibraryLabel(selected)
-    : hasCustomSource ? selectedLibraryLabel("__local") : "选择来源";
+    : customInputSources.length ? `${selectedLibraryLabel("__local")}${customInputSources.length > 1 ? ` +${customInputSources.length - 1}` : ""}` : "选择来源";
   libraryPickerLabel.textContent = label;
   libraryPickerTrigger.setAttribute("aria-label", `选择 IP 地址库来源：${label}`);
   updateScanPresetStatus();
@@ -5060,6 +5175,7 @@ function setSelectedLibraries(ids: string[], applyDefaults = false) {
     if (library) updateSourceDescription(library);
   }
   if (applyDefaults) applyLibraryAutoDefaults(selectedLibraryIDs);
+  if (customInputSources.length) updateCustomSourceDescription();
 }
 
 function renderCDNLibraryOptions() {
@@ -5221,21 +5337,11 @@ function selectSource(file: string) {
     setSelectedLibraries([file], false);
     return;
   }
-  selectedLibraryIDs = [];
-  inputFile.value = file;
+  inputFile.value = "";
+  addCustomInputSources([file], false);
   renderCDNLibraryOptions();
   setLibraryPickerSummary();
-  if (/^https?:\/\//i.test(file)) {
-    sourceDescription.textContent = "已设置自定义下载地址；开始时会下载并验证内容是否包含 IP。";
-    sourceDescription.title = file;
-  } else if (file) {
-    const displayName = file.split(/[\\/]/).filter(Boolean).pop() || file;
-    sourceDescription.textContent = `已选择本地文件或路径：${displayName}。程序不会覆盖原文件。`;
-    sourceDescription.title = file;
-  } else {
-    sourceDescription.textContent = "运营商网段按 CIDR 抽样；精品线路收录运营商与 VPS 候选；三网优化按测试环境整理；社区优选提供通用候选。";
-    sourceDescription.removeAttribute("title");
-  }
+  updateCustomSourceDescription();
 }
 
 function recommendedScanPreset(sourceIDs: string[]): {
@@ -5402,6 +5508,7 @@ async function loadLibraries() {
     const currentInput = inputFile.value.trim();
     if (selectedLibraryIDs.length) setSelectedLibraries(selectedLibraryIDs, false);
     else if (currentInput && currentInput !== "__multi__") selectSource(currentInput);
+    else if (customInputSources.length) { setSelectedLibraries([], false); updateCustomSourceDescription(); }
     else setSelectedLibraries(["all"], false);
   } catch (error) {
     libraries = [];
@@ -5422,17 +5529,25 @@ function applyDefaults(defaults: ScanOptions) {
   for (const input of Array.from(document.querySelectorAll<HTMLInputElement>("[data-default-port]"))) {
     input.checked = configuredPorts.includes(Number(input.dataset.defaultPort));
   }
-  selectedCustomHTTPPorts = Array.from(new Set((Array.isArray(defaults.customHTTPPorts) ? defaults.customHTTPPorts : [])
+  selectedCustomHTTPSPorts = Array.from(new Set((Array.isArray(defaults.customHttpsPorts) ? defaults.customHttpsPorts : [])
     .map(Number).filter(port => Number.isSafeInteger(port) && port >= 1 && port <= 65535
       && !cloudflareHTTPPortSet.has(port) && !cloudflareHTTPSPortSet.has(port)))).sort((a, b) => a - b);
-  renderCustomHTTPPortChips();
+  renderCustomHTTPSPortChips();
   const storedInputFiles = Array.isArray(defaults.inputFiles) ? defaults.inputFiles : [];
-  const legacyInputFile = migrateLibrarySourceID(defaults.inputFile || fallbackOptions.inputFile);
+  const savedCustomSources = Array.isArray(defaults.inputSources) ? defaults.inputSources.filter(item => typeof item === "string" && item.trim()) : [];
+  const savedInputFile = typeof defaults.inputFile === "string" ? defaults.inputFile.trim() : "";
+  const legacyInputFile = savedInputFile ? migrateLibrarySourceID(savedInputFile) : "";
   const restoredLibraries = storedInputFiles.length
     ? storedInputFiles.map(migrateLibrarySourceID)
-    : (legacyInputFile === "all" || libraries.some(item => item.id === legacyInputFile) ? [legacyInputFile] : []);
+    : legacyInputFile
+      ? (legacyInputFile === "all" || libraries.some(item => item.id === legacyInputFile) ? [legacyInputFile] : [])
+      : (savedCustomSources.length ? [] : [fallbackOptions.inputFile]);
+  const legacyCustomSource = !restoredLibraries.length && legacyInputFile && !["all", "__multi__", "__local"].includes(legacyInputFile) && !libraries.some(item => item.id === legacyInputFile)
+    ? [legacyInputFile] : [];
+  customInputSources = Array.from(new Set([...savedCustomSources, ...legacyCustomSource]));
+  renderCustomInputSources();
   setSelectedLibraries(restoredLibraries, false);
-  if (restoredLibraries.length === 0 && legacyInputFile !== "all") selectSource(legacyInputFile);
+  if (restoredLibraries.length === 0 && customInputSources.length) updateCustomSourceDescription();
   setValue("directIP", defaults.directIP || "");
   byId<HTMLInputElement>("enableTLS").checked = defaults.enableTLS;
   byId<HTMLInputElement>("downloadTestAll").checked = defaults.downloadTestAll;
@@ -5531,8 +5646,8 @@ function scheduleSettingsSave() {
 async function startScan() {
   if (running) return;
   const options = readOptions();
-  if (!options.directIP && !options.inputFile && options.inputFiles.length === 0) {
-    addLog("请至少选择一个 IP 库、指定本地文件，或输入需要直接检测的 IP。");
+  if (!options.directIP && !options.inputFile && options.inputFiles.length === 0 && options.inputSources.length === 0) {
+    addLog("请至少选择一个 IP 库、添加一个或多个自定义文件/HTTP(S) 地址，或输入需要直接检测的 IP。");
     focusMobileControl("libraryPickerTrigger");
     return;
   }
@@ -5618,18 +5733,22 @@ async function startProxyIPScan() {
         let source = selected;
         if (source === "__scan_current__") {
           const customPath = byId<HTMLInputElement>("inputFile").value.trim();
-          if (selectedLibraryIDs.length > 1 && !customPath) {
-            throw new Error("当前 CDN 扫描选择了多个 IP 库；请先完成扫描，再从最近一次结果导入 ProxyIP 候选。");
-          }
-          source = customPath || (selectedLibraryIDs[0] || librarySelectionValue.value);
-          if (/^https?:\/\//i.test(source)) source = "last";
-          if (source === "__local" && customPath === "") {
-            throw new Error("当前选择的是本地自定义文件，但没有指定文件路径；请先选择本地文件或完成一次 CDN 测速。");
+          if (customInputSources.length > 0) {
+            source = "last";
+          } else {
+            if (selectedLibraryIDs.length > 1 && !customPath) {
+              throw new Error("当前 CDN 扫描选择了多个 IP 库；请先完成扫描，再从最近一次结果导入 ProxyIP 候选。");
+            }
+            source = customPath || (selectedLibraryIDs[0] || librarySelectionValue.value);
+            if (/^https?:\/\//i.test(source)) source = "last";
+            if (source === "__local" && customPath === "") {
+              throw new Error("当前选择的是本地自定义文件，但没有指定文件路径；请先选择本地文件或完成一次 CDN 测速。");
+            }
           }
         }
         if (source === "last") {
           if (!lastSummary?.results?.length || lastSummary.stopped) {
-            throw new Error("当前自定义 URL 尚无已完成的 CDN 测速结果；请先使用该地址完成一次 CDN 测速。");
+            throw new Error("当前自定义来源尚无已完成的 CDN 扫描结果；请先使用这些来源完成一次 CDN 检测。");
           }
           input = lastSummary.results.map(item => `${item.ip.includes(":") ? `[${item.ip}]` : item.ip}:${item.port}`).join("\n");
           sourceLabel = "最近一次 CDN 测速结果";
@@ -5736,12 +5855,16 @@ async function loadSelectedMihomoCandidates(): Promise<string[]> {
   let source = selected;
   if (source === "__scan_current__") {
     const customPath = byId<HTMLInputElement>("inputFile").value.trim();
-    if (selectedLibraryIDs.length > 1 && !customPath) throw new Error("当前选择了多个 CDN IP 库；请先扫描，再从最近一次结果导入 Mihomo 候选。");
-    source = customPath || selectedLibraryIDs[0] || librarySelectionValue.value;
+    if (customInputSources.length > 0) {
+      source = "last";
+    } else {
+      if (selectedLibraryIDs.length > 1 && !customPath) throw new Error("当前选择了多个 CDN IP 库；请先扫描，再从最近一次结果导入 Mihomo 候选。");
+      source = customPath || selectedLibraryIDs[0] || librarySelectionValue.value;
+    }
   }
   if (/^https?:\/\//i.test(source)) source = "last";
   if (source === "last" && (!lastSummary?.results?.length)) {
-    throw new Error("当前自定义地址库尚无测速结果，请先下载/扫描该地址库");
+    throw new Error("当前自定义来源尚无测速结果，请先完成一次 CDN 扫描");
   }
   const port = firstSelectedDefaultPort();
   let candidates: string[];
@@ -6909,8 +7032,9 @@ librarySelectionValue.addEventListener("change", () => {
   } else if (selected === "__local") {
     selectedLibraryIDs = [];
     inputFile.value = "";
-    sourceDescription.textContent = "点击“本地文件”，或在高级设置中填写自定义文件路径 / HTTP(S) 地址。";
+    sourceDescription.textContent = "点击“添加本地文件”，或在高级设置中按行填写多个文件路径 / HTTP(S) 地址。";
     sourceDescription.removeAttribute("title");
+    if (customInputSources.length) updateCustomSourceDescription();
     setLibraryPickerSummary();
     renderCDNLibraryOptions();
     scheduleSettingsSave();
@@ -6942,6 +7066,7 @@ libraryCategoryFilters.addEventListener("click", event => {
     librarySelectionValue.value = "__local";
     sourceDescription.textContent = `已切换到「${libraryCategoryLabel(nextCategory)}」，请选择该分类下的来源。`;
     sourceDescription.removeAttribute("title");
+    if (customInputSources.length) updateCustomSourceDescription();
   }
 
   renderLibraryCategoryFilters();
@@ -6977,32 +7102,12 @@ proxyipLibrarySelect.addEventListener("change", () => {
   scheduleSettingsSave();
 });
 
-inputFile.addEventListener("input", () => {
-  const sourceValue = inputFile.value.trim();
-  if (sourceValue === "__multi__") return;
-  const library = libraries.find(item => item.id === sourceValue);
-  if (sourceValue === "all" || library) {
-    setSelectedLibraries([sourceValue], false);
-  } else {
-    // Typing a custom path/URL switches away from built-in multi-selection.
-    selectedLibraryIDs = [];
-    librarySelectionValue.value = "__local";
-    renderCDNLibraryOptions();
-    setLibraryPickerSummary();
-    sourceDescription.textContent = /^https?:\/\//i.test(sourceValue)
-      ? "自定义 HTTP(S) 地址；开始时下载到临时目录，并验证内容确实包含 IP。"
-      : sourceValue ? "本地文件或自定义路径；程序不会覆盖该文件。" : "请选择内置地址库、选择本地文件或粘贴 HTTP(S) 地址。";
-  }
-  scheduleSettingsSave();
-});
-
 byId<HTMLButtonElement>("chooseFile").addEventListener("click", async () => {
   try {
     const path = await ScanService.ChooseInputFile() as string;
     if (path) {
-      selectSource(path);
-      scheduleSettingsSave();
-      addLog(`已选择本地 IP 文件：${path}`);
+      addCustomInputSources([path]);
+      addLog(`已添加本地 IP 文件：${path}`);
     }
   } catch (error) {
     addLog(`打开文件选择器失败：${String(error)}`);
@@ -7890,22 +7995,28 @@ loadProxyIPLibraryButton.addEventListener("click", async () => {
   }
   if (sourceInput === "__scan_current__") {
     const customPath = byId<HTMLInputElement>("inputFile").value.trim();
-    if (selectedLibraryIDs.length > 1 && !customPath) {
-      proxyipLibraryStatus.textContent = "当前选择了多个 CDN IP 库；请先扫描，再从最近一次结果导入。";
-      return;
+    if (customInputSources.length > 0) {
+      sourceInput = "last";
+    } else {
+      if (selectedLibraryIDs.length > 1 && !customPath) {
+        proxyipLibraryStatus.textContent = "当前选择了多个 CDN IP 库；请先扫描，再从最近一次结果导入。";
+        return;
+      }
+      sourceInput = customPath || selectedLibraryIDs[0] || librarySelectionValue.value;
     }
-    sourceInput = customPath || selectedLibraryIDs[0] || librarySelectionValue.value;
   }
   const source = /^https?:\/\//i.test(sourceInput) ? "last" : sourceInput;
   const port = firstSelectedDefaultPort();
-  if (source === "last" && !lastSummary) {
-    proxyipLibraryStatus.textContent = "自定义 URL 尚未下载；请先用该地址库完成一次测速，再导入其候选。";
+  if (source === "last" && (!lastSummary?.results?.length || lastSummary.stopped)) {
+    proxyipLibraryStatus.textContent = "最近一次 CDN 扫描结果不可用；请先完成一次扫描，再导入候选。";
     return;
   }
   loadProxyIPLibraryButton.disabled = true;
   proxyipLibraryStatus.textContent = "正在读取候选地址…";
   try {
-    const candidates = (await ScanService.CheckProxyIPInput(source === "default" ? "@default" : `@library|${port}|${source}`) as ProxyIPCheckItem[]).map(item => item.candidate).filter(Boolean);
+    const candidates = source === "last"
+      ? (lastSummary?.results || []).filter(item => !(item.cloudflareIPKnown && item.cloudflareOfficial)).map(item => `${item.ip.includes(":") ? `[${item.ip}]` : item.ip}:${item.port}`)
+      : (await ScanService.CheckProxyIPInput(source === "default" ? "@default" : `@library|${port}|${source}`) as ProxyIPCheckItem[]).map(item => item.candidate).filter(Boolean);
     if (!candidates.length) throw new Error("当前 IP 库没有可解析的 IP 候选");
     const merged = Array.from(new Set(proxyipInput.value.split(/[\s,;]+/).filter(Boolean).concat(candidates)));
     proxyipInput.value = merged.join("\n");

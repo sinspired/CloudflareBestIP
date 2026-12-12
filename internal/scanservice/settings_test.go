@@ -33,7 +33,7 @@ func TestSettingsPersistAcrossServiceInstances(t *testing.T) {
 	settings.DownloadTestEnabled = false
 	settings.AutoProxyIPCheck = false
 	settings.DefaultPorts = []int{443, 2083, 8443, 5000, 3001}
-	settings.CustomHTTPPorts = []int{5000, 3001}
+	settings.CustomHTTPSPorts = []int{5000, 3001}
 
 	payload, err := json.Marshal(settings)
 	if err != nil {
@@ -60,8 +60,51 @@ func TestSettingsPersistAcrossServiceInstances(t *testing.T) {
 	if len(loaded.DefaultPorts) != 5 || loaded.DefaultPorts[0] != 443 || loaded.DefaultPorts[1] != 2083 || loaded.DefaultPorts[2] != 8443 || loaded.DefaultPorts[3] != 5000 || loaded.DefaultPorts[4] != 3001 {
 		t.Fatalf("default ports were not restored: %v", loaded.DefaultPorts)
 	}
-	if len(loaded.CustomHTTPPorts) != 2 || loaded.CustomHTTPPorts[0] != 5000 || loaded.CustomHTTPPorts[1] != 3001 {
-		t.Fatalf("custom HTTP ports were not restored: %v", loaded.CustomHTTPPorts)
+	if len(loaded.CustomHTTPSPorts) != 2 || loaded.CustomHTTPSPorts[0] != 5000 || loaded.CustomHTTPSPorts[1] != 3001 {
+		t.Fatalf("custom HTTPS ports were not restored: %v", loaded.CustomHTTPSPorts)
+	}
+}
+
+func TestLegacyCustomHTTPPortsMigrateToHTTPS(t *testing.T) {
+	configDir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", configDir)
+	t.Setenv("APPDATA", configDir)
+	t.Setenv("AppData", configDir)
+	t.Setenv("HOME", configDir)
+
+	service := New(nil)
+	path, err := service.settingsFilePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacySettings := service.defaultScanOptions()
+	payload, err := json.Marshal(legacySettings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(payload, &fields); err != nil {
+		t.Fatal(err)
+	}
+	delete(fields, "customHttpsPorts")
+	fields["customHTTPPorts"] = json.RawMessage(`[5000,3001]`)
+	payload, err = json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	loaded := New(nil).GetDefaults()
+	if len(loaded.CustomHTTPSPorts) != 2 || loaded.CustomHTTPSPorts[0] != 5000 || loaded.CustomHTTPSPorts[1] != 3001 {
+		t.Fatalf("legacy custom HTTP ports were not migrated to HTTPS: %v", loaded.CustomHTTPSPorts)
+	}
+	if len(loaded.DefaultPorts) != 3 || loaded.DefaultPorts[0] != 443 || loaded.DefaultPorts[1] != 5000 || loaded.DefaultPorts[2] != 3001 {
+		t.Fatalf("migrated custom HTTPS ports were not included in defaults: %v", loaded.DefaultPorts)
 	}
 }
 
@@ -416,8 +459,8 @@ func TestLegacyCustomDefaultPortMigratesWhenSupported(t *testing.T) {
 	if len(loaded.DefaultPorts) != 1 || loaded.DefaultPorts[0] != 5000 {
 		t.Fatalf("migrated default ports = %v, want [5000]", loaded.DefaultPorts)
 	}
-	if len(loaded.CustomHTTPPorts) != 1 || loaded.CustomHTTPPorts[0] != 5000 {
-		t.Fatalf("migrated custom HTTP ports = %v, want [5000]", loaded.CustomHTTPPorts)
+	if len(loaded.CustomHTTPSPorts) != 1 || loaded.CustomHTTPSPorts[0] != 5000 {
+		t.Fatalf("migrated custom HTTPS ports = %v, want [5000]", loaded.CustomHTTPSPorts)
 	}
 }
 
