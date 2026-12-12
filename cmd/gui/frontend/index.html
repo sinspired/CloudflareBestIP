@@ -547,12 +547,16 @@
                         id="tcpLimit" name="tcpLimit" type="number" min="0" /></div>
                     <div class="field-group"><label for="httpLimit">HTTP 延迟上限 <small>ms</small></label><input
                         id="httpLimit" name="httpLimit" type="number" min="0" /></div>
+                    <div class="field-group"><label for="countries">保留国家 / 数据中心代码</label><input id="countries" name="countries"
+                        type="text" placeholder="JP,US,NRT,HKG" />
+                      <p class="field-hint">支持国家代码和数据中心代码，多个代码用逗号分隔，命中任一项即可保留。</p>
+                    </div>
+                    <div class="field-group"><label for="excludedCountries">排除国家 / 数据中心代码</label><input id="excludedCountries"
+                        name="excludedCountries" type="text" placeholder="CN,HK,HKG" />
+                      <p class="field-hint">支持国家代码和数据中心代码；命中任一项即排除。保留与排除同时设置时，排除优先。</p>
+                    </div>
                     <div class="field-group"><label for="lossLimit">TCP 丢包率上限 <small>0–1</small></label><input
                         id="lossLimit" name="lossLimit" type="number" min="0" max="1" step="0.05" /></div>
-                    <div class="field-group"><label for="countries">保留国家代码</label><input id="countries" name="countries"
-                        type="text" placeholder="US,SG,JP" /></div>
-                    <div class="field-group"><label for="excludedCountries">排除国家代码</label><input id="excludedCountries"
-                        name="excludedCountries" type="text" placeholder="CN,HK" /></div>
                     <div class="field-group full"><label for="speedTestURL">测速文件地址</label><input id="speedTestURL"
                         name="speedTestURL" type="text" />
                       <p class="field-hint">可填写自己的 Worker 下载测速 URL；不写协议时会按候选端口自动使用 HTTP / HTTPS，显式填写协议时需与端口类型匹配。HTTP 端口需要支持 HTTP 的测速地址。测速连接会固定到当前候选 IP:端口。
@@ -803,7 +807,7 @@
               </section>
             </section>
 
-            
+
 
             <section class="help-content-panel active" id="helpClinicPanel" role="tabpanel" data-help-panel="clinic" aria-labelledby="helpClinicTitle">
               <div class="help-hero help-hero-clinic">

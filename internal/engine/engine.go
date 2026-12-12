@@ -1223,8 +1223,8 @@ func run() error {
 	if config.DownloadIPLib {
 		return updateIPLibs()
 	}
-	countries = parseCountryCodes(config.Countries)
-	excludedCountries = parseCountryCodes(config.ExcludedCountries)
+	countries = parseLocationFilterCodes(config.Countries)
+	excludedCountries = parseLocationFilterCodes(config.ExcludedCountries)
 	if !config.CheckGPT && !config.SkipNetworkCheck && !autoNetworkDetection() {
 		return nil
 	}
@@ -1233,13 +1233,14 @@ func run() error {
 			return err
 		}
 	}
+	needsCountryMetadata := hasCountryLocationFilter(countries) || hasCountryLocationFilter(excludedCountries)
 	if err := locationsJsonDownload(); err != nil {
-		if len(countries)+len(excludedCountries) > 0 {
+		if needsCountryMetadata {
 			return err
 		}
 		printf("\033[33m位置数据库不可用，继续检测；国家和城市信息将显示未知: %v\033[0m\n", err)
 	}
-	if len(locationMap) == 0 && (len(countries) > 0 || len(excludedCountries) > 0) {
+	if len(locationMap) == 0 && needsCountryMetadata {
 		return errors.New("位置数据库不可用，无法执行国家筛选")
 	}
 
@@ -1424,7 +1425,9 @@ func validateFlags() error {
 	return nil
 }
 
-func parseCountryCodes(value string) map[string]struct{} {
+// parseLocationFilterCodes accepts a mixture of ISO 3166-1 alpha-2 country
+// codes and Cloudflare three-letter POP codes. Matching is case-insensitive.
+func parseLocationFilterCodes(value string) map[string]struct{} {
 	result := make(map[string]struct{})
 	for _, code := range strings.Split(value, ",") {
 		if code = strings.ToUpper(strings.TrimSpace(code)); code != "" {
@@ -1432,6 +1435,55 @@ func parseCountryCodes(value string) map[string]struct{} {
 		}
 	}
 	return result
+}
+
+func hasCountryLocationFilter(values map[string]struct{}) bool {
+	for code := range values {
+		if len(code) == 2 {
+			return true
+		}
+	}
+	return false
+}
+
+// locationMatchesFilters treats country and POP selections as alternatives:
+// matching either the location's country code or its Cloudflare colo code is
+// sufficient. Any matching exclusion takes precedence over an inclusion.
+func locationMatchesFilters(colo string, loc location, include, exclude map[string]struct{}) bool {
+	if containsIgnoreCase(exclude, colo) || containsIgnoreCase(exclude, loc.Cca2) {
+		return false
+	}
+	if len(include) == 0 {
+		return true
+	}
+	return containsIgnoreCase(include, colo) || containsIgnoreCase(include, loc.Cca2)
+}
+
+// locationPassesFilters preserves the previous fail-closed behavior when
+// country metadata is unavailable, while allowing an explicit POP-only filter
+// to work directly from the colo code returned by Cloudflare.
+func locationPassesFilters(colo string, loc location, known bool, include, exclude map[string]struct{}) bool {
+	if len(include)+len(exclude) == 0 {
+		return true
+	}
+	if containsIgnoreCase(exclude, colo) {
+		return false
+	}
+	if !known {
+		// Without a country mapping, country exclusions cannot be evaluated
+		// safely. An exact POP inclusion/exclusion remains directly verifiable.
+		if hasCountryLocationFilter(exclude) {
+			return false
+		}
+		if containsIgnoreCase(include, colo) {
+			return true
+		}
+		if hasCountryLocationFilter(include) {
+			return false
+		}
+		return len(include) == 0
+	}
+	return locationMatchesFilters(colo, loc, include, exclude)
 }
 
 // loadCustomInputSourceJobs loads one manually-added local path or HTTP(S) URL.

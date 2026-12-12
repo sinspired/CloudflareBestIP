@@ -3003,13 +3003,7 @@ func testTarget(ctx context.Context, job probeJob) (latencyTestResult, bool) {
 
 	loc, found := locationMap[colo]
 	known := found && loc.Cca2 != ""
-	if (len(countries) > 0 || len(excludedCountries) > 0) && !known {
-		return latencyTestResult{}, false
-	}
-	if known && containsIgnoreCase(excludedCountries, loc.Cca2) {
-		return latencyTestResult{}, false
-	}
-	if len(countries) > 0 && !containsIgnoreCase(countries, loc.Cca2) {
+	if !locationPassesFilters(colo, loc, known, countries, excludedCountries) {
 		return latencyTestResult{}, false
 	}
 
