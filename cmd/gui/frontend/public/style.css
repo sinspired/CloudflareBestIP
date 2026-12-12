@@ -1125,21 +1125,6 @@ html[data-effective-theme="dark"] .log-line-success { background: rgba(121, 207,
   html.is-mobile .result-count-pill { display: block; width: 100%; max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.65625rem; line-height: 1.35; color: var(--muted); }
   html.is-mobile .result-tools { flex: 0 0 auto; width: 100%; min-width: 0; }
   html.is-mobile .result-toolbar-group-view, html.is-mobile .result-toolbar-group-filter { flex: 0 0 auto; }
-  html.is-mobile .result-view-switch {
-    display: inline-flex !important; align-items: center; gap: 4px; padding: 0;
-    border: 0; border-radius: 0; background: transparent;
-  }
-  html.is-mobile .result-view-switch button {
-    display: inline-flex; align-items: center; justify-content: center;
-    width: 1.875rem; min-width: 1.875rem; height: 2rem; min-height: 2rem; flex: 0 0 1.875rem; padding: 0;
-    border: 1px solid var(--line); border-radius: 0.625rem;
-    background: var(--surface-toolbar); color: var(--muted); box-shadow: none;
-  }
-  html.is-mobile .result-view-switch button[aria-pressed="true"] {
-    border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent); box-shadow: none;
-  }
-  html.is-mobile .result-view-switch button svg { display: block; width: 0.9375rem; height: 0.9375rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-  html.is-mobile .result-view-switch button span { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
   html.is-mobile .result-toolbar-group-filter .custom-select-resultSortSelect,
   html.is-mobile .result-toolbar-group-filter .custom-select-resultFilter,
   html.is-mobile #resultColumnSettings,
@@ -1722,50 +1707,103 @@ html[data-effective-theme="dark"] .cf-cloud-proxyip { color: #31ae72; }
 }
 
 
-/* Keep the two-option segmented control on desktop; mobile uses one compact toggle. */
-.result-view-switch .result-view-mobile-toggle { display: none; }
+/* Desktop keeps the segmented control; mobile uses one icon button. */
+#resultViewToggle { display: none; }
 
-/* Refined mobile result toolbar: one view toggle and compact controls via padding. */
 @media (max-width: 760px) {
-  html.is-mobile .result-view-switch > button:not(#resultViewToggle) { display: none !important; }
-  html.is-mobile .result-view-switch #resultViewToggle { display: inline-flex; }
-  html.is-mobile .result-view-switch {
-    display: inline-flex; align-items: center; padding: 0; border: 0; border-radius: 0; background: transparent;
+  html.is-mobile .result-view-switch { display: none !important; }
+
+  /* The view group has a 2rem row track, while the neighboring icon controls
+     are top-aligned inside their wrappers. Use the same cross-axis baseline. */
+  html.is-mobile .result-toolbar-group-view,
+  html.no-flex-gap.is-mobile .result-toolbar-group-view { align-items: flex-start; }
+
+  /* Match the neighboring 27x28px icon controls exactly. */
+  html.is-mobile #resultViewToggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.6875rem;
+    min-width: 1.6875rem;
+    max-width: 1.6875rem;
+    height: 1.75rem;
+    min-height: 1.75rem;
+    max-height: 1.75rem;
+    flex: 0 0 1.6875rem;
+    padding: 0;
+    box-sizing: border-box;
+    border: 1px solid var(--line);
+    border-radius: 0.5625rem;
+    background: var(--surface-toolbar);
+    color: var(--muted);
+    box-shadow: none;
   }
-  html.is-mobile .result-view-switch button {
-    display: inline-flex; align-items: center; justify-content: center; gap: 0.25rem;
-    width: auto; min-width: 0; height: auto; min-height: 1.75rem; flex: 0 0 auto;
-    padding: 0.3125rem; border: 1px solid var(--line); border-radius: 0.5625rem;
-    background: var(--surface-toolbar); color: var(--accent); box-shadow: none;
+  html.is-mobile #resultViewToggle:hover {
+    border-color: var(--accent-border);
+    background: var(--accent-soft);
+    color: var(--accent);
   }
-  html.is-mobile .result-view-switch button svg {
-    display: block; width: 0.9375rem; height: 0.9375rem; flex: 0 0 0.9375rem;
-    fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;
+  html.is-mobile #resultViewToggle svg {
+    display: block;
+    width: 0.9375rem;
+    height: 0.9375rem;
+    flex: 0 0 0.9375rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
-  html.is-mobile .result-view-switch button span {
-    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
-    clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+  html.is-mobile #resultViewToggle span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
   }
   html.is-mobile #resultColumnSettings,
   html.is-mobile #resultCountryFilter,
   html.is-mobile .result-toolbar-group-filter .custom-select-resultSortSelect,
   html.is-mobile .result-toolbar-group-filter .custom-select-resultFilter {
-    width: auto; min-width: 0; max-width: none; height: auto; flex: 0 0 auto;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    height: auto;
+    flex: 0 0 auto;
   }
   html.is-mobile #resultColumnSettings > summary,
   html.is-mobile #resultCountryFilter > summary,
   html.is-mobile .result-toolbar-group-filter .custom-select-trigger.custom-select-icon-trigger {
-    width: auto; min-width: 0; max-width: none; height: auto; min-height: 1.75rem;
-    padding: 0.3125rem; border-radius: 0.5625rem;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    height: auto;
+    min-height: 1.75rem;
+    padding: 0.3125rem;
+    border-radius: 0.5625rem;
   }
   html.is-mobile #checkCdnProxyIPButton,
   html.is-mobile .result-export-menu > summary {
-    height: auto; min-height: 1.75rem; padding: 0.3125rem 0.4375rem; border-radius: 0.5625rem;
+    height: auto;
+    min-height: 1.75rem;
+    padding: 0.3125rem 0.4375rem;
+    border-radius: 0.5625rem;
   }
   html.is-mobile #checkCdnProxyIPButton { gap: 0.1875rem; }
   html.is-mobile .result-toolbar-main { gap: 0.3125rem; }
   html.is-mobile .result-toolbar-group-filter,
   html.is-mobile #resultToolbarActions { gap: 0.3125rem; }
+
+  /* Match the top edge of the leading controls instead of centering these 28px items
+     inside the 32px toolbar row (which shifted them down by 2px). */
+  html.is-mobile #checkCdnProxyIPButton,
+  html.is-mobile #resultToolbarActions #resultExportMenu {
+    align-self: flex-start;
+  }
 }
 
 @media (max-width: 520px) {

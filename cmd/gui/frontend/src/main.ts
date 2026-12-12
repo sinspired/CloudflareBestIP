@@ -3611,11 +3611,13 @@ function setResultView(view: "cards" | "list", manual = false) {
   byId<HTMLButtonElement>("resultViewList").setAttribute("aria-pressed", String(effectiveView === "list"));
   const viewToggle = byId<HTMLButtonElement>("resultViewToggle");
   const currentLabel = effectiveView === "cards" ? "卡片" : "列表";
-  const nextLabel = effectiveView === "cards" ? "列表" : "卡片";
-  const viewIcon = effectiveView === "cards"
+  const nextView = effectiveView === "cards" ? "list" : "cards";
+  const nextLabel = nextView === "cards" ? "卡片" : "列表";
+  // The mobile toggle icon represents the destination view, not the active view.
+  const viewIcon = nextView === "cards"
     ? '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.3"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.3"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.3"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.3"/></svg>'
     : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5h11M9 12h11M9 19h11"/><circle cx="4.5" cy="5" r=".8" fill="currentColor" stroke="none"/><circle cx="4.5" cy="12" r=".8" fill="currentColor" stroke="none"/><circle cx="4.5" cy="19" r=".8" fill="currentColor" stroke="none"/></svg>';
-  viewToggle.innerHTML = `${viewIcon}<span>${currentLabel}</span>`;
+  viewToggle.innerHTML = `${viewIcon}<span>${nextLabel}</span>`;
   viewToggle.setAttribute("aria-pressed", String(effectiveView === "cards"));
   viewToggle.setAttribute("aria-label", `当前为${currentLabel}视图，切换到${nextLabel}视图`);
   viewToggle.title = `当前：${currentLabel}视图 · 点击切换到${nextLabel}视图`;
