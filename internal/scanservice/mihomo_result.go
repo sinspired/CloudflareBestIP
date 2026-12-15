@@ -20,24 +20,31 @@ import (
 	"github.com/sinspired/CloudflareBestIP/internal/mihomocheck"
 )
 
-// applyMihomoLiveness is the only gate into download and unlock checks.
-// A node must return exactly HTTP 204 from Google's generate_204 endpoint.
+// applyMihomoLiveness is the ordinary-node gate into download and unlock checks.
+// ProxyIP candidates use the dedicated Cloudflare Trace gate below.
 func applyMihomoLiveness(ctx context.Context, client *http.Client, result *MihomoResult) bool {
+	return applyMihomoLivenessWithTimeout(ctx, client, result, 6*time.Second)
+}
+
+func applyMihomoLivenessWithTimeout(ctx context.Context, client *http.Client, result *MihomoResult, timeout time.Duration) bool {
 	if result.Checks == nil {
 		result.Checks = make(map[string]MihomoTargetCheck)
 	}
-	started := time.Now()
-	err := mihomocheck.CheckGoogleGenerate204(ctx, client)
-	result.LatencyMS = time.Since(started).Milliseconds()
+	_ = timeout // The configured timeout is applied to proxy dialing, not the full HTTP request.
+	latency, err := mihomocheck.CheckGoogleGenerate204WithLatency(ctx, client)
 	if err == nil {
+		// Latency is only the successful endpoint RTT, not time spent on a
+		// failed fallback endpoint before it.
+		result.LatencyMS = latency.Milliseconds()
 		result.Google = true
 		result.Success = true
 		result.TransportStatus = "connected"
-		result.Checks["google"] = MihomoTargetCheck{Status: "available", Value: "HTTP 204 · 测活通过"}
-		result.Checks["transport"] = MihomoTargetCheck{Status: "available", Value: "Google generate_204 测活通过"}
+		result.Checks["google"] = MihomoTargetCheck{Status: "available", Value: "节点测活通过"}
+		result.Checks["transport"] = MihomoTargetCheck{Status: "available", Value: "节点测活通过"}
 		return true
 	}
 
+	result.LatencyMS = 0
 	result.Google = false
 	result.Success = false
 	if ctx != nil && ctx.Err() != nil {
@@ -58,13 +65,67 @@ func applyMihomoLiveness(ctx context.Context, client *http.Client, result *Mihom
 	return false
 }
 
+// ProxyIP changes the Worker fallback path rather than the destination used
+// by a normal internet probe. Validate it against ChatGPT's Cloudflare edge,
+// which directly exercises the path ProxyIP is meant to serve.
+func applyMihomoProxyIPLivenessWithTimeout(ctx context.Context, client *http.Client, result *MihomoResult, timeout time.Duration) bool {
+	if result.Checks == nil {
+		result.Checks = make(map[string]MihomoTargetCheck)
+	}
+	_ = timeout // The configured timeout is applied to proxy dialing, not the full HTTP request.
+	started := time.Now()
+	location, exitIP, colo, err := mihomocheck.CheckChatGPTCloudflareTrace(ctx, client)
+	if err == nil {
+		result.LatencyMS = time.Since(started).Milliseconds()
+		result.CFLocation = location
+		result.CFExitIP = exitIP
+		result.CFColo = colo
+		result.Google = false
+		result.Success = true
+		result.TransportStatus = "connected"
+		result.Checks["liveness"] = MihomoTargetCheck{Status: "available", Value: "ChatGPT Cloudflare Trace 测活通过", Detail: "loc=" + location}
+		result.Checks["transport"] = MihomoTargetCheck{Status: "available", Value: "Cloudflare 链路测活通过"}
+		result.Checks["google"] = MihomoTargetCheck{Status: "not_tested", Value: "ProxyIP 模式使用 ChatGPT Cloudflare Trace，不以 Google 204 判定"}
+		return true
+	}
+	result.LatencyMS = 0
+	result.Success = false
+	if ctx != nil && ctx.Err() != nil {
+		result.TransportStatus = "unknown"
+		result.Error = ctx.Err().Error()
+		result.Checks["liveness"] = MihomoTargetCheck{Status: "not_tested", Value: "测活已取消"}
+		result.Checks["transport"] = MihomoTargetCheck{Status: "not_tested", Value: "测活已取消"}
+		setMihomoSkippedChecks(result, "任务已取消")
+		return false
+	}
+	brief := mihomoBriefCloudflareTraceError(err)
+	result.TransportStatus = "failed"
+	result.Error = err.Error()
+	result.Checks["liveness"] = MihomoTargetCheck{Status: "failed", Value: "ChatGPT Cloudflare Trace 未返回有效 loc", Detail: brief}
+	result.Checks["transport"] = MihomoTargetCheck{Status: "failed", Value: "Cloudflare 链路测活失败", Detail: brief}
+	result.Checks["google"] = MihomoTargetCheck{Status: "not_tested", Value: "ProxyIP 模式不使用 Google 204 判定"}
+	setMihomoSkippedChecks(result, "Cloudflare Trace 测活未通过，已跳过")
+	return false
+}
+
 func setMihomoSkippedChecks(result *MihomoResult, reason string) {
 	for _, key := range []string{
 		"cloudflare", "chatgpt", "chatgpt_session", "openai_cookies", "openai_ios", "openai_web", "openai_client", "openai_api",
-		"google_country", "youtube", "netflix", "disney", "gemini", "tiktok", "speed",
+		"google_country", "youtube", "netflix", "disney", "gemini", "tiktok", "muse", "speed",
 	} {
 		result.Checks[key] = MihomoTargetCheck{Status: "not_tested", Value: "未检测", Detail: reason}
 	}
+}
+
+func mihomoBriefCloudflareTraceError(err error) string {
+	brief := mihomoBriefLivenessError(err)
+	if brief == "无法连接 Google 204" {
+		return "无法连接 ChatGPT Cloudflare Trace"
+	}
+	if err != nil && strings.Contains(strings.ToLower(err.Error()), "cloudflare trace 返回 http") {
+		return "Cloudflare Trace HTTP 状态异常"
+	}
+	return brief
 }
 
 func mihomoBriefLivenessError(err error) string {
@@ -121,6 +182,7 @@ func mihomoProxyNodeDetails(mapping map[string]any) (network string, tlsEnabled,
 	sni = mihomoFirstNonEmpty(
 		mihomoMapString(mapping, "servername"), mihomoMapString(mapping, "sni"),
 		mihomoMapString(tlsMap, "servername"), mihomoMapString(tlsMap, "server-name"), mihomoMapString(tlsMap, "sni"),
+		mihomoMapString(reality, "server-name"), mihomoMapString(reality, "servername"), mihomoMapString(reality, "sni"),
 	)
 	for _, key := range []string{"ws-opts", "http-opts", "http-upgrade-opts", "xhttp-opts"} {
 		options := mihomoNestedMap(mapping, key)
@@ -135,6 +197,59 @@ func mihomoProxyNodeDetails(mapping map[string]any) (network string, tlsEnabled,
 	}
 	fingerprint = mihomoFirstNonEmpty(mihomoMapString(mapping, "client-fingerprint"), mihomoMapString(tlsMap, "fingerprint"), mihomoMapString(tlsMap, "client-fingerprint"))
 	return
+}
+
+func mihomoProxyNodeTransportDetails(mapping map[string]any) (path, mode, serviceName string) {
+	xhttp := mihomoNestedMap(mapping, "xhttp-opts")
+	ws := mihomoNestedMap(mapping, "ws-opts")
+	http := mihomoNestedMap(mapping, "http-opts")
+	httpUpgrade := mihomoNestedMap(mapping, "http-upgrade-opts")
+	grpc := mihomoNestedMap(mapping, "grpc-opts")
+	serviceName = mihomoMapString(grpc, "grpc-service-name")
+	network := strings.ToLower(mihomoMapString(mapping, "network"))
+	switch network {
+	case "xhttp", "splithttp":
+		path = mihomoAnyString(xhttp["path"])
+	case "ws", "websocket":
+		path = mihomoAnyString(ws["path"])
+	case "grpc":
+		path = serviceName
+	case "http":
+		path = mihomoAnyString(http["path"])
+	case "httpupgrade":
+		path = mihomoAnyString(httpUpgrade["path"])
+	}
+	path = mihomoFirstNonEmpty(path,
+		mihomoAnyString(ws["path"]), mihomoAnyString(http["path"]),
+		serviceName, mihomoAnyString(xhttp["path"]),
+		mihomoAnyString(httpUpgrade["path"]), mihomoMapString(mapping, "path"))
+	mode = mihomoFirstNonEmpty(mihomoMapString(xhttp, "mode"), mihomoMapString(ws, "mode"), mihomoMapString(http, "mode"), mihomoMapString(httpUpgrade, "mode"))
+	return
+}
+
+func mihomoAnyString(value any) string {
+	switch typed := value.(type) {
+	case string:
+		return strings.TrimSpace(typed)
+	case []string:
+		parts := make([]string, 0, len(typed))
+		for _, item := range typed {
+			if strings.TrimSpace(item) != "" {
+				parts = append(parts, strings.TrimSpace(item))
+			}
+		}
+		return strings.Join(parts, ", ")
+	case []any:
+		parts := make([]string, 0, len(typed))
+		for _, item := range typed {
+			if text := strings.TrimSpace(fmt.Sprint(item)); text != "" && text != "<nil>" {
+				parts = append(parts, text)
+			}
+		}
+		return strings.Join(parts, ", ")
+	default:
+		return ""
+	}
 }
 
 func mihomoCountryCode(result MihomoResult) string {

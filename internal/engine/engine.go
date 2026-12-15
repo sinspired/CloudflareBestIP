@@ -51,6 +51,7 @@ type Options struct {
 	LossLimit                   float64
 	CIDRSamples                 int
 	MaxCandidates               int
+	UseIPv6                     bool
 	Countries                   string
 	ExcludedCountries           string
 	DownloadIPLib               bool
@@ -154,7 +155,7 @@ func DefaultOptions() Options {
 		SpeedTestURL: "speed.cloudflare.com/__down?bytes=200000000", EnableTLS: true,
 		TCPAttempts: 4, SpeedTestRounds: 1,
 		MultipleNum: 1, TCPLimit: 2000, HTTPLimit: 9999, LossLimit: 0.5,
-		CIDRSamples: 64, MaxCandidates: 5000, RequestNum: 100,
+		CIDRSamples: 64, MaxCandidates: 5000, RequestNum: 100, UseIPv6: true,
 	}
 }
 
@@ -1341,7 +1342,17 @@ func run() error {
 		}
 		config.OutputFile = dataPath(config.OutputFile)
 	}
+	if strings.TrimSpace(config.DirectIP) == "" && !config.UseIPv6 {
+		before := len(jobs)
+		jobs = filterProbeJobsIPv6(jobs, false)
+		if skipped := before - len(jobs); skipped > 0 {
+			printf("IPv6 开关已关闭：从 IP 地址库过滤 %d 个 IPv6 IP:端口任务。\n", skipped)
+		}
+	}
 	if len(jobs) == 0 {
+		if strings.TrimSpace(config.DirectIP) == "" && !config.UseIPv6 {
+			return errors.New("所选 IP 地址库没有可用的 IPv4 候选；如需扫描 IPv6，请开启 IPv6 开关")
+		}
 		return errors.New("没有读取到有效的 IP 地址")
 	}
 	if config.MaxCandidates > 0 {
@@ -1790,6 +1801,21 @@ func loadSelectedIPLibraries(ids []string) ([]probeJob, error) {
 		}
 	}
 	return nil, fmt.Errorf("未知的内置 IP 库: %s", id)
+}
+
+func filterProbeJobsIPv6(jobs []probeJob, useIPv6 bool) []probeJob {
+	if useIPv6 {
+		return jobs
+	}
+	filtered := jobs[:0]
+	for _, job := range jobs {
+		addr, err := netip.ParseAddr(strings.TrimSpace(job.IP))
+		if err == nil && addr.Unmap().Is6() {
+			continue
+		}
+		filtered = append(filtered, job)
+	}
+	return filtered
 }
 
 func loadIPLibrarySetJobs(libraries []ipLibrary, allMode bool) ([]probeJob, error) {

@@ -28,26 +28,128 @@ func ParseSubscriptionData(data []byte, _ string) ([]map[string]any, error) {
 		return nil, errors.New("订阅内容为空")
 	}
 
-	if mappings, err := parseURIList(text); err == nil {
-		return mappings, nil
-	}
+	candidates := []string{text}
 	if decoded := decodeBase64Subscription(text); decoded != "" && decoded != text {
-		if mappings, err := parseURIList(decoded); err == nil {
-			return mappings, nil
+		candidates = append(candidates, decoded)
+	}
+	var lastErr error
+	for _, candidate := range candidates {
+		mappings, yamlText, uriErr := parseMixedSubscription(candidate)
+		root, yamlErr := parseSubscriptionYAML(yamlText)
+		if yamlErr == nil {
+			mappings = append(mappings, mappingsFromYAMLRoot(root)...)
+		} else if len(mappings) == 0 {
+			lastErr = fmt.Errorf("订阅既不是支持的节点 URI，也不是有效 YAML/JSON: %w", yamlErr)
+			if uriErr != nil {
+				lastErr = fmt.Errorf("%w（URI 解析：%v）", lastErr, uriErr)
+			}
 		}
-		text = decoded
+		if len(mappings) > 0 {
+			return deduplicateMappings(mappings), nil
+		}
+		if lastErr == nil && uriErr != nil {
+			lastErr = uriErr
+		}
+	}
+	if lastErr != nil {
+		return nil, lastErr
+	}
+	return nil, errors.New("未找到 Clash/Mihomo proxies、sing-box outbounds 或支持的代理 URI")
+}
+
+// parseMixedSubscription batch-converts proxy URIs with Mihomo and leaves the
+// non-URI lines for YAML/JSON parsing. This avoids treating a mixed URI + YAML
+// subscription as an all-or-nothing format.
+func parseMixedSubscription(text string) ([]map[string]any, string, error) {
+	scanner := bufio.NewScanner(strings.NewReader(text))
+	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
+	mappings := make([]map[string]any, 0)
+	nonURILines := make([]string, 0)
+	uriLines := make([]string, 0)
+	var firstErr error
+	for scanner.Scan() {
+		line := strings.TrimSpace(strings.TrimPrefix(scanner.Text(), "\uFEFF"))
+		if line == "" || strings.HasPrefix(line, "#") {
+			nonURILines = append(nonURILines, scanner.Text())
+			continue
+		}
+		lower := strings.ToLower(line)
+		if strings.Contains(line, "://") && isSupportedProxyScheme(strings.SplitN(lower, "://", 2)[0]) {
+			scheme := strings.SplitN(lower, "://", 2)[0]
+			// VMess is a Base64-encoded JSON payload. Parse it locally first so
+			// transport values such as XHTTP retain path/host/mode consistently.
+			if scheme == "vmess" {
+				if mapping, fallbackErr := parseProxyURI(line); fallbackErr == nil {
+					mappings = append(mappings, mapping)
+					continue
+				}
+			}
+			uriLines = append(uriLines, line)
+			continue
+		}
+		nonURILines = append(nonURILines, scanner.Text())
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, "", err
 	}
 
+	// Mihomo's converter accepts multiple share links in one payload. Batch
+	// conversion keeps mixed/multi-node subscriptions on the same path as
+	// Mihomo itself instead of invoking the converter once per line.
+	if len(uriLines) > 0 {
+		converted, convertErr := mihomoconvert.ConvertsV2Ray([]byte(strings.Join(uriLines, "\n")))
+		if convertErr == nil && len(converted) > 0 {
+			normalizeConvertedMappings(converted)
+			mappings = append(mappings, converted...)
+		} else {
+			// If the batch contains an unsupported/malformed URI, retry entries
+			// individually and use the local parser only as a compatibility
+			// fallback. A bad line must not discard valid neighbours.
+			for _, line := range uriLines {
+				parsed, err := mihomoconvert.ConvertsV2Ray([]byte(line))
+				if err == nil && len(parsed) > 0 {
+					normalizeConvertedMappings(parsed)
+					mappings = append(mappings, parsed...)
+					continue
+				}
+				mapping, fallbackErr := parseProxyURI(line)
+				if fallbackErr == nil {
+					mappings = append(mappings, mapping)
+				} else if firstErr == nil {
+					firstErr = fallbackErr
+				}
+			}
+		}
+	}
+	return deduplicateMappings(mappings), strings.Join(nonURILines, "\n"), firstErr
+}
+
+func isSupportedProxyScheme(scheme string) bool {
+	switch strings.ToLower(strings.TrimSpace(scheme)) {
+	case "vless", "vmess", "trojan", "ss", "hysteria2", "hy2", "tuic", "socks", "socks5", "http", "https":
+		return true
+	default:
+		return false
+	}
+}
+
+func parseSubscriptionYAML(text string) (map[string]any, error) {
 	var root map[string]any
+	if strings.TrimSpace(text) == "" {
+		return root, nil
+	}
 	if err := yaml.Unmarshal([]byte(text), &root); err != nil {
-		return nil, fmt.Errorf("订阅既不是支持的节点 URI，也不是有效 YAML/JSON: %w", err)
+		return nil, err
+	}
+	return root, nil
+}
+
+func mappingsFromYAMLRoot(root map[string]any) []map[string]any {
+	if len(root) == 0 {
+		return nil
 	}
 	if raw, ok := root["proxies"]; ok {
-		proxies := mapSlice(raw)
-		if len(proxies) == 0 {
-			return nil, errors.New("YAML 中没有可用的 proxies 节点")
-		}
-		return proxies, nil
+		return mapSlice(raw)
 	}
 	if raw, ok := root["outbounds"]; ok {
 		outbounds := mapSlice(raw)
@@ -57,14 +159,34 @@ func ParseSubscriptionData(data []byte, _ string) ([]map[string]any, error) {
 				mappings = append(mappings, mapping)
 			}
 		}
-		if len(mappings) > 0 {
-			return mappings, nil
-		}
+		return mappings
 	}
 	if _, ok := root["type"]; ok {
-		return []map[string]any{root}, nil
+		return []map[string]any{root}
 	}
-	return nil, errors.New("未找到 Clash/Mihomo proxies 或 sing-box outbounds")
+	return nil
+}
+
+func deduplicateMappings(mappings []map[string]any) []map[string]any {
+	if len(mappings) < 2 {
+		return mappings
+	}
+	seen := make(map[string]struct{}, len(mappings))
+	result := make([]map[string]any, 0, len(mappings))
+	for _, mapping := range mappings {
+		encoded, err := json.Marshal(mapping)
+		if err != nil {
+			result = append(result, mapping)
+			continue
+		}
+		key := string(encoded)
+		if _, exists := seen[key]; exists {
+			continue
+		}
+		seen[key] = struct{}{}
+		result = append(result, mapping)
+	}
+	return result
 }
 
 func mapSlice(value any) []map[string]any {
@@ -103,7 +225,7 @@ func decodeBase64Subscription(text string) string {
 		decoded, err := encoding.DecodeString(compact)
 		if err == nil {
 			candidate := strings.TrimSpace(strings.TrimPrefix(string(decoded), "\uFEFF"))
-			if strings.Contains(candidate, "://") || strings.HasPrefix(candidate, "proxies:") {
+			if strings.Contains(candidate, "://") || strings.Contains(candidate, "proxies:") || strings.Contains(candidate, "outbounds:") || strings.Contains(candidate, "\"proxies\"") || strings.HasPrefix(candidate, "---") {
 				return candidate
 			}
 		}
@@ -112,14 +234,14 @@ func decodeBase64Subscription(text string) string {
 }
 
 func parseURIList(text string) ([]map[string]any, error) {
-	// Prefer Mihomo's own converter for V2Ray/Xray share links. It contains
-	// protocol-specific handling (including VLESS XHTTP and its extra JSON)
-	// that a local URI parser would otherwise have to duplicate.
-	if mappings, err := mihomoconvert.ConvertsV2Ray([]byte(text)); err == nil && len(mappings) > 0 {
-		normalizeConvertedMappings(mappings)
-		return mappings, nil
+	mappings, _, err := parseMixedSubscription(text)
+	if len(mappings) == 0 {
+		if err != nil {
+			return nil, err
+		}
+		return nil, errors.New("没有找到支持的代理 URI")
 	}
-	return parseURIListFallback(text)
+	return mappings, nil
 }
 
 func normalizeConvertedMappings(mappings []map[string]any) {
@@ -297,6 +419,14 @@ func applyTransport(mapping map[string]any, query url.Values) {
 		mapping["ws-opts"] = map[string]any{"path": path, "headers": headers}
 	case "grpc":
 		mapping["grpc-opts"] = map[string]any{"grpc-service-name": first(query.Get("serviceName"), query.Get("path"))}
+	case "http":
+		host := query.Get("host")
+		path := first(query.Get("path"), "/")
+		headers := map[string]any{}
+		if host != "" {
+			headers["Host"] = host
+		}
+		mapping["http-opts"] = map[string]any{"path": []any{path}, "headers": headers}
 	case "xhttp", "splithttp":
 		mapping["network"] = "xhttp"
 		xhttpOpts := map[string]any{"path": first(query.Get("path"), "/")}
@@ -306,6 +436,7 @@ func applyTransport(mapping map[string]any, query url.Values) {
 		if mode := query.Get("mode"); mode != "" {
 			xhttpOpts["mode"] = mode
 		}
+		applyXHTTPExtra(query.Get("extra"), xhttpOpts)
 		mapping["xhttp-opts"] = xhttpOpts
 	case "httpupgrade":
 		host := query.Get("host")
@@ -314,8 +445,60 @@ func applyTransport(mapping map[string]any, query url.Values) {
 		if host != "" {
 			headers["Host"] = host
 		}
-		mapping["network"] = "ws"
-		mapping["ws-opts"] = map[string]any{"path": path, "headers": headers}
+		mapping["network"] = "httpupgrade"
+		mapping["http-upgrade-opts"] = map[string]any{"path": path, "headers": headers}
+	}
+}
+
+func applyXHTTPExtra(raw string, options map[string]any) {
+	if strings.TrimSpace(raw) == "" || options == nil {
+		return
+	}
+	var extra map[string]any
+	if err := json.Unmarshal([]byte(raw), &extra); err != nil || len(extra) == 0 {
+		return
+	}
+	fields := []struct{ source, target string }{
+		{"noGRPCHeader", "no-grpc-header"},
+		{"xPaddingBytes", "x-padding-bytes"},
+		{"xPaddingObfsMode", "x-padding-obfs-mode"},
+		{"xPaddingKey", "x-padding-key"},
+		{"xPaddingHeader", "x-padding-header"},
+		{"xPaddingPlacement", "x-padding-placement"},
+		{"xPaddingMethod", "x-padding-method"},
+		{"uplinkHTTPMethod", "uplink-http-method"},
+		{"sessionPlacement", "session-placement"},
+		{"sessionKey", "session-key"},
+		{"sessionTable", "session-table"},
+		{"sessionLength", "session-length"},
+		{"seqPlacement", "seq-placement"},
+		{"seqKey", "seq-key"},
+		{"uplinkDataPlacement", "uplink-data-placement"},
+		{"uplinkDataKey", "uplink-data-key"},
+		{"uplinkChunkSize", "uplink-chunk-size"},
+		{"scMaxEachPostBytes", "sc-max-each-post-bytes"},
+		{"scMinPostsIntervalMs", "sc-min-posts-interval-ms"},
+		{"maxReceiveBufferPerStream", "max-receive-buffer-per-stream"},
+	}
+	for _, field := range fields {
+		if value, ok := extra[field.source]; ok && value != nil {
+			options[field.target] = value
+		}
+	}
+	if xmux, ok := extra["xmux"].(map[string]any); ok && len(xmux) > 0 {
+		reuse := make(map[string]any)
+		for source, target := range map[string]string{
+			"maxConnections": "max-connections", "maxConcurrency": "max-concurrency",
+			"cMaxReuseTimes": "c-max-reuse-times", "hMaxRequestTimes": "h-max-request-times",
+			"hMaxReusableSecs": "h-max-reusable-secs", "hKeepAlivePeriod": "h-keep-alive-period",
+		} {
+			if value, exists := xmux[source]; exists && value != nil {
+				reuse[target] = value
+			}
+		}
+		if len(reuse) > 0 {
+			options["reuse-settings"] = reuse
+		}
 	}
 }
 
@@ -402,7 +585,7 @@ func parseVMessURI(raw string) (map[string]any, error) {
 	}
 	network := strings.ToLower(first(stringValue(payload["net"]), "tcp"))
 	mapping["network"] = network
-	if network == "ws" || network == "httpupgrade" {
+	if network == "ws" {
 		host := stringValue(payload["host"])
 		path := first(stringValue(payload["path"]), "/")
 		headers := map[string]any{}
@@ -411,6 +594,32 @@ func parseVMessURI(raw string) (map[string]any, error) {
 		}
 		mapping["network"] = "ws"
 		mapping["ws-opts"] = map[string]any{"path": path, "headers": headers}
+	} else if network == "httpupgrade" {
+		host := stringValue(payload["host"])
+		path := first(stringValue(payload["path"]), "/")
+		headers := map[string]any{}
+		if host != "" {
+			headers["Host"] = host
+		}
+		mapping["http-upgrade-opts"] = map[string]any{"path": path, "headers": headers}
+	} else if network == "http" {
+		host := stringValue(payload["host"])
+		path := first(stringValue(payload["path"]), "/")
+		headers := map[string]any{}
+		if host != "" {
+			headers["Host"] = host
+		}
+		mapping["http-opts"] = map[string]any{"path": []any{path}, "headers": headers}
+	} else if network == "xhttp" || network == "splithttp" {
+		xhttp := map[string]any{"path": first(stringValue(payload["path"]), "/")}
+		if host := stringValue(payload["host"]); host != "" {
+			xhttp["host"] = host
+		}
+		if mode := stringValue(payload["mode"]); mode != "" {
+			xhttp["mode"] = mode
+		}
+		mapping["network"] = "xhttp"
+		mapping["xhttp-opts"] = xhttp
 	}
 	if security := strings.ToLower(stringValue(payload["tls"])); security == "tls" || security == "true" {
 		mapping["tls"] = true
@@ -464,6 +673,30 @@ func singBoxOutboundToMihomo(input map[string]any) map[string]any {
 			mapping["ws-opts"] = map[string]any{"path": first(stringValue(transport["path"]), "/"), "headers": headers}
 		} else if network == "grpc" {
 			mapping["grpc-opts"] = map[string]any{"grpc-service-name": transport["service_name"]}
+		} else if network == "http" {
+			headers := map[string]any{}
+			if rawHosts, ok := transport["host"].([]any); ok && len(rawHosts) > 0 {
+				headers["Host"] = rawHosts
+			}
+			mapping["http-opts"] = map[string]any{"path": transport["path"], "headers": headers}
+		} else if network == "httpupgrade" {
+			headers := map[string]any{}
+			if rawHeaders, ok := transport["headers"].(map[string]any); ok {
+				if host := stringValue(rawHeaders["Host"]); host != "" {
+					headers["Host"] = host
+				}
+			}
+			mapping["http-upgrade-opts"] = map[string]any{"path": first(stringValue(transport["path"]), "/"), "headers": headers}
+		} else if network == "xhttp" || network == "splithttp" {
+			xhttp := map[string]any{"path": first(stringValue(transport["path"]), "/")}
+			if host := stringValue(transport["host"]); host != "" {
+				xhttp["host"] = host
+			}
+			if mode := stringValue(transport["mode"]); mode != "" {
+				xhttp["mode"] = mode
+			}
+			mapping["network"] = "xhttp"
+			mapping["xhttp-opts"] = xhttp
 		}
 	}
 	if mapping["server"] == "" || intValue(mapping["port"]) <= 0 {

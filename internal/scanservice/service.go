@@ -38,54 +38,61 @@ type IPLibraryInfo struct {
 }
 
 type ScanOptions struct {
-	InputFile              string   `json:"inputFile"`
-	InputFiles             []string `json:"inputFiles,omitempty"`
-	InputSources           []string `json:"inputSources,omitempty"`
-	DirectIP               string   `json:"directIP"`
-	Port                   int      `json:"port"` // Legacy single-port fallback for older settings and library import paths.
-	DefaultPorts           []int    `json:"defaultPorts"`
-	CustomHTTPSPorts       []int    `json:"customHttpsPorts"`
-	MaxThreads             int      `json:"maxThreads"`
-	SpeedTestThreads       int      `json:"speedTestThreads"`
-	SpeedLimit             float64  `json:"speedLimit"`
-	RequestNum             int      `json:"requestNum"`
-	EnableTLS              bool     `json:"enableTLS"`
-	TCPLimit               int      `json:"tcpLimit"`
-	HTTPLimit              int      `json:"httpLimit"`
-	LossLimit              float64  `json:"lossLimit"`
-	SpeedTestURL           string   `json:"speedTestURL"`
-	SNIDomain              string   `json:"sniDomain"`
-	HTTPHost               string   `json:"httpHost"`
-	ProbePath              string   `json:"probePath"`
-	TCPAttempts            int      `json:"tcpAttempts"`
-	SpeedTestRounds        int      `json:"speedTestRounds"`
-	MultipleNum            float64  `json:"multipleNum"`
-	Countries              string   `json:"countries"`
-	ExcludedCountries      string   `json:"excludedCountries"`
-	CIDRSamples            int      `json:"cidrSamples"`
-	MaxCandidates          int      `json:"maxCandidates"`
-	DownloadTestAll        bool     `json:"downloadTestAll"`
-	DownloadTestEnabled    bool     `json:"downloadTestEnabled"`
-	AutoProxyIPCheck       bool     `json:"autoProxyIPCheck"`
-	IPInfoAPIKey           string   `json:"ipInfoAPIKey"`
-	IPInfoAPIKeyProxyCheck string   `json:"ipInfoAPIKeyProxyCheck"`
-	IPInfoAPIKeyIPLocate   string   `json:"ipInfoAPIKeyIPLocate"`
-	IPInfoAPIKeyIPData     string   `json:"ipInfoAPIKeyIPData"`
-	WorkerEndpoint         string   `json:"workerEndpoint"`
-	WorkerToken            string   `json:"workerToken"`
-	WorkerProvider         string   `json:"workerProvider"`
-	WorkerAPIChoice        string   `json:"workerAPIChoice"`
-	ProxyIPCandidates      string   `json:"proxyIPCandidates"`
-	SubscriptionInput      string   `json:"subscriptionInput"`
-	ProxyIPLibrary         string   `json:"proxyIPLibrary"`
-	TaskMode               string   `json:"taskMode"`
-	MihomoMediaCheck       bool     `json:"mihomoMediaCheck"`
-	MihomoSpeedTest        bool     `json:"mihomoSpeedTest"`
-	MihomoSpeedTestURL     string   `json:"mihomoSpeedTestURL"`
-	MihomoSpeedConcurrency int      `json:"mihomoSpeedConcurrency"`
-	MihomoMode             string   `json:"mihomoMode"`
-	MihomoConcurrency      int      `json:"mihomoConcurrency"`
-	StatusBarTheme         string   `json:"statusBarTheme"`
+	InputFile                      string   `json:"inputFile"`
+	InputFiles                     []string `json:"inputFiles,omitempty"`
+	InputSources                   []string `json:"inputSources,omitempty"`
+	DirectIP                       string   `json:"directIP"`
+	Port                           int      `json:"port"` // Legacy single-port fallback for older settings and library import paths.
+	DefaultPorts                   []int    `json:"defaultPorts"`
+	CustomHTTPSPorts               []int    `json:"customHttpsPorts"`
+	MaxThreads                     int      `json:"maxThreads"`
+	SpeedTestThreads               int      `json:"speedTestThreads"`
+	SpeedLimit                     float64  `json:"speedLimit"`
+	RequestNum                     int      `json:"requestNum"`
+	EnableTLS                      bool     `json:"enableTLS"`
+	TCPLimit                       int      `json:"tcpLimit"`
+	HTTPLimit                      int      `json:"httpLimit"`
+	LossLimit                      float64  `json:"lossLimit"`
+	SpeedTestURL                   string   `json:"speedTestURL"`
+	SNIDomain                      string   `json:"sniDomain"`
+	HTTPHost                       string   `json:"httpHost"`
+	ProbePath                      string   `json:"probePath"`
+	TCPAttempts                    int      `json:"tcpAttempts"`
+	SpeedTestRounds                int      `json:"speedTestRounds"`
+	MultipleNum                    float64  `json:"multipleNum"`
+	Countries                      string   `json:"countries"`
+	ExcludedCountries              string   `json:"excludedCountries"`
+	CIDRSamples                    int      `json:"cidrSamples"`
+	MaxCandidates                  int      `json:"maxCandidates"`
+	DownloadTestAll                bool     `json:"downloadTestAll"`
+	DownloadTestEnabled            bool     `json:"downloadTestEnabled"`
+	AutoProxyIPCheck               bool     `json:"autoProxyIPCheck"`
+	UseIPv6                        bool     `json:"useIPv6"`
+	IPInfoAPIKey                   string   `json:"ipInfoAPIKey"`
+	IPInfoAPIKeyProxyCheck         string   `json:"ipInfoAPIKeyProxyCheck"`
+	IPInfoAPIKeyIPLocate           string   `json:"ipInfoAPIKeyIPLocate"`
+	IPInfoAPIKeyIPData             string   `json:"ipInfoAPIKeyIPData"`
+	WorkerEndpoint                 string   `json:"workerEndpoint"`
+	WorkerToken                    string   `json:"workerToken"`
+	WorkerProvider                 string   `json:"workerProvider"`
+	WorkerAPIChoice                string   `json:"workerAPIChoice"`
+	ProxyIPCandidates              string   `json:"proxyIPCandidates"`
+	MihomoServerFallbackCandidates string   `json:"mihomoServerFallbackCandidates,omitempty"`
+	SubscriptionInput              string   `json:"subscriptionInput"`
+	MihomoSubscriptionState        string   `json:"mihomoSubscriptionState,omitempty"`
+	MihomoSubscriptionGroups       string   `json:"mihomoSubscriptionGroups,omitempty"`
+	ProxyIPLibrary                 string   `json:"proxyIPLibrary"`
+	TaskMode                       string   `json:"taskMode"`
+	MihomoMediaCheck               bool     `json:"mihomoMediaCheck"`
+	MihomoSpeedTest                bool     `json:"mihomoSpeedTest"`
+	MihomoSpeedTestURL             string   `json:"mihomoSpeedTestURL"`
+	MihomoSpeedConcurrency         int      `json:"mihomoSpeedConcurrency"`
+	MihomoLivenessTimeoutMS        int      `json:"mihomoLivenessTimeoutMs"`
+	MihomoSpeedTimeoutMS           int      `json:"mihomoSpeedTimeoutMs"`
+	MihomoSpeedMaxBytesMB          int      `json:"mihomoSpeedMaxBytesMB"`
+	MihomoMode                     string   `json:"mihomoMode"`
+	MihomoConcurrency              int      `json:"mihomoConcurrency"`
+	StatusBarTheme                 string   `json:"statusBarTheme"`
 }
 
 type ScanProgress struct {
@@ -762,7 +769,7 @@ func (s *ScanService) loadSettings() (ScanOptions, error) {
 		defaults.WorkerAPIChoice = "wasmer"
 	}
 	if defaults.ProxyIPLibrary == "" {
-		defaults.ProxyIPLibrary = "default"
+		defaults.ProxyIPLibrary = "__scan_current__"
 	}
 	if defaults.StatusBarTheme != "dark" && defaults.StatusBarTheme != "light" {
 		defaults.StatusBarTheme = "light"
@@ -779,6 +786,20 @@ func (s *ScanService) loadSettings() (ScanOptions, error) {
 	if defaults.MihomoSpeedConcurrency > maxMihomoSpeedConcurrency {
 		defaults.MihomoSpeedConcurrency = maxMihomoSpeedConcurrency
 	}
+	if defaults.MihomoLivenessTimeoutMS <= 0 || defaults.MihomoLivenessTimeoutMS == legacyDefaultMihomoLivenessTimeoutMS {
+		// 15000 ms was the previous full-request default. Migrate that specific
+		// value to the new 6000 ms proxy-dial timeout; custom values are kept.
+		defaults.MihomoLivenessTimeoutMS = defaultMihomoLivenessTimeoutMS
+	}
+	defaults.MihomoLivenessTimeoutMS = min(maxMihomoLivenessTimeoutMS, max(minMihomoLivenessTimeoutMS, defaults.MihomoLivenessTimeoutMS))
+	if defaults.MihomoSpeedTimeoutMS <= 0 {
+		defaults.MihomoSpeedTimeoutMS = defaultMihomoSpeedTimeoutMS
+	}
+	defaults.MihomoSpeedTimeoutMS = min(maxMihomoSpeedTimeoutMS, max(minMihomoSpeedTimeoutMS, defaults.MihomoSpeedTimeoutMS))
+	if defaults.MihomoSpeedMaxBytesMB <= 0 {
+		defaults.MihomoSpeedMaxBytesMB = defaultMihomoSpeedMaxBytesMB
+	}
+	defaults.MihomoSpeedMaxBytesMB = min(maxMihomoSpeedMaxBytesMB, max(minMihomoSpeedMaxBytesMB, defaults.MihomoSpeedMaxBytesMB))
 	if defaults.MihomoConcurrency <= 0 || defaults.MihomoConcurrency == 24 {
 		// Version before the staged Mihomo pipeline used 24 as its default.
 		// Migrate that old default to the new higher liveness preset while
@@ -792,9 +813,12 @@ func (s *ScanService) loadSettings() (ScanOptions, error) {
 }
 
 func (s *ScanService) saveSettings(settings ScanOptions) error {
-	if len(settings.ProxyIPCandidates) > 2<<20 || len(settings.SubscriptionInput) > 4<<20 {
-		return errors.New("ProxyIP 候选超过 2 MiB 或订阅内容超过 4 MiB")
+	if len(settings.ProxyIPCandidates) > 2<<20 || len(settings.SubscriptionInput) > 4<<20 || len(settings.MihomoSubscriptionState) > 6<<20 || len(settings.MihomoServerFallbackCandidates) > maxMihomoServerFallbackInputBytes {
+		return errors.New("ProxyIP 候选超过 2 MiB、订阅内容超过 4 MiB、节点状态超过 6 MiB 或 Server 兜底候选超过 16 KiB")
 	}
+	// Subscription groups are request-only execution data. Do not persist the
+	// expanded YAML/URI payload a second time in settings.json.
+	settings.MihomoSubscriptionGroups = ""
 	s.settingsMu.Lock()
 	defer s.settingsMu.Unlock()
 	path, err := s.settingsFilePath()
@@ -809,7 +833,7 @@ func (s *ScanService) saveSettings(settings ScanOptions) error {
 		settings.WorkerAPIChoice = "wasmer"
 	}
 	if settings.ProxyIPLibrary == "" {
-		settings.ProxyIPLibrary = "default"
+		settings.ProxyIPLibrary = "__scan_current__"
 	}
 	if settings.StatusBarTheme != "dark" && settings.StatusBarTheme != "light" {
 		settings.StatusBarTheme = "light"
@@ -829,6 +853,18 @@ func (s *ScanService) saveSettings(settings ScanOptions) error {
 	if settings.MihomoSpeedConcurrency > maxMihomoSpeedConcurrency {
 		settings.MihomoSpeedConcurrency = maxMihomoSpeedConcurrency
 	}
+	if settings.MihomoLivenessTimeoutMS <= 0 || settings.MihomoLivenessTimeoutMS == legacyDefaultMihomoLivenessTimeoutMS {
+		settings.MihomoLivenessTimeoutMS = defaultMihomoLivenessTimeoutMS
+	}
+	settings.MihomoLivenessTimeoutMS = min(maxMihomoLivenessTimeoutMS, max(minMihomoLivenessTimeoutMS, settings.MihomoLivenessTimeoutMS))
+	if settings.MihomoSpeedTimeoutMS <= 0 {
+		settings.MihomoSpeedTimeoutMS = defaultMihomoSpeedTimeoutMS
+	}
+	settings.MihomoSpeedTimeoutMS = min(maxMihomoSpeedTimeoutMS, max(minMihomoSpeedTimeoutMS, settings.MihomoSpeedTimeoutMS))
+	if settings.MihomoSpeedMaxBytesMB <= 0 {
+		settings.MihomoSpeedMaxBytesMB = defaultMihomoSpeedMaxBytesMB
+	}
+	settings.MihomoSpeedMaxBytesMB = min(maxMihomoSpeedMaxBytesMB, max(minMihomoSpeedMaxBytesMB, settings.MihomoSpeedMaxBytesMB))
 	if settings.MihomoConcurrency <= 0 {
 		settings.MihomoConcurrency = defaultMihomoConcurrency
 	}
@@ -913,10 +949,12 @@ func (s *ScanService) defaultScanOptions() ScanOptions {
 		HTTPLimit: o.HTTPLimit, LossLimit: o.LossLimit, SpeedTestURL: o.SpeedTestURL,
 		SNIDomain: o.SNIDomain, HTTPHost: o.HTTPHost, ProbePath: o.ProbePath, TCPAttempts: o.TCPAttempts, SpeedTestRounds: o.SpeedTestRounds,
 		MultipleNum: o.MultipleNum, CIDRSamples: o.CIDRSamples, MaxCandidates: o.MaxCandidates,
-		WorkerEndpoint: defaultProxyIPWorkerEndpoint, WorkerProvider: "auto", WorkerAPIChoice: "wasmer", ProxyIPLibrary: "default", TaskMode: "cdn",
-		DownloadTestEnabled: true, AutoProxyIPCheck: true,
+		WorkerEndpoint: defaultProxyIPWorkerEndpoint, WorkerProvider: "auto", WorkerAPIChoice: "wasmer", ProxyIPLibrary: "__scan_current__", TaskMode: "cdn",
+		DownloadTestEnabled: true, AutoProxyIPCheck: true, UseIPv6: true,
 		MihomoMediaCheck: true, MihomoMode: "original", MihomoConcurrency: defaultMihomoConcurrency,
-		MihomoSpeedTestURL: defaultMihomoSpeedTestURL, MihomoSpeedConcurrency: defaultMihomoSpeedConcurrency, StatusBarTheme: "light",
+		MihomoSpeedTestURL: defaultMihomoSpeedTestURL, MihomoSpeedConcurrency: defaultMihomoSpeedConcurrency,
+		MihomoLivenessTimeoutMS: defaultMihomoLivenessTimeoutMS, MihomoSpeedTimeoutMS: defaultMihomoSpeedTimeoutMS,
+		MihomoSpeedMaxBytesMB: defaultMihomoSpeedMaxBytesMB, StatusBarTheme: "light",
 	}
 }
 
@@ -935,6 +973,12 @@ func (s *ScanService) Start(options ScanOptions) error {
 	}
 	if options.Port == 0 {
 		options.Port = defaults.Port
+	}
+	for _, selected := range append(append([]string(nil), options.InputFiles...), options.InputFile) {
+		if strings.EqualFold(filepath.Base(strings.TrimSpace(selected)), "ip_CFV6_CIDR.txt") {
+			options.UseIPv6 = true
+			break
+		}
 	}
 	options.DefaultPorts = engine.NormalizeDefaultPorts(options.DefaultPorts)
 	options.CustomHTTPSPorts = engine.NormalizeCustomHTTPSPorts(options.CustomHTTPSPorts)
@@ -1043,6 +1087,7 @@ func (s *ScanService) run(ctx context.Context, options ScanOptions) {
 	o.ExcludedCountries = options.ExcludedCountries
 	o.CIDRSamples = options.CIDRSamples
 	o.MaxCandidates = options.MaxCandidates
+	o.UseIPv6 = options.UseIPv6
 	o.DownloadTestAll = options.DownloadTestAll
 	o.IPInfoAPIKey = options.IPInfoAPIKey
 	o.IPInfoAPIKeyProxyCheck = options.IPInfoAPIKeyProxyCheck
@@ -1141,33 +1186,57 @@ func toScanSummary(summary engine.Summary) ScanSummary {
 }
 
 type SubscriptionNodeInfo struct {
-	Name        string `json:"name"`
-	Scheme      string `json:"scheme"`
-	Server      string `json:"server"`
-	Port        int    `json:"port"`
-	ProxyIP     string `json:"proxyIP,omitempty"`
-	HasUUID     bool   `json:"hasUUID"`
-	SNI         string `json:"sni,omitempty"`
-	Host        string `json:"host,omitempty"`
-	Network     string `json:"network,omitempty"`
-	HasPath     bool   `json:"hasPath"`
-	TLS         bool   `json:"tls"`
-	Reality     bool   `json:"reality"`
-	Fingerprint string `json:"fingerprint,omitempty"`
-	Flow        string `json:"flow,omitempty"`
-	Cipher      string `json:"cipher,omitempty"`
-	ALPN        string `json:"alpn,omitempty"`
-	ServiceName string `json:"serviceName,omitempty"`
-	Path        string `json:"path,omitempty"`
-	ConfigYAML  string `json:"configYAML"`
-	RawURI      string `json:"rawURI,omitempty"`
-	ShareURI    string `json:"shareURI,omitempty"`
-	Source      string `json:"source,omitempty"`
+	Name             string `json:"name"`
+	Scheme           string `json:"scheme"`
+	Server           string `json:"server"`
+	Port             int    `json:"port"`
+	ProxyIP          string `json:"proxyIP,omitempty"`
+	HasUUID          bool   `json:"hasUUID"`
+	HasCredential    bool   `json:"hasCredential"`
+	CredentialID     string `json:"credentialID,omitempty"`
+	UUID             string `json:"uuid,omitempty"`
+	CloudflareServer bool   `json:"cloudflareServer,omitempty"`
+	SNI              string `json:"sni,omitempty"`
+	Host             string `json:"host,omitempty"`
+	Network          string `json:"network,omitempty"`
+	HasPath          bool   `json:"hasPath"`
+	TLS              bool   `json:"tls"`
+	Reality          bool   `json:"reality"`
+	Fingerprint      string `json:"fingerprint,omitempty"`
+	Flow             string `json:"flow,omitempty"`
+	Cipher           string `json:"cipher,omitempty"`
+	ALPN             string `json:"alpn,omitempty"`
+	ServiceName      string `json:"serviceName,omitempty"`
+	Path             string `json:"path,omitempty"`
+	Mode             string `json:"mode,omitempty"`
+	ConfigYAML       string `json:"configYAML"`
+	RawURI           string `json:"rawURI,omitempty"`
+	ShareURI         string `json:"shareURI,omitempty"`
+	Source           string `json:"source,omitempty"`
+}
+
+type SubscriptionProfile struct {
+	Source                      string   `json:"source,omitempty"`
+	Kind                        string   `json:"kind"`
+	IsEdgeTunnel                bool     `json:"isEdgeTunnel"`
+	NodeCount                   int      `json:"nodeCount"`
+	Protocols                   []string `json:"protocols,omitempty"`
+	SharedUUID                  string   `json:"sharedUUID,omitempty"`
+	SharedHost                  string   `json:"sharedHost,omitempty"`
+	SharedSNI                   string   `json:"sharedSNI,omitempty"`
+	SharedNetwork               string   `json:"sharedNetwork,omitempty"`
+	SharedPath                  string   `json:"sharedPath,omitempty"`
+	SharedMode                  string   `json:"sharedMode,omitempty"`
+	SharedServiceName           string   `json:"sharedServiceName,omitempty"`
+	SharedALPN                  string   `json:"sharedALPN,omitempty"`
+	SharedCredentialLabel       string   `json:"sharedCredentialLabel,omitempty"`
+	CloudflareServerTargetCount int      `json:"cloudflareServerTargetCount"`
 }
 
 type SubscriptionInfo struct {
 	NodeCount int                    `json:"nodeCount"`
 	Nodes     []SubscriptionNodeInfo `json:"nodes"`
+	Profiles  []SubscriptionProfile  `json:"profiles,omitempty"`
 }
 
 func (s *ScanService) InspectSubscription(input string) (SubscriptionInfo, error) {
@@ -1176,13 +1245,74 @@ func (s *ScanService) InspectSubscription(input string) (SubscriptionInfo, error
 		return SubscriptionInfo{}, errors.New("请先填写订阅链接或节点配置")
 	}
 	const maxSources = 32
-	var combined SubscriptionInfo
-	var inlineLines []string
+	type remoteSource struct {
+		input  string
+		source string
+		data   []byte
+		host   string
+	}
+	lines := strings.Split(input, "\n")
+	remoteInputs := make([]string, 0)
+	inlineLines := make([]string, 0, len(lines))
+	for _, line := range lines {
+		candidate := strings.TrimSpace(line)
+		if candidate == "" {
+			continue
+		}
+		u, err := url.Parse(candidate)
+		if err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" && !isHTTPProxyURI(u) {
+			remoteInputs = append(remoteInputs, candidate)
+			if len(remoteInputs) > maxSources {
+				return SubscriptionInfo{}, fmt.Errorf("订阅来源超过 %d 个限制", maxSources)
+			}
+			continue
+		}
+		inlineLines = append(inlineLines, line)
+	}
+	inline := strings.TrimSpace(strings.Join(inlineLines, "\n"))
+	parseTotal := len(remoteInputs)
+	if inline != "" {
+		parseTotal++
+	}
+
 	var totalBytes int64
+	remote := make([]remoteSource, 0, len(remoteInputs))
+	for index, candidate := range remoteInputs {
+		u, _ := url.Parse(candidate)
+		host := u.Host
+		s.emit("scan:progress", ScanProgress{Phase: "mihomo-inspect-fetch", Done: index, Total: len(remoteInputs), Message: fmt.Sprintf("正在获取订阅 %d/%d · %s", index+1, len(remoteInputs), host)})
+		data, source, _, fetchErr := fetchMihomoSubscriptionWithProgress(context.Background(), candidate, func(read, total int64, route string) {
+			message := fmt.Sprintf("订阅 %d/%d · %s · 已接收 %.1f KB", index+1, len(remoteInputs), route, float64(read)/1024)
+			if total > 0 {
+				message = fmt.Sprintf("订阅 %d/%d · %s · %.1f / %.1f KB", index+1, len(remoteInputs), route, float64(read)/1024, float64(total)/1024)
+			}
+			s.emit("scan:progress", ScanProgress{Phase: "mihomo-inspect-fetch", Done: int(read), Total: int(max(int64(0), total)), Message: message})
+		})
+		if fetchErr != nil {
+			return SubscriptionInfo{}, fmt.Errorf("订阅 %s：%w", host, fetchErr)
+		}
+		totalBytes += int64(len(data))
+		if totalBytes > 32<<20 {
+			return SubscriptionInfo{}, errors.New("多个订阅合计超过 32 MiB 限制")
+		}
+		remote = append(remote, remoteSource{input: candidate, source: source, data: data, host: host})
+		s.emit("scan:progress", ScanProgress{Phase: "mihomo-inspect-fetch", Done: index + 1, Total: len(remoteInputs), Message: fmt.Sprintf("订阅 %d/%d 获取完成 · %s", index+1, len(remoteInputs), host)})
+	}
+	if len(remoteInputs) == 0 {
+		s.emit("scan:progress", ScanProgress{Phase: "mihomo-inspect-fetch", Done: 1, Total: 1, Message: "没有远程订阅链接，直接解析本地节点配置"})
+	}
+
+	var combined SubscriptionInfo
 	seen := make(map[string]struct{})
 	appendInfo := func(info SubscriptionInfo, source string) {
+		for _, profile := range info.Profiles {
+			profile.Source = source
+			combined.Profiles = append(combined.Profiles, profile)
+		}
 		for _, node := range info.Nodes {
-			key := node.ConfigYAML
+			// Identical proxy configs from different subscription URLs must
+			// remain separate: replacement eligibility is evaluated per source.
+			key := source + "\x00" + node.ConfigYAML
 			if _, ok := seen[key]; ok {
 				continue
 			}
@@ -1191,41 +1321,23 @@ func (s *ScanService) InspectSubscription(input string) (SubscriptionInfo, error
 			combined.Nodes = append(combined.Nodes, node)
 		}
 	}
-	lines := strings.Split(input, "\n")
-	urlCount := 0
-	for _, line := range lines {
-		candidate := strings.TrimSpace(line)
-		if candidate == "" {
-			continue
+	parsed := 0
+	s.emit("scan:progress", ScanProgress{Phase: "mihomo-inspect-parse", Done: 0, Total: max(1, parseTotal), Message: fmt.Sprintf("开始解析 %d 个订阅来源", parseTotal)})
+	for _, item := range remote {
+		s.emit("scan:progress", ScanProgress{Phase: "mihomo-inspect-parse", Done: parsed, Total: max(1, parseTotal), Message: fmt.Sprintf("正在解析订阅 · %s", item.host)})
+		info, parseErr := inspectMihomoSubscription(item.data, item.source)
+		if parseErr != nil {
+			return SubscriptionInfo{}, fmt.Errorf("订阅 %s：%w", item.host, parseErr)
 		}
-		u, err := url.Parse(candidate)
-		if err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" {
-			urlCount++
-			if urlCount > maxSources {
-				return SubscriptionInfo{}, fmt.Errorf("订阅来源超过 %d 个限制", maxSources)
-			}
-			data, source, _, fetchErr := fetchMihomoSubscription(context.Background(), candidate)
-			if fetchErr != nil {
-				return SubscriptionInfo{}, fmt.Errorf("订阅 %s：%w", u.Host, fetchErr)
-			}
-			totalBytes += int64(len(data))
-			if totalBytes > 32<<20 {
-				return SubscriptionInfo{}, errors.New("多个订阅合计超过 32 MiB 限制")
-			}
-			info, parseErr := inspectMihomoSubscription(data, source)
-			if parseErr != nil {
-				return SubscriptionInfo{}, fmt.Errorf("订阅 %s：%w", u.Host, parseErr)
-			}
-			appendInfo(info, candidate)
-			if len(combined.Nodes) > mihomoMaxTasks {
-				return SubscriptionInfo{}, fmt.Errorf("解析节点超过 %d 个限制", mihomoMaxTasks)
-			}
-			continue
+		appendInfo(info, item.input)
+		parsed++
+		s.emit("scan:progress", ScanProgress{Phase: "mihomo-inspect-parse", Done: parsed, Total: max(1, parseTotal), Message: fmt.Sprintf("订阅解析完成 · %s · %d 个节点", item.host, info.NodeCount)})
+		if len(combined.Nodes) > mihomoMaxTasks {
+			return SubscriptionInfo{}, fmt.Errorf("解析节点超过 %d 个限制", mihomoMaxTasks)
 		}
-		inlineLines = append(inlineLines, line)
 	}
-	if strings.TrimSpace(strings.Join(inlineLines, "\n")) != "" {
-		inline := strings.Join(inlineLines, "\n")
+	if inline != "" {
+		s.emit("scan:progress", ScanProgress{Phase: "mihomo-inspect-parse", Done: parsed, Total: max(1, parseTotal), Message: "正在解析手动输入的 URI / YAML 节点"})
 		totalBytes += int64(len(inline))
 		if totalBytes > 32<<20 {
 			return SubscriptionInfo{}, errors.New("多个订阅合计超过 32 MiB 限制")
@@ -1235,6 +1347,8 @@ func (s *ScanService) InspectSubscription(input string) (SubscriptionInfo, error
 			return SubscriptionInfo{}, err
 		}
 		appendInfo(info, "本地配置")
+		parsed++
+		s.emit("scan:progress", ScanProgress{Phase: "mihomo-inspect-parse", Done: parsed, Total: max(1, parseTotal), Message: fmt.Sprintf("本地节点解析完成 · %d 个节点", info.NodeCount)})
 		if len(combined.Nodes) > mihomoMaxTasks {
 			return SubscriptionInfo{}, fmt.Errorf("解析节点超过 %d 个限制", mihomoMaxTasks)
 		}
@@ -1243,6 +1357,11 @@ func (s *ScanService) InspectSubscription(input string) (SubscriptionInfo, error
 		return SubscriptionInfo{}, errors.New("没有解析到任何代理节点")
 	}
 	combined.NodeCount = len(combined.Nodes)
+	sourceCount := len(remote)
+	if inline != "" {
+		sourceCount++
+	}
+	s.emit("scan:progress", ScanProgress{Phase: "mihomo-inspect-complete", Done: 1, Total: 1, Message: fmt.Sprintf("订阅解析完成 · %d 个节点 · %d 个来源", combined.NodeCount, sourceCount)})
 	return combined, nil
 }
 

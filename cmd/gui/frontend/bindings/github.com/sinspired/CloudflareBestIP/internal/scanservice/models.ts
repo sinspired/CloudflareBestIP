@@ -103,6 +103,7 @@ export interface ScanOptions {
     "downloadTestAll": boolean;
     "downloadTestEnabled": boolean;
     "autoProxyIPCheck": boolean;
+    "useIPv6": boolean;
     "ipInfoAPIKey": string;
     "ipInfoAPIKeyProxyCheck": string;
     "ipInfoAPIKeyIPLocate": string;
@@ -113,12 +114,17 @@ export interface ScanOptions {
     "workerAPIChoice": string;
     "proxyIPCandidates": string;
     "subscriptionInput": string;
+    "mihomoSubscriptionState"?: string;
+    "mihomoSubscriptionGroups"?: string;
     "proxyIPLibrary": string;
     "taskMode": string;
     "mihomoMediaCheck": boolean;
     "mihomoSpeedTest": boolean;
     "mihomoSpeedTestURL": string;
     "mihomoSpeedConcurrency": number;
+    "mihomoLivenessTimeoutMs": number;
+    "mihomoSpeedTimeoutMs": number;
+    "mihomoSpeedMaxBytesMB": number;
     "mihomoMode": string;
     "mihomoConcurrency": number;
     "statusBarTheme": string;
@@ -176,6 +182,7 @@ export interface ScanSummary {
 export interface SubscriptionInfo {
     "nodeCount": number;
     "nodes": SubscriptionNodeInfo[] | null;
+    "profiles"?: SubscriptionProfile[] | null;
 }
 
 export interface SubscriptionNodeInfo {
@@ -185,6 +192,8 @@ export interface SubscriptionNodeInfo {
     "port": number;
     "proxyIP"?: string;
     "hasUUID": boolean;
+    "uuid"?: string;
+    "cloudflareServer"?: boolean;
     "sni"?: string;
     "host"?: string;
     "network"?: string;
@@ -197,8 +206,27 @@ export interface SubscriptionNodeInfo {
     "alpn"?: string;
     "serviceName"?: string;
     "path"?: string;
+    "mode"?: string;
     "configYAML": string;
     "rawURI"?: string;
     "shareURI"?: string;
     "source"?: string;
+}
+
+export interface SubscriptionProfile {
+    "source"?: string;
+    "kind": string;
+    "isEdgeTunnel": boolean;
+    "nodeCount": number;
+    "protocols"?: string[] | null;
+    "sharedUUID"?: string;
+    "sharedHost"?: string;
+    "sharedSNI"?: string;
+    "sharedNetwork"?: string;
+    "sharedPath"?: string;
+    "sharedMode"?: string;
+    "sharedServiceName"?: string;
+    "sharedALPN"?: string;
+    "sharedCredentialLabel"?: string;
+    "cloudflareServerTargetCount": number;
 }

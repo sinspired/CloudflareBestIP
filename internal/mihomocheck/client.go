@@ -20,8 +20,11 @@ import (
 	"time"
 
 	mihomoadapter "github.com/metacubex/mihomo/adapter"
+	"github.com/metacubex/mihomo/component/resolver"
 	"github.com/metacubex/mihomo/constant"
 )
+
+var enableMihomoIPv6Once sync.Once
 
 type Client struct {
 	Client    *http.Client
@@ -113,6 +116,21 @@ func CreateClient(mapping map[string]any) (*Client, error) {
 // Cancelling a Mihomo scan therefore aborts active trace / site / speed requests,
 // not just the dispatch of the next node.
 func CreateClientWithContext(ctx context.Context, mapping map[string]any) (*Client, error) {
+	return CreateClientWithDialTimeout(ctx, mapping, 6*time.Second)
+}
+
+// CreateClientWithDialTimeout applies the configured timeout to the adapter's
+// connection-establishment call only. TLS handshake, response headers and the
+// complete request have separate transport-level limits.
+func CreateClientWithDialTimeout(ctx context.Context, mapping map[string]any, dialTimeout time.Duration) (*Client, error) {
+	if dialTimeout <= 0 {
+		dialTimeout = 6 * time.Second
+	}
+	// Mihomo's resolver package defaults to IPv6-disabled unless the global
+	// runtime config enables it. These clients are standalone adapters, so make
+	// the resolver behavior explicit; otherwise AAAA answers can fail with
+	// "ip version error" before the proxy gets a chance to connect.
+	enableMihomoIPv6Once.Do(func() { resolver.DisableIPv6 = false })
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -122,20 +140,20 @@ func CreateClientWithContext(ctx context.Context, mapping map[string]any) (*Clie
 	}
 	result := &Client{proxy: proxy}
 	transport := &http.Transport{
-		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
-			metadata := &constant.Metadata{NetWork: constant.TCP}
-			if err := metadata.SetRemoteAddress(address); err != nil {
-				return nil, fmt.Errorf("解析目标地址 %q 失败: %w", address, err)
-			}
-			conn, err := proxy.DialContext(ctx, metadata)
-			if err != nil {
-				return nil, err
-			}
-			return conn, nil
+		DialContext: func(parent context.Context, network, address string) (net.Conn, error) {
+			dialCtx, cancel := context.WithTimeout(parent, dialTimeout)
+			defer cancel()
+			return dialWithIPv4ARecordFallback(dialCtx, address, func(proxyCtx context.Context, remoteAddress string) (net.Conn, error) {
+				metadata := &constant.Metadata{NetWork: constant.TCP}
+				if err := metadata.SetRemoteAddress(remoteAddress); err != nil {
+					return nil, fmt.Errorf("解析目标地址 %q 失败: %w", remoteAddress, err)
+				}
+				return proxy.DialContext(proxyCtx, metadata)
+			}, lookupIPv4ARecords)
 		},
 		ForceAttemptHTTP2:     true,
-		TLSHandshakeTimeout:   12 * time.Second,
-		ResponseHeaderTimeout: 20 * time.Second,
+		TLSHandshakeTimeout:   8 * time.Second,
+		ResponseHeaderTimeout: 8 * time.Second,
 		IdleConnTimeout:       30 * time.Second,
 		MaxIdleConns:          8,
 		MaxIdleConnsPerHost:   4,
@@ -143,9 +161,131 @@ func CreateClientWithContext(ctx context.Context, mapping map[string]any) (*Clie
 	counted := countingTransport{base: transport, counter: &result.BytesRead}
 	result.Client = &http.Client{
 		Transport: contextTransport{base: counted, ctx: ctx},
-		Timeout:   25 * time.Second,
+		// Hard safety ceiling for a complete request; the user-facing liveness
+		// setting is not applied here and only bounds DialContext above.
+		Timeout: 30 * time.Second,
 	}
 	return result, nil
+}
+
+// dialWithIPv4ARecordFallback retries only Mihomo's specific IPv6 version error
+// with an IPv4 A record. The HTTP request URL is unchanged, so net/http still
+// uses the original hostname for TLS SNI and the HTTP Host header.
+func dialWithIPv4ARecordFallback(
+	ctx context.Context,
+	address string,
+	dial func(context.Context, string) (net.Conn, error),
+	lookup func(context.Context, string) ([]net.IP, error),
+) (net.Conn, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	conn, firstErr := dial(ctx, address)
+	if firstErr == nil || !strings.Contains(strings.ToLower(firstErr.Error()), "ip version error") || ctx.Err() != nil {
+		return conn, firstErr
+	}
+	host, port, err := net.SplitHostPort(address)
+	if err != nil || net.ParseIP(host) != nil {
+		return nil, firstErr
+	}
+	addresses, lookupErr := lookup(ctx, host)
+	if lookupErr != nil {
+		return nil, fmt.Errorf("%w；IPv4 A 记录查询失败：%v", firstErr, lookupErr)
+	}
+	var fallbackErrors []string
+	for _, address := range addresses {
+		ipv4 := address.To4()
+		if ipv4 == nil {
+			continue
+		}
+		fallbackAddress := net.JoinHostPort(ipv4.String(), port)
+		fallbackConn, fallbackErr := dial(ctx, fallbackAddress)
+		if fallbackErr == nil {
+			return fallbackConn, nil
+		}
+		fallbackErrors = append(fallbackErrors, fallbackErr.Error())
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+	}
+	if len(fallbackErrors) == 0 {
+		return nil, fmt.Errorf("%w；未查询到 IPv4 A 记录", firstErr)
+	}
+	return nil, fmt.Errorf("%w；IPv4 A 记录回退失败：%s", firstErr, strings.Join(fallbackErrors, "；"))
+}
+
+func lookupIPv4ARecords(ctx context.Context, host string) ([]net.IP, error) {
+	return net.DefaultResolver.LookupIP(ctx, "ip4", host)
+}
+
+// CheckChatGPTCloudflareTrace verifies the Cloudflare path used by ProxyIP.
+// Unlike Google 204, this request exercises chatgpt.com's Cloudflare edge and
+// only requires a valid `loc` value in the trace response.
+func CheckChatGPTCloudflareTrace(parent context.Context, client *http.Client) (location, exitIP, colo string, err error) {
+	return checkChatGPTCloudflareTrace(parent, client)
+}
+
+func CheckChatGPTCloudflareTraceWithTimeout(parent context.Context, client *http.Client, timeout time.Duration) (location, exitIP, colo string, err error) {
+	if client == nil {
+		return "", "", "", errors.New("HTTP 客户端为空")
+	}
+	if parent == nil {
+		parent = context.Background()
+	}
+	if timeout <= 0 {
+		timeout = 15 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(parent, timeout)
+	defer cancel()
+	return checkChatGPTCloudflareTrace(ctx, client)
+}
+
+func checkChatGPTCloudflareTrace(parent context.Context, client *http.Client) (location, exitIP, colo string, err error) {
+	if client == nil {
+		return "", "", "", errors.New("HTTP 客户端为空")
+	}
+	if parent == nil {
+		parent = context.Background()
+	}
+	req, err := http.NewRequestWithContext(parent, http.MethodGet, "https://chatgpt.com/cdn-cgi/trace", nil)
+	if err != nil {
+		return "", "", "", err
+	}
+	setBrowserHeaders(req)
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", "", "", fmt.Errorf("ChatGPT Cloudflare Trace 请求失败: %w", err)
+	}
+	if resp == nil {
+		return "", "", "", errors.New("ChatGPT Cloudflare Trace 无响应")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		return "", "", "", fmt.Errorf("ChatGPT Cloudflare Trace 返回 HTTP %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 16<<10))
+	if err != nil {
+		return "", "", "", fmt.Errorf("读取 ChatGPT Cloudflare Trace 失败: %w", err)
+	}
+	for _, line := range strings.Split(string(body), "\n") {
+		key, value, ok := strings.Cut(strings.TrimSpace(line), "=")
+		if !ok {
+			continue
+		}
+		switch key {
+		case "loc":
+			location = value
+		case "ip":
+			exitIP = value
+		case "colo":
+			colo = value
+		}
+	}
+	location = strings.ToUpper(strings.TrimSpace(location))
+	if len(location) != 2 || location[0] < 'A' || location[0] > 'Z' || location[1] < 'A' || location[1] > 'Z' {
+		return location, exitIP, colo, fmt.Errorf("ChatGPT Cloudflare Trace 返回无效 loc 字段: %q", location)
+	}
+	return location, exitIP, colo, nil
 }
 
 func (c *Client) Close() {
@@ -340,50 +480,81 @@ func setCloudflareHeaders(req *http.Request) {
 	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8")
 }
 
-// CheckGoogleGenerate204 is the strict Mihomo liveness gate. It probes only
-// https://www.google.com/generate_204 and accepts exactly HTTP 204.
+// CheckGoogleGenerate204 is the normal-node liveness probe. The configured
+// timeout is applied to proxy dialing; endpoint response time is measured
+// separately and only the first successful 204 is used as the liveness RTT.
 func CheckGoogleGenerate204(parent context.Context, client *http.Client) error {
+	_, err := CheckGoogleGenerate204WithLatency(parent, client)
+	return err
+}
+
+// CheckGoogleGenerate204WithLatency returns the response time of the first
+// endpoint that returns HTTP 204. A failed first endpoint is a fallback signal,
+// not part of the successful endpoint's displayed latency.
+func CheckGoogleGenerate204WithLatency(parent context.Context, client *http.Client) (time.Duration, error) {
 	if client == nil {
-		return errors.New("HTTP 客户端为空")
+		return 0, errors.New("HTTP 客户端为空")
 	}
 	if parent == nil {
 		parent = context.Background()
 	}
-	ctx, cancel := context.WithTimeout(parent, 6*time.Second)
+	var requestErrors []string
+	for _, endpoint := range []string{
+		"https://gstatic.com/generate_204",
+		"https://www.google.com/generate_204",
+	} {
+		req, err := http.NewRequestWithContext(parent, http.MethodHead, endpoint, nil)
+		if err != nil {
+			return 0, fmt.Errorf("创建 Google 204 测活请求失败: %w", err)
+		}
+		setBrowserHeaders(req)
+		req.Close = true
+		probeClient := &http.Client{
+			Transport: client.Transport,
+			Timeout:   client.Timeout,
+			Jar:       client.Jar,
+			CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		}
+		started := time.Now()
+		resp, err := probeClient.Do(req)
+		if err != nil {
+			requestErrors = append(requestErrors, fmt.Sprintf("%s: %v", req.URL.Host, err))
+			// A resolver/route-specific failure on gstatic must not prevent the
+			// independent Google endpoint from proving the node is usable.
+			continue
+		}
+		if resp == nil {
+			requestErrors = append(requestErrors, fmt.Sprintf("%s 测活无响应", req.URL.Host))
+			continue
+		}
+		if resp.Body != nil {
+			_ = resp.Body.Close()
+		}
+		if resp.StatusCode != http.StatusNoContent {
+			requestErrors = append(requestErrors, fmt.Sprintf("%s/generate_204 返回 HTTP %d", req.URL.Host, resp.StatusCode))
+			continue
+		}
+		return time.Since(started), nil
+	}
+	if len(requestErrors) > 0 {
+		return 0, fmt.Errorf("Google 204 测活请求失败：%s", strings.Join(requestErrors, "；"))
+	}
+	return 0, errors.New("Google 204 测活失败")
+}
+
+func CheckGoogleGenerate204WithTimeout(parent context.Context, client *http.Client, timeout time.Duration) error {
+	if parent == nil {
+		parent = context.Background()
+	}
+	if timeout <= 0 {
+		timeout = 6 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://www.google.com/generate_204", nil)
-	if err != nil {
-		return fmt.Errorf("创建 Google 204 测活请求失败: %w", err)
-	}
-	setBrowserHeaders(req)
-	req.Header.Set("Accept", "*/*")
-	req.Close = true
-
-	// Do not follow redirects: a captive portal or proxy error page must not
-	// be allowed to redirect to another URL and masquerade as a Google 204.
-	probeClient := &http.Client{
-		Transport: client.Transport,
-		Timeout:   client.Timeout,
-		Jar:       client.Jar,
-		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}
-	resp, err := probeClient.Do(req)
-	if err != nil {
-		return fmt.Errorf("Google generate_204 请求失败: %w", err)
-	}
-	if resp == nil {
-		return errors.New("Google generate_204 无响应")
-	}
-	if resp.Body != nil {
-		defer resp.Body.Close()
-	}
-	if resp.StatusCode != http.StatusNoContent {
-		return fmt.Errorf("Google generate_204 返回 HTTP %d，要求 HTTP 204", resp.StatusCode)
-	}
-	return nil
+	_, err := CheckGoogleGenerate204WithLatency(ctx, client)
+	return err
 }
 
 func CheckGoogle(client *http.Client) (bool, error) {
@@ -422,22 +593,30 @@ func CheckOpenAICookies(client *http.Client) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	unsupported := strings.Contains(strings.ToLower(string(body)), "unsupported_country")
+	lower := strings.ToLower(string(body))
+	if strings.Contains(lower, "unsupported_country") || resp.StatusCode == http.StatusUnavailableForLegalReasons || resp.StatusCode == http.StatusForbidden {
+		return false, nil
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		if unsupported {
-			return false, nil
-		}
 		return false, fmt.Errorf("OpenAI cookie_requirements 返回 HTTP %d", resp.StatusCode)
 	}
-	return !unsupported, nil
+	if len(body) == 0 {
+		return false, errors.New("OpenAI cookie_requirements 返回空响应")
+	}
+	return true, nil
 }
 
+var cookieConsentRequiredFalse = regexp.MustCompile(`(?i)["']cookie_consent_required["']\s*:\s*false`)
+
 func CheckOpenAIClient(client *http.Client) (bool, error) {
-	req, err := http.NewRequest(http.MethodGet, "https://ios.chat.openai.com", nil)
+	if client == nil {
+		return false, errors.New("OpenAI 客户端为空")
+	}
+	req, err := http.NewRequest(http.MethodGet, "https://ios.chat.openai.com/", nil)
 	if err != nil {
 		return false, err
 	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 16_6_0 like Mac OS X) AppleWebKit/537.36 (KHTML, like Gecko) Mobile/16G29 ChatGPT/3.0")
+	req.Header.Set("User-Agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 16_6_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/16G29 ChatGPT/3.0")
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Requested-With", "com.openai.chatgpt")
@@ -446,12 +625,48 @@ func CheckOpenAIClient(client *http.Client) (bool, error) {
 	req.Header.Set("Origin", "https://chat.openai.com")
 	req.Header.Set("Sec-Fetch-Site", "same-origin")
 	req.Header.Set("sec-ch-ua-mobile", "?1")
-	_, body, err := doRequestLimited(client, req, 64<<10)
+	resp, body, err := doRequestLimited(client, req, 64<<10)
 	if err != nil {
 		return false, err
 	}
+	var rootPayload struct {
+		CFDetails string `json:"cf_details"`
+		Type      string `json:"type"`
+	}
+	if json.Unmarshal(body, &rootPayload) == nil {
+		details := strings.ToLower(strings.TrimSpace(rootPayload.CFDetails))
+		if strings.EqualFold(strings.TrimSpace(rootPayload.Type), "dc") && strings.Contains(details, "request is not allowed. please try again later.") {
+			return true, nil
+		}
+	}
 	lower := strings.ToLower(string(body))
-	return !strings.Contains(lower, "unsupported_country") && !strings.Contains(lower, "vpn"), nil
+	if strings.Contains(lower, "unsupported_country") || strings.Contains(lower, "you may be connected to a disallowed isp") || strings.Contains(lower, "sorry, you have been blocked") {
+		return false, nil
+	}
+	if resp.StatusCode == http.StatusUnavailableForLegalReasons {
+		return false, nil
+	}
+	if resp.StatusCode == http.StatusForbidden {
+		return probeChatGPTHome(client)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return false, fmt.Errorf("OpenAI iOS endpoint 返回 HTTP %d", resp.StatusCode)
+	}
+	return false, fmt.Errorf("OpenAI iOS endpoint 返回无法识别的响应（HTTP %d）", resp.StatusCode)
+}
+
+func probeChatGPTHome(client *http.Client) (bool, error) {
+	req, err := http.NewRequest(http.MethodGet, "https://chatgpt.com/", nil)
+	if err != nil {
+		return false, err
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+	resp, body, err := doRequestLimited(client, req, 256<<10)
+	if err != nil {
+		return false, err
+	}
+	return resp.StatusCode >= 200 && resp.StatusCode < 300 && cookieConsentRequiredFalse.Match(body), nil
 }
 
 func CheckChatGPTSession(client *http.Client) (bool, error) {
@@ -484,37 +699,175 @@ func CheckOpenAIAPI(client *http.Client) (bool, error) {
 	return false, fmt.Errorf("OpenAI API 返回 HTTP %d", resp.StatusCode)
 }
 
-var reYoutubeRegion = regexp.MustCompile(`"INNERTUBE_CONTEXT_GL"\s*:\s*"([A-Z]{2})"`)
+var (
+	reYoutubeRegion      = regexp.MustCompile(`"INNERTUBE_CONTEXT_GL"\s*:\s*"([A-Z]{2})"`)
+	reYoutubeCountry     = regexp.MustCompile(`(?i)"countryCode"\s*:\s*"([A-Z]{2})"`)
+	reYoutubeGLShort     = regexp.MustCompile(`(?i)"gl"\s*:\s*"([A-Z]{2})"`)
+	reYoutubeCountryHTML = regexp.MustCompile(`(?i)id=["']country-code["'][^>]*>\s*([A-Z]{2})\s*<`)
+	reYoutubeGLCN        = regexp.MustCompile(`(?i)"gl"\s*:\s*"CN"`)
+	netflixUnavailableRE = regexp.MustCompile(`(?i)oh no!|this title (?:currently )?(?:isn['’]t|is not) available to watch in your country`)
+)
 
+var youtubeCNSignals = []*regexp.Regexp{
+	regexp.MustCompile(`(?i)www\.google\.cn`),
+	reYoutubeGLCN,
+	regexp.MustCompile(`(?i)youtube\.com/unsupported_browser`),
+}
+
+type YouTubeResult struct {
+	Region           string
+	Premium          bool
+	Unsupported      bool
+	CNMarked         bool
+	NeedPolicyLookup bool
+}
+
+// CheckYoutube 保留简化接口；⁻表示 YouTube 可访问但 Premium 未确认或不可用。
 func CheckYoutube(client *http.Client) (string, error) {
-	req, err := http.NewRequest(http.MethodGet, "https://www.youtube.com/premium", nil)
+	result, err := CheckYoutubeDetailed(client)
 	if err != nil {
 		return "", err
+	}
+	if result.CNMarked {
+		return "CNˣ", nil
+	}
+	if result.Unsupported {
+		if result.Region == "" {
+			return "⁻", nil
+		}
+		return result.Region + "⁻", nil
+	}
+	if result.Premium && len(result.Region) == 2 {
+		return result.Region, nil
+	}
+	return "", nil
+}
+
+// CheckYoutubeDetailed 将页面地区识别与 Premium 能力标记分开，避免仅凭国家码就认定 Premium 可用。
+func CheckYoutubeDetailed(client *http.Client) (YouTubeResult, error) {
+	var result YouTubeResult
+	if client == nil {
+		return result, errors.New("YouTube HTTP client 为空")
+	}
+	localClient := *client
+	cnRedirect := false
+	previousRedirect := localClient.CheckRedirect
+	localClient.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if isYouTubeCNRedirect(req.URL) {
+			cnRedirect = true
+			return http.ErrUseLastResponse
+		}
+		if previousRedirect != nil {
+			return previousRedirect(req, via)
+		}
+		if len(via) >= 10 {
+			return errors.New("YouTube 重定向超过 10 次")
+		}
+		return nil
+	}
+
+	req, err := http.NewRequest(http.MethodGet, "https://www.youtube.com/premium?hl=en", nil)
+	if err != nil {
+		return result, err
 	}
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
 	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
 	req.Header.Set("Accept-Language", "en-US,en;q=0.9")
 	req.Header.Set("Sec-Fetch-Mode", "navigate")
 	req.Header.Set("Sec-Fetch-Site", "none")
-	resp, err := client.Do(req)
+
+	resp, err := localClient.Do(req)
 	if err != nil {
-		return "", err
+		return result, err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusFound || resp.StatusCode == http.StatusMovedPermanently {
-		location := resp.Header.Get("Location")
-		if strings.Contains(location, "google.cn") || strings.Contains(location, "sorry") {
-			return "CN", nil
+
+	isRedirect := resp.StatusCode == http.StatusMovedPermanently || resp.StatusCode == http.StatusFound
+	if cnRedirect || (isRedirect && isYouTubeCNRedirectLocation(resp.Header.Get("Location"))) {
+		result.Region = "CN"
+		result.Unsupported = true
+		result.CNMarked = true
+		return result, nil
+	}
+	finalHost := ""
+	if resp.Request != nil && resp.Request.URL != nil {
+		finalHost = strings.ToLower(resp.Request.URL.Hostname())
+	}
+	if finalHost == "google.cn" || strings.HasSuffix(finalHost, ".google.cn") {
+		result.Region = "CN"
+		result.Unsupported = true
+		result.CNMarked = true
+		return result, nil
+	}
+	if finalHost != "youtube.com" && finalHost != "www.youtube.com" && finalHost != "m.youtube.com" {
+		return result, fmt.Errorf("YouTube 跳转到了非预期域名 %q", finalHost)
+	}
+	if resp.StatusCode == http.StatusUnavailableForLegalReasons {
+		result.Unsupported = true
+		return result, nil
+	}
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		return result, fmt.Errorf("YouTube Premium 返回 HTTP %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 2*1024*1024))
+	if err != nil {
+		return result, err
+	}
+	lowerBody := bytes.ToLower(body)
+	for _, pattern := range []*regexp.Regexp{reYoutubeRegion, reYoutubeCountry, reYoutubeGLShort, reYoutubeCountryHTML} {
+		if match := pattern.FindSubmatch(body); len(match) > 1 {
+			result.Region = strings.ToUpper(string(match[1]))
+			break
 		}
 	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 400 {
-		return "", fmt.Errorf("YouTube /premium 返回 HTTP %d", resp.StatusCode)
+	result.Premium = bytes.Contains(lowerBody, []byte("ad-free")) || bytes.Contains(lowerBody, []byte("spunlimited"))
+	explicitPremiumUnavailable := bytes.Contains(lowerBody, []byte("premium is not available in your country")) ||
+		bytes.Contains(lowerBody, []byte("premium is not available in your region"))
+	hasPageEvidence := result.Region != "" || bytes.Contains(lowerBody, []byte("ytcfg.set(")) ||
+		bytes.Contains(lowerBody, []byte("ytinitialdata")) || explicitPremiumUnavailable
+	if result.Region == "CN" || explicitPremiumUnavailable || (!result.Premium && hasPageEvidence) {
+		result.Unsupported = true
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 128<<10))
-	if err != nil && err != io.EOF {
-		return "", err
+	needsRegionFallback := result.Unsupported || (result.Premium && result.Region == "")
+	if needsRegionFallback && hasYouTubeCNSignal(body) {
+		result.Region = "CN"
+		result.Unsupported = true
+		result.CNMarked = true
 	}
-	return parseYouTubePage(body), nil
+	result.NeedPolicyLookup = needsRegionFallback && !result.CNMarked
+	return result, nil
+}
+
+func hasYouTubeCNSignal(body []byte) bool {
+	for _, signal := range youtubeCNSignals {
+		if signal.Match(body) {
+			return true
+		}
+	}
+	return false
+}
+
+func isYouTubeCNRedirect(target *url.URL) bool {
+	if target == nil {
+		return false
+	}
+	host := strings.ToLower(target.Hostname())
+	path := strings.ToLower(target.EscapedPath())
+	return host == "google.cn" || strings.HasSuffix(host, ".google.cn") || strings.Contains(path, "/sorry/") ||
+		((host == "youtube.com" || host == "www.youtube.com") && strings.Contains(path, "/unsupported_browser"))
+}
+
+func isYouTubeCNRedirectLocation(location string) bool {
+	if strings.TrimSpace(location) == "" {
+		return false
+	}
+	target, err := url.Parse(location)
+	if err == nil && isYouTubeCNRedirect(target) {
+		return true
+	}
+	lower := strings.ToLower(location)
+	return strings.Contains(lower, "google.cn") || strings.Contains(lower, "/sorry/") ||
+		strings.Contains(lower, "youtube.com/unsupported_browser") || strings.TrimSpace(lower) == "/unsupported_browser"
 }
 
 func parseYouTubePage(body []byte) string {
@@ -550,18 +903,66 @@ func ResolveYouTubeRegion(pageRegion, googleCountry string) (region string, fall
 }
 
 func CheckNetflix(client *http.Client) (bool, int, error) {
+	available, _, status, err := CheckNetflixDetailed(client)
+	return available, status, err
+}
+
+// CheckNetflixDetailed returns the title-page region when Netflix redirects to
+// a localized title URL. A generic 403 is an error, not a regional verdict.
+func CheckNetflixDetailed(client *http.Client) (bool, string, int, error) {
 	const titleID = "81280792"
+	const titleName = "LEGO Ninjago"
 	req, err := http.NewRequest(http.MethodGet, "https://www.netflix.com/title/"+titleID, nil)
 	if err != nil {
-		return false, 0, err
+		return false, "", 0, err
 	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36")
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+	req.Header.Set("Accept-Language", "en-US,en;q=0.9")
 	resp, err := client.Do(req)
 	if err != nil {
-		return false, 0, err
+		return false, "", 0, err
 	}
-	_ = resp.Body.Close()
-	return resp.StatusCode == http.StatusOK, resp.StatusCode, nil
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 512<<10))
+	if err != nil {
+		return false, "", resp.StatusCode, err
+	}
+	if netflixUnavailableRE.Match(body) {
+		return false, "", resp.StatusCode, nil
+	}
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		return false, "", resp.StatusCode, fmt.Errorf("Netflix title %s 返回 HTTP %d", titleID, resp.StatusCode)
+	}
+	if resp.Request == nil || resp.Request.URL == nil {
+		return false, "", resp.StatusCode, fmt.Errorf("Netflix title %s 响应缺少最终 URL", titleID)
+	}
+	finalURL := resp.Request.URL
+	finalHost := strings.ToLower(finalURL.Hostname())
+	if (finalHost != "netflix.com" && !strings.HasSuffix(finalHost, ".netflix.com")) || !strings.Contains(finalURL.Path, "/title/"+titleID) {
+		return false, "", resp.StatusCode, fmt.Errorf("Netflix title %s 已跳转到非目标影片页", titleID)
+	}
+	if !bytes.Contains(bytes.ToLower(body), []byte(strings.ToLower(titleName))) {
+		return false, "", resp.StatusCode, fmt.Errorf("Netflix title %s 响应不是可识别的影片页面", titleID)
+	}
+	return true, netflixRegionFromURL(finalURL), resp.StatusCode, nil
+}
+
+func netflixRegionFromURL(finalURL *url.URL) string {
+	if finalURL == nil {
+		return ""
+	}
+	segments := strings.Split(strings.Trim(finalURL.Path, "/"), "/")
+	for i := 1; i < len(segments); i++ {
+		if segments[i] != "title" {
+			continue
+		}
+		candidate := strings.ToUpper(strings.SplitN(segments[i-1], "-", 2)[0])
+		if len(candidate) == 2 && candidate[0] >= 'A' && candidate[0] <= 'Z' && candidate[1] >= 'A' && candidate[1] <= 'Z' {
+			return candidate
+		}
+	}
+	return ""
 }
 
 type DisneyStatus struct {
@@ -578,17 +979,13 @@ type disneyEndpoints struct {
 	Devices string
 	Token   string
 	GraphQL string
-	Home    string
 }
 
 var defaultDisneyEndpoints = disneyEndpoints{
 	Devices: "https://disney.api.edge.bamgrid.com/devices",
 	Token:   "https://disney.api.edge.bamgrid.com/token",
 	GraphQL: "https://disney.api.edge.bamgrid.com/graph/v1/device/graphql",
-	Home:    "https://www.disneyplus.com/",
 }
-
-var disneyMainPageRegionRE = regexp.MustCompile(`(?i)["']?region["']?\s*:\s*["']([a-z]{2})["']`)
 
 const (
 	disneyAuthorization = "Bearer ZGlzbmV5JmJyb3dzZXImMS4wLjA.Cu56AgSfBTDag5NiRA81oLHkDZfu5L3CKadnefEAY84"
@@ -604,9 +1001,13 @@ func CheckDisneyDetailed(client *http.Client) (DisneyStatus, error) {
 	return checkDisneyDetailed(client, defaultDisneyEndpoints)
 }
 
+// checkDisneyDetailed 与用户提供的最终检测逻辑保持一致：匿名设备认证 → token → GraphQL。
+// 只有 HTTP 451 或明确的地区拒绝标记才判定 IP 被地区策略拒绝；普通 403 是检测错误。
 func checkDisneyDetailed(client *http.Client, endpoints disneyEndpoints) (DisneyStatus, error) {
 	result := DisneyStatus{}
-
+	if client == nil {
+		return result, errors.New("Disney+ HTTP client 为空")
+	}
 	result.Stage = "devices"
 	status, _, body, err := disneyDoRequest(
 		client, http.MethodPost, endpoints.Devices,
@@ -641,8 +1042,7 @@ func checkDisneyDetailed(client *http.Client, endpoints disneyEndpoints) (Disney
 	form.Set("subject_token", device.Assertion)
 	form.Set("subject_token_type", "urn:bamtech:params:oauth:token-type:device")
 	status, _, body, err = disneyDoRequest(
-		client, http.MethodPost, endpoints.Token,
-		strings.NewReader(form.Encode()),
+		client, http.MethodPost, endpoints.Token, strings.NewReader(form.Encode()),
 		"application/x-www-form-urlencoded", "application/json", true, 64<<10,
 	)
 	if disneyIsBanned(status, body) {
@@ -655,23 +1055,17 @@ func checkDisneyDetailed(client *http.Client, endpoints disneyEndpoints) (Disney
 		return result, fmt.Errorf("Disney+ token API 返回 HTTP %d", status)
 	}
 	var token struct {
-		RefreshToken string `json:"refresh_token"`
+		RefreshToken     string `json:"refresh_token"`
+		ErrorDescription string `json:"error_description"`
 	}
 	if err := json.Unmarshal(body, &token); err != nil {
 		return result, fmt.Errorf("Disney+ token 响应解析失败：%w", err)
 	}
+	if strings.EqualFold(strings.TrimSpace(token.ErrorDescription), "forbidden-location") {
+		return disneyBannedStatus(result, status), nil
+	}
 	if token.RefreshToken == "" {
 		return result, errors.New("Disney+ token API 未返回 refresh_token")
-	}
-
-	// The homepage is a fallback signal when the GraphQL endpoint is unavailable.
-	// Tests may omit Home to isolate the three API requests.
-	pageRegion := ""
-	unavailable := false
-	var pageErr error
-	if endpoints.Home != "" {
-		result.Stage = "homepage"
-		pageRegion, unavailable, pageErr = disneyCheckMainPage(client, endpoints.Home)
 	}
 
 	result.Stage = "graphql"
@@ -695,17 +1089,18 @@ func checkDisneyDetailed(client *http.Client, endpoints disneyEndpoints) (Disney
 		return result, fmt.Errorf("Disney+ GraphQL 请求编码失败：%w", err)
 	}
 	status, _, body, err = disneyDoRequest(
-		client, http.MethodPost, endpoints.GraphQL,
-		bytes.NewReader(graphqlBody),
+		client, http.MethodPost, endpoints.GraphQL, bytes.NewReader(graphqlBody),
 		"application/json", "application/json", true, 64<<10,
 	)
+	if disneyIsBanned(status, body) {
+		return disneyBannedStatus(result, status), nil
+	}
 	if err != nil {
-		return disneyFallbackMainPage(result, pageRegion, unavailable, pageErr, fmt.Errorf("Disney+ GraphQL 阶段：%w", err))
+		return result, fmt.Errorf("Disney+ GraphQL 阶段：%w", err)
 	}
 	if status < http.StatusOK || status >= http.StatusMultipleChoices {
-		return disneyFallbackMainPage(result, pageRegion, unavailable, pageErr, fmt.Errorf("Disney+ GraphQL API 返回 HTTP %d", status))
+		return result, fmt.Errorf("Disney+ GraphQL API 返回 HTTP %d", status)
 	}
-
 	var graph struct {
 		Extensions struct {
 			SDK struct {
@@ -719,47 +1114,26 @@ func checkDisneyDetailed(client *http.Client, endpoints disneyEndpoints) (Disney
 		} `json:"extensions"`
 	}
 	if err := json.Unmarshal(body, &graph); err != nil {
-		return disneyFallbackMainPage(result, pageRegion, unavailable, pageErr, fmt.Errorf("Disney+ GraphQL 响应解析失败：%w", err))
+		return result, fmt.Errorf("Disney+ GraphQL 响应解析失败：%w", err)
 	}
-
 	session := graph.Extensions.SDK.Session
 	region := strings.ToUpper(strings.TrimSpace(session.Location.CountryCode))
-	if len(region) != 2 {
-		return disneyFallbackMainPage(result, pageRegion, unavailable, pageErr, errors.New("Disney+ GraphQL 响应缺少有效 countryCode"))
+	if len(region) != 2 || session.InSupportedLocation == nil {
+		return result, errors.New("Disney+ GraphQL 响应缺少地区支持信息")
 	}
 	result.Region = region
-
-	// Disney+ may report JP as unsupported even though the service is available there.
+	result.Determined = true
+	// Disney+ 对 JP 的 inSupportedLocation 标记存在特殊情况。
 	if region == "JP" {
 		result.Supported = true
-		result.Determined = true
-		result.Reason = "日本地区按 Disney+ 实际可用规则判定为支持"
+		result.Reason = "日本地区按实际可用规则判定为支持"
 		return result, nil
 	}
-	if pageErr != nil {
-		return result, fmt.Errorf("Disney+ homepage check failed: %w", pageErr)
-	}
-	if unavailable {
-		result.Determined = true
-		result.Stage = "homepage"
-		result.Reason = "主页跳转到 preview / unavailable 页面"
-		return result, nil
-	}
-	if session.InSupportedLocation == nil {
-		if endpoints.Home == "" {
-			result.Reason = "GraphQL 响应缺少 inSupportedLocation"
-			return result, nil
-		}
-		return disneyFallbackMainPage(result, pageRegion, unavailable, pageErr, errors.New("Disney+ GraphQL 响应缺少 inSupportedLocation"))
-	}
-
-	result.Determined = true
 	result.Supported = *session.InSupportedLocation
-	result.Soon = !result.Supported
 	if result.Supported {
-		result.Reason = fmt.Sprintf("GraphQL inSupportedLocation=true（地区 %s）", region)
+		result.Reason = fmt.Sprintf("inSupportedLocation=true · %s", region)
 	} else {
-		result.Reason = fmt.Sprintf("GraphQL inSupportedLocation=false（地区 %s）", region)
+		result.Reason = fmt.Sprintf("inSupportedLocation=false · %s", region)
 	}
 	return result, nil
 }
@@ -781,13 +1155,11 @@ func disneyDoRequest(client *http.Client, method, endpoint string, body io.Reade
 	if withAuth {
 		req.Header.Set("Authorization", disneyAuthorization)
 	}
-
 	resp, err := client.Do(req)
 	if err != nil {
 		return 0, "", nil, err
 	}
 	defer resp.Body.Close()
-
 	status = resp.StatusCode
 	finalURL = req.URL.String()
 	if resp.Request != nil && resp.Request.URL != nil {
@@ -804,62 +1176,29 @@ func disneyDoRequest(client *http.Client, method, endpoint string, body io.Reade
 }
 
 func disneyIsBanned(status int, body []byte) bool {
-	if status == http.StatusForbidden {
+	if status == http.StatusUnavailableForLegalReasons {
 		return true
 	}
 	text := strings.ToLower(string(body))
-	return strings.Contains(text, "forbidden-location") || strings.Contains(text, "403 error")
+	for _, marker := range []string{
+		"forbidden-location", "unsupported_country", "not available in your country", "not available in your region",
+	} {
+		if strings.Contains(text, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 func disneyBannedStatus(result DisneyStatus, status int) DisneyStatus {
 	result.Determined = true
 	result.Banned = true
-	if status == http.StatusForbidden {
-		result.Reason = "Disney+ API 返回 HTTP 403，当前出口 IP 被拒绝"
+	if status == http.StatusUnavailableForLegalReasons {
+		result.Reason = "HTTP 451 · 地区不可用"
 	} else {
-		result.Reason = "Disney+ API 返回 forbidden-location / 403 error，当前出口 IP 被拒绝"
+		result.Reason = "命中地区拒绝标记 · forbidden-location / unsupported_country"
 	}
 	return result
-}
-
-func disneyCheckMainPage(client *http.Client, endpoint string) (region string, unavailable bool, err error) {
-	status, finalURL, body, err := disneyDoRequest(client, http.MethodGet, endpoint, nil, "", "text/html,application/xhtml+xml", false, 2<<20)
-	finalURL = strings.ToLower(finalURL)
-	unavailable = strings.Contains(finalURL, "preview") || strings.Contains(finalURL, "unavailable")
-	if unavailable {
-		return "", true, nil
-	}
-	if err != nil {
-		return "", false, err
-	}
-	if status < http.StatusOK || status >= http.StatusMultipleChoices {
-		return "", false, fmt.Errorf("Disney+ homepage 返回 HTTP %d", status)
-	}
-	if match := disneyMainPageRegionRE.FindSubmatch(body); len(match) > 1 {
-		region = strings.ToUpper(string(match[1]))
-	}
-	return region, false, nil
-}
-
-func disneyFallbackMainPage(result DisneyStatus, pageRegion string, unavailable bool, pageErr, cause error) (DisneyStatus, error) {
-	if unavailable {
-		result.Determined = true
-		result.Stage = "homepage"
-		result.Reason = "主页跳转到 preview / unavailable 页面"
-		return result, nil
-	}
-	if pageErr != nil {
-		return result, fmt.Errorf("%w; Disney+ homepage fallback failed: %v", cause, pageErr)
-	}
-	if pageRegion != "" {
-		result.Supported = true
-		result.Determined = true
-		result.Region = pageRegion
-		result.Stage = "homepage-fallback"
-		result.Reason = fmt.Sprintf("GraphQL 检测失败，使用主页地区 %s 回退判定", pageRegion)
-		return result, nil
-	}
-	return result, cause
 }
 
 type GeminiAccess uint8
@@ -868,6 +1207,7 @@ const (
 	GeminiAccessNormal GeminiAccess = iota
 	GeminiAccessBlocked
 	GeminiAccessSuspect
+	GeminiAccessRegionOnly
 )
 
 type GeminiStatus struct {
@@ -910,6 +1250,9 @@ var geminiCountryCodes = map[string]string{
 var ErrGeminiBotDetected = errors.New("Gemini 触发 Google /sorry/ 人机验证，不能据此判定地区封锁")
 
 func CheckGemini(client *http.Client) (GeminiStatus, error) {
+	if client == nil {
+		return GeminiStatus{}, errors.New("Gemini HTTP client 为空")
+	}
 	localClient := *client
 	botDetected := false
 	localClient.CheckRedirect = func(req *http.Request, via []*http.Request) error {
@@ -970,7 +1313,7 @@ func CheckGeminiByCountry(alpha2 string) GeminiStatus {
 	if alpha2 == "" {
 		return GeminiStatus{}
 	}
-	status := GeminiStatus{Region: alpha2, IsEU: geminiEUMembers[alpha2], Access: GeminiAccessNormal}
+	status := GeminiStatus{Region: alpha2, IsEU: geminiEUMembers[alpha2], Access: GeminiAccessRegionOnly}
 	if region3 != "" && geminiBlockedRegions[region3] {
 		status.Access = GeminiAccessBlocked
 	}
@@ -995,23 +1338,44 @@ func (status GeminiStatus) Label() string {
 		return region + " · 地区不支持"
 	case GeminiAccessSuspect:
 		return region + " · 功能标记疑似已开放，需复核"
+	case GeminiAccessRegionOnly:
+		return region + " · 地区兜底"
 	default:
 		return region + " · 地区支持"
 	}
 }
 
+var (
+	rePoliciesCountryCode = regexp.MustCompile(`"Vcenbf"\s*:\s*"([A-Z]{2})"`)
+	rePoliciesCountry     = regexp.MustCompile(`\d,\d,200,"([A-Z]{3})"`)
+)
+
+// GetGoogleCountry 查询匿名 Google 政策页地区；禁用 Cookie Jar，避免账号地区污染出口判断。
 func GetGoogleCountry(client *http.Client) (string, error) {
-	resp, body, err := doLimited(client, http.MethodGet, "https://policies.google.com/terms?hl=en-US", 512<<10)
+	if client == nil {
+		return "", errors.New("Google country HTTP client 为空")
+	}
+	anonymousClient := *client
+	anonymousClient.Jar = nil
+	resp, body, err := doLimited(&anonymousClient, http.MethodGet, "https://policies.google.com/terms?hl=en-US", 512<<10)
 	if err != nil {
 		return "", err
 	}
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		return "", fmt.Errorf("Google policies 返回 HTTP %d", resp.StatusCode)
 	}
 	return parseGoogleCountryVersion(body)
 }
 
 func parseGoogleCountryVersion(body []byte) (string, error) {
+	if match := rePoliciesCountryCode.FindSubmatch(body); len(match) > 1 {
+		return string(match[1]), nil
+	}
+	if match := rePoliciesCountry.FindSubmatch(body); len(match) > 1 {
+		if country := geminiCountryCodes[string(match[1])]; country != "" {
+			return country, nil
+		}
+	}
 	plain := strings.ToLower(html.UnescapeString(reHTMLTags.ReplaceAllString(string(body), " ")))
 	const marker = "country version:"
 	index := strings.Index(plain, marker)
@@ -1059,22 +1423,36 @@ var googleCountryCodes = map[string]string{
 }
 
 func CheckTikTok(client *http.Client) (string, error) {
+	if client == nil {
+		return "", errors.New("TikTok HTTP client 为空")
+	}
 	req, err := http.NewRequest(http.MethodGet, "https://www.tiktok.com/", nil)
 	if err != nil {
 		return "", err
 	}
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36")
+	req.Header.Set("Accept-Language", "en-US,en;q=0.9")
 	resp, err := client.Do(req)
 	if err != nil {
 		return "", err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", nil
+	bodyLimit := int64(128 * 1024)
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		bodyLimit = 16 * 1024
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 128<<10))
-	if err != nil && err != io.EOF {
+	body, err := io.ReadAll(io.LimitReader(resp.Body, bodyLimit))
+	if err != nil {
 		return "", err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		if resp.StatusCode == http.StatusUnavailableForLegalReasons {
+			return "", nil
+		}
+		if resp.StatusCode == http.StatusForbidden {
+			return "", errors.New("TikTok 首页返回 HTTP 403，但没有地区判定标记")
+		}
+		return "", fmt.Errorf("TikTok 首页返回 HTTP %d", resp.StatusCode)
 	}
 	region, err := parseTikTokRegion(body)
 	if err != nil {

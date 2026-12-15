@@ -268,6 +268,22 @@ func OverrideProxyIP(rawURI, candidate string) (string, error) {
 		return u.String(), nil
 	}
 
+	// Some share links omit an empty transport Path. For transports whose
+	// Mihomo options have a Path field, materialize it at the URI layer; the
+	// subscription parser will place it under the active *-opts map. Never
+	// invent a Path for TCP/REALITY nodes, where Path is not a transport option.
+	network := strings.ToLower(strings.TrimSpace(q.Get("type")))
+	switch network {
+	case "ws", "websocket", "http", "xhttp", "splithttp", "httpupgrade", "http-upgrade":
+		q.Set("path", appendProxyPathMarker("/", endpoint))
+		u.RawQuery = q.Encode()
+		return u.String(), nil
+	case "grpc":
+		q.Set("serviceName", appendProxyPathMarker("/", endpoint))
+		u.RawQuery = q.Encode()
+		return u.String(), nil
+	}
+
 	// EdgeTunnel's Shadowsocks URI stores the WebSocket path inside the
 	// v2ray-plugin query value instead of a top-level `path` parameter.
 	plugin := q.Get("plugin")
@@ -300,7 +316,164 @@ func OverrideProxyIP(rawURI, candidate string) (string, error) {
 	return "", errors.New("proxy URI has neither path nor serviceName nor v2ray-plugin path parameter")
 }
 
-// ExtractProxyIP returns the currently embedded Worker ProxyIP override, if
+// OverrideProxyIPMapping updates the ProxyIP marker in a parsed
+// Mihomo proxy mapping. It supports the transport option shapes used by
+// Mihomo, including WS, HTTP, HTTP-upgrade, gRPC and XHTTP. The mapping is
+// modified in place; callers should pass a deep copy when preserving a base.
+func OverrideProxyIPMapping(mapping map[string]any, candidate string) error {
+	if len(mapping) == 0 {
+		return errors.New("empty Mihomo proxy mapping")
+	}
+	endpoint, err := normalizeProxyEndpoint(candidate)
+	if err != nil {
+		return err
+	}
+
+	// Shadowsocks with v2ray-plugin stores its WebSocket path under
+	// plugin-opts.path, not ws-opts.path or a top-level path.
+	proxyType := strings.ToLower(strings.TrimSpace(fmt.Sprint(mapping["type"])))
+	plugin := strings.ToLower(strings.TrimSpace(fmt.Sprint(mapping["plugin"])))
+	if proxyType == "ss" && plugin == "v2ray-plugin" {
+		options := mappingMap(mapping["plugin-opts"])
+		if options == nil {
+			options = make(map[string]any)
+		}
+		value, exists := options["path"]
+		if !exists || value == nil {
+			options["path"], _ = overrideProxyPathMarker("/", endpoint)
+		} else if updated, ok := overrideProxyPathValue(value, endpoint); ok {
+			options["path"] = updated
+		} else {
+			return fmt.Errorf("Mihomo plugin-opts.path 类型不受支持：%T", value)
+		}
+		mapping["plugin-opts"] = options
+		return nil
+	}
+
+	network := strings.ToLower(strings.TrimSpace(fmt.Sprint(mapping["network"])))
+	option := struct{ key, pathKey string }{}
+	switch network {
+	case "ws", "websocket":
+		option = struct{ key, pathKey string }{"ws-opts", "path"}
+	case "http":
+		option = struct{ key, pathKey string }{"http-opts", "path"}
+	case "grpc":
+		option = struct{ key, pathKey string }{"grpc-opts", "grpc-service-name"}
+	case "xhttp", "splithttp":
+		option = struct{ key, pathKey string }{"xhttp-opts", "path"}
+	case "httpupgrade", "http-upgrade":
+		option = struct{ key, pathKey string }{"http-upgrade-opts", "path"}
+	case "":
+		// If Network is omitted, infer only when exactly one supported
+		// transport option is present. Guessing across multiple option maps
+		// can silently modify a dormant transport instead of the active one.
+		options := []struct{ key, pathKey string }{
+			{"ws-opts", "path"},
+			{"http-opts", "path"},
+			{"grpc-opts", "grpc-service-name"},
+			{"xhttp-opts", "path"},
+			{"http-upgrade-opts", "path"},
+		}
+		found := 0
+		for _, item := range options {
+			if len(mappingMap(mapping[item.key])) > 0 {
+				option = item
+				found++
+			}
+		}
+		if found > 1 {
+			return errors.New("Mihomo 节点缺少 network，且存在多个传输选项，无法安全判断 ProxyIP 应写入哪个 Path")
+		}
+		if found == 0 {
+			return errors.New("Mihomo 节点缺少有效的 ws-opts/http-opts/grpc-opts/xhttp-opts/http-upgrade-opts 传输配置")
+		}
+	default:
+		return fmt.Errorf("Mihomo network=%q 不支持 ProxyIP Path 注入", network)
+	}
+
+	options := mappingMap(mapping[option.key])
+	if options == nil {
+		options = make(map[string]any)
+	}
+	value, exists := options[option.pathKey]
+	if !exists || value == nil {
+		// Put the marker inside the active transport's own option map.
+		// This is especially important for XHTTP: a top-level `path` is not
+		// a valid substitute for `xhttp-opts.path`.
+		options[option.pathKey], _ = overrideProxyPathMarker("/", endpoint)
+	} else {
+		updated, changed := overrideProxyPathValue(value, endpoint)
+		if !changed {
+			return fmt.Errorf("Mihomo %s.%s 类型不受支持：%T", option.key, option.pathKey, value)
+		}
+		options[option.pathKey] = updated
+	}
+	mapping[option.key] = options
+	return nil
+}
+
+func overrideProxyPathMarker(path, endpoint string) (string, bool) {
+	updated, replaced := replaceProxyPathMarker(path, endpoint)
+	if !replaced {
+		updated = appendProxyPathMarker(path, endpoint)
+	}
+	return updated, true
+}
+
+func overrideProxyPathValue(value any, endpoint string) (any, bool) {
+	switch typed := value.(type) {
+	case string:
+		updated, _ := overrideProxyPathMarker(typed, endpoint)
+		return updated, true
+	case []string:
+		if len(typed) == 0 {
+			path, _ := overrideProxyPathMarker("/", endpoint)
+			return []string{path}, true
+		}
+		updated := make([]string, len(typed))
+		for i, path := range typed {
+			updated[i], _ = overrideProxyPathMarker(path, endpoint)
+		}
+		return updated, true
+	case []any:
+		if len(typed) == 0 {
+			path, _ := overrideProxyPathMarker("/", endpoint)
+			return []any{path}, true
+		}
+		updated := make([]any, len(typed))
+		changed := false
+		for i, item := range typed {
+			if path, ok := item.(string); ok {
+				updated[i], _ = overrideProxyPathMarker(path, endpoint)
+				changed = true
+			} else {
+				updated[i] = item
+			}
+		}
+		return updated, changed
+	default:
+		return value, false
+	}
+}
+
+func mappingMap(value any) map[string]any {
+	switch typed := value.(type) {
+	case map[string]any:
+		return typed
+	case map[any]any:
+		converted := make(map[string]any, len(typed))
+		for key, item := range typed {
+			if text, ok := key.(string); ok {
+				converted[text] = item
+			}
+		}
+		return converted
+	default:
+		return nil
+	}
+}
+
+// ExtractProxyIP returns the currently embedded ProxyIP override, if
 // present. It never confuses the URI authority server with the downstream IP.
 func ExtractProxyIP(rawURI string) string {
 	u, err := url.Parse(rawURI)

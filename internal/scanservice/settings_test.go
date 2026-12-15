@@ -7,6 +7,53 @@ import (
 	"testing"
 )
 
+func TestDefaultMihomoTimeoutAndDownloadLimit(t *testing.T) {
+	defaults := (&ScanService{}).defaultScanOptions()
+	if defaults.MihomoLivenessTimeoutMS != 6000 {
+		t.Fatalf("default proxy dial timeout = %dms, want 6000ms", defaults.MihomoLivenessTimeoutMS)
+	}
+	if defaults.MihomoSpeedTimeoutMS != 10000 {
+		t.Fatalf("default speed timeout = %dms, want 10000ms", defaults.MihomoSpeedTimeoutMS)
+	}
+	if defaults.MihomoSpeedMaxBytesMB != 20 {
+		t.Fatalf("default speed download cap = %dMB, want 20MB", defaults.MihomoSpeedMaxBytesMB)
+	}
+	if !defaults.UseIPv6 {
+		t.Fatal("IPv6 should be enabled by default outside the official IPv4-only source override")
+	}
+}
+
+func TestPrevious15SecondMihomoTimeoutMigratesTo6SecondDialTimeout(t *testing.T) {
+	configDir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", configDir)
+	t.Setenv("APPDATA", configDir)
+	t.Setenv("AppData", configDir)
+	t.Setenv("HOME", configDir)
+
+	service := New(nil)
+	settings := service.defaultScanOptions()
+	settings.MihomoLivenessTimeoutMS = legacyDefaultMihomoLivenessTimeoutMS
+	payload, err := json.Marshal(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := service.settingsFilePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	loaded := service.GetDefaults()
+	if loaded.MihomoLivenessTimeoutMS != defaultMihomoLivenessTimeoutMS {
+		t.Fatalf("previous 15000 ms default = %d ms, want migrated dial timeout %d ms", loaded.MihomoLivenessTimeoutMS, defaultMihomoLivenessTimeoutMS)
+	}
+}
+
 func TestSettingsPersistAcrossServiceInstances(t *testing.T) {
 	configDir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configDir)
@@ -23,12 +70,16 @@ func TestSettingsPersistAcrossServiceInstances(t *testing.T) {
 	settings.WorkerProvider = "manual"
 	settings.WorkerAPIChoice = "otc-pvf"
 	settings.ProxyIPCandidates = "1.1.1.1:443\n2.2.2.2:443"
+	settings.MihomoServerFallbackCandidates = "104.16.184.241:443\n172.64.157.133:443"
 	settings.SubscriptionInput = "vless://private-subscription"
 	settings.TaskMode = "mihomo"
 	settings.MihomoMediaCheck = true
 	settings.MihomoSpeedTest = false
 	settings.MihomoMode = "proxyip"
 	settings.MihomoConcurrency = 12
+	settings.MihomoLivenessTimeoutMS = 9000
+	settings.MihomoSpeedTimeoutMS = 15000
+	settings.MihomoSpeedMaxBytesMB = 45
 	settings.StatusBarTheme = "dark"
 	settings.DownloadTestEnabled = false
 	settings.AutoProxyIPCheck = false
@@ -51,7 +102,7 @@ func TestSettingsPersistAcrossServiceInstances(t *testing.T) {
 	if loaded.WorkerEndpoint != settings.WorkerEndpoint || loaded.WorkerToken != settings.WorkerToken || loaded.WorkerProvider != settings.WorkerProvider || loaded.WorkerAPIChoice != settings.WorkerAPIChoice {
 		t.Fatalf("Worker settings were not restored: %#v", loaded)
 	}
-	if loaded.ProxyIPCandidates != settings.ProxyIPCandidates || loaded.SubscriptionInput != settings.SubscriptionInput || loaded.TaskMode != "mihomo" || loaded.MihomoMediaCheck != settings.MihomoMediaCheck || loaded.MihomoSpeedTest != settings.MihomoSpeedTest || loaded.MihomoMode != settings.MihomoMode || loaded.MihomoConcurrency != settings.MihomoConcurrency || loaded.StatusBarTheme != "dark" {
+	if loaded.ProxyIPCandidates != settings.ProxyIPCandidates || loaded.MihomoServerFallbackCandidates != settings.MihomoServerFallbackCandidates || loaded.SubscriptionInput != settings.SubscriptionInput || loaded.TaskMode != "mihomo" || loaded.MihomoMediaCheck != settings.MihomoMediaCheck || loaded.MihomoSpeedTest != settings.MihomoSpeedTest || loaded.MihomoMode != settings.MihomoMode || loaded.MihomoConcurrency != settings.MihomoConcurrency || loaded.MihomoLivenessTimeoutMS != settings.MihomoLivenessTimeoutMS || loaded.MihomoSpeedTimeoutMS != settings.MihomoSpeedTimeoutMS || loaded.MihomoSpeedMaxBytesMB != settings.MihomoSpeedMaxBytesMB || loaded.StatusBarTheme != "dark" {
 		t.Fatalf("ProxyIP settings were not restored: %#v", loaded)
 	}
 	if loaded.DownloadTestEnabled || loaded.AutoProxyIPCheck {
@@ -130,8 +181,8 @@ func TestDefaultsIncludeZeroConfigurationProxyIP(t *testing.T) {
 	if settings.WorkerAPIChoice != "wasmer" {
 		t.Fatalf("default Worker API choice = %q, want wasmer", settings.WorkerAPIChoice)
 	}
-	if settings.ProxyIPLibrary != "default" {
-		t.Fatalf("default ProxyIP library = %q", settings.ProxyIPLibrary)
+	if settings.ProxyIPLibrary != "__scan_current__" {
+		t.Fatalf("default ProxyIP library = %q, want previous CDN scan results", settings.ProxyIPLibrary)
 	}
 	if !settings.MihomoMediaCheck {
 		t.Fatal("Mihomo media checks should be enabled by default")

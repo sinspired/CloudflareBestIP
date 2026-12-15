@@ -2,128 +2,545 @@
 package scanservice
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
 	"strings"
 	"testing"
 )
 
 const testEdgeTunnelURI = "vless://2efd764d-0e7b-432d-a1db-afa71730993c@www.visa.com:2053?path=%2Fvless-argo%3Fed%3D2560&security=tls&encryption=none&host=122.twperfect.com&sni=122.twperfect.com&type=ws#test-node"
+const testEdgeTunnelSecondURI = "vless://2efd764d-0e7b-432d-a1db-afa71730993c@www.microsoft.com:2053?path=%2Fvless-argo%3Fed%3D2560&security=tls&encryption=none&host=122.twperfect.com&sni=122.twperfect.com&type=ws#test-node-2"
+
+func testEdgeTunnelSubscription() []byte {
+	return []byte(testEdgeTunnelURI + "\n" + testEdgeTunnelSecondURI)
+}
+
+func TestNormalizeMihomoServerFallbackCandidates(t *testing.T) {
+	candidates, rejected := normalizeMihomoServerFallbackCandidates("104.16.184.241:443\n[2606:4700::1]:8443\n104.16.184.241:443\ninvalid/path")
+	if len(candidates) != 2 {
+		t.Fatalf("normalized %d candidates, want 2: %v", len(candidates), candidates)
+	}
+	if candidates[0] != "104.16.184.241:443" || candidates[1] != "[2606:4700::1]:8443" {
+		t.Fatalf("unexpected normalized Server candidates: %v", candidates)
+	}
+	if len(rejected) != 1 || !strings.Contains(rejected[0], "invalid/path") {
+		t.Fatalf("rejected candidates = %v, want one invalid address", rejected)
+	}
+
+	tasks := []mihomoTask{{proxyIP: "66.253.43.133:443", proxyIPServerFallbacks: []string{"edge.example:443"}}, {baseline: true}}
+	added, rejected := appendMihomoServerFallbackCandidates(tasks, "104.16.184.241:443\nedge.example:443")
+	if added != 2 || len(rejected) != 0 {
+		t.Fatalf("append candidates = %d, rejected=%v; want 2 and none", added, rejected)
+	}
+	if got := strings.Join(tasks[0].proxyIPServerFallbacks, ","); got != "104.16.184.241:443,edge.example:443" {
+		t.Fatalf("ProxyIP task Server fallbacks = %q", got)
+	}
+	if len(tasks[1].proxyIPServerFallbacks) != 0 {
+		t.Fatalf("baseline should not receive Server fallback candidates: %v", tasks[1].proxyIPServerFallbacks)
+	}
+}
+
+func TestMihomoCredentialIDSupportsVLESSAndTrojanWithoutExposingSecrets(t *testing.T) {
+	vlessA := map[string]any{
+		"type": "vless",
+		"uuid": "2efd764d-0e7b-432d-a1db-afa71730993c",
+	}
+	vlessB := map[string]any{
+		"type": "vless",
+		"uuid": "2efd764d-0e7b-432d-a1db-afa71730993c",
+	}
+	trojanA := map[string]any{"type": "trojan", "password": "a-private-trojan-password"}
+	trojanB := map[string]any{"type": "trojan", "password": "a-private-trojan-password"}
+	trojanOther := map[string]any{"type": "trojan", "password": "different-password"}
+
+	for name, mapping := range map[string]map[string]any{
+		"vless":  vlessA,
+		"trojan": trojanA,
+	} {
+		t.Run(name, func(t *testing.T) {
+			has, identity := mihomoCredentialID(mapping)
+			if !has || identity == "" {
+				t.Fatalf("credential identity missing: has=%t identity=%q", has, identity)
+			}
+			for _, secret := range []string{mihomoMapString(mapping, "password"), mihomoMapString(mapping, "uuid")} {
+				if secret != "" && strings.Contains(identity, secret) {
+					t.Fatalf("credential identity exposes raw credential: %q", identity)
+				}
+			}
+		})
+	}
+	_, vlessID := mihomoCredentialID(vlessA)
+	_, sameVLESSID := mihomoCredentialID(vlessB)
+	_, trojanID := mihomoCredentialID(trojanA)
+	_, sameTrojanID := mihomoCredentialID(trojanB)
+	_, otherTrojanID := mihomoCredentialID(trojanOther)
+	if vlessID != sameVLESSID || trojanID != sameTrojanID || trojanID == otherTrojanID {
+		t.Fatalf("credential identities are not stable/distinct: VLESS=%q/%q Trojan=%q/%q/%q", vlessID, sameVLESSID, trojanID, sameTrojanID, otherTrojanID)
+	}
+	if has, identity := mihomoCredentialID(map[string]any{"type": "trojan"}); has || identity != "" {
+		t.Fatalf("empty Trojan credential should not be eligible: has=%t identity=%q", has, identity)
+	}
+}
+
+func TestMihomoRealityXHTTPUsesSharedSNIWhenHostIsOmitted(t *testing.T) {
+	const uuid = "f8d52ece-fad4-478d-875d-df6eed3befa7"
+	const sni = "cdn.study.golangwikito.cfd"
+	mappings := []map[string]any{
+		{
+			"type": "vless", "uuid": uuid, "server": "r8.pythonmakemigreat.wiki", "port": 8443,
+			"network": "xhttp", "tls": true, "servername": sni,
+			"reality-opts": map[string]any{"public-key": "test-key", "short-id": "abcd"},
+			"xhttp-opts":   map[string]any{"path": "/", "mode": "packet-up"},
+		},
+		{
+			"type": "vless", "uuid": uuid, "server": "155.212.186.109", "port": 8443,
+			"network": "xhttp", "tls": true, "servername": sni,
+			"reality-opts": map[string]any{"public-key": "test-key", "short-id": "abcd"},
+			"xhttp-opts":   map[string]any{"path": "/", "mode": "packet-up"},
+		},
+	}
+	firstIdentity := mihomoEdgeTunnelIdentity(mappings[0])
+	if firstIdentity == "" || firstIdentity != mihomoEdgeTunnelIdentity(mappings[1]) {
+		t.Fatalf("REALITY + XHTTP nodes without Host but with shared SNI should share identity: %q / %q", firstIdentity, mihomoEdgeTunnelIdentity(mappings[1]))
+	}
+	groups := mihomoSharedEdgeTunnelGroups(mappings)
+	if len(groups) != 1 || len(groups[0]) != 2 {
+		t.Fatalf("shared REALITY + XHTTP group was not recognized: %#v", groups)
+	}
+
+	tasks, notes, err := buildMihomoTasksFromMappingsForSource(mappings, nil, []string{"66.253.43.133:443"}, "proxyip", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tasks) != 3 || tasks[2].proxyIP == "" {
+		t.Fatalf("want 2 original baselines plus 1 shared ProxyIP variant, got %d tasks; notes=%v", len(tasks), notes)
+	}
+	xhttp := mihomoNestedMap(tasks[2].mapping, "xhttp-opts")
+	if !strings.Contains(mihomoMapString(xhttp, "path"), "proxyip=66.253.43.133:443") {
+		t.Fatalf("ProxyIP marker should be added to xhttp-opts.path: %#v", tasks[2].mapping)
+	}
+	if got := tasks[2].proxyIPServerFallbacks; len(got) != 1 || got[0] != "155.212.186.109:8443" {
+		t.Fatalf("same SNI+UUID Server should be the fallback: %v", got)
+	}
+}
+
+func TestBuildMihomoTasksFindsLikelyXHTTPNodesInMixedSubscription(t *testing.T) {
+	mappings := []map[string]any{
+		{
+			"type": "vless", "uuid": "123e4567-e89b-12d3-a456-426614174000", "server": "xhttp-one.example.com", "port": 443,
+			"network": "xhttp", "tls": true, "servername": "cdn-one.example.com",
+			"xhttp-opts": map[string]any{"host": "cdn-one.example.com", "path": "/one"},
+		},
+		{
+			"type": "vless", "uuid": "123e4567-e89b-12d3-a456-426614174001", "server": "xhttp-two.example.com", "port": 443,
+			"network": "xhttp", "tls": true, "servername": "cdn-two.example.com",
+			"xhttp-opts": map[string]any{"host": "cdn-two.example.com", "path": "/two"},
+		},
+		{
+			"type": "vless", "uuid": "123e4567-e89b-12d3-a456-426614174002", "server": "ordinary.example.com", "port": 443,
+			"network": "ws", "tls": true, "servername": "origin.example.com",
+			"ws-opts": map[string]any{"headers": map[string]any{"Host": "cdn.example.com"}, "path": "/ws"},
+		},
+	}
+	tasks, _, err := buildMihomoTasksFromMappingsForSource(mappings, nil, []string{"66.253.43.133:443"}, "proxyip", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var proxySources []string
+	for _, item := range tasks {
+		if !item.baseline && item.proxyIP != "" {
+			proxySources = append(proxySources, item.sourceName)
+		}
+	}
+	if len(proxySources) != 2 {
+		t.Fatalf("only the two likely XHTTP nodes should be tried, got %d candidates: %v", len(proxySources), proxySources)
+	}
+	for _, source := range proxySources {
+		if strings.Contains(source, "ordinary.example.com") {
+			t.Fatalf("ordinary WS node should not be a singleton EdgeTunnel candidate: %v", proxySources)
+		}
+	}
+}
+
+func TestMihomoRealityTCPIsNotAProxyIPPathTransport(t *testing.T) {
+	mapping := map[string]any{
+		"type": "vless", "uuid": "f8d52ece-fad4-478d-875d-df6eed3befa7",
+		"server": "109.66.98.47", "port": 443, "network": "tcp", "tls": true,
+		"servername":   "76574ct.nl8.h1clayd.click",
+		"reality-opts": map[string]any{"public-key": "test-key", "short-id": "abcd"},
+	}
+	if identity := mihomoEdgeTunnelIdentity(mapping); identity != "" {
+		t.Fatalf("REALITY + TCP must not qualify for Path-based ProxyIP injection: %q", identity)
+	}
+	if mihomoProxyIPPathTransport("tcp") {
+		t.Fatal("TCP must not be treated as a Path-capable transport")
+	}
+}
 
 func TestBuildMihomoTasksSeparatesProxyIPEgressAndServerIngress(t *testing.T) {
-	proxyTasks, _, err := buildMihomoTasks([]byte(testEdgeTunnelURI), "", []string{"162.159.136.212"}, "proxyip")
+	proxyTasks, _, err := buildMihomoTasks(testEdgeTunnelSubscription(), "", []string{"162.159.136.212"}, "proxyip")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(proxyTasks) != 2 {
-		t.Fatalf("ProxyIP mode produced %d tasks, want baseline + candidate", len(proxyTasks))
+	if len(proxyTasks) != 3 {
+		t.Fatalf("ProxyIP mode produced %d tasks, want 2 baselines + one shared candidate", len(proxyTasks))
 	}
-	if !proxyTasks[0].baseline || !proxyTasks[0].cloudflareOnly || proxyTasks[0].serverConnectivity {
+	if !proxyTasks[0].baseline || !proxyTasks[0].skipCloudflareCheck || proxyTasks[0].serverConnectivity {
 		t.Fatalf("unexpected ProxyIP baseline task flags: %+v", proxyTasks[0])
 	}
-	if proxyTasks[1].baseline || !proxyTasks[1].cloudflareOnly || proxyTasks[1].serverConnectivity {
-		t.Fatalf("unexpected ProxyIP candidate task flags: %+v", proxyTasks[1])
+	if !proxyTasks[1].baseline || !proxyTasks[1].skipCloudflareCheck || proxyTasks[1].serverConnectivity {
+		t.Fatalf("unexpected second ProxyIP baseline task flags: %+v", proxyTasks[1])
 	}
-	if proxyTasks[1].serverCandidate != "" || proxyTasks[1].proxyIP == "" {
-		t.Fatalf("ProxyIP candidate was confused with Server candidate: %+v", proxyTasks[1])
+	if proxyTasks[2].baseline || !proxyTasks[2].skipCloudflareCheck || proxyTasks[2].serverConnectivity {
+		t.Fatalf("unexpected ProxyIP candidate task flags: %+v", proxyTasks[2])
 	}
-	if proxyTasks[0].sourceID == "" || proxyTasks[0].sourceID != proxyTasks[1].sourceID {
-		t.Fatalf("ProxyIP baseline and candidate should share a comparison ID: baseline=%q candidate=%q", proxyTasks[0].sourceID, proxyTasks[1].sourceID)
+	if proxyTasks[2].serverCandidate != "" || proxyTasks[2].proxyIP == "" {
+		t.Fatalf("ProxyIP candidate was confused with Server candidate: %+v", proxyTasks[2])
+	}
+	if proxyTasks[0].sourceID == "" || proxyTasks[0].sourceID != proxyTasks[2].sourceID {
+		t.Fatalf("ProxyIP baseline and candidate should share a comparison ID: baseline=%q candidate=%q", proxyTasks[0].sourceID, proxyTasks[2].sourceID)
 	}
 
-	serverTasks, _, err := buildMihomoTasks([]byte(testEdgeTunnelURI), "", []string{"1.1.1.1:8443"}, "server")
+	serverTasks, _, err := buildMihomoTasks(testEdgeTunnelSubscription(), "", []string{"1.1.1.1:8443"}, "server")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(serverTasks) != 2 {
-		t.Fatalf("Server mode produced %d tasks, want baseline + candidate", len(serverTasks))
+	if len(serverTasks) != 3 {
+		t.Fatalf("Server mode produced %d tasks, want 2 baselines + one shared candidate", len(serverTasks))
 	}
-	if !serverTasks[0].baseline || !serverTasks[0].serverConnectivity || serverTasks[0].cloudflareOnly {
+	if !serverTasks[0].baseline || !serverTasks[0].serverConnectivity || serverTasks[0].skipCloudflareCheck {
 		t.Fatalf("unexpected Server baseline task flags: %+v", serverTasks[0])
 	}
-	if serverTasks[1].baseline || !serverTasks[1].serverOverride || !serverTasks[1].serverConnectivity || serverTasks[1].cloudflareOnly {
-		t.Fatalf("unexpected Server candidate task flags: %+v", serverTasks[1])
+	if !serverTasks[1].baseline || !serverTasks[1].serverConnectivity || serverTasks[1].skipCloudflareCheck {
+		t.Fatalf("unexpected second Server baseline task flags: %+v", serverTasks[1])
 	}
-	if serverTasks[1].mapping["server"] != "1.1.1.1" || serverTasks[1].mapping["port"] != 8443 {
-		t.Fatalf("Server candidate was not applied to the URI authority: server=%v port=%v", serverTasks[1].mapping["server"], serverTasks[1].mapping["port"])
+	if serverTasks[2].baseline || !serverTasks[2].serverOverride || !serverTasks[2].serverConnectivity || serverTasks[2].skipCloudflareCheck {
+		t.Fatalf("unexpected Server candidate task flags: %+v", serverTasks[2])
 	}
-}
-
-type roundTripFunc func(*http.Request) (*http.Response, error)
-
-func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
-
-func TestBuildMihomoTasksUsesOrderedProxyIPFallbacksPerNode(t *testing.T) {
-	candidates := []string{"23.141.4.185:443", "23.141.4.186:443", "23.141.4.187:443"}
-	tasks, _, err := buildMihomoTasks([]byte(testEdgeTunnelURI), "", candidates, "proxyip")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(tasks) != 2 {
-		t.Fatalf("ProxyIP mode produced %d tasks, want one baseline and one primary candidate task", len(tasks))
-	}
-	primary := tasks[1]
-	if primary.baseline || primary.proxyIP != candidates[0] {
-		t.Fatalf("unexpected primary candidate task: %+v", primary)
-	}
-	if primary.originalURI != testEdgeTunnelURI || primary.sourceName == "" {
-		t.Fatalf("primary task did not preserve source URI/name: %+v", primary)
-	}
-	if len(primary.proxyIPFallbacks) != 2 || primary.proxyIPFallbacks[0] != candidates[1] || primary.proxyIPFallbacks[1] != candidates[2] {
-		t.Fatalf("fallback candidates are not retained in priority order: %v", primary.proxyIPFallbacks)
-	}
-
-	fallback, err := buildMihomoProxyIPFallbackTask(primary, candidates[1], true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if fallback.proxyIP != candidates[1] || !fallback.proxyIPAPIValidated || fallback.baseline {
-		t.Fatalf("unexpected fallback task metadata: %+v", fallback)
-	}
-	if !strings.Contains(fallback.shareURI, "proxyip=23.141.4.186:443") {
-		t.Fatalf("fallback candidate was not injected into the original URI: %s", fallback.shareURI)
+	if serverTasks[2].mapping["server"] != "1.1.1.1" || serverTasks[2].mapping["port"] != 8443 {
+		t.Fatalf("Server candidate was not applied to the URI authority: server=%v port=%v", serverTasks[2].mapping["server"], serverTasks[2].mapping["port"])
 	}
 }
 
-func TestRunMihomoProxyIPTaskChecksOpenAIAlongsideCloudflare(t *testing.T) {
-	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		status := http.StatusOK
-		body := "{}"
-		switch {
-		case req.URL.Host == "cp.cloudflare.com":
-			status, body = http.StatusNoContent, ""
-		case req.URL.Host == "chatgpt.com" && strings.HasSuffix(req.URL.Path, "/cdn-cgi/trace"):
-			body = "ip=172.64.41.44\nloc=US\ncolo=LAX\n"
-		case req.URL.Host == "chatgpt.com":
-			body = "<html>ChatGPT</html>"
-		case req.URL.Host == "api.openai.com" || req.URL.Host == "ios.chat.openai.com":
-			body = "{}"
-		default:
-			return nil, fmt.Errorf("unexpected target: %s", req.URL)
+func TestBuildMihomoTasksUsesSharedEdgeTunnelProfileOnce(t *testing.T) {
+	first := "vless://2efd764d-0e7b-432d-a1db-afa71730993c@www.visa.com:2053?path=%2Fvless-argo%3Fed%3D2560&security=tls&encryption=none&host=122.twperfect.com&sni=122.twperfect.com&type=ws#edge-a"
+	second := "vless://2efd764d-0e7b-432d-a1db-afa71730993c@www.microsoft.com:2053?path=%2Fvless-argo%3Fed%3D2560&security=tls&encryption=none&host=122.twperfect.com&sni=122.twperfect.com&type=ws#edge-b"
+	input := []byte(first + "\n" + second)
+
+	serverCandidates := []string{"1.1.1.1:8443", "1.0.0.1:8443", "8.8.8.8:443"}
+	serverTasks, notes, err := buildMihomoTasks(input, "", serverCandidates, "server")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(serverTasks) != 2+len(serverCandidates) {
+		t.Fatalf("shared EdgeTunnel Server mode generated %d tasks, want 2 baselines + %d shared variants; notes=%v", len(serverTasks), len(serverCandidates), notes)
+	}
+	baselineCount := 0
+	var serverVariants []mihomoTask
+	for _, item := range serverTasks {
+		if item.baseline {
+			baselineCount++
+		} else {
+			serverVariants = append(serverVariants, item)
 		}
-		return &http.Response{
-			StatusCode: status,
-			Header:     make(http.Header),
-			Body:       io.NopCloser(strings.NewReader(body)),
-			Request:    req,
-		}, nil
-	})}
+	}
+	if baselineCount != 2 || len(serverVariants) != len(serverCandidates) {
+		t.Fatalf("unexpected Server tasks: %d baselines, %d variants; want 2 and %d", baselineCount, len(serverVariants), len(serverCandidates))
+	}
+	for index, candidate := range serverCandidates {
+		variant := serverVariants[index]
+		if variant.serverCandidate != candidate {
+			t.Fatalf("Server variant[%d] = %+v, want candidate %q", index, variant, candidate)
+		}
+	}
 
-	result := runMihomoProxyIPTask(context.Background(), MihomoResult{Checks: make(map[string]MihomoTargetCheck)}, client, make(chan struct{}, 4))
-	if !result.Cloudflare || !result.OpenAIWeb || !result.OpenAIClient {
-		t.Fatalf("ProxyIP task did not produce expected CF and GPT+ verdicts: %+v", result)
+	proxyCandidates := []string{"23.141.4.185:443", "23.141.4.186:443", "23.141.4.187:443"}
+	proxyTasks, proxyNotes, err := buildMihomoTasks(input, "", proxyCandidates, "proxyip")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if result.CFExitIP != "172.64.41.44" || !result.CFExitIPKnown || !result.CFExitIPOfficial {
-		t.Fatalf("Cloudflare exit IP classification is incorrect: %+v", result)
+	if len(proxyTasks) != 2+len(proxyCandidates) {
+		t.Fatalf("shared EdgeTunnel ProxyIP mode generated %d tasks, want 2 baselines + %d independent candidate tasks; notes=%v", len(proxyTasks), len(proxyCandidates), proxyNotes)
 	}
-	if result.Checks["openai_web"].Status != "available" || result.Checks["openai_client"].Status != "available" {
-		t.Fatalf("OpenAI checks are not marked available: %+v", result.Checks)
+	var proxyBaselineCount int
+	var proxyVariants []mihomoTask
+	for index := range proxyTasks {
+		if proxyTasks[index].baseline {
+			proxyBaselineCount++
+		} else {
+			proxyVariants = append(proxyVariants, proxyTasks[index])
+		}
 	}
-	if result.Checks["netflix"].Status != "not_tested" {
-		t.Fatalf("ProxyIP mode should not run unrelated media checks: %+v", result.Checks["netflix"])
+	if proxyBaselineCount != 2 || len(proxyVariants) != len(proxyCandidates) {
+		t.Fatalf("unexpected shared EdgeTunnel ProxyIP task counts: %d baselines, %d variants; tasks=%#v", proxyBaselineCount, len(proxyVariants), proxyTasks)
+	}
+	for index, variant := range proxyVariants {
+		if variant.proxyIP != proxyCandidates[index] || variant.baseline {
+			t.Fatalf("ProxyIP variant[%d] = %q, want independent candidate %q", index, variant.proxyIP, proxyCandidates[index])
+		}
+	}
+}
+
+func TestBuildMihomoTasksGroupsEdgeTunnelProfilesInMixedSubscription(t *testing.T) {
+	edgeA := "vless://2efd764d-0e7b-432d-a1db-afa71730993c@www.visa.com:2053?path=%2Fvless-argo%3Fed%3D2560&security=tls&encryption=none&host=122.twperfect.com&sni=122.twperfect.com&type=ws#edge-a"
+	edgeB := "vless://2efd764d-0e7b-432d-a1db-afa71730993c@www.microsoft.com:2053?path=%2Fvless-argo%3Fed%3D2560&security=tls&encryption=none&host=122.twperfect.com&sni=122.twperfect.com&type=ws#edge-b"
+	ordinary := "vless://aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa@ordinary.example.com:443?path=%2Fordinary&security=tls&encryption=none&host=ordinary.example.com&sni=ordinary.example.com&type=ws#ordinary"
+	input := []byte(edgeA + "\n" + edgeB + "\n" + ordinary)
+	candidates := []string{"1.1.1.1:8443", "1.0.0.1:8443"}
+
+	serverTasks, _, err := buildMihomoTasks(input, "", candidates, "server")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(serverTasks) != 3 {
+		t.Fatalf("mixed Server mode generated %d tasks, want only 3 source-node checks because the whole subscription is not shared", len(serverTasks))
+	}
+	for _, item := range serverTasks {
+		if !item.baseline || item.serverOverride {
+			t.Fatalf("non-uniform subscription must not create Server replacements: %+v", item)
+		}
+	}
+
+	proxyTasks, proxyNotes, err := buildMihomoTasks(input, "", candidates, "proxyip")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(proxyTasks) != 3+len(candidates) {
+		t.Fatalf("mixed ProxyIP mode generated %d tasks, want 3 baselines + %d independent candidates for the two-node shared-identity subset", len(proxyTasks), len(candidates))
+	}
+	var proxyVariants int
+	for _, item := range proxyTasks {
+		if item.proxyIP != "" {
+			proxyVariants++
+			if len(item.proxyIPServerFallbacks) != 1 || item.proxyIPServerFallbacks[0] != "www.microsoft.com:2053" {
+				t.Fatalf("same-identity EdgeTunnel subset should keep sibling Server as fallback: %+v", item.proxyIPServerFallbacks)
+			}
+		}
+	}
+	if proxyVariants != len(candidates) || !strings.Contains(strings.Join(proxyNotes, " "), "其他普通节点跳过 ProxyIP") {
+		t.Fatalf("mixed source should only replace its likely EdgeTunnel subset: variants=%d notes=%v", proxyVariants, proxyNotes)
+	}
+}
+
+func TestBuildMihomoTasksAllowsManualSingleEdgeTunnelNode(t *testing.T) {
+	const input = `proxies:
+  - name: "manual EdgeTunnel"
+    type: vless
+    server: origin.example.com
+    port: 443
+    uuid: 2efd764d-0e7b-432d-a1db-afa71730993c
+    tls: true
+    network: xhttp
+    servername: edge.example.com
+    xhttp-opts:
+      host: edge.example.com
+      path: /tunnel
+      mode: auto
+`
+	tasks, notes, err := buildMihomoTasksForGroups([]mihomoSubscriptionInputGroup{{Source: "本地配置", Data: input}}, []string{"66.253.43.133:443"}, "proxyip")
+	if err != nil {
+		t.Fatalf("build manual EdgeTunnel tasks: %v", err)
+	}
+	var candidateCount int
+	for _, item := range tasks {
+		if item.proxyIP != "" {
+			candidateCount++
+			injectedPath := mihomoMapString(mihomoNestedMap(item.mapping, "xhttp-opts"), "path")
+			if mihomoMapString(item.mapping, "network") != "xhttp" || !strings.HasPrefix(injectedPath, "/tunnel") || !strings.Contains(injectedPath, "proxyip=") || mihomoMapString(mihomoNestedMap(item.mapping, "xhttp-opts"), "mode") != "auto" {
+				t.Fatalf("manual EdgeTunnel transport was not preserved during ProxyIP injection: %#v", item.mapping)
+			}
+		}
+	}
+	if candidateCount != 1 || !strings.Contains(strings.Join(notes, " "), "手动输入节点") {
+		t.Fatalf("manual singleton should be ProxyIP eligible: candidates=%d notes=%v", candidateCount, notes)
+	}
+}
+
+func TestBuildMihomoTasksRecognizesXHTTPProxyIPAndServerFallback(t *testing.T) {
+	const input = `proxies:
+  - name: "US XHTTP"
+    type: vless
+    server: 172.64.157.133
+    port: 443
+    uuid: e7a235f3-0255-4b62-9155-53d1fcb79e2e
+    tls: true
+    network: xhttp
+    servername: b8.c0-8.ccwu.cc
+    xhttp-opts:
+      host: b8.c0-8.ccwu.cc
+      path: /dJTZFccXsg4w7D2445t
+      mode: auto
+  - name: "US XHTTP alternate Server"
+    type: vless
+    server: 104.16.184.241
+    port: 443
+    uuid: e7a235f3-0255-4b62-9155-53d1fcb79e2e
+    tls: true
+    network: xhttp
+    servername: b8.c0-8.ccwu.cc
+    xhttp-opts:
+      host: b8.c0-8.ccwu.cc
+      path: /dJTZFccXsg4w7D2445t
+      mode: auto
+`
+	candidates := []string{"66.253.43.133:443"}
+	tasks, _, err := buildMihomoTasks([]byte(input), "https://edge.example/sub", candidates, "proxyip")
+	if err != nil {
+		t.Fatalf("build XHTTP ProxyIP tasks: %v", err)
+	}
+	var injected *mihomoTask
+	for index := range tasks {
+		if tasks[index].proxyIP != "" {
+			injected = &tasks[index]
+			break
+		}
+	}
+	if injected == nil {
+		t.Fatalf("expected a ProxyIP candidate task, got %#v", tasks)
+	}
+	if mihomoMapString(injected.mapping, "network") != "xhttp" {
+		t.Fatalf("network = %q, want xhttp", mihomoMapString(injected.mapping, "network"))
+	}
+	_, tlsEnabled, realityEnabled, _, host, _, _, _, _ := mihomoProxyNodeDetails(injected.mapping)
+	if !tlsEnabled || realityEnabled || host != "b8.c0-8.ccwu.cc" {
+		t.Fatalf("unexpected XHTTP EdgeTunnel identity: tls=%t reality=%t host=%q", tlsEnabled, realityEnabled, host)
+	}
+	if len(injected.proxyIPServerFallbacks) != 1 || injected.proxyIPServerFallbacks[0] != "104.16.184.241:443" {
+		t.Fatalf("XHTTP sibling Server fallbacks = %v, want [104.16.184.241:443]", injected.proxyIPServerFallbacks)
+	}
+	if mihomoEdgeTunnelIdentity(injected.mapping) == "" {
+		t.Fatal("XHTTP node should have a valid EdgeTunnel identity")
+	}
+}
+
+func TestBuildMihomoTasksKeepsSourceBoundariesForEdgeTunnelEligibility(t *testing.T) {
+	const uuid = "2efd764d-0e7b-432d-a1db-afa71730993c"
+	edge := []byte(strings.Join([]string{
+		"vless://" + uuid + "@one.example.com:2053?security=tls&host=shared.example.com&sni=shared.example.com&type=ws&path=%2Fone#edge-one",
+		"trojan://custom-trojan-password@two.example.com:2053?security=tls&host=shared.example.com&sni=shared.example.com&type=ws&path=%2Ftwo#edge-two",
+	}, "\n"))
+	ordinary := []byte("vless://aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa@ordinary.example.com:443?security=tls&host=ordinary.example.com&type=ws&path=%2F#ordinary")
+	groups := []mihomoSubscriptionInputGroup{
+		{Source: "https://edge.example/sub", Data: string(edge)},
+		{Source: "https://ordinary.example/sub", Data: string(ordinary)},
+	}
+	candidates := []string{"1.1.1.1:8443", "1.0.0.1:8443"}
+
+	tasks, notes, err := buildMihomoTasksForGroups(groups, candidates, "server")
+	if err != nil {
+		t.Fatalf("build grouped Server tasks: %v; notes=%v", err, notes)
+	}
+	baselineCount, replacementCount := 0, 0
+	for _, task := range tasks {
+		if task.baseline {
+			baselineCount++
+		} else if task.serverOverride {
+			replacementCount++
+		}
+	}
+	if baselineCount != 3 || replacementCount != len(candidates) {
+		t.Fatalf("source-level EdgeTunnel eligibility was not preserved: baseline=%d replacements=%d tasks=%#v", baselineCount, replacementCount, tasks)
+	}
+}
+
+func TestBuildMihomoTasksDoesNotMultiplyLargeEdgeTunnelSubscription(t *testing.T) {
+	const sharedUUID = "2efd764d-0e7b-432d-a1db-afa71730993c"
+	lines := make([]string, 100)
+	for index := range lines {
+		lines[index] = fmt.Sprintf(
+			"vless://%s@edge-%03d.example.com:2053?path=%%2Fvless-argo%%3Fed%%3D2560&security=tls&encryption=none&host=122.twperfect.com&sni=122.twperfect.com&type=ws#edge-%03d",
+			sharedUUID, index+1, index+1,
+		)
+	}
+	input := []byte(strings.Join(lines, "\n"))
+	candidates := []string{"1.1.1.1:8443", "1.0.0.1:8443", "8.8.8.8:443"}
+
+	serverTasks, _, err := buildMihomoTasks(input, "", candidates, "server")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := 100 + len(candidates); len(serverTasks) != want {
+		t.Fatalf("100-node EdgeTunnel Server mode generated %d tasks, want %d", len(serverTasks), want)
+	}
+
+	proxyTasks, _, err := buildMihomoTasks(input, "", candidates, "proxyip")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := 100 + len(candidates); len(proxyTasks) != want {
+		t.Fatalf("100-node EdgeTunnel ProxyIP mode generated %d tasks, want %d (100 baselines + one task per candidate)", len(proxyTasks), want)
+	}
+}
+
+func TestBuildMihomoTasksInjectsEveryProxyIPCandidateIndependently(t *testing.T) {
+	candidates := []string{
+		"8.6.112.220:443", "104.29.126.111:443", "104.29.124.41:443", "38.207.178.214:443",
+		"35.206.237.173:443", "35.206.247.113:443", "64.110.100.232:443", "140.83.48.48:443",
+		"140.83.63.147:443", "115.1.222.80:443", "47.236.143.149:443", "162.128.68.89:443",
+		"162.128.86.157:443", "67.230.167.174:443", "74.211.96.40:443", "144.34.239.207:443",
+		"51.222.30.98:8443", "141.164.34.193:443", "193.124.41.236:443", "45.148.119.149:443",
+		"78.47.203.106:8443", "79.137.207.26:8443", "209.38.38.145:443", "77.83.245.48:443",
+		"201.51.23.254:443", "188.137.250.67:443", "144.31.98.46:443", "80.240.22.234:443",
+	}
+	tasks, _, err := buildMihomoTasks(testEdgeTunnelSubscription(), "", candidates, "proxyip")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := 2 + len(candidates); len(tasks) != want {
+		t.Fatalf("ProxyIP mode produced %d tasks, want 2 baselines and %d independent candidate tasks", len(tasks), len(candidates))
+	}
+	if !tasks[0].baseline || !tasks[1].baseline {
+		t.Fatalf("first two tasks should be the source-node baselines: %#v", tasks[:2])
+	}
+	for index, candidate := range candidates {
+		task := tasks[index+2]
+		if task.baseline || task.proxyIP != candidate {
+			t.Fatalf("candidate task[%d] = baseline:%t proxyIP:%q, want %q", index, task.baseline, task.proxyIP, candidate)
+		}
+		if task.originalURI != testEdgeTunnelURI || task.sourceName == "" || task.shareURI == "" {
+			t.Fatalf("candidate task[%d] did not preserve original URI/name/share URI: %+v", index, task)
+		}
+		path, _, _ := mihomoProxyNodeTransportDetails(task.mapping)
+		if !strings.Contains(path, "proxyip="+candidate) {
+			t.Fatalf("candidate task[%d] path = %q, want marker for %q", index, path, candidate)
+		}
+	}
+}
+
+func TestFilterMihomoSummaryResultsForDisplayHidesProxyIPBaselines(t *testing.T) {
+	results := []MihomoResult{
+		{Name: "source baseline", Baseline: true, Success: true},
+		{Name: "ProxyIP success", ProxyIP: "47.75.104.211:443", Success: true},
+		{Name: "ProxyIP failure", ProxyIP: "66.253.43.133:443", Success: false},
+	}
+	proxyResults := filterMihomoSummaryResultsForDisplay("proxyip", append([]MihomoResult(nil), results...))
+	if len(proxyResults) != 2 {
+		t.Fatalf("ProxyIP display results = %d, want 2 candidate results", len(proxyResults))
+	}
+	for _, result := range proxyResults {
+		if result.Baseline {
+			t.Fatalf("baseline leaked into ProxyIP result list: %+v", result)
+		}
+	}
+	originalResults := filterMihomoSummaryResultsForDisplay("original", append([]MihomoResult(nil), results...))
+	if len(originalResults) != len(results) {
+		t.Fatalf("original mode should retain its complete result list: %d, want %d", len(originalResults), len(results))
+	}
+}
+
+func TestNormalizeMihomoProxyIPCandidateDoesNotPrecheckCDNOrReachability(t *testing.T) {
+	for _, candidate := range []string{
+		"172.64.41.44:443", // Cloudflare published range: Mihomo must decide.
+		"192.0.2.10:8443",  // Documentation/private-use test address: no reachability precheck.
+		"proxy.example.com:443",
+	} {
+		got, err := normalizeMihomoProxyIPCandidate(candidate)
+		if err != nil {
+			t.Fatalf("candidate %q was rejected before Mihomo testing: %v", candidate, err)
+		}
+		if got == "" {
+			t.Fatalf("candidate %q normalized to an empty value", candidate)
+		}
 	}
 }
 
@@ -137,29 +554,6 @@ func TestCompareProxyIPExitIPs(t *testing.T) {
 	compareProxyIPExitIPs(results)
 	if results[1].ProxyIPExitComparison != "same" || results[2].ProxyIPExitComparison != "changed" || results[3].ProxyIPExitComparison != "unknown" {
 		t.Fatalf("unexpected exit IP comparisons: same=%q changed=%q missingBaseline=%q", results[1].ProxyIPExitComparison, results[2].ProxyIPExitComparison, results[3].ProxyIPExitComparison)
-	}
-}
-
-func TestRunMihomoProxyIPTaskUsesChatGPTTraceAsCloudflareFallback(t *testing.T) {
-	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		status := http.StatusForbidden
-		body := "blocked"
-		switch {
-		case req.URL.Host == "chatgpt.com" && strings.HasSuffix(req.URL.Path, "/cdn-cgi/trace"):
-			status, body = http.StatusOK, "ip=172.64.41.44\nloc=US\ncolo=LAX\n"
-		case req.URL.Host == "chatgpt.com":
-			status, body = http.StatusOK, "<html>ChatGPT</html>"
-		case req.URL.Host == "api.openai.com" || req.URL.Host == "ios.chat.openai.com":
-			status, body = http.StatusOK, "{}"
-		}
-		return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
-	})}
-	result := runMihomoProxyIPTask(context.Background(), MihomoResult{Checks: make(map[string]MihomoTargetCheck)}, client, make(chan struct{}, 4))
-	if !result.Cloudflare || result.Checks["cloudflare"].Status != "available" {
-		t.Fatalf("ChatGPT Cloudflare Trace should override a failed secondary preflight: %+v", result)
-	}
-	if result.CloudflareStatusCode != http.StatusOK || result.CFExitIP != "172.64.41.44" {
-		t.Fatalf("unexpected fallback trace details: status=%d ip=%q", result.CloudflareStatusCode, result.CFExitIP)
 	}
 }
 
@@ -181,47 +575,5 @@ func TestProxyCheckLatencyMS(t *testing.T) {
 				t.Fatalf("proxyCheckLatencyMS(%s) = %v, %v; want %v, %v", tt.raw, got, ok, tt.want, tt.ok)
 			}
 		})
-	}
-}
-
-func TestMihomoProxyIPFallbackCandidatesUsesSmallValidatedSet(t *testing.T) {
-	got := mihomoProxyIPFallbackCandidates(context.Background(), []string{"23.141.4.185:443", "23.141.4.185:443"}, []string{"23.141.4.186:443", "172.64.41.44:443", "23.141.4.187:443"})
-	if len(got) != maxMihomoProxyIPCandidates {
-		t.Fatalf("fallback candidates = %v, want %d validated unique candidates", got, maxMihomoProxyIPCandidates)
-	}
-	if got[0] != "23.141.4.185:443" || got[1] != "23.141.4.186:443" || got[2] != "23.141.4.187:443" {
-		t.Fatalf("unexpected fallback order or Cloudflare official candidate: %v", got)
-	}
-}
-
-func TestMihomoProxyIPCandidateKeyNormalizesEndpoint(t *testing.T) {
-	tests := []struct {
-		left  string
-		right string
-	}{
-		{left: "168.138.212.80", right: "168.138.212.80:443"},
-		{left: "[2606:4700:20::ac43:4919]:443", right: "[2606:4700:20::ac43:4919]:443"},
-		{left: "EXAMPLE.COM", right: "example.com:443"},
-	}
-	for _, test := range tests {
-		if left, right := mihomoProxyIPCandidateKey(test.left), mihomoProxyIPCandidateKey(test.right); left != right {
-			t.Errorf("candidate keys differ for equivalent endpoints %q and %q: %q != %q", test.left, test.right, left, right)
-		}
-	}
-}
-
-func TestMihomoProxyIPFallbackCandidatesExcludesExplicitAPIRejections(t *testing.T) {
-	rejected := map[string]struct{}{
-		"23.141.4.185:443": {},
-		"23.141.4.186:443": {},
-	}
-	got := mihomoProxyIPFallbackCandidates(
-		context.Background(),
-		[]string{"23.141.4.185:443", "23.141.4.186:443", "23.141.4.187:443"},
-		[]string{"23.141.4.188:443"},
-		rejected,
-	)
-	if len(got) != 2 || got[0] != "23.141.4.187:443" || got[1] != "23.141.4.188:443" {
-		t.Fatalf("fallback must skip explicitly rejected candidates, got %v", got)
 	}
 }

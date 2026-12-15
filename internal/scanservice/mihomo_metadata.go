@@ -28,6 +28,10 @@ type mihomoIPLookup struct {
 // keys used by the CDN and ProxyIP scans. The result is display-only: it never
 // changes liveness, unlock or ProxyIP validity decisions.
 func (s *ScanService) enrichMihomoExitMetadata(parent context.Context, results []MihomoResult, keys task.ISPAPIKeys) {
+	s.enrichMihomoExitMetadataWithProgress(parent, results, keys, nil)
+}
+
+func (s *ScanService) enrichMihomoExitMetadataWithProgress(parent context.Context, results []MihomoResult, keys task.ISPAPIKeys, progress func(done, total int)) {
 	needed := make(map[string]struct{})
 	for i := range results {
 		result := &results[i]
@@ -96,7 +100,12 @@ func (s *ScanService) enrichMihomoExitMetadata(parent context.Context, results [
 	}()
 
 	metadata := make(map[string]*task.ISPInfo, len(addresses))
+	processed := 0
 	for item := range resultsCh {
+		processed++
+		if progress != nil {
+			progress(processed, len(addresses))
+		}
 		if mihomoISPInfoHasFields(item.info) {
 			metadata[item.ip] = item.info
 		}

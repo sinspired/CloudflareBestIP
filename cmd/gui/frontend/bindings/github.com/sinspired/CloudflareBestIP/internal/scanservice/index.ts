@@ -20,5 +20,6 @@ export type {
     ScanState,
     ScanSummary,
     SubscriptionInfo,
-    SubscriptionNodeInfo
+    SubscriptionNodeInfo,
+    SubscriptionProfile
 } from "./models.js";

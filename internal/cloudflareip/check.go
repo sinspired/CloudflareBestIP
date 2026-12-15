@@ -36,7 +36,14 @@ func loadCloudflareRanges() prefixIndex {
 		scanner := bufio.NewScanner(file)
 		scanner.Buffer(make([]byte, 4096), 1024*1024)
 		for lineNo := 1; scanner.Scan(); lineNo++ {
-			line, _, _ := strings.Cut(strings.TrimPrefix(scanner.Text(), "\uFEFF"), "#")
+			rawLine := strings.TrimSpace(strings.TrimPrefix(scanner.Text(), "\uFEFF"))
+			// The embedded files append IPinfo company-API prefixes after this
+			// marker. They are useful for metadata, but are not Cloudflare's
+			// published CDN ranges and must never authorize EdgeTunnel rewrites.
+			if strings.Contains(strings.ToLower(rawLine), "ip-company api") {
+				break
+			}
+			line, _, _ := strings.Cut(rawLine, "#")
 			line = strings.TrimSpace(line)
 			if line == "" {
 				continue

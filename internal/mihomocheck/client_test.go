@@ -5,10 +5,12 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -26,6 +28,82 @@ func testResponse(req *http.Request, status int, body string, headers http.Heade
 		Body:       io.NopCloser(strings.NewReader(body)),
 		Request:    req,
 	}
+}
+
+func TestDialWithIPv4ARecordFallbackOnlyForIPVersionError(t *testing.T) {
+	var attempted []string
+	lookupCalls := 0
+	dial := func(_ context.Context, address string) (net.Conn, error) {
+		attempted = append(attempted, address)
+		if address == "gstatic.com:443" {
+			return nil, errors.New("dns resolve failed: ip version error")
+		}
+		conn, peer := net.Pipe()
+		_ = peer.Close()
+		return conn, nil
+	}
+	lookup := func(_ context.Context, host string) ([]net.IP, error) {
+		lookupCalls++
+		if host != "gstatic.com" {
+			t.Fatalf("lookup host = %q, want gstatic.com", host)
+		}
+		return []net.IP{net.ParseIP("192.0.2.10")}, nil
+	}
+	conn, err := dialWithIPv4ARecordFallback(context.Background(), "gstatic.com:443", dial, lookup)
+	if err != nil {
+		t.Fatalf("IPv4 fallback failed: %v", err)
+	}
+	_ = conn.Close()
+	if strings.Join(attempted, ",") != "gstatic.com:443,192.0.2.10:443" || lookupCalls != 1 {
+		t.Fatalf("attempts=%v lookupCalls=%d", attempted, lookupCalls)
+	}
+}
+
+func TestDialWithIPv4ARecordFallbackIgnoresOtherErrors(t *testing.T) {
+	lookupCalls := 0
+	dial := func(context.Context, string) (net.Conn, error) {
+		return nil, errors.New("connection refused")
+	}
+	lookup := func(context.Context, string) ([]net.IP, error) {
+		lookupCalls++
+		return []net.IP{net.ParseIP("192.0.2.10")}, nil
+	}
+	_, err := dialWithIPv4ARecordFallback(context.Background(), "gstatic.com:443", dial, lookup)
+	if err == nil || lookupCalls != 0 {
+		t.Fatalf("err=%v lookupCalls=%d; expected original error without DNS fallback", err, lookupCalls)
+	}
+}
+
+func TestCheckChatGPTCloudflareTraceUsesValidLoc(t *testing.T) {
+	t.Run("loc is sufficient and metadata is returned", func(t *testing.T) {
+		client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			if req.Method != http.MethodGet || req.URL.Host != "chatgpt.com" || req.URL.Path != "/cdn-cgi/trace" {
+				t.Fatalf("unexpected request: %s %s", req.Method, req.URL)
+			}
+			return testResponse(req, http.StatusOK, "fl=abc\nip=203.0.113.8\nloc=TW\ncolo=TPE\n", nil), nil
+		})}
+		location, exitIP, colo, err := CheckChatGPTCloudflareTraceWithTimeout(context.Background(), client, time.Second)
+		if err != nil || location != "TW" || exitIP != "203.0.113.8" || colo != "TPE" {
+			t.Fatalf("Cloudflare Trace = %q, %q, %q, %v", location, exitIP, colo, err)
+		}
+	})
+
+	t.Run("missing loc is rejected", func(t *testing.T) {
+		client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			return testResponse(req, http.StatusOK, "ip=203.0.113.8\ncolo=TPE\n", nil), nil
+		})}
+		if _, _, _, err := CheckChatGPTCloudflareTraceWithTimeout(context.Background(), client, time.Second); err == nil {
+			t.Fatal("trace without loc must not pass")
+		}
+	})
+	t.Run("malformed loc is rejected", func(t *testing.T) {
+		client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			return testResponse(req, http.StatusOK, "loc=world\n", nil), nil
+		})}
+		if _, _, _, err := CheckChatGPTCloudflareTraceWithTimeout(context.Background(), client, time.Second); err == nil {
+			t.Fatal("trace with malformed loc must not pass")
+		}
+	})
 }
 
 func TestCheckCloudflareDetailedDistinguishesTraceFromTransport(t *testing.T) {
@@ -81,23 +159,23 @@ func TestCheckCloudflareDetailedDistinguishesTraceFromTransport(t *testing.T) {
 	})
 }
 
-func TestCheckGoogleGenerate204UsesOnlyExactEndpoint(t *testing.T) {
-	calls := 0
+func TestCheckGoogleGenerate204StopsAfterFirstSuccessfulEndpoint(t *testing.T) {
+	var endpoints []string
 	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		calls++
-		if req.Method != http.MethodGet {
-			t.Fatalf("method = %s, want GET", req.Method)
+		if req.Method != http.MethodHead {
+			t.Fatalf("method = %s, want HEAD", req.Method)
 		}
-		if req.URL.Scheme != "https" || req.URL.Host != "www.google.com" || req.URL.Path != "/generate_204" {
-			t.Fatalf("unexpected endpoint: %s", req.URL)
+		if req.URL.Path != "/generate_204" {
+			t.Fatalf("unexpected endpoint path: %s", req.URL.Path)
 		}
+		endpoints = append(endpoints, req.URL.Host)
 		return testResponse(req, http.StatusNoContent, "", nil), nil
 	})}
 	if err := CheckGoogleGenerate204(context.Background(), client); err != nil {
 		t.Fatalf("CheckGoogleGenerate204() error = %v", err)
 	}
-	if calls != 1 {
-		t.Fatalf("request count = %d, want exactly one", calls)
+	if strings.Join(endpoints, ",") != "gstatic.com" {
+		t.Fatalf("endpoints = %v, want to stop after the first successful gstatic.com 204", endpoints)
 	}
 }
 
@@ -116,9 +194,9 @@ func TestCheckGoogleGenerate204RejectsAnyStatusOtherThan204(t *testing.T) {
 }
 
 func TestCheckGoogleGenerate204DoesNotFollowRedirects(t *testing.T) {
-	calls := 0
+	var requestedHosts []string
 	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		calls++
+		requestedHosts = append(requestedHosts, req.URL.Host)
 		header := make(http.Header)
 		header.Set("Location", "https://example.com/login")
 		return testResponse(req, http.StatusFound, "", header), nil
@@ -127,8 +205,43 @@ func TestCheckGoogleGenerate204DoesNotFollowRedirects(t *testing.T) {
 	if err == nil {
 		t.Fatal("redirect response must not pass liveness")
 	}
-	if calls != 1 {
-		t.Fatalf("request count = %d, want one request without following redirect", calls)
+	if strings.Join(requestedHosts, ",") != "gstatic.com,www.google.com" {
+		t.Fatalf("requested hosts = %v, want only the two configured Google endpoints", requestedHosts)
+	}
+}
+
+func TestCheckGoogleGenerate204FallsBackWhenGstaticRequestFails(t *testing.T) {
+	var requestedHosts []string
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		requestedHosts = append(requestedHosts, req.URL.Host)
+		if req.URL.Host == "gstatic.com" {
+			return nil, errors.New("dns lookup failed")
+		}
+		return testResponse(req, http.StatusNoContent, "", nil), nil
+	})}
+	if err := CheckGoogleGenerate204(context.Background(), client); err != nil {
+		t.Fatalf("www.google.com 204 should rescue gstatic DNS failure: %v", err)
+	}
+	if strings.Join(requestedHosts, ",") != "gstatic.com,www.google.com" {
+		t.Fatalf("requested hosts = %v", requestedHosts)
+	}
+}
+
+func TestCheckGoogleGenerate204LatencyExcludesFailedFallbackAttempt(t *testing.T) {
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Host == "gstatic.com" {
+			time.Sleep(100 * time.Millisecond)
+			return nil, errors.New("temporary resolver failure")
+		}
+		time.Sleep(10 * time.Millisecond)
+		return testResponse(req, http.StatusNoContent, "", nil), nil
+	})}
+	latency, err := CheckGoogleGenerate204WithLatency(context.Background(), client)
+	if err != nil {
+		t.Fatalf("CheckGoogleGenerate204WithLatency() error = %v", err)
+	}
+	if latency >= 80*time.Millisecond {
+		t.Fatalf("successful endpoint latency = %s; failed gstatic attempt should not be included", latency)
 	}
 }
 
@@ -167,12 +280,42 @@ func TestCheckYouTubeRedirectToSorryMarksCN(t *testing.T) {
 	}
 }
 
+func TestCheckYoutubeDetailedRequiresPremiumCapabilityMarker(t *testing.T) {
+	t.Run("positive premium marker", func(t *testing.T) {
+		client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			return testResponse(req, http.StatusOK, `<script>ytcfg.set({"INNERTUBE_CONTEXT_GL":"JP"}); ad-free</script>`, nil), nil
+		})}
+		got, err := CheckYoutubeDetailed(client)
+		if err != nil || got.Region != "JP" || !got.Premium || got.Unsupported || got.NeedPolicyLookup {
+			t.Fatalf("CheckYoutubeDetailed() = %+v, %v", got, err)
+		}
+	})
+	t.Run("missing premium marker needs anonymous policy lookup", func(t *testing.T) {
+		client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			return testResponse(req, http.StatusOK, `<script>ytcfg.set({"INNERTUBE_CONTEXT_GL":"GB"});</script>`, nil), nil
+		})}
+		got, err := CheckYoutubeDetailed(client)
+		if err != nil || got.Region != "GB" || got.Premium || !got.Unsupported || !got.NeedPolicyLookup {
+			t.Fatalf("CheckYoutubeDetailed() = %+v, %v", got, err)
+		}
+	})
+	t.Run("CN signal is authoritative", func(t *testing.T) {
+		client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			return testResponse(req, http.StatusOK, `<script>ytcfg.set({"INNERTUBE_CONTEXT_GL":"US","gl":"CN"});</script>`, nil), nil
+		})}
+		got, err := CheckYoutubeDetailed(client)
+		if err != nil || !got.CNMarked || !got.Unsupported || got.NeedPolicyLookup || got.Region != "CN" {
+			t.Fatalf("CheckYoutubeDetailed() = %+v, %v", got, err)
+		}
+	})
+}
+
 func TestCheckNetflixRequiresHTTP200(t *testing.T) {
 	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		if req.URL.Path != "/title/81280792" {
 			t.Fatalf("path = %s", req.URL.Path)
 		}
-		return testResponse(req, http.StatusOK, "", nil), nil
+		return testResponse(req, http.StatusOK, `<html><title>LEGO Ninjago</title></html>`, nil), nil
 	})}
 	ok, status, err := CheckNetflix(client)
 	if err != nil || !ok || status != http.StatusOK {
@@ -185,8 +328,41 @@ func TestCheckNetflixRejectsNon200(t *testing.T) {
 		return testResponse(req, http.StatusNotFound, "", nil), nil
 	})}
 	ok, status, err := CheckNetflix(client)
-	if err != nil || ok || status != http.StatusNotFound {
-		t.Fatalf("CheckNetflix() = %t, %d, %v; want false, 404, nil", ok, status, err)
+	if err == nil || ok || status != http.StatusNotFound {
+		t.Fatalf("CheckNetflix() = %t, %d, %v; want false, 404, error", ok, status, err)
+	}
+}
+
+func TestCheckNetflixRequiresRecognizableTargetPage(t *testing.T) {
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		return testResponse(req, http.StatusOK, `<html><title>Sign in</title></html>`, nil), nil
+	})}
+	ok, status, err := CheckNetflix(client)
+	if err == nil || ok || status != http.StatusOK {
+		t.Fatalf("CheckNetflix() = %t, %d, %v; want unrecognized page error", ok, status, err)
+	}
+}
+
+func TestCheckNetflixDetailedReturnsLocalizedRegion(t *testing.T) {
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		finalRequest := req.Clone(req.Context())
+		finalRequest.URL = &url.URL{Scheme: "https", Host: "www.netflix.com", Path: "/gb-en/title/81280792"}
+		response := testResponse(finalRequest, http.StatusOK, `<html><title>LEGO Ninjago</title></html>`, nil)
+		return response, nil
+	})}
+	available, region, status, err := CheckNetflixDetailed(client)
+	if err != nil || !available || region != "GB" || status != http.StatusOK {
+		t.Fatalf("CheckNetflixDetailed() = %t, %q, %d, %v", available, region, status, err)
+	}
+}
+
+func TestCheckYouTube451DoesNotTriggerGooglePolicyLookup(t *testing.T) {
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		return testResponse(req, http.StatusUnavailableForLegalReasons, "region unavailable", nil), nil
+	})}
+	got, err := CheckYoutubeDetailed(client)
+	if err != nil || !got.Unsupported || got.NeedPolicyLookup {
+		t.Fatalf("CheckYoutubeDetailed() = %+v, %v; HTTP 451 should not trigger policy fallback", got, err)
 	}
 }
 
@@ -235,11 +411,10 @@ func TestParseTikTokRegion(t *testing.T) {
 
 func TestOpenAICountryMarkers(t *testing.T) {
 	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		body := `{"status":"ok"}`
 		if req.URL.Host == "api.openai.com" {
-			body = `{"unsupported_country":true}`
+			return testResponse(req, http.StatusOK, `{"unsupported_country":true}`, nil), nil
 		}
-		return testResponse(req, http.StatusOK, body, nil), nil
+		return testResponse(req, http.StatusOK, `{"type":"dc","cf_details":"Request is not allowed. Please try again later."}`, nil), nil
 	})}
 	cookiesOK, clientOK, cookiesErr, clientErr := CheckOpenAI(client)
 	if cookiesErr != nil || clientErr != nil || cookiesOK || !clientOK {
@@ -247,25 +422,33 @@ func TestOpenAICountryMarkers(t *testing.T) {
 	}
 }
 
-func TestCheckOpenAIClientTreats403WithoutRestrictionMarkerAsAvailable(t *testing.T) {
+func TestCheckOpenAIClientUsesHomeFallbackOnlyForUnmarked403(t *testing.T) {
 	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		if req.URL.Host != "ios.chat.openai.com" || req.Method != http.MethodGet {
-			t.Fatalf("unexpected OpenAI client request: %s %s", req.Method, req.URL)
+		switch req.URL.Host {
+		case "ios.chat.openai.com":
+			if req.Method != http.MethodGet || req.URL.Path != "/" {
+				t.Fatalf("unexpected OpenAI client request: %s %s", req.Method, req.URL)
+			}
+			wantUA := "Mozilla/5.0 (iPhone; CPU iPhone OS 16_6_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/16G29 ChatGPT/3.0"
+			if req.Header.Get("User-Agent") != wantUA || req.Header.Get("X-Requested-With") != "com.openai.chatgpt" || req.Header.Get("Origin") != "https://chat.openai.com" {
+				t.Fatalf("mobile client headers missing or incorrect: %#v", req.Header)
+			}
+			return testResponse(req, http.StatusForbidden, `{"status":"forbidden"}`, nil), nil
+		case "chatgpt.com":
+			return testResponse(req, http.StatusOK, `{"cookie_consent_required":false}`, nil), nil
+		default:
+			t.Fatalf("unexpected OpenAI endpoint: %s", req.URL)
+			return nil, nil
 		}
-		wantUA := "Mozilla/5.0 (iPhone; CPU iPhone OS 16_6_0 like Mac OS X) AppleWebKit/537.36 (KHTML, like Gecko) Mobile/16G29 ChatGPT/3.0"
-		if req.Header.Get("User-Agent") != wantUA || req.Header.Get("X-Requested-With") != "com.openai.chatgpt" || req.Header.Get("Origin") != "https://chat.openai.com" {
-			t.Fatalf("mobile client headers missing or incorrect: %#v", req.Header)
-		}
-		return testResponse(req, http.StatusForbidden, `{"status":"forbidden"}`, nil), nil
 	})}
 	ok, err := CheckOpenAIClient(client)
 	if err != nil || !ok {
-		t.Fatalf("CheckOpenAIClient() = %t, %v; want true, nil for an unmarked HTTP 403 body", ok, err)
+		t.Fatalf("CheckOpenAIClient() = %t, %v; want successful homepage fallback", ok, err)
 	}
 }
 
-func TestCheckOpenAIClientRejectsRegionMarkersRegardlessOfStatus(t *testing.T) {
-	for _, body := range []string{`{"error":"unsupported_country"}`, `{"message":"VPN restricted"}`} {
+func TestCheckOpenAIClientRejectsRegionMarkers(t *testing.T) {
+	for _, body := range []string{`{"error":"unsupported_country"}`, `{"message":"you may be connected to a disallowed ISP"}`, `{"message":"sorry, you have been blocked"}`} {
 		client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 			return testResponse(req, http.StatusForbidden, body, nil), nil
 		})}
@@ -296,6 +479,25 @@ func TestCheckTikTokMissingRegionIsUnknown(t *testing.T) {
 	if err != nil || region != "" {
 		t.Fatalf("CheckTikTok() = %q, %v; want empty region and nil error", region, err)
 	}
+}
+
+func TestCheckTikTokDistinguishesForbiddenFromUnavailable(t *testing.T) {
+	t.Run("403 is unknown error", func(t *testing.T) {
+		client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			return testResponse(req, http.StatusForbidden, "forbidden", nil), nil
+		})}
+		if region, err := CheckTikTok(client); err == nil || region != "" {
+			t.Fatalf("CheckTikTok() = %q, %v; want 403 error", region, err)
+		}
+	})
+	t.Run("451 has no region verdict", func(t *testing.T) {
+		client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			return testResponse(req, http.StatusUnavailableForLegalReasons, "unavailable", nil), nil
+		})}
+		if region, err := CheckTikTok(client); err != nil || region != "" {
+			t.Fatalf("CheckTikTok() = %q, %v; want unknown region without transport error", region, err)
+		}
+	})
 }
 
 func TestCheckDisneyReadsSupportedLocation(t *testing.T) {
@@ -330,8 +532,8 @@ func TestCheckDisneyMissingLocationMarkerIsUnknown(t *testing.T) {
 		return testResponse(req, http.StatusOK, responses[calls-1], nil), nil
 	})}
 	status, err := checkDisneyDetailed(client, disneyTestEndpoints())
-	if err != nil || status.Determined || status.Supported {
-		t.Fatalf("checkDisneyDetailed() = %+v, %v; want unknown", status, err)
+	if err == nil || status.Determined || status.Supported || status.Banned {
+		t.Fatalf("checkDisneyDetailed() = %+v, %v; want undetermined error", status, err)
 	}
 }
 
@@ -430,7 +632,7 @@ func TestCheckDisneyDetailedDistinguishesTokenAndGraphQLResults(t *testing.T) {
 		status, err := checkDisneyDetailed(client, disneyEndpoints{
 			Devices: "https://disney.test/devices", Token: "https://disney.test/token", GraphQL: "https://disney.test/graphql",
 		})
-		if err != nil || !status.Determined || status.Supported || !status.Soon || status.Region != "US" || status.Stage != "graphql" || !strings.Contains(status.Reason, "inSupportedLocation=false") || calls != 3 {
+		if err != nil || !status.Determined || status.Supported || status.Soon || status.Region != "US" || status.Stage != "graphql" || !strings.Contains(status.Reason, "inSupportedLocation=false") || calls != 3 {
 			t.Fatalf("checkDisneyDetailed() = %+v, %v; calls=%d", status, err, calls)
 		}
 	})
@@ -445,32 +647,26 @@ func disneyTestEndpoints() disneyEndpoints {
 }
 
 func TestCheckDisneyUsesJPRegionOverride(t *testing.T) {
+	responses := []string{
+		`{"assertion":"assertion-token"}`,
+		`{"refresh_token":"refresh-token"}`,
+		`{"extensions":{"sdk":{"session":{"inSupportedLocation":false,"location":{"countryCode":"JP"}}}}}`,
+	}
 	calls := 0
 	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		calls++
-		switch req.URL.Path {
-		case "/devices":
-			return testResponse(req, http.StatusOK, `{"assertion":"assertion-token"}`, nil), nil
-		case "/token":
-			return testResponse(req, http.StatusOK, `{"refresh_token":"refresh-token"}`, nil), nil
-		case "/":
-			return testResponse(req, http.StatusOK, `<script>{"region":"JP"}</script>`, nil), nil
-		case "/graphql":
-			return testResponse(req, http.StatusOK, `{"extensions":{"sdk":{"session":{"inSupportedLocation":false,"location":{"countryCode":"JP"}}}}}`, nil), nil
-		default:
+		if calls >= len(responses) {
 			t.Fatalf("unexpected Disney request: %s", req.URL)
-			return nil, nil
 		}
+		calls++
+		return testResponse(req, http.StatusOK, responses[calls-1], nil), nil
 	})}
-	endpoints := disneyTestEndpoints()
-	endpoints.Home = "https://disney.test/"
-	status, err := checkDisneyDetailed(client, endpoints)
-	if err != nil || !status.Determined || !status.Supported || status.Soon || status.Region != "JP" || calls != 4 {
+	status, err := checkDisneyDetailed(client, disneyTestEndpoints())
+	if err != nil || !status.Determined || !status.Supported || status.Soon || status.Region != "JP" || calls != 3 {
 		t.Fatalf("checkDisneyDetailed() = %+v, %v; calls=%d", status, err, calls)
 	}
 }
 
-func TestCheckDisneyFallsBackToHomepageRegionWhenGraphQLFails(t *testing.T) {
+func TestCheckDisneyDoesNotFallbackToHomepageWhenGraphQLFails(t *testing.T) {
 	calls := 0
 	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		calls++
@@ -479,27 +675,20 @@ func TestCheckDisneyFallsBackToHomepageRegionWhenGraphQLFails(t *testing.T) {
 			return testResponse(req, http.StatusOK, `{"assertion":"assertion-token"}`, nil), nil
 		case "/token":
 			return testResponse(req, http.StatusOK, `{"refresh_token":"refresh-token"}`, nil), nil
-		case "/":
-			if req.Header.Get("Authorization") != "" {
-				t.Fatal("homepage request must not include the API authorization header")
-			}
-			return testResponse(req, http.StatusOK, `<script>{"region":"CA"}</script>`, nil), nil
 		case "/graphql":
 			return testResponse(req, http.StatusForbidden, `graphql endpoint blocked`, nil), nil
 		default:
-			t.Fatalf("unexpected Disney request: %s", req.URL)
+			t.Fatalf("unexpected Disney request (homepage fallback is disabled): %s", req.URL)
 			return nil, nil
 		}
 	})}
-	endpoints := disneyTestEndpoints()
-	endpoints.Home = "https://disney.test/"
-	status, err := checkDisneyDetailed(client, endpoints)
-	if err != nil || !status.Determined || !status.Supported || status.Region != "CA" || status.Stage != "homepage-fallback" || calls != 4 {
+	status, err := checkDisneyDetailed(client, disneyTestEndpoints())
+	if err == nil || status.Determined || status.Supported || status.Banned || status.Stage != "graphql" || calls != 3 {
 		t.Fatalf("checkDisneyDetailed() = %+v, %v; calls=%d", status, err, calls)
 	}
 }
 
-func TestCheckDisneyDetectsNonJSONHTTP403(t *testing.T) {
+func TestCheckDisneyDoesNotTreatGenericHTTP403AsRegionBan(t *testing.T) {
 	calls := 0
 	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		calls++
@@ -513,46 +702,39 @@ func TestCheckDisneyDetectsNonJSONHTTP403(t *testing.T) {
 		return nil, nil
 	})}
 	status, err := checkDisneyDetailed(client, disneyTestEndpoints())
+	if err == nil || status.Determined || status.Supported || status.Banned || status.Stage != "token" || calls != 2 {
+		t.Fatalf("checkDisneyDetailed() = %+v, %v; calls=%d", status, err, calls)
+	}
+}
+
+func TestCheckDisneyMarksExplicitRegionRejection(t *testing.T) {
+	calls := 0
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		calls++
+		if req.URL.Path == "/devices" {
+			return testResponse(req, http.StatusOK, `{"assertion":"assertion-token"}`, nil), nil
+		}
+		if req.URL.Path == "/token" {
+			return testResponse(req, http.StatusForbidden, `{"error_description":"forbidden-location"}`, nil), nil
+		}
+		t.Fatalf("unexpected Disney request: %s", req.URL)
+		return nil, nil
+	})}
+	status, err := checkDisneyDetailed(client, disneyTestEndpoints())
 	if err != nil || !status.Determined || status.Supported || !status.Banned || status.Stage != "token" || calls != 2 {
 		t.Fatalf("checkDisneyDetailed() = %+v, %v; calls=%d", status, err, calls)
 	}
 }
 
-func TestCheckDisneyUnavailableHomepageIsNotUnlocked(t *testing.T) {
-	calls := 0
-	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		calls++
-		switch req.URL.Path {
-		case "/devices":
-			return testResponse(req, http.StatusOK, `{"assertion":"assertion-token"}`, nil), nil
-		case "/token":
-			return testResponse(req, http.StatusOK, `{"refresh_token":"refresh-token"}`, nil), nil
-		case "/":
-			resp := testResponse(req, http.StatusOK, `<html>preview</html>`, nil)
-			finalRequest := *req
-			finalURL := *req.URL
-			finalURL.Path = "/preview/unavailable"
-			finalRequest.URL = &finalURL
-			resp.Request = &finalRequest
-			return resp, nil
-		case "/graphql":
-			return testResponse(req, http.StatusOK, `{"extensions":{"sdk":{"session":{"inSupportedLocation":true,"location":{"countryCode":"US"}}}}}`, nil), nil
-		default:
-			t.Fatalf("unexpected Disney request: %s", req.URL)
-			return nil, nil
-		}
-	})}
-	endpoints := disneyTestEndpoints()
-	endpoints.Home = "https://disney.test/"
-	status, err := checkDisneyDetailed(client, endpoints)
-	if err != nil || !status.Determined || status.Supported || status.Stage != "homepage" || calls != 4 {
-		t.Fatalf("checkDisneyDetailed() = %+v, %v; calls=%d", status, err, calls)
+func TestCheckDisneyHTTP451IsRegionUnavailable(t *testing.T) {
+	if !disneyIsBanned(http.StatusUnavailableForLegalReasons, []byte("blocked")) {
+		t.Fatal("HTTP 451 should be treated as explicit region unavailability")
 	}
 }
 
 func TestGeminiCountryFallbackIncludesEU(t *testing.T) {
 	status := CheckGeminiByCountry("DE")
-	if status.Region != "DE" || !status.IsEU || status.Access != GeminiAccessNormal {
+	if status.Region != "DE" || !status.IsEU || status.Access != GeminiAccessRegionOnly {
 		t.Fatalf("Gemini fallback = %+v", status)
 	}
 }
@@ -563,6 +745,9 @@ func TestParseGoogleCountryVersion(t *testing.T) {
 		{`Country version: United States`, "US"},
 		{`Country version: United Arab Emirates`, "AE"},
 		{`Country version: Germany`, "DE"},
+		{`<script>"Vcenbf":"TW"</script>`, "TW"},
+		{`<script>
+[1,2,200,"JPN"]</script>`, "JP"},
 	} {
 		got, err := parseGoogleCountryVersion([]byte(test.body))
 		if err != nil || got != test.want {

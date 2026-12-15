@@ -2,14 +2,19 @@ package scanservice
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/sinspired/CloudflareBestIP/internal/mihomocheck"
 )
 
 func TestGitHubProxyDownloadURL(t *testing.T) {
@@ -131,6 +136,61 @@ func TestInspectMihomoSubscriptionPreservesOriginalURI(t *testing.T) {
 	}
 }
 
+func TestInspectMihomoSubscriptionMatchesRawURIsByParsedNode(t *testing.T) {
+	first := testEdgeTunnelXHTTPURI
+	second := "trojan://secret@trojan.example.com:443?type=ws&host=cdn.example.com&path=%2Fsocket#trojan-node"
+	input := "vless://missing-uuid.example.com:443\n" + first + "\n" + second
+	info, err := inspectMihomoSubscription([]byte(input), "inline")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(info.Nodes) != 2 {
+		t.Fatalf("got %d valid nodes, want 2: %#v", len(info.Nodes), info.Nodes)
+	}
+	if info.Nodes[0].RawURI != first || info.Nodes[1].RawURI != second {
+		t.Fatalf("raw URIs were paired with the wrong parsed nodes: %#v", info.Nodes)
+	}
+}
+
+func TestInspectMihomoSubscriptionPreservesBase64VMessURI(t *testing.T) {
+	payload := map[string]string{
+		"v": "2", "ps": "vmess-xhttp", "add": "104.16.0.1", "port": "443",
+		"id": "123e4567-e89b-12d3-a456-426614174000", "aid": "0", "scy": "auto",
+		"net": "xhttp", "tls": "tls", "path": "/vmess", "host": "cdn.example.com", "mode": "packet-up",
+	}
+	encodedPayload, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawURI := "vmess://" + base64.StdEncoding.EncodeToString(encodedPayload)
+	wrapped := base64.StdEncoding.EncodeToString([]byte(rawURI))
+	info, err := inspectMihomoSubscription([]byte(wrapped), "inline")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(info.Nodes) != 1 || info.Nodes[0].RawURI != rawURI {
+		t.Fatalf("Base64 VMess raw URI was not retained: %#v", info.Nodes)
+	}
+	if info.Nodes[0].Network != "xhttp" || info.Nodes[0].Path != "/vmess" || info.Nodes[0].Mode != "packet-up" {
+		t.Fatalf("VMess XHTTP transport details missing: %#v", info.Nodes[0])
+	}
+}
+
+func TestInspectSubscriptionTreatsHTTPProxyURIAsNode(t *testing.T) {
+	service := &ScanService{}
+	input := "http://user:pass@proxy.example.com:8080\nhttp://plain-proxy.example.com:3128"
+	info, err := service.InspectSubscription(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(info.Nodes) != 2 {
+		t.Fatalf("HTTP proxy URIs parsed as %d nodes, want 2: %#v", len(info.Nodes), info.Nodes)
+	}
+	if info.Nodes[0].Scheme != "http" || info.Nodes[0].Server != "proxy.example.com" || info.Nodes[1].Server != "plain-proxy.example.com" {
+		t.Fatalf("HTTP proxy node fields are incorrect: %#v", info.Nodes)
+	}
+}
+
 func TestInspectMihomoSubscriptionGeneratesURIForYAMLNode(t *testing.T) {
 	input := `proxies:
   - name: yaml-node
@@ -185,33 +245,39 @@ func TestBuildMihomoTasksOriginalModeDoesNotInjectCandidates(t *testing.T) {
 	if !ok || opts["path"] != "/upload" {
 		t.Fatalf("原始 XHTTP Path 未保留: %#v", tasks[0].mapping)
 	}
+	if path, mode, _ := mihomoProxyNodeTransportDetails(tasks[0].mapping); path != "/upload" || mode != "packet-up" {
+		t.Fatalf("XHTTP path/mode 未提取: path=%q mode=%q", path, mode)
+	}
 }
 
 func TestBuildMihomoTasksProxyIPModeInjectsPath(t *testing.T) {
-	tasks, _, err := buildMihomoTasks([]byte(testEdgeTunnelXHTTPURI), "inline", []string{"8.8.8.8:443"}, "proxyip")
+	second := strings.Replace(testEdgeTunnelXHTTPURI, "@edge.example.com", "@edge-2.example.com", 1)
+	second = strings.Replace(second, "#edge-01", "#edge-02", 1)
+	tasks, _, err := buildMihomoTasks([]byte(testEdgeTunnelXHTTPURI+"\n"+second), "inline", []string{"8.8.8.8:443"}, "proxyip")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tasks) != 2 {
-		t.Fatalf("ProxyIP 模式应生成原节点基准和候选任务，实际 %d 个: %#v", len(tasks), tasks)
+	if len(tasks) != 3 {
+		t.Fatalf("ProxyIP 模式应生成两个原节点基准和一个共享候选任务，实际 %d 个: %#v", len(tasks), tasks)
 	}
-	if !tasks[0].baseline || tasks[0].proxyIP != "" {
-		t.Fatalf("第一个任务应为不注入候选的原节点基准: %#v", tasks[0])
+	if !tasks[0].baseline || tasks[0].proxyIP != "" || !tasks[1].baseline {
+		t.Fatalf("前两个任务应为不注入候选的原节点基准: %#v", tasks[:2])
 	}
 	if tasks[0].shareURI != testEdgeTunnelXHTTPURI {
-		t.Fatalf("原节点基准必须保留原始 URI：got %q", tasks[0].shareURI)
+		t.Fatalf("第一个原节点基准必须保留原始 URI：got %q", tasks[0].shareURI)
 	}
 	baselineOpts, ok := tasks[0].mapping["xhttp-opts"].(map[string]any)
 	if !ok || baselineOpts["path"] != "/upload" {
 		t.Fatalf("原节点基准的 XHTTP Path 不应被修改: %#v", tasks[0].mapping)
 	}
 
-	candidate := tasks[1]
+	candidate := tasks[2]
 	if candidate.baseline || candidate.proxyIP != "8.8.8.8:443" {
 		t.Fatalf("ProxyIP 候选未正确记录: %#v", candidate)
 	}
-	if candidate.shareURI == "" || candidate.shareURI == testEdgeTunnelXHTTPURI || !strings.Contains(candidate.shareURI, "proxyip=8.8.8.8:443") {
-		t.Fatalf("ProxyIP 候选必须保留替换后的 URI：got %q", candidate.shareURI)
+	parsedShare, parseErr := url.Parse(candidate.shareURI)
+	if parseErr != nil || candidate.shareURI == "" || candidate.shareURI == testEdgeTunnelXHTTPURI || !strings.Contains(parsedShare.Query().Get("path"), "proxyip=8.8.8.8:443") {
+		t.Fatalf("ProxyIP 候选必须保留替换后的 URI：got %q, err=%v", candidate.shareURI, parseErr)
 	}
 	opts, ok := candidate.mapping["xhttp-opts"].(map[string]any)
 	if !ok || !strings.Contains(mihomoMapString(opts, "path"), "/proxyip=8.8.8.8:443") {
@@ -293,28 +359,34 @@ func TestInspectSubscriptionBuildsEditableConfigsAndCombinesMultipleNodes(t *tes
 	}
 }
 
-func TestInspectSubscriptionFetchesMultipleLinks(t *testing.T) {
+func TestInspectSubscriptionFetchesMultipleLinksAndCombinesInlineNodes(t *testing.T) {
+	inlineNode := "vless://123e4567-e89b-12d3-a456-426614174001@edge2.example.com:8443?encryption=none&security=tls&type=ws&host=cdn2.example.com&path=%2Fws#edge-02"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/one":
 			_, _ = fmt.Fprint(w, testEdgeTunnelXHTTPURI)
 		case "/two":
-			_, _ = fmt.Fprint(w, "vless://123e4567-e89b-12d3-a456-426614174001@edge2.example.com:8443?encryption=none&security=tls&type=ws&host=cdn2.example.com&path=%2Fws#edge-02")
+			_, _ = fmt.Fprint(w, inlineNode)
 		default:
 			http.NotFound(w, r)
 		}
 	}))
 	defer server.Close()
 
-	info, err := (&ScanService{}).InspectSubscription(server.URL + "/one\n" + server.URL + "/two")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if info.NodeCount != 2 || len(info.Nodes) != 2 {
-		t.Fatalf("多订阅解析节点数=%d，期望 2", info.NodeCount)
-	}
-	if info.Nodes[0].Source == "" || info.Nodes[1].Source == "" {
-		t.Fatalf("订阅来源未保留：%#v", info.Nodes)
+	for _, input := range []string{
+		server.URL + "/one\n" + server.URL + "/two",
+		server.URL + "/one\n" + inlineNode,
+	} {
+		info, err := (&ScanService{}).InspectSubscription(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.NodeCount != 2 || len(info.Nodes) != 2 {
+			t.Fatalf("多来源混合解析节点数=%d，期望 2", info.NodeCount)
+		}
+		if info.Nodes[0].Source == "" || info.Nodes[1].Source == "" {
+			t.Fatalf("订阅来源未保留：%#v", info.Nodes)
+		}
 	}
 }
 
@@ -326,8 +398,13 @@ func TestEditedNodeYAMLCanBePassedToMihomoTaskBuilder(t *testing.T) {
 	var input strings.Builder
 	input.WriteString("proxies:\n")
 	for _, node := range info.Nodes {
-		for _, line := range strings.Split(strings.TrimSpace(node.ConfigYAML), "\n") {
-			input.WriteString("  " + line + "\n")
+		lines := strings.Split(strings.TrimSpace(node.ConfigYAML), "\n")
+		for lineIndex, line := range lines {
+			if lineIndex == 0 {
+				input.WriteString("  - " + line + "\n")
+			} else {
+				input.WriteString("    " + line + "\n")
+			}
 		}
 	}
 	tasks, _, err := buildMihomoTasks([]byte(input.String()), "edited", nil, "original")
@@ -336,5 +413,251 @@ func TestEditedNodeYAMLCanBePassedToMihomoTaskBuilder(t *testing.T) {
 	}
 	if len(tasks) != 2 {
 		t.Fatalf("编辑后的节点配置进入检测任务数=%d，期望 2", len(tasks))
+	}
+}
+
+func TestBuildMihomoTasksProxyIPModeSerializesVMessXHTTPRewrite(t *testing.T) {
+	payload := map[string]string{
+		"v": "2", "ps": "vmess-xhttp", "add": "vmess.example.com", "port": "443",
+		"id": "123e4567-e89b-12d3-a456-426614174000", "aid": "0", "scy": "auto",
+		"net": "xhttp", "tls": "tls", "path": "/vmess", "host": "cdn.example.com", "mode": "packet-up",
+	}
+	encodedPayload, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawURI := "vmess://" + base64.StdEncoding.EncodeToString(encodedPayload)
+	wrapped := base64.StdEncoding.EncodeToString([]byte(rawURI))
+	tasks, _, err := buildMihomoTasks([]byte(wrapped), "inline", []string{"8.8.8.8:443"}, "proxyip")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tasks) != 2 || tasks[1].shareURI == "" {
+		t.Fatalf("VMess XHTTP replacement URI missing: %#v", tasks)
+	}
+	serialized := strings.TrimPrefix(tasks[1].shareURI, "vmess://")
+	decoded, err := base64.StdEncoding.DecodeString(serialized)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rewritten map[string]string
+	if err := json.Unmarshal(decoded, &rewritten); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(rewritten["path"], "/proxyip=8.8.8.8:443") || rewritten["mode"] != "packet-up" || rewritten["net"] != "xhttp" {
+		t.Fatalf("VMess XHTTP rewrite lost path/mode: %#v", rewritten)
+	}
+}
+
+func TestBuildMihomoTasksProxyIPModeSupportsMihomoYAMLTransports(t *testing.T) {
+	input := `proxies:
+  - name: ws-node
+    type: vless
+    server: 104.16.0.1
+    port: 443
+    uuid: 123e4567-e89b-12d3-a456-426614174000
+    network: ws
+    ws-opts:
+      path: /ws
+      headers:
+        Host: cdn.example.com
+  - name: http-node
+    type: vless
+    server: 104.16.0.2
+    port: 443
+    uuid: 123e4567-e89b-12d3-a456-426614174000
+    network: http
+    http-opts:
+      path: [/http]
+  - name: grpc-node
+    type: vless
+    server: 104.16.0.3
+    port: 443
+    uuid: 123e4567-e89b-12d3-a456-426614174000
+    network: grpc
+    grpc-opts:
+      grpc-service-name: edge-service
+  - name: xhttp-node
+    type: vless
+    server: 104.16.0.4
+    port: 443
+    uuid: 123e4567-e89b-12d3-a456-426614174000
+    network: xhttp
+    xhttp-opts:
+      path: /xhttp
+      host: cdn.example.com
+      mode: packet-up
+`
+	tasks, notes, err := buildMihomoTasks([]byte(input), "inline", []string{"8.8.8.8:443"}, "proxyip")
+	if err != nil {
+		t.Fatalf("ProxyIP YAML 替换失败: %v; notes=%v", err, notes)
+	}
+	if len(tasks) != 8 {
+		t.Fatalf("任务数=%d，期望 4 个基准 + 4 个候选任务: %#v", len(tasks), tasks)
+	}
+	seen := map[string]bool{}
+	for _, item := range tasks {
+		if item.baseline {
+			continue
+		}
+		path, mode, service := mihomoProxyNodeTransportDetails(item.mapping)
+		if !strings.Contains(path, "/proxyip=8.8.8.8:443") {
+			t.Errorf("节点 %s Path 未注入: %q; mapping=%#v", item.name, path, item.mapping)
+		}
+		if mode == "packet-up" && item.mapping["network"] != "xhttp" {
+			t.Errorf("XHTTP mode 与 network 不匹配: %#v", item.mapping)
+		}
+		if mihomoMapString(item.mapping, "network") == "grpc" && !strings.Contains(service, "/proxyip=8.8.8.8:443") {
+			t.Errorf("gRPC service name 未注入: %q", service)
+		}
+		seen[strings.Split(item.name, " | ")[0]] = true
+	}
+	if len(seen) != 4 {
+		t.Fatalf("候选节点覆盖不完整: %#v", seen)
+	}
+}
+
+func TestMihomoSharedEdgeTunnelRequiresEveryNodeToMatch(t *testing.T) {
+	const uuid = "123e4567-e89b-12d3-a456-426614174000"
+	first := "vless://" + uuid + "@one.example.com:443?type=ws&security=tls&sni=origin.example.com&host=cdn.example.com&path=%2Fedge#one"
+	second := "vless://" + uuid + "@two.example.com:443?type=ws&security=tls&sni=origin.example.com&host=cdn.example.com&path=%2Fedge#two"
+	ordinary := "vless://123e4567-e89b-12d3-a456-426614174001@three.example.com:443?type=ws&security=tls&sni=other.example.com&host=other.example.com&path=%2Fedge#ordinary"
+	input := []byte(first + "\n" + second + "\n" + ordinary)
+	mappings, err := mihomocheck.ParseSubscriptionData(input, "inline")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if groups := mihomoSharedEdgeTunnelGroups(mappings); len(groups) != 0 {
+		t.Fatalf("a matching subset must not qualify as an EdgeTunnel subscription: %#v", groups)
+	}
+	info, err := inspectMihomoSubscription(input, "inline")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(info.Profiles) != 1 && len(info.Profiles) != 0 {
+		t.Fatalf("unexpected profile count: %#v", info.Profiles)
+	}
+	for _, profile := range info.Profiles {
+		if profile.IsEdgeTunnel {
+			t.Fatalf("non-uniform subscription was misidentified as EdgeTunnel: %#v", profile)
+		}
+	}
+	tasks, notes, err := buildMihomoTasks(input, "inline", []string{"1.1.1.1:8443"}, "server")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tasks) != 3 {
+		t.Fatalf("non-uniform subscription should only produce source-node checks, got %d tasks: %v", len(tasks), notes)
+	}
+	for _, item := range tasks {
+		if !item.baseline || item.serverOverride {
+			t.Fatalf("unexpected replacement task for a non-uniform subscription: %+v", item)
+		}
+	}
+}
+
+func TestMihomoSharedEdgeTunnelAllowsMixedProtocolsAndDifferentPaths(t *testing.T) {
+	const uuid = "123e4567-e89b-12d3-a456-426614174000"
+	const host = "edge.example.com"
+	mappings := []map[string]any{
+		{
+			"type": "vless", "uuid": uuid, "server": "one.example.com", "port": 443, "network": "ws",
+			"ws-opts": map[string]any{"path": "/vless-a", "headers": map[string]any{"Host": host}},
+		},
+		{
+			"type": "vless", "uuid": strings.ToUpper(uuid), "server": "two.example.com", "port": 443, "network": "xhttp",
+			"xhttp-opts": map[string]any{"path": "/vless-b", "host": host, "mode": "packet-up"},
+		},
+		{
+			"type": "trojan", "password": "worker-custom-trojan-password", "server": "three.example.com", "port": 443, "network": "httpupgrade",
+			"http-upgrade-opts": map[string]any{"path": "/trojan-a", "host": host},
+		},
+		{
+			"type": "trojan", "password": "worker-custom-trojan-password", "server": "four.example.com", "port": 443, "network": "ws",
+			"ws-opts": map[string]any{"path": "/trojan-b", "headers": map[string]any{"Host": host}},
+		},
+	}
+	groups := mihomoSharedEdgeTunnelGroups(mappings)
+	if len(groups) != 1 || len(groups[0]) != len(mappings) {
+		t.Fatalf("mixed VLESS/Trojan with shared credentials and Host should qualify despite different paths/transports: %#v", groups)
+	}
+
+	changedPassword := cloneMihomoMapping(mappings[3])
+	changedPassword["password"] = "another-password"
+	invalid := append([]map[string]any(nil), mappings[:3]...)
+	invalid = append(invalid, changedPassword)
+	if groups := mihomoSharedEdgeTunnelGroups(invalid); len(groups) != 0 {
+		t.Fatalf("different Trojan passwords in one source must invalidate the heuristic: %#v", groups)
+	}
+
+	changedHost := cloneMihomoMapping(mappings[3])
+	changedHost["ws-opts"].(map[string]any)["headers"].(map[string]any)["Host"] = "other.example.com"
+	invalid = append([]map[string]any(nil), mappings[:3]...)
+	invalid = append(invalid, changedHost)
+	if groups := mihomoSharedEdgeTunnelGroups(invalid); len(groups) != 0 {
+		t.Fatalf("different transport Hosts in one source must invalidate the heuristic: %#v", groups)
+	}
+}
+
+func TestMihomoCloudflareServerNodesCanBeTargetedIndividually(t *testing.T) {
+	first := "vless://123e4567-e89b-12d3-a456-426614174000@104.16.0.1:443?type=ws&security=tls&sni=origin-a.example.com&host=cdn-a.example.com&path=%2Fa#cf-a"
+	second := "vless://123e4567-e89b-12d3-a456-426614174001@ordinary.example.com:443?type=ws&security=tls&sni=origin-b.example.com&host=cdn-b.example.com&path=%2Fb#ordinary"
+	input := []byte(first + "\n" + second)
+	serverTasks, notes, err := buildMihomoTasks(input, "inline", []string{"1.1.1.1:8443"}, "server")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(serverTasks) != 3 {
+		t.Fatalf("want 2 baselines plus one Cloudflare-server replacement, got %d: %v", len(serverTasks), notes)
+	}
+	if !serverTasks[0].baseline || !serverTasks[1].baseline || !serverTasks[2].serverOverride || serverTasks[2].mapping["server"] != "1.1.1.1" {
+		t.Fatalf("unexpected individual Cloudflare Server target tasks: %#v", serverTasks)
+	}
+	proxyTasks, proxyNotes, err := buildMihomoTasks(input, "inline", []string{"8.8.8.8:443"}, "proxyip")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(proxyTasks) != 3 || !proxyTasks[2].skipCloudflareCheck || proxyTasks[2].proxyIP != "8.8.8.8:443" {
+		t.Fatalf("want 2 baselines and a ProxyIP candidate only for Cloudflare Server node: tasks=%#v notes=%v", proxyTasks, proxyNotes)
+	}
+}
+
+func TestInspectMihomoSubscriptionRecognizesRealityXHTTPBySNI(t *testing.T) {
+	const uuid = "f8d52ece-fad4-478d-875d-df6eed3befa7"
+	const sni = "cdn.study.golangwikito.cfd"
+	first := "vless://" + uuid + "@r8.pythonmakemigreat.wiki:8443?security=reality&type=xhttp&path=%2F&sni=" + sni + "&fp=chrome&pbk=QrNs0ew7snHqLfpVXS9RAhlRzgAzzGZK9fXmDcx9xHI&mode=packet-up&encryption=none#FI_1"
+	second := "vless://" + uuid + "@155.212.186.109:8443?security=reality&type=xhttp&path=%2F&sni=" + sni + "&fp=chrome&pbk=QrNs0ew7snHqLfpVXS9RAhlRzgAzzGZK9fXmDcx9xHI&mode=packet-up&encryption=none#FI_2"
+	info, err := inspectMihomoSubscription([]byte(first+"\n"+second), "inline")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(info.Nodes) != 2 || !info.Nodes[0].TLS || !info.Nodes[0].Reality || info.Nodes[0].SNI != sni {
+		t.Fatalf("REALITY/XHTTP node details were not recognized: %#v", info.Nodes)
+	}
+	if len(info.Profiles) != 1 || !info.Profiles[0].IsEdgeTunnel || info.Profiles[0].SharedHost != sni {
+		t.Fatalf("shared EdgeTunnel profile should use SNI when transport Host is absent: %#v", info.Profiles)
+	}
+}
+
+func TestInspectMihomoSubscriptionDetectsSharedEdgeTunnelParameters(t *testing.T) {
+	const uuid = "123e4567-e89b-12d3-a456-426614174000"
+	input := "vless://" + uuid + "@one.example.com:443?type=xhttp&security=tls&sni=origin.example.com&host=cdn.example.com&path=%2Fedge&mode=packet-up#one\n" +
+		"vless://" + uuid + "@two.example.com:443?type=xhttp&security=tls&sni=origin.example.com&host=cdn.example.com&path=%2Fedge&mode=packet-up#two"
+	info, err := inspectMihomoSubscription([]byte(input), "inline")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(info.Nodes) != 2 {
+		t.Fatalf("node count=%d, want 2", len(info.Nodes))
+	}
+	if len(info.Profiles) != 1 {
+		t.Fatalf("shared profile count=%d, want 1: %#v", len(info.Profiles), info.Profiles)
+	}
+	profile := info.Profiles[0]
+	if !profile.IsEdgeTunnel || profile.SharedHost != "cdn.example.com" || profile.SharedNetwork != "xhttp" || profile.SharedPath != "/edge" || profile.SharedMode != "packet-up" {
+		t.Fatalf("EdgeTunnel profile not extracted correctly: %#v", profile)
+	}
+	if strings.Contains(profile.SharedUUID, uuid) || profile.SharedUUID == "" {
+		t.Fatalf("shared UUID should be masked: %q", profile.SharedUUID)
 	}
 }

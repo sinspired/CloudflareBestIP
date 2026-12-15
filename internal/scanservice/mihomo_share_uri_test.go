@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"maps"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -83,6 +84,30 @@ func TestMihomoShareURIPreservesVLESSRealityAndTransportOptions(t *testing.T) {
 	}
 }
 
+func TestMihomoShareURIVMessEncodesXHTTPTransport(t *testing.T) {
+	mapping := map[string]any{
+		"type": "vmess", "name": "vmess-xhttp", "server": "vm.example.com", "port": 443,
+		"uuid": "123e4567-e89b-12d3-a456-426614174000", "alterId": 0, "cipher": "auto", "network": "xhttp",
+		"xhttp-opts": map[string]any{"path": "/vmess?ed=2560", "host": "cdn.example.com", "mode": "packet-up"},
+		"tls":        true, "servername": "sni.example.com",
+	}
+	uri := mihomoShareURI(mapping)
+	if !strings.HasPrefix(uri, "vmess://") {
+		t.Fatalf("unexpected VMess URI: %q", uri)
+	}
+	decoded, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(uri, "vmess://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payload map[string]string
+	if err := json.Unmarshal(decoded, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload["net"] != "xhttp" || payload["path"] != "/vmess?ed=2560" || payload["host"] != "cdn.example.com" || payload["mode"] != "packet-up" {
+		t.Fatalf("VMess XHTTP fields were not serialized: %#v", payload)
+	}
+}
+
 func TestMihomoShareURISupportsAdditionalCommonProtocols(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -158,5 +183,32 @@ func TestMihomoShareURIVMessEncodesTransport(t *testing.T) {
 		if payload[key] != want {
 			t.Errorf("payload[%q] = %q, want %q", key, payload[key], want)
 		}
+	}
+}
+
+func TestMihomoShareURIPreservesXHTTPExtraOptions(t *testing.T) {
+	mapping := map[string]any{
+		"type": "vless", "name": "xhttp with padding", "server": "203.0.113.8", "port": 8443,
+		"uuid": "123e4567-e89b-12d3-a456-426614174000", "network": "xhttp", "tls": true,
+		"xhttp-opts": map[string]any{
+			"path": "/", "host": "cdn.example.com", "mode": "packet-up", "x-padding-bytes": "100-500",
+			"reuse-settings": map[string]any{"max-connections": "3"},
+		},
+	}
+	uri := mihomoShareURI(mapping)
+	parsed, err := url.Parse(uri)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var extra map[string]any
+	if err := json.Unmarshal([]byte(parsed.Query().Get("extra")), &extra); err != nil {
+		t.Fatalf("XHTTP extra was not serialized as JSON: %q (%v)", parsed.Query().Get("extra"), err)
+	}
+	if extra["xPaddingBytes"] != "100-500" {
+		t.Fatalf("XHTTP padding option was lost: %#v", extra)
+	}
+	xmux, ok := extra["xmux"].(map[string]any)
+	if !ok || xmux["maxConnections"] != "3" {
+		t.Fatalf("XHTTP xmux option was lost: %#v", extra)
 	}
 }

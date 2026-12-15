@@ -3,11 +3,13 @@ package scanservice
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -28,22 +30,32 @@ func mihomoTestResponse(req *http.Request, status int) *http.Response {
 	}
 }
 
+func mihomoTestResponseWithBody(req *http.Request, status int, body string) *http.Response {
+	return &http.Response{
+		StatusCode: status,
+		Status:     http.StatusText(status),
+		Header:     make(http.Header),
+		Body:       io.NopCloser(strings.NewReader(body)),
+		Request:    req,
+	}
+}
+
 func TestApplyMihomoLivenessRequiresGoogle204(t *testing.T) {
-	t.Run("exact 204 passes", func(t *testing.T) {
-		calls := 0
+	t.Run("both exact 204 endpoints pass", func(t *testing.T) {
+		var hosts []string
 		client := &http.Client{Transport: mihomoRoundTripFunc(func(req *http.Request) (*http.Response, error) {
-			calls++
-			if req.Method != http.MethodGet || req.URL.Host != "www.google.com" || req.URL.Path != "/generate_204" {
+			if req.Method != http.MethodHead || req.URL.Path != "/generate_204" {
 				t.Fatalf("unexpected liveness request: %s %s", req.Method, req.URL)
 			}
+			hosts = append(hosts, req.URL.Host)
 			return mihomoTestResponse(req, http.StatusNoContent), nil
 		})}
 		result := MihomoResult{}
 		if !applyMihomoLiveness(context.Background(), client, &result) {
 			t.Fatalf("liveness unexpectedly failed: %+v", result)
 		}
-		if calls != 1 || !result.Success || !result.Google || result.TransportStatus != "connected" {
-			t.Fatalf("unexpected pass state: calls=%d result=%+v", calls, result)
+		if strings.Join(hosts, ",") != "gstatic.com,www.google.com" || !result.Success || !result.Google || result.TransportStatus != "connected" {
+			t.Fatalf("unexpected pass state: hosts=%v result=%+v", hosts, result)
 		}
 	})
 
@@ -60,6 +72,9 @@ func TestApplyMihomoLivenessRequiresGoogle204(t *testing.T) {
 		if calls != 1 || result.Success || result.Google || result.TransportStatus != "failed" {
 			t.Fatalf("unexpected fail state: calls=%d result=%+v", calls, result)
 		}
+		if result.LatencyMS != 0 {
+			t.Fatalf("failed liveness must not expose a Google 204 latency: %d ms", result.LatencyMS)
+		}
 		if result.Checks["youtube"].Status != "not_tested" || result.Checks["speed"].Status != "not_tested" {
 			t.Fatalf("post-liveness checks were not skipped: %+v", result.Checks)
 		}
@@ -67,6 +82,25 @@ func TestApplyMihomoLivenessRequiresGoogle204(t *testing.T) {
 			t.Fatalf("expected concise failure reason, got %q", result.Checks["transport"].Detail)
 		}
 	})
+}
+
+func TestApplyMihomoProxyIPLivenessUsesCloudflareTrace(t *testing.T) {
+	client := &http.Client{Transport: mihomoRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.Method != http.MethodGet || req.URL.Host != "chatgpt.com" || req.URL.Path != "/cdn-cgi/trace" {
+			t.Fatalf("unexpected ProxyIP liveness request: %s %s", req.Method, req.URL)
+		}
+		return mihomoTestResponseWithBody(req, http.StatusOK, "ip=203.0.113.8\nloc=TW\ncolo=TPE\n"), nil
+	})}
+	result := MihomoResult{}
+	if !applyMihomoProxyIPLivenessWithTimeout(context.Background(), client, &result, time.Second) {
+		t.Fatalf("ProxyIP Cloudflare Trace liveness unexpectedly failed: %+v", result)
+	}
+	if !result.Success || result.Google || result.TransportStatus != "connected" || result.CFLocation != "TW" || result.CFExitIP != "203.0.113.8" {
+		t.Fatalf("unexpected ProxyIP liveness state: %+v", result)
+	}
+	if result.Checks["liveness"].Status != "available" || result.Checks["google"].Status != "not_tested" {
+		t.Fatalf("ProxyIP gate must pass on trace loc without Google 204: %+v", result.Checks)
+	}
 }
 
 func TestFinalizeMihomoResultNameUpdatesYAMLAndURI(t *testing.T) {
@@ -136,5 +170,27 @@ func TestMihomoProxyNodeDetails(t *testing.T) {
 	network, tlsEnabled, realityEnabled, sni, host, flow, cipher, alpn, fingerprint := mihomoProxyNodeDetails(mapping)
 	if network != "WS" || !tlsEnabled || !realityEnabled || sni != "example.com" || host != "cdn.example.com" || flow != "xtls-rprx-vision" || cipher != "" || alpn != "h2, http/1.1" || fingerprint != "chrome" {
 		t.Fatalf("unexpected proxy details: network=%q tls=%t reality=%t sni=%q host=%q flow=%q cipher=%q alpn=%q fingerprint=%q", network, tlsEnabled, realityEnabled, sni, host, flow, cipher, alpn, fingerprint)
+	}
+}
+
+func TestMakeMihomoTargetCheckDoesNotTreatGeneric403AsRegionBlock(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		err  error
+	}{
+		{name: "generic 403", err: errors.New("Disney+ token API 返回 HTTP 403")},
+		{name: "generic 451 outside platform verdict", err: errors.New("Netflix 返回 HTTP 451")},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			check := makeMihomoTargetCheck(false, "", test.err)
+			if check.Status != "error" {
+				t.Fatalf("generic status response classified as %q, want error: %+v", check.Status, check)
+			}
+		})
+	}
+
+	check := makeMihomoTargetCheck(false, "", errors.New("Disney+ token error_description=forbidden-location"))
+	if check.Status != "restricted" {
+		t.Fatalf("explicit geo marker classified as %q, want restricted", check.Status)
 	}
 }

@@ -331,6 +331,7 @@
                       <label><input id="mihomoModeServer" name="mihomoMode" type="radio" value="server" />
                         <span><strong>Server 替换</strong><small>替换客户端连接入口,裂变节点</small></span></label>
                     </div>
+                    <p class="field-hint mihomo-replacement-notice" id="mihomoReplacementNotice" hidden>ProxyIP 仅允许 EdgeTunnel 共享参数组或 Server 命中 Cloudflare 官方 CDN 网段的节点；Server 替换对手动输入节点开放。</p>
                   </div>
                   <div class="mihomo-options">
                     <div class="toggle-row mihomo-toggle-row">
@@ -365,7 +366,21 @@
                       <input id="mihomoSpeedConcurrency" type="number" min="1" max="1000" step="1" value="2" />
                     </div>
                   </div>
-                  <p class="field-hint mihomo-concurrency-note">解锁检测使用独立的全局并发（80）；下载测速不会占用解锁检测队列。</p>
+                  <div class="field-grid two mihomo-timeout-grid">
+                    <div class="field-group">
+                      <label for="mihomoLivenessTimeoutMs">代理拨号超时 <em>ms · 1000–15000</em></label>
+                      <input id="mihomoLivenessTimeoutMs" type="number" min="1000" max="15000" step="500" value="6000" />
+                    </div>
+                    <div class="field-group mihomo-speed-limit-field">
+                      <label for="mihomoSpeedTimeoutMs">测速总超时 <em>ms · 1000–60000</em></label>
+                      <input id="mihomoSpeedTimeoutMs" type="number" min="1000" max="60000" step="1000" value="10000" />
+                    </div>
+                    <div class="field-group mihomo-speed-limit-field">
+                      <label for="mihomoSpeedMaxBytesMB">单节点下载上限 <em>MB · 1–100</em></label>
+                      <input id="mihomoSpeedMaxBytesMB" type="number" min="1" max="100" step="1" value="20" />
+                    </div>
+                  </div>
+                  <p class="field-hint mihomo-concurrency-note">测活默认 6 秒（仅计代理连接建立）；普通节点检测 Google 204，ProxyIP 先检测 Cloudflare Trace，再检测 Google 204，必要时尝试其他 Server。测速默认 10 秒；单节点下载默认 20 MB，最高 100 MB。解锁检测并发为 80。</p>
                 </section>
                 <div class="field-group proxyip-library-field mihomo-candidate-only">
                   <label for="proxyipLibrarySelect">ProxyIP 候选来源</label>
@@ -379,13 +394,19 @@
                   </select>
                 </div>
                 <div class="proxyip-actions proxyip-import-actions mihomo-candidate-only"><button class="button button-secondary"
-                    id="loadProxyIPLibrary" type="button">追加地址库候选</button><button class="button button-secondary"
-                    id="importScanResults" type="button" disabled>追加优选IP</button></div>
+                    id="importScanResults" type="button" disabled>追加 CDN 达标 IP</button><button class="button button-secondary mihomo-proxyip-import-only"
+                    id="importProxyIPResults" type="button" disabled hidden>追加 API 有效 ProxyIP</button><button class="button button-secondary proxyip-clear-icon"
+                    id="clearProxyIPCandidates" type="button" aria-label="清空手动候选" title="清空手动候选"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="m19 6-1 14H6L5 6"/><path d="M10 11v5M14 11v5"/></svg></button></div>
                 <div class="field-group proxyip-candidate-field mihomo-candidate-only"><label for="proxyipInput" id="mihomoCandidateLabel">候选地址
                     <em id="mihomoCandidateRequired">替换模式必填</em></label><textarea id="proxyipInput" rows="5" spellcheck="false"
                     autocapitalize="off" autocorrect="off" autocomplete="off" placeholder="每行一个 IP、[IPv6]、域名或 host:port"></textarea>
-                  <p class="field-hint" id="mihomoCandidateHint">选择替换模式后，这里填写相应地址。</p>
+                  <p class="field-hint" id="mihomoCandidateHint">开始时自动读取所选地址库；手动粘贴的 IP 优先使用。</p>
                   <p class="field-hint" id="proxyipStatus">替换模式需要导入或粘贴候选地址。</p>
+                </div>
+                <div class="field-group mihomo-proxyip-server-fallback-only" id="mihomoServerFallbackField" hidden>
+                  <label for="mihomoServerFallbackCandidates">Server 兜底候选 <em>可选 · 最多 12 个</em></label>
+                  <textarea id="mihomoServerFallbackCandidates" rows="3" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off" placeholder="每行一个地址，例如 104.16.184.241:443"></textarea>
+                  <p class="field-hint">这是独立的 Server 地址池，不会注入为 ProxyIP。仅当 ProxyIP 的 Cloudflare Trace 通过、但当前 Server 的 Google 204 失败时，才并发测试这些地址，并选择 Google 204 最快通过的入口；原 SNI、Host、Path、UUID 和传输方式保持不变。留空时仍会尝试订阅中同 Host + UUID / 密码身份组的其他 Server。</p>
                 </div>
                 <p class="field-hint mihomo-candidate-only" id="proxyipLibraryStatus">默认候选无需手动导入。</p>
               </section>
@@ -442,12 +463,13 @@
                 </div>
 
                 <div class="field-group sni-field-group">
-                  <label for="sniDomain">自有域名 SNI <em>可选</em></label>
-                  <input id="sniDomain" name="sniDomain" type="text" spellcheck="false" placeholder="cdn.example.com" />
-                  <p class="field-hint">启用 TLS 时作为 serverName；默认复用为 Host 且路径为 /，需单独覆盖请展开下方高级项。</p>
                   <details class="sni-routing-details">
                     <summary>高级：HTTP Host / 传输路径覆盖</summary>
                     <div class="field-grid two sni-routing-grid">
+                      <div class="field-group">
+                        <label for="sniDomain">自有域名 SNI <em>可选</em></label>
+                        <input id="sniDomain" name="sniDomain" type="text" spellcheck="false" placeholder="cdn.example.com" />
+                      </div>
                       <div class="field-group">
                         <label for="httpHost">HTTP Host <small>可选</small></label>
                         <input id="httpHost" name="httpHost" type="text" spellcheck="false" placeholder="留空时与 SNI 相同" />
@@ -457,7 +479,7 @@
                         <input id="probePath" name="probePath" type="text" spellcheck="false" placeholder="/ 或 EdgeTunnel 的 path" />
                       </div>
                     </div>
-                    <p class="field-hint">按 EdgeTunnel 订阅节点的 host 和 path 填写。扫描会直连候选 IP:端口，TLS SNI 始终使用上面的域名；HTTP Host 与请求路径可单独指定。</p>
+                    <p class="field-hint">SNI 用于 TLS serverName；HTTP Host 与请求路径可单独覆盖。适用于需要自定义域名、Host 或 EdgeTunnel 传输路径的场景。</p>
                   </details>
                 </div>
 
@@ -470,23 +492,19 @@
                   <button id="applyRecommendedPreset" type="button" class="scan-preset-reset" disabled>推荐参数</button>
                 </div>
                 <div class="quick-settings">
-                  <div class="field-group"><label for="maxThreads">延迟并发</label><input id="maxThreads" name="maxThreads"
-                      type="number" min="1" /></div>
-                  <div class="field-group"><label for="speedTestThreads">测速并发</label><input id="speedTestThreads"
-                      name="speedTestThreads" type="number" min="1" /></div>
-                  <div class="field-group"><label for="speedLimit">最低速度 <small>MB/s</small></label><input
-                      id="speedLimit" name="speedLimit" type="number" min="0" step="any" /></div>
-                  <div class="field-group"><label for="requestNum">优选数量</label><input id="requestNum" name="requestNum"
-                      type="number" min="1" /></div>
-                  <div class="field-group"><label for="maxCandidates">候选 IP 上限 <em>0 不限</em></label><input id="maxCandidates"
-                      name="maxCandidates" type="number" min="0" step="1" placeholder="0 = 不限制" />
+                  <div class="quick-settings-primary">
+                    <div class="field-group"><label for="maxThreads">延迟并发</label><input id="maxThreads" name="maxThreads" type="number" min="1" /></div>
+                    <div class="field-group"><label for="maxCandidates">候选 IP 上限 <em>0 不限</em></label><input id="maxCandidates" name="maxCandidates" type="number" min="0" step="1" placeholder="0 = 不限制" /></div>
+                    <div class="field-group"><label for="tcpAttempts">TCP 采样</label><input id="tcpAttempts" name="tcpAttempts" type="number" min="1" max="10" /></div>
                   </div>
-                  <div class="field-group"><label for="tcpAttempts">TCP 采样</label><input id="tcpAttempts"
-                      name="tcpAttempts" type="number" min="1" max="10" /></div>
-                  <div class="field-group"><label for="speedTestRounds">测速轮数</label><input id="speedTestRounds"
-                      name="speedTestRounds" type="number" min="1" max="5" /></div>
-                  <div class="field-group"><label for="multipleNum">测速补偿系数</label><input id="multipleNum"
-                      name="multipleNum" type="number" min="0.01" step="0.1" /></div>
+                  <div class="quick-settings-divider" role="separator" aria-hidden="true"></div>
+                  <div class="quick-settings-speed">
+                    <div class="field-group"><label for="speedTestThreads">测速并发</label><input id="speedTestThreads" name="speedTestThreads" type="number" min="1" /></div>
+                    <div class="field-group"><label for="speedLimit">最低速度 <small>MB/s</small></label><input id="speedLimit" name="speedLimit" type="number" min="0" step="any" /></div>
+                    <div class="field-group"><label for="requestNum">优选数量</label><input id="requestNum" name="requestNum" type="number" min="1" /></div>
+                    <div class="field-group"><label for="speedTestRounds">测速轮数</label><input id="speedTestRounds" name="speedTestRounds" type="number" min="1" max="5" /></div>
+                    <div class="field-group"><label for="multipleNum">测速补偿系数</label><input id="multipleNum" name="multipleNum" type="number" min="0.01" step="0.1" /></div>
+                  </div>
                 </div>
 
                 <div class="toggle-row cdn-scan-toggles">
@@ -496,8 +514,10 @@
                   <label class="toggle"><input id="downloadTestAll" name="downloadTestAll"
                       type="checkbox" /><span></span><b>全部有效 IP 测速</b></label>
                   <label class="toggle"><input id="autoProxyIPCheck" name="autoProxyIPCheck" type="checkbox" checked /><span></span><b>自动检测 ProxyIP</b></label>
+                  <label class="toggle"><input id="useIPv6" name="useIPv6" type="checkbox" /><span></span><b>启用 IPv6</b></label>
                 </div>
                 <p class="field-hint">关闭下载测速仍执行连通性检测；关闭自动 ProxyIP 可在结果区手动触发。</p>
+                <p class="field-hint" id="useIPv6Hint">开启后允许所选 IP 地址库中的 IPv6 候选参与扫描；关闭时过滤 IPv6。官方 IPv6 网段会自动开启并锁定。</p>
 
                 <details class="advanced-settings">
                   <summary>高级参数 <span>筛选条件、测速地址及 API</span></summary>

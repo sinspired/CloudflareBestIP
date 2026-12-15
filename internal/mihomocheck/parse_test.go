@@ -78,3 +78,45 @@ func TestParseVLESSXHTTPURIUsesMihomoConverter(t *testing.T) {
 		t.Errorf("XMUX 转换不正确: %#v", opts["reuse-settings"])
 	}
 }
+
+func TestParseSubscriptionDataCombinesURIAndMihomoYAML(t *testing.T) {
+	uri := "vless://123e4567-e89b-12d3-a456-426614174000@uri.example.com:443?type=ws&host=cdn.example.com&path=%2Furi"
+	input := uri + "\n---\nproxies:\n  - name: yaml-node\n    type: trojan\n    server: yaml.example.com\n    port: 443\n    password: secret\n    network: ws\n    ws-opts:\n      path: /yaml\n      headers:\n        Host: cdn.example.com\n"
+	got, err := ParseSubscriptionData([]byte(input), "mixed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("mixed subscription produced %d nodes, want 2: %#v", len(got), got)
+	}
+	if got[0]["server"] != "uri.example.com" || got[1]["server"] != "yaml.example.com" {
+		t.Fatalf("URI and YAML nodes were not both retained: %#v", got)
+	}
+}
+
+func TestParseSubscriptionDataCombinesMultipleURIProtocols(t *testing.T) {
+	vless := "vless://123e4567-e89b-12d3-a456-426614174000@vless.example.com:443?type=xhttp&host=cdn.example.com&path=%2Fedge&mode=stream-one"
+	trojan := "trojan://secret@trojan.example.com:443?type=ws&host=cdn.example.com&path=%2Fsocket"
+	got, err := ParseSubscriptionData([]byte(vless+"\n"+trojan), "mixed-uri")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("URI subscription produced %d nodes, want 2: %#v", len(got), got)
+	}
+	if got[0]["network"] != "xhttp" || got[1]["network"] != "ws" {
+		t.Fatalf("transport types were not retained: %#v", got)
+	}
+}
+
+func TestParseSubscriptionDataKeepsValidURINeighbours(t *testing.T) {
+	valid := "vless://123e4567-e89b-12d3-a456-426614174000@valid.example.com:443?type=ws&host=cdn.example.com&path=%2Fedge"
+	invalid := "vless://not-a-valid-proxy-uri"
+	got, err := ParseSubscriptionData([]byte(valid+"\n"+invalid), "mixed-uri-with-invalid-line")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0]["server"] != "valid.example.com" {
+		t.Fatalf("a malformed URI discarded a valid neighbouring node: %#v", got)
+	}
+}

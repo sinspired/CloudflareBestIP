@@ -55,7 +55,7 @@ ProxyIP 预筛不等于代理端到端验证。客户端访问检测 API 时会�
 支持粘贴 VLESS 等节点 URI、订阅链接、Base64 订阅，以及 Clash / Mihomo YAML。可分别执行：
 
 - **原节点检测**：验证原始节点的代理链路。
-- **ProxyIP 注入**：在 EdgeTunnel 节点 Path 中注入 ProxyIP，检查 Worker 出口及 Cloudflare CDN 访问情况。
+- **ProxyIP 注入**：在 EdgeTunnel 节点 Path 中注入 ProxyIP。每个候选地址分别生成注入任务，独立验证 Cloudflare Trace 与 Google 204；不会因某个候选成功而跳过其余候选。同一 EdgeTunnel 参数组使用一个代表节点，组内其他 Server 可作为兜底入口。
 - **Server 替换**：替换客户端连接的 Server 地址，验证候选入口是否可用。
 
 CDN 扫描设置提供「下载测速」开关：关闭后仍执行 TCP / TLS / HTTP 连通性检测，但跳过下载采样，保留未测速结果，便于大批量候选先筛选再决定是否测速；「扫描后自动检测 ProxyIP」可独立关闭，关闭后扫描结束不会自动请求远程 API，仍可在结果区手动触发。两个开关默认开启，关闭状态会保存。
