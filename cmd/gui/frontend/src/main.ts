@@ -1,4 +1,5 @@
 // cmd/gui/frontend/src/main.ts
+import './polyfills';
 import { Events, Window } from "@wailsio/runtime";
 import { ScanService } from "../bindings/github.com/sinspired/CloudflareBestIP/internal/scanservice";
 import { markdownToHTML } from "./utils/markdown";
