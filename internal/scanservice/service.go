@@ -694,7 +694,7 @@ func (s *ScanService) loadSettings() (ScanOptions, error) {
 	mergeScanOptions(&defaults, saved)
 	// Explicitly saved concurrency values always belong to the user.
 	// Do not infer that 200/1 are defaults: users may have intentionally
-	// selected those values. Apply 500/10 only when the corresponding field
+	// selected those values. Apply 1000/10 only when the corresponding field
 	// is genuinely absent from the saved settings file.
 	if _, exists := savedFields["maxThreads"]; !exists {
 		defaults.MaxThreads = fallbacks.MaxThreads

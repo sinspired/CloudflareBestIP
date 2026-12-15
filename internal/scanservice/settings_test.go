@@ -167,8 +167,8 @@ func TestDefaultsIncludeZeroConfigurationProxyIP(t *testing.T) {
 	t.Setenv("AppData", configDir)
 	t.Setenv("HOME", configDir)
 	settings := New(nil).GetDefaults()
-	if settings.MaxThreads != 500 {
-		t.Fatalf("default latency concurrency = %d, want 500", settings.MaxThreads)
+	if settings.MaxThreads != 1000 {
+		t.Fatalf("default latency concurrency = %d, want 1000", settings.MaxThreads)
 	}
 	if settings.SpeedTestThreads != 10 {
 		t.Fatalf("default speed-test concurrency = %d, want 10", settings.SpeedTestThreads)
@@ -266,8 +266,8 @@ func TestSavedConcurrencyValuesAlwaysRemainUserControlled(t *testing.T) {
 		}
 
 		loaded := New(nil).GetDefaults()
-		if loaded.MaxThreads != 500 || loaded.SpeedTestThreads != 10 {
-			t.Fatalf("missing-field defaults = latency %d / speed %d, want 500 / 10", loaded.MaxThreads, loaded.SpeedTestThreads)
+		if loaded.MaxThreads != 1000 || loaded.SpeedTestThreads != 10 {
+			t.Fatalf("missing-field defaults = latency %d / speed %d, want 1000 / 10", loaded.MaxThreads, loaded.SpeedTestThreads)
 		}
 	})
 

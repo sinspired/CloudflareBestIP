@@ -489,7 +489,7 @@ const otcSharedAPIHosts = new Set([
 const defaultMihomoSpeedTestURL = "https://cachefly.cachefly.net/50mb.test";
 
 const fallbackOptions: ScanOptions = {
-  inputFile: "all", inputFiles: [], inputSources: [], directIP: "", port: 443, defaultPorts: [443], customHttpsPorts: [], maxThreads: 500,
+  inputFile: "all", inputFiles: [], inputSources: [], directIP: "", port: 443, defaultPorts: [443], customHttpsPorts: [], maxThreads: 1000,
   speedTestThreads: 10, speedLimit: 1, requestNum: 100, enableTLS: true,
   tcpLimit: 2000, httpLimit: 9999, lossLimit: 0.5,
   speedTestURL: "speed.cloudflare.com/__down?bytes=200000000", sniDomain: "", httpHost: "", probePath: "", tcpAttempts: 4, speedTestRounds: 1,
@@ -4440,12 +4440,20 @@ function appendMihomoTagStrip(item: MihomoResult): HTMLElement | null {
     });
     chip.appendChild(image);
     if (isYouTube) {
+      // Keep the status badge outside the logo tile so it remains readable
+      // without changing the YouTube icon's available area.
+      const brandWrap = document.createElement("span");
+      brandWrap.className = `mihomo-brand-wrap${isNoPremium ? " youtube-no-premium" : " youtube-premium"}`;
       const stateLabel = document.createElement("span");
       stateLabel.className = "mihomo-brand-state";
       stateLabel.textContent = isNoPremium ? `YT${mihomoYouTubeRegion(item) ? `-${mihomoYouTubeRegion(item)}` : ""}` : "premium";
-      chip.appendChild(stateLabel);
+      stateLabel.setAttribute("aria-hidden", "true");
+      brandWrap.appendChild(stateLabel);
+      brandWrap.appendChild(chip);
+      strip.appendChild(brandWrap);
+    } else {
+      strip.appendChild(chip);
     }
-    strip.appendChild(chip);
   }
   return strip;
 }
@@ -5848,13 +5856,13 @@ function recommendedScanPreset(sourceIDs: string[]): {
   const id = sourceIDs[0] || "";
   const library = libraries.find(item => item.id === id);
   if (id === "all") return {
-    maxThreads: 1200, speedTestThreads: 8, requestNum: 200, maxCandidates: 120000,
+    maxThreads: 1000, speedTestThreads: 8, requestNum: 200, maxCandidates: 120000,
     cidrSamples: 2, downloadTestEnabled: false, description: "跨分类综合扫描 · CIDR 轻抽样",
   };
   if (library?.category === "official-cidr") {
     const isV6 = library.id === "ip_CFV6_CIDR.txt";
     return {
-      maxThreads: 1200, speedTestThreads: 8, requestNum: 200,
+      maxThreads: 1000, speedTestThreads: 8, requestNum: 200,
       maxCandidates: isV6 ? 120000 : 65000,
       cidrSamples: isV6 ? 100000 : 65000,
       downloadTestEnabled: false,
@@ -5862,7 +5870,7 @@ function recommendedScanPreset(sourceIDs: string[]): {
     };
   }
   if (library?.category === "line-cidr" || library?.category === "line-cidr-bundle") return {
-    maxThreads: 1200, speedTestThreads: 8, requestNum: 200,
+    maxThreads: 1000, speedTestThreads: 8, requestNum: 200,
     maxCandidates: 120000, cidrSamples: 100000,
     downloadTestEnabled: false, description: "运营商 CIDR 大样本盲扫",
   };

@@ -154,9 +154,9 @@ func tempRootDir() string {
 func DefaultOptions() Options {
 	return Options{
 		File: "all", OutputFile: "result.csv", DefaultPort: 443,
-		MaxThreads: 500, SpeedTestThreads: 10, SpeedLimit: 1,
+		MaxThreads: 1000, SpeedTestThreads: 10, SpeedLimit: 1,
 		SpeedTestURL: "speed.cloudflare.com/__down?bytes=200000000", EnableTLS: true,
-		TCPAttempts: 4, SpeedTestRounds: 1,
+		TCPAttempts: 2, SpeedTestRounds: 1,
 		MultipleNum: 1, TCPLimit: 2000, HTTPLimit: 9999, LossLimit: 0.5,
 		CIDRSamples: 64, MaxCandidates: 5000, RequestNum: 100, UseIPv6: true,
 	}
