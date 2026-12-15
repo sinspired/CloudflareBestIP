@@ -21,52 +21,55 @@ import (
 	"golang.org/x/text/language"
 
 	"github.com/sinspired/CloudflareBestIP/internal/cloudflareip"
+	"github.com/sinspired/CloudflareBestIP/internal/routeinfo"
 	"github.com/sinspired/CloudflareBestIP/task"
 )
 
 type Options struct {
 	// DataDir is the writable application data directory. Empty keeps the CLI/desktop working-directory behavior.
-	DataDir                     string
-	DirectIP                    string
-	File                        string
-	InputFiles                  []string
-	InputSources                []string
-	OutputFile                  string
-	DefaultPort                 int
-	DefaultPorts                []int
-	CustomHTTPSPorts            []int
-	MaxThreads                  int
-	SpeedTestThreads            int
-	SpeedLimit                  float64
-	SpeedTestURL                string
-	SNIDomain                   string
-	HTTPHost                    string
-	ProbePath                   string
-	TCPAttempts                 int
-	SpeedTestRounds             int
-	EnableTLS                   bool
-	MultipleNum                 float64
-	TCPLimit                    int
-	HTTPLimit                   int
-	LossLimit                   float64
-	CIDRSamples                 int
-	MaxCandidates               int
-	UseIPv6                     bool
-	Countries                   string
-	ExcludedCountries           string
-	DownloadIPLib               bool
-	Domain                      string
-	Token                       string
-	RequestNum                  int
-	DownloadTestAll             bool
-	IPInfoAPIKey                string
-	IPInfoAPIKeyProxyCheck      string
-	IPInfoAPIKeyIPLocate        string
-	IPInfoAPIKeyIPData          string
-	CheckGPT                    bool
-	Interactive                 bool
-	PromptSpeedTestCompensation bool
-	SkipNetworkCheck            bool
+	DataDir                       string
+	DirectIP                      string
+	File                          string
+	InputFiles                    []string
+	InputSources                  []string
+	OutputFile                    string
+	DefaultPort                   int
+	DefaultPorts                  []int
+	CustomHTTPSPorts              []int
+	MaxThreads                    int
+	SpeedTestThreads              int
+	SpeedLimit                    float64
+	SpeedTestURL                  string
+	SNIDomain                     string
+	HTTPHost                      string
+	ProbePath                     string
+	TCPAttempts                   int
+	SpeedTestRounds               int
+	EnableTLS                     bool
+	MultipleNum                   float64
+	TCPLimit                      int
+	HTTPLimit                     int
+	LossLimit                     float64
+	CIDRSamples                   int
+	MaxCandidates                 int
+	UseIPv6                       bool
+	Countries                     string
+	ExcludedCountries             string
+	DownloadIPLib                 bool
+	Domain                        string
+	Token                         string
+	RequestNum                    int
+	DownloadTestAll               bool
+	IPInfoAPIKey                  string
+	IPInfoAPIKeyProxyCheck        string
+	IPInfoAPIKeyIPLocate          string
+	IPInfoAPIKeyIPData            string
+	CheckGPT                      bool
+	Interactive                   bool
+	PromptSpeedTestCompensation   bool
+	SkipNetworkCheck              bool
+	PremiumRouteTraceEnabled      bool
+	DeferPremiumRouteUntilProxyIP bool
 }
 
 // dataPath routes generated libraries, caches, temporary files, and scan
@@ -169,36 +172,38 @@ type Progress struct {
 }
 
 type Result struct {
-	IP                 string   `json:"ip"`
-	Port               int      `json:"port"`
-	TLS                bool     `json:"tls"`
-	DataCenter         string   `json:"dataCenter"`
-	Region             string   `json:"region"`
-	Country            string   `json:"country"`
-	City               string   `json:"city"`
-	LatencyMS          int64    `json:"latencyMs"`
-	TCPLatencyMS       int64    `json:"tcpLatencyMs"`
-	DownloadSpeed      float64  `json:"downloadSpeed"`
-	ISPType            string   `json:"ispType,omitempty"`
-	ISPOrg             string   `json:"ispOrg,omitempty"`
-	ISPASN             string   `json:"ispAsn,omitempty"`
-	ISPLine            string   `json:"ispLine,omitempty"`
-	ISPSource          string   `json:"ispSource,omitempty"`
-	IPNative           bool     `json:"ipNative"`
-	IPNativeKnown      bool     `json:"ipNativeKnown"`
-	CloudflareIPKnown  bool     `json:"cloudflareIPKnown"`
-	CloudflareOfficial bool     `json:"cloudflareOfficial"`
-	SpeedTested        bool     `json:"speedTested"`
-	SpeedPartial       bool     `json:"speedPartial"`
-	SpeedError         string   `json:"speedError,omitempty"`
-	RouteTraceStatus   string   `json:"routeTraceStatus,omitempty"`
-	RouteTraceError    string   `json:"routeTraceError,omitempty"`
-	RoutePathASNs      []string `json:"routePathAsns,omitempty"`
-	RouteMatchedASNs   []string `json:"routeMatchedAsns,omitempty"`
-	RouteTraceHops     int      `json:"routeTraceHops,omitempty"`
-	RouteTraceReached  bool     `json:"routeTraceReached,omitempty"`
-	RouteTargetHit     bool     `json:"routeTargetHit"`
-	Qualified          bool     `json:"qualified"`
+	IP                       string                          `json:"ip"`
+	Port                     int                             `json:"port"`
+	TLS                      bool                            `json:"tls"`
+	DataCenter               string                          `json:"dataCenter"`
+	Region                   string                          `json:"region"`
+	Country                  string                          `json:"country"`
+	City                     string                          `json:"city"`
+	LatencyMS                int64                           `json:"latencyMs"`
+	TCPLatencyMS             int64                           `json:"tcpLatencyMs"`
+	DownloadSpeed            float64                         `json:"downloadSpeed"`
+	ISPType                  string                          `json:"ispType,omitempty"`
+	ISPOrg                   string                          `json:"ispOrg,omitempty"`
+	ISPASN                   string                          `json:"ispAsn,omitempty"`
+	ISPLine                  string                          `json:"ispLine,omitempty"`
+	ISPSource                string                          `json:"ispSource,omitempty"`
+	IPNative                 bool                            `json:"ipNative"`
+	IPNativeKnown            bool                            `json:"ipNativeKnown"`
+	CloudflareIPKnown        bool                            `json:"cloudflareIPKnown"`
+	CloudflareOfficial       bool                            `json:"cloudflareOfficial"`
+	SpeedTested              bool                            `json:"speedTested"`
+	SpeedPartial             bool                            `json:"speedPartial"`
+	SpeedError               string                          `json:"speedError,omitempty"`
+	RouteTraceStatus         string                          `json:"routeTraceStatus,omitempty"`
+	RouteTraceError          string                          `json:"routeTraceError,omitempty"`
+	RoutePathASNs            []string                        `json:"routePathAsns,omitempty"`
+	RouteMatchedASNs         []string                        `json:"routeMatchedAsns,omitempty"`
+	RouteTraceHops           int                             `json:"routeTraceHops,omitempty"`
+	RouteTraceReached        bool                            `json:"routeTraceReached,omitempty"`
+	PremiumRouteASNDataReady bool                            `json:"premiumRouteASNDataReady"`
+	RouteTargetHit           bool                            `json:"routeTargetHit"`
+	PremiumRouteSegments     []routeinfo.PremiumRouteSegment `json:"premiumRouteSegments,omitempty"`
+	Qualified                bool                            `json:"qualified"`
 }
 
 type Summary struct {
@@ -314,7 +319,8 @@ func Run(ctx context.Context, opts Options, writer io.Writer, onProgress func(Pr
 			RoutePathASNs:    append([]string(nil), r.routePathASNs...),
 			RouteMatchedASNs: append([]string(nil), r.routeMatchedASNs...),
 			RouteTraceHops:   r.routeTraceHops, RouteTraceReached: r.routeTraceReached,
-			RouteTargetHit: r.routeTargetHit,
+			PremiumRouteASNDataReady: r.premiumRouteASNDataReady,
+			RouteTargetHit:           r.routeTargetHit, PremiumRouteSegments: append([]routeinfo.PremiumRouteSegment(nil), r.premiumRouteSegments...),
 		}
 		result.CloudflareIPKnown, result.CloudflareOfficial = cloudflareip.Check(r.ip)
 		if cached, ok := ispInfoCache.Load(r.ip); ok {
@@ -454,7 +460,7 @@ var (
 		{Name: "ip_AS58807_CMIN2_CIDR.txt", Label: "CMIN2 网段", Description: "CMIN2 网络归属候选，不证明完整路由。抽样盲扫，大海捞针；小扫怡情，大嫂伤身！", Format: "CIDR", Category: "line-cidr", Tags: []string{"CMIN2", "移动", "AS58807", "BGP", "CIDR", "盲扫", "IPVerse"}, Modes: []string{"cdn"}, ProxyIPExcludeFromDefault: true, Provider: "China Mobile International", SourceURL: "https://github.com/ipverse/as-ip-blocks", URLs: []string{"https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS58807&min_peers_seeing=1"}, MaxAge: 24 * time.Hour, BGPASN: "AS58807", IPVerseASN: "AS58807", EnsureBGPASN: "AS58807", CacheRevision: "bgp-origin-v2"},
 		{Name: "ip_AS58453_CMI_CIDR.txt", Label: "CMI 网段", Description: "AS58453 公告前缀；这是 CMI，不与 AS58807 CMIN2 混为一类。抽样盲扫，大海捞针；小扫怡情，大嫂伤身！", Format: "CIDR", Category: "line-cidr", Tags: []string{"CMI", "移动国际", "AS58453", "BGP", "CIDR", "盲扫", "IPVerse"}, Modes: []string{"cdn"}, ProxyIPExcludeFromDefault: true, Provider: "China Mobile International", SourceURL: "https://github.com/ipverse/as-ip-blocks", URLs: []string{"https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS58453&min_peers_seeing=1"}, MaxAge: 24 * time.Hour, BGPASN: "AS58453", IPVerseASN: "AS58453"},
 		{Name: "ip_AS4809_CN2_CIDR.txt", Label: "CN2 网段", Description: "AS4809 公告前缀；ASN 只能识别 CN2 网络归属，不能区分 GIA/GIA-E。抽样盲扫，大海捞针；小扫怡情，大嫂伤身！", Format: "CIDR", Category: "line-cidr", Tags: []string{"CN2", "电信", "AS4809", "BGP", "CIDR", "盲扫", "IPVerse"}, Modes: []string{"cdn"}, ProxyIPExcludeFromDefault: true, Provider: "China Telecom CN2", SourceURL: "https://github.com/ipverse/as-ip-blocks", URLs: []string{"https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS4809&min_peers_seeing=1"}, MaxAge: 24 * time.Hour, BGPASN: "AS4809", IPVerseASN: "AS4809", EnsureBGPASN: "AS4809", CacheRevision: "bgp-origin-v2"},
-		{Name: "ip_AS9929_9929_CIDR.txt", Label: "联通 9929 网段", Description: "AS9929 公告前缀；代表 CUII 网络归属候选，不代表完整去回程路径。抽样盲扫，大海捞针；小扫怡情，大嫂伤身！", Format: "CIDR", Category: "line-cidr", Tags: []string{"9929", "CUII", "联通", "AS9929", "BGP", "CIDR", "盲扫", "IPVerse"}, Modes: []string{"cdn"}, ProxyIPExcludeFromDefault: true, Provider: "China Unicom CUII", SourceURL: "https://github.com/ipverse/as-ip-blocks", URLs: []string{"https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS9929&min_peers_seeing=1"}, MaxAge: 24 * time.Hour, BGPASN: "AS9929", IPVerseASN: "AS9929"},
+		{Name: "ip_AS9929_9929_CIDR.txt", Label: "联通 9929 网段", Description: "AS9929 公告前缀；代表 CUII 网络归属候选，不代表完整去回程路径。抽样盲扫，大海捞针；小扫怡情，大嫂伤身！", Format: "CIDR", Category: "line-cidr", Tags: []string{"9929", "CUII", "联通", "AS9929", "BGP", "CIDR", "盲扫", "IPVerse"}, Modes: []string{"cdn"}, ProxyIPExcludeFromDefault: true, Provider: "China Unicom CUII", SourceURL: "https://github.com/ipverse/as-ip-blocks", URLs: []string{"https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS9929&min_peers_seeing=1"}, MaxAge: 24 * time.Hour, BGPASN: "AS9929", IPVerseASN: "AS9929", EnsureBGPASN: "AS9929", CacheRevision: "bgp-origin-v2"},
 		{Name: "ip_AS10099_CUG_CIDR.txt", Label: "联通 10099 网段", Description: "AS10099 公告前缀；与 AS9929（CUII）分开维护。抽样盲扫，大海捞针；小扫怡情，大嫂伤身！", Format: "CIDR", Category: "line-cidr", Tags: []string{"10099", "CUG", "联通", "AS10099", "BGP", "CIDR", "盲扫", "IPVerse"}, Modes: []string{"cdn"}, ProxyIPExcludeFromDefault: true, Provider: "China Unicom CUG", SourceURL: "https://github.com/ipverse/as-ip-blocks", URLs: []string{"https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS10099&min_peers_seeing=1"}, MaxAge: 24 * time.Hour, BGPASN: "AS10099", IPVerseASN: "AS10099"},
 		{Name: "ip_AS906_DMIT_CIDR.txt", Label: "DMIT 网段", Description: "AS906 公告前缀；作为 DMIT 网络地址候选盲扫，不保证每个地址提供 Cloudflare 服务。抽样盲扫，大海捞针；小扫怡情，大嫂伤身！", Format: "CIDR", Category: "line-cidr", Tags: []string{"DMIT", "AS906", "VPS", "BGP", "CIDR", "盲扫", "IPVerse"}, Modes: []string{"cdn"}, ProxyIPExcludeFromDefault: true, Provider: "DMIT", SourceURL: "https://github.com/ipverse/as-ip-blocks", URLs: []string{"https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS906&min_peers_seeing=1"}, MaxAge: 24 * time.Hour, BGPASN: "AS906", IPVerseASN: "AS906"},
 		{Name: "ip_AS25820_IT7_CIDR.txt", Label: "搬瓦工相关网段", Description: "AS25820 公告前缀；AS 归属为 IT7 Networks，与 BandwagonHost 有关联，但不代表所有前缀都是搬瓦工实例。抽样盲扫，大海捞针；小扫怡情，大嫂伤身！", Format: "CIDR", Category: "line-cidr", Tags: []string{"IT7", "搬瓦工", "BandwagonHost", "AS25820", "VPS", "BGP", "CIDR", "盲扫", "IPVerse"}, Modes: []string{"cdn"}, ProxyIPExcludeFromDefault: true, Provider: "IT7 Networks", SourceURL: "https://github.com/ipverse/as-ip-blocks", URLs: []string{"https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS25820&min_peers_seeing=1"}, MaxAge: 24 * time.Hour, BGPASN: "AS25820", IPVerseASN: "AS25820"},
@@ -732,22 +738,24 @@ type probeJob struct {
 }
 
 type latencyTestResult struct {
-	ip                string
-	port              int
-	tls               bool
-	dataCenter        string
-	region            string
-	country           string
-	city              string
-	latency           time.Duration
-	tcpDuration       time.Duration
-	routeTraceStatus  string
-	routeTraceError   string
-	routePathASNs     []string
-	routeMatchedASNs  []string
-	routeTraceHops    int
-	routeTraceReached bool
-	routeTargetHit    bool
+	ip                       string
+	port                     int
+	tls                      bool
+	dataCenter               string
+	region                   string
+	country                  string
+	city                     string
+	latency                  time.Duration
+	tcpDuration              time.Duration
+	routeTraceStatus         string
+	routeTraceError          string
+	routePathASNs            []string
+	routeMatchedASNs         []string
+	routeTraceHops           int
+	routeTraceReached        bool
+	premiumRouteASNDataReady bool
+	routeTargetHit           bool
+	premiumRouteSegments     []routeinfo.PremiumRouteSegment
 }
 
 type speedTestResult struct {
@@ -1054,6 +1062,29 @@ func premiumBGPOriginCachesReady(dataDir string) bool {
 		if _, err := countScannableASNPrefixes(fileName); err != nil {
 			return false
 		}
+	}
+	return true
+}
+
+func premiumRouteBGPOriginCachesReady(dataDir string) bool {
+	if !premiumBGPOriginCachesReady(dataDir) {
+		return false
+	}
+	lib, ok := findBGPASNLibrary("AS9929")
+	if !ok || strings.TrimSpace(lib.CacheRevision) == "" {
+		return false
+	}
+	fileName := dataPathUnder(dataDir, lib.Name)
+	info, err := os.Stat(fileName)
+	if err != nil || info.IsDir() || info.Size() == 0 {
+		return false
+	}
+	age := time.Since(info.ModTime())
+	if age < 0 || age > supplementalASNCacheMaxStale || !libraryCacheRevisionMatches(lib, fileName) {
+		return false
+	}
+	if _, err := countScannableASNPrefixes(fileName); err != nil {
+		return false
 	}
 	return true
 }
@@ -1380,6 +1411,14 @@ func run() error {
 	}
 	if err := downloadSpeedTest(runCtx); err != nil {
 		return err
+	}
+	deferPremiumRoute := shouldDeferPremiumRouteTrace(config.PremiumRouteTraceEnabled, config.DeferPremiumRouteUntilProxyIP, totalResultChan)
+	if config.PremiumRouteTraceEnabled && runCtx.Err() == nil {
+		if deferPremiumRoute {
+			printf("已启用自动检测 ProxyIP：精品线路检测延后至 ProxyIP 检测完成后执行，避免重复追踪。\n")
+		} else {
+			totalResultChan = tracePremiumRouteResults(runCtx, totalResultChan, config.DataDir)
+		}
 	}
 	if config.Interactive && strings.TrimSpace(config.DirectIP) == "" {
 		uploadResults()

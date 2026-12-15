@@ -111,7 +111,8 @@ setupWindowControls();
 
 type ScanProgress = { phase: string; done: number; total: number; alive: number; qualified: number; message?: string };
 type ProxyIPStatus = "valid" | "invalid" | "untested" | "skipped";
-type ScanResult = { ip: string; port: number; tls: boolean; dataCenter: string; region: string; country: string; city: string; latencyMs: number; tcpLatencyMs: number; downloadSpeed: number; ispType?: string; ispOrg?: string; ispAsn?: string; ispLine?: string; ispSource?: string; ipNative: boolean; ipNativeKnown: boolean; cloudflareIPKnown: boolean; cloudflareOfficial: boolean; speedTested: boolean; speedPartial: boolean; speedError?: string; qualified: boolean; proxyIPStatus?: ProxyIPStatus; proxyIPProvider?: string; proxyIPMessage?: string };
+type ScanResult = { ip: string; port: number; tls: boolean; dataCenter: string; region: string; country: string; city: string; latencyMs: number; tcpLatencyMs: number; downloadSpeed: number; ispType?: string; ispOrg?: string; ispAsn?: string; ispLine?: string; ispSource?: string; ipNative: boolean; ipNativeKnown: boolean; cloudflareIPKnown: boolean; cloudflareOfficial: boolean; speedTested: boolean; speedPartial: boolean; speedError?: string; qualified: boolean; premiumRouteStatus?: string; premiumRouteError?: string; premiumRouteASNDataReady?: boolean; premiumRouteSegments?: PremiumRouteSegment[]; proxyIPStatus?: ProxyIPStatus; proxyIPProvider?: string; proxyIPMessage?: string };
+type PremiumRouteSegment = { asn: string; provider: string; line: string; color: "mobile" | "unicom" | "telecom"; hopStart: number; hopEnd: number };
 type ScanSummary = {
   stopped: boolean; total: number; alive: number; qualified: number; outputFile: string; elapsedSeconds: number;
   results: ScanResult[];
@@ -121,7 +122,7 @@ type ScanOptions = {
   speedLimit: number; requestNum: number; enableTLS: boolean; tcpLimit: number; httpLimit: number;
   lossLimit: number; speedTestURL: string; sniDomain: string; httpHost: string; probePath: string; tcpAttempts: number; speedTestRounds: number;
   multipleNum: number; countries: string; excludedCountries: string; cidrSamples: number; maxCandidates: number;
-  downloadTestAll: boolean; downloadTestEnabled: boolean; autoProxyIPCheck: boolean; useIPv6: boolean;
+  downloadTestAll: boolean; downloadTestEnabled: boolean; premiumRouteTraceEnabled: boolean; autoProxyIPCheck: boolean; useIPv6: boolean;
   ipInfoAPIKey: string; ipInfoAPIKeyProxyCheck: string; ipInfoAPIKeyIPLocate: string; ipInfoAPIKeyIPData: string;
   workerEndpoint?: string; workerToken?: string; workerProvider?: "auto" | "manual"; workerAPIChoice?: "wasmer" | "otc-loc" | "otc-xyz" | "otc-kz" | "otc-pvf" | "otc-cfproxy"; proxyIPCandidates?: string; mihomoServerFallbackCandidates?: string; subscriptionInput?: string; mihomoSubscriptionState?: string; mihomoSubscriptionGroups?: string; proxyIPLibrary?: string; taskMode?: "cdn" | "proxyip" | "mihomo"; mihomoMediaCheck?: boolean; mihomoSpeedTest?: boolean; mihomoSpeedTestURL?: string; mihomoSpeedConcurrency?: number; mihomoLivenessTimeoutMs?: number; mihomoSpeedTimeoutMs?: number; mihomoSpeedMaxBytesMB?: number; mihomoMode: "original" | "proxyip" | "server"; mihomoConcurrency: number; statusBarTheme?: "light" | "dark";
 };
@@ -141,9 +142,10 @@ type AppUpdateInfo = {
 type ProxyIPCheckItem = { source: string; candidate: string; success: boolean; error?: string };
 type WorkerExitInfo = { ip?: string; ipType?: string; colo?: string; asn?: number | string; asOrganization?: string; country?: string; countryCode?: string; region?: string; city?: string; loc?: string; ipInfoSource?: string };
 type WorkerProbeResult = { exit?: WorkerExitInfo; error?: string; status_code?: number; connect_ms?: number | null; tls_ms?: number | null; http_ms?: number | null; target?: string };
-type ProxyIPWorkerResult = { candidate: string; candidate_asn?: string; candidate_org?: string; candidate_network_type?: string; success: boolean; skipped?: boolean; skip_reason?: string; proxyIP?: string; portRemote?: number; inferred_stack?: string; supports_ipv4?: boolean; supports_ipv6?: boolean; dual_stack?: boolean; responseTime?: number | string; colo?: string; message?: string; kind?: string; alsoYouxuan?: boolean; probe_results?: Record<string, WorkerProbeResult>; runtime_error?: string; candidate_ip_family?: string; cloudflare_ip_known?: boolean; cloudflare_official?: boolean; cloudflare_cdn_checked?: boolean; cloudflare_cdn_ok?: boolean; cloudflare_cdn_colo?: string };
+type ProxyIPWorkerResult = { candidate: string; premium_route_status?: string; premium_route_error?: string; premium_route_asn_data_ready?: boolean; premium_route_segments?: PremiumRouteSegment[]; candidate_asn?: string; candidate_org?: string; candidate_network_type?: string; success: boolean; skipped?: boolean; skip_reason?: string; proxyIP?: string; portRemote?: number; inferred_stack?: string; supports_ipv4?: boolean; supports_ipv6?: boolean; dual_stack?: boolean; responseTime?: number | string; colo?: string; message?: string; kind?: string; alsoYouxuan?: boolean; probe_results?: Record<string, WorkerProbeResult>; runtime_error?: string; candidate_ip_family?: string; cloudflare_ip_known?: boolean; cloudflare_official?: boolean; cloudflare_cdn_checked?: boolean; cloudflare_cdn_ok?: boolean; cloudflare_cdn_colo?: string };
 
-type ProxyIPTaskSummary = { mode?: "cdn" | "proxyip"; provider?: string; apiResponseFormat?: string; apiPreflightPassed?: boolean; stopped: boolean; total: number; success: number; invalid?: number; skipped?: number; runtimeErrors?: number; resolveErrors?: number; cdnChecked?: number; cdnReachable?: number; elapsedSeconds: number; results: ProxyIPWorkerResult[] | null; serviceError?: string };
+type PremiumRouteEvidence = { status?: string; error?: string; reached?: boolean; hops?: number; unknownHops?: number; asnPrefixCount?: number; asnDataReady: boolean; pathAsns?: string[]; matchedAsns?: string[]; segments?: PremiumRouteSegment[] };
+type ProxyIPTaskSummary = { mode?: "cdn" | "proxyip"; provider?: string; apiResponseFormat?: string; apiPreflightPassed?: boolean; stopped: boolean; total: number; success: number; invalid?: number; skipped?: number; runtimeErrors?: number; resolveErrors?: number; cdnChecked?: number; cdnReachable?: number; elapsedSeconds: number; results: ProxyIPWorkerResult[] | null; premiumRouteEvidence?: Record<string, PremiumRouteEvidence>; serviceError?: string };
 type SubscriptionNode = { name: string; scheme: string; server: string; port: number; proxyIP?: string; rawURI?: string; shareURI?: string; hasUUID: boolean; hasCredential?: boolean; credentialID?: string; uuid?: string; cloudflareServer?: boolean; sni?: string; host?: string; network?: string; hasPath: boolean; tls?: boolean; reality?: boolean; fingerprint?: string; flow?: string; cipher?: string; alpn?: string; serviceName?: string; path?: string; mode?: string; configYAML: string; source?: string };
 type SubscriptionProfile = { source?: string; kind: string; isEdgeTunnel: boolean; nodeCount: number; protocols?: string[]; sharedUUID?: string; sharedHost?: string; sharedSNI?: string; sharedNetwork?: string; sharedPath?: string; sharedMode?: string; sharedServiceName?: string; sharedALPN?: string; sharedCredentialLabel?: string; cloudflareServerTargetCount?: number };
 type MihomoSubscriptionInputGroup = { source: string; data: string };
@@ -250,7 +252,7 @@ let logHistoryStart = 0;
 let pendingLogLines: string[] = [];
 let logRenderFrame = 0;
 
-type ResultSortKey = "ip" | "proxyIP" | "location" | "ispType" | "proxyIPNetwork" | "ispOrg" | "ispAsn" | "tcpLatencyMs" | "latencyMs" | "downloadSpeed" | "ipv4" | "ipv6" | "native" | "tls" | "status" | "transport" | "family" | "official" | "stack" | "proxy" | "cloudflare" | "chatgpt" | "platforms";
+type ResultSortKey = "ip" | "proxyIP" | "location" | "ispType" | "proxyIPNetwork" | "ispOrg" | "ispAsn" | "tcpLatencyMs" | "latencyMs" | "downloadSpeed" | "ipv4" | "ipv6" | "native" | "tls" | "status" | "transport" | "family" | "official" | "stack" | "proxy" | "cloudflare" | "chatgpt" | "platforms" | "youtubePremium";
 type ResultSortState = { key: ResultSortKey; direction: 1 | -1 } | null;
 let resultSort: ResultSortState = null;
 let resultView: "cards" | "list" = window.matchMedia("(min-width: 1101px)").matches ? "list" : "cards";
@@ -264,7 +266,7 @@ let suppressNextResultClick = false;
 let mobileSelectionMode = false;
 const resultSortDefaults: Record<ResultSortKey, 1 | -1> = {
   ip: 1, proxyIP: -1, location: 1, ispType: 1, proxyIPNetwork: 1, ispOrg: 1, ispAsn: 1, tcpLatencyMs: 1, latencyMs: 1, downloadSpeed: -1, ipv4: 1, ipv6: 1,
-  native: 1, tls: 1, status: -1, transport: -1, family: 1, official: -1, stack: 1, proxy: 1, cloudflare: -1, chatgpt: -1, platforms: 1,
+  native: 1, tls: 1, status: -1, transport: -1, family: 1, official: -1, stack: 1, proxy: 1, cloudflare: -1, chatgpt: -1, platforms: 1, youtubePremium: -1,
 };
 const naturalCollator = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" });
 
@@ -492,7 +494,7 @@ const fallbackOptions: ScanOptions = {
   tcpLimit: 2000, httpLimit: 9999, lossLimit: 0.5,
   speedTestURL: "speed.cloudflare.com/__down?bytes=200000000", sniDomain: "", httpHost: "", probePath: "", tcpAttempts: 4, speedTestRounds: 1,
   multipleNum: 1, countries: "", excludedCountries: "", cidrSamples: 64, maxCandidates: 5000,
-  downloadTestAll: false, downloadTestEnabled: true, autoProxyIPCheck: true, useIPv6: true,
+  downloadTestAll: false, downloadTestEnabled: true, premiumRouteTraceEnabled: false, autoProxyIPCheck: true, useIPv6: true,
   ipInfoAPIKey: "", ipInfoAPIKeyProxyCheck: "", ipInfoAPIKeyIPLocate: "", ipInfoAPIKeyIPData: "",
   mihomoMode: "original", mihomoConcurrency: 100, mihomoSpeedConcurrency: 2,
   mihomoLivenessTimeoutMs: 6000, mihomoSpeedTimeoutMs: 10000, mihomoSpeedMaxBytesMB: 20, mihomoServerFallbackCandidates: "", mihomoSpeedTestURL: defaultMihomoSpeedTestURL,
@@ -750,6 +752,7 @@ byId<HTMLInputElement>("downloadTestEnabled").addEventListener("change", () => {
   scheduleSettingsSave();
 });
 byId<HTMLInputElement>("autoProxyIPCheck").addEventListener("change", scheduleSettingsSave);
+byId<HTMLInputElement>("premiumRouteTraceEnabled").addEventListener("change", scheduleSettingsSave);
 byId<HTMLInputElement>("useIPv6").addEventListener("change", () => {
   if (!officialIPv6CIDRSelected()) {
     useIPv6Preference = checked("useIPv6");
@@ -1930,6 +1933,7 @@ function updateProgress(p: ScanProgress) {
     isp: "IP 归属与运营商查询",
     geoip: "IP 归属与运营商查询",
     enrich: "IP 归属与运营商查询",
+    "premium-route": "精品线路检测中",
     resolve: "候选 DNS 解析",
     proxyip: isCDNPostProxyCheck ? "CDN ProxyIP 检测中" : "ProxyIP 检测",
     mihomo: "Mihomo 真实代理检测",
@@ -1951,9 +1955,9 @@ function updateProgress(p: ScanProgress) {
     : p.phase === "resolve" && (taskMode === "proxyip" || isCDNPostProxyCheck)
       ? "Worker DNS 解析"
       : phaseTitles[p.phase] || (taskMode === "proxyip" ? "检测服务进行中" : taskMode === "mihomo" ? "Mihomo 检测进行中" : "测速进行中");
-  byId<HTMLElement>("dockState").textContent = title;
+  byId<HTMLElement>("dockState").textContent = t(title);
   if (isCompactWorkspace()) {
-    startButtonLabel.textContent = title;
+    startButtonLabel.textContent = t(title);
   } else {
     startButtonLabel.textContent = starting ? "准备中" : stopping ? "正在停止" : "检测中";
   }
@@ -1966,6 +1970,9 @@ function updateProgress(p: ScanProgress) {
   } else if (isIPInfoPhase) {
     const progressText = p.total > 0 ? `已查询 ${p.done.toLocaleString()} / ${p.total.toLocaleString()} 个节点` : "正在查询节点归属与运营商";
     byId<HTMLElement>("dockDetail").textContent = p.message || progressText;
+  } else if (p.phase === "premium-route") {
+    const detail = p.message || (p.total > 0 ? `精品线路检测 ${p.done.toLocaleString()}/${p.total.toLocaleString()}` : "正在分析逐跳响应与 ASN 前缀");
+    byId<HTMLElement>("dockDetail").textContent = t(detail);
   } else if (p.phase === "speed") {
     byId<HTMLElement>("dockDetail").textContent = speedReachedTarget
       ? `测速阶段已完成 · 达标 ${p.qualified.toLocaleString()} 个 · 进度 100%`
@@ -2542,6 +2549,23 @@ function mihomoOpenAITag(item: MihomoResult): string {
   return "GPT ?";
 }
 
+type MihomoYouTubeState = "premium" | "no-premium" | "restricted" | "unknown";
+
+function mihomoYouTubeState(item: MihomoResult): MihomoYouTubeState {
+  const raw = (item.youtube || "").trim();
+  const region = raw.replace(/[ˣ⁻]$/, "");
+  const status = item.checks?.youtube?.status || "";
+  const noPremium = /[ˣ⁻]$/.test(raw);
+  if (["restricted", "unavailable", "failed"].includes(status) || region === "BLOCKED") return "restricted";
+  if (noPremium && (status === "available" || status === "partial" || !status)) return "no-premium";
+  if (region && status === "available") return "premium";
+  return "unknown";
+}
+
+function mihomoYouTubeRegion(item: MihomoResult): string {
+  return (item.youtube || "").trim().replace(/[ˣ⁻]$/, "");
+}
+
 function mihomoServiceTags(item: MihomoResult): { text: string; tone: string; title: string; brand?: string }[] {
   const tags: { text: string; tone: string; title: string; brand?: string }[] = [];
   const add = (text: string, tone: string, title: string, brand?: string) => tags.push({ text, tone, title, brand });
@@ -2557,17 +2581,18 @@ function mihomoServiceTags(item: MihomoResult): { text: string; tone: string; ti
 
   const getCheck = (key: string) => (item.checks ? item.checks[key] : undefined);
   const tested = (key: string) => { const c = getCheck(key); return Boolean(c && c.status !== "not_tested"); };
-  const isAvailable = (key: string) => { const c = getCheck(key); return Boolean(c && (c.status === "available" || c.status === "partial")); };
   if (tested("youtube")) {
-    const raw = item.youtube || "";
-    const ytCheck = getCheck("youtube");
-    const status = ytCheck ? ytCheck.status : "";
-    const noPremium = raw.endsWith("ˣ") || raw.endsWith("⁻");
-    const region = raw.replace(/[ˣ⁻]$/, "");
-    if (status === "restricted" || region === "BLOCKED" || (region === "CN" && noPremium)) {
+    const status = getCheck("youtube")?.status || "";
+    const region = mihomoYouTubeRegion(item);
+    const youtubeState = mihomoYouTubeState(item);
+    if (youtubeState === "restricted") {
       add("YouTube 受限", "failed", mihomoCheckText(item, "youtube"), "youtube");
-    } else if (region) {
-      add(`YouTube ${region}${noPremium ? " · Premium 不支持" : ""}`, status === "partial" ? "partial" : "success", mihomoCheckText(item, "youtube"), "youtube");
+    } else if (youtubeState === "no-premium") {
+      add(`YouTube${region ? ` ${region}` : ""} · Premium 不支持`, "partial", mihomoCheckText(item, "youtube"), "youtube");
+    } else if (youtubeState === "premium") {
+      add(`YouTube ${region}`, "success", mihomoCheckText(item, "youtube"), "youtube");
+    } else if (region && status === "partial") {
+      add(`YouTube ${region} · 待确认`, "partial", mihomoCheckText(item, "youtube"), "youtube");
     } else add("YouTube 待确认", "unknown", mihomoCheckText(item, "youtube"), "youtube");
   }
   if (tested("netflix")) {
@@ -2599,12 +2624,15 @@ function mihomoServiceTags(item: MihomoResult): { text: string; tone: string; ti
     if (raw.indexOf("地区不支持") >= 0) add("Gemini 不支持", "failed", raw, "gemini");
     else if (raw.indexOf("疑似") >= 0) add("Gemini 疑似可用", "unknown", raw, "gemini");
     else if (geminiStatus === "unknown" || geminiStatus === "error" || geminiStatus === "failed") add("Gemini 待确认", "unknown", raw || mihomoCheckText(item, "gemini"), "gemini");
-    else if (isAvailable("gemini")) add(region ? `Gemini ${region}` : "Gemini 可用", "success", raw || mihomoCheckText(item, "gemini"), "gemini");
+    else if (gmCheck?.status === "available") add(region ? `Gemini ${region}` : "Gemini 可用", "success", raw || mihomoCheckText(item, "gemini"), "gemini");
+    else if (gmCheck?.status === "partial") add(region ? `Gemini ${region}` : "Gemini 部分可用", "partial", raw || mihomoCheckText(item, "gemini"), "gemini");
     else add("Gemini 受限", "failed", raw || mihomoCheckText(item, "gemini"), "gemini");
   }
   if (tested("tiktok")) {
     const region = item.tiktok || "";
-    if (region) add(`TikTok ${region}`, "success", `TikTok 页面地区 ${region}`, "tiktok");
+    const status = getCheck("tiktok")?.status || "unknown";
+    if (region && status === "available") add(`TikTok ${region}`, "success", `TikTok 页面地区 ${region}`, "tiktok");
+    else if (region && status === "partial") add(`TikTok ${region}`, "partial", `TikTok 页面地区 ${region}`, "tiktok");
     else add("TikTok 待确认", "unknown", mihomoCheckText(item, "tiktok"), "tiktok");
   }
   if (tested("muse")) {
@@ -2732,6 +2760,14 @@ function sortResultValue(item: ResultItem, key: ResultSortKey): string | number 
       }
       return "chatGPT" in item ? (item.chatGPT ? 1 : 0) : null;
     case "platforms": return "name" in item ? mihomoPlatforms(item) || null : null;
+    case "youtubePremium":
+      if (!("name" in item)) return null;
+      switch (mihomoYouTubeState(item as MihomoResult)) {
+        case "premium": return 3;
+        case "no-premium": return 2;
+        case "unknown": return 1;
+        case "restricted": return 0;
+      }
   }
 }
 
@@ -2866,7 +2902,8 @@ function compactCDNLocation(item: ScanResult): string {
 function updateResultSortOptions() {
   const specs = resultColumnSpecs();
   const sortable = specs.filter(column => Boolean(column.sortKey));
-  if (resultSort && !sortable.some(column => column.sortKey === resultSort!.key)) resultSort = null;
+  const youtubeSortAvailable = taskMode === "mihomo";
+  if (resultSort && !sortable.some(column => column.sortKey === resultSort!.key) && !(youtubeSortAvailable && resultSort.key === "youtubePremium")) resultSort = null;
   clearChildren(resultSortSelect);
   const defaultOption = document.createElement("option");
   defaultOption.value = "none";
@@ -2876,6 +2913,12 @@ function updateResultSortOptions() {
     const option = document.createElement("option");
     option.value = column.sortKey!;
     option.textContent = column.label;
+    resultSortSelect.appendChild(option);
+  }
+  if (youtubeSortAvailable) {
+    const option = document.createElement("option");
+    option.value = "youtubePremium";
+    option.textContent = "YouTube Premium";
     resultSortSelect.appendChild(option);
   }
   if (taskMode === "cdn" && !sortable.some(column => column.sortKey === "proxyIP")) {
@@ -3600,6 +3643,10 @@ function filteredMihomoResults(): MihomoResult[] {
         : mihomoHasServicePass(item);
       if (!passed) return false;
     }
+    const youtubeState = mihomoYouTubeState(item);
+    if (resultFilter.value === "youtube-premium" && youtubeState !== "premium") return false;
+    if (resultFilter.value === "youtube-no-premium" && youtubeState !== "no-premium") return false;
+    if (resultFilter.value === "youtube-exclude-no-premium" && youtubeState === "no-premium") return false;
     return passesCountryFilter("mihomo", item);
   });
 }
@@ -4139,11 +4186,11 @@ function cloudflareStatusBadge(known: boolean, official: boolean, cdnChecked?: b
   const state = !known ? "unknown" : official ? "official" : "nonofficial";
   const badge = document.createElement("span");
   badge.className = `cf-ip-badge ${state}${cdnOK ? " cdn-ok" : ""}`;
-  const ownership = !known ? "无法确认是否属于 Cloudflare 官方公布的 CDN 网段" : official ? "已匹配 Cloudflare 官方公布的 CDN 网段" : "未匹配 Cloudflare 官方公布的 CDN 网段";
+  const ownership = !known ? t("边缘 IP 归属未知") : official ? t("Cloudflare 官方边缘 IP") : t("非官方 IP");
   const cdnStatus = typeof cdnChecked === "boolean"
-    ? cdnChecked ? cdnOK ? `本机 Cloudflare CDN 检测通过，可作为优选 IP${cdnColo ? ` · ${cdnColo}` : ""}` : "本机 Cloudflare CDN 检测未通过；不影响远程 ProxyIP 有效性判定" : "本机 Cloudflare CDN 检测未执行"
+    ? cdnChecked ? cdnOK ? `${t("优选可用")}${cdnColo ? ` · ${cdnColo}` : ""}` : t("优选不可用") : t("优选未检测")
     : "";
-  const description = cdnStatus ? `${ownership}；${cdnStatus}` : ownership;
+  const description = [ownership, cdnStatus].filter(Boolean).join(" · ");
   badge.title = description;
   badge.setAttribute("role", "img");
   badge.setAttribute("aria-label", description);
@@ -4156,8 +4203,8 @@ function cloudflareIPBadge(item: ScanResult): HTMLElement {
   if (item.proxyIPStatus === "valid") {
     badge.classList.add("proxyip-valid");
     badge.insertAdjacentHTML("beforeend", '<svg class="cf-cloud-proxyip" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="5.35" fill="currentColor" stroke="var(--surface-card)" stroke-width=".8"/><path d="M4.55 9V3h2.05a1.75 1.75 0 1 1 0 3.5H4.55" fill="none" stroke="#fff" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/></svg>');
-    badge.title += "；ProxyIP 检测可用";
-    badge.setAttribute("aria-label", `${badge.getAttribute("aria-label") || ""}；ProxyIP 检测可用`);
+    badge.title = `${badge.title} · ${t("反代可用")}`;
+    badge.setAttribute("aria-label", badge.title);
   }
   return badge;
 }
@@ -4186,19 +4233,21 @@ function createSpeedValue(item: ScanResult): HTMLSpanElement {
   return speed;
 }
 
+function proxyIPStatusDescription(item: ScanResult): string {
+  const status = item.proxyIPStatus || "untested";
+  if (status === "valid") return t("反代可用");
+  if (status === "invalid") return t("反代无效");
+  if (status === "skipped" && item.cloudflareIPKnown && item.cloudflareOfficial) return t("官方边缘 IP，跳过反代检测");
+  return t("反代未检测");
+}
+
 function proxyIPStatusLabel(item: ScanResult): HTMLElement {
   const status = item.proxyIPStatus || "untested";
   const labels: Record<string, string> = { valid: "可用", invalid: "无效", untested: "未测", skipped: item.cloudflareIPKnown && item.cloudflareOfficial ? "官方 IP" : "未测" };
-  const descriptions: Record<string, string> = {
-    valid: "ProxyIP 检测通过，可用作中转地址",
-    invalid: "未通过 ProxyIP 检测",
-    untested: "尚未检测 ProxyIP",
-    skipped: "命中 Cloudflare 官方公布的 CDN 网段，跳过 ProxyIP 检测",
-  };
   const label = document.createElement("span");
   label.className = `proxyip-state-text ${status}`;
   label.textContent = labels[status] || labels.untested;
-  label.title = item.proxyIPMessage || descriptions[status] || descriptions.untested;
+  label.title = proxyIPStatusDescription(item);
   label.setAttribute("aria-label", label.title);
   return label;
 }
@@ -4209,8 +4258,51 @@ function proxyIPCardStatus(item: ScanResult): HTMLElement {
   const badge = document.createElement("span");
   badge.className = `proxyip-property-badge ${status}`;
   badge.textContent = labels[status] || "未测";
-  badge.title = item.proxyIPMessage || (status === "valid" ? "ProxyIP 检测通过，可用作中转地址" : status === "invalid" ? "未通过 ProxyIP 检测" : status === "skipped" ? "命中 Cloudflare 官方公布的 CDN 网段，已跳过检测" : "尚未检测 ProxyIP");
+  badge.title = proxyIPStatusDescription(item);
   return badge;
+}
+
+function appendPremiumRouteField(container: HTMLElement, status?: string, error?: string, asnDataReady?: boolean, segments?: PremiumRouteSegment[] | null) {
+  const visible = (segments || []).slice(0, 3);
+  const checked = Boolean(status && status !== "未探测" && status !== "not_tested");
+  if (!checked && visible.length === 0) return;
+
+  const row = document.createElement("div");
+  row.className = "premium-route-field";
+  const title = document.createElement("span");
+  title.className = "premium-route-title";
+  title.textContent = t("精品线路");
+  row.appendChild(title);
+
+  const track = document.createElement("div");
+  track.className = "premium-route-track";
+  if (visible.length) {
+    for (const segment of visible) {
+      const chip = document.createElement("span");
+      chip.className = `premium-route-segment ${segment.color || ""}`;
+      chip.textContent = segment.line || segment.asn;
+      const hopRange = segment.hopStart > 0
+        ? segment.hopStart === segment.hopEnd ? `TTL ${segment.hopStart}` : `TTL ${segment.hopStart}-${segment.hopEnd}`
+        : "Traceroute";
+      chip.title = `${t(segment.provider || "")} · ${segment.line || segment.asn} · ${segment.asn} · ${hopRange}`;
+      chip.setAttribute("aria-label", chip.title);
+      track.appendChild(chip);
+    }
+  } else {
+    const empty = document.createElement("span");
+    empty.className = "premium-route-empty";
+    if (status === "cancelled") empty.textContent = t("探测已取消");
+    else if (status === "no_route" || status === "timeout" || status === "error" || status === "incomplete") empty.textContent = t("路径未识别");
+    else if (asnDataReady === false && checked) empty.textContent = t("线路数据未就绪");
+    else if (status === "reached") empty.textContent = t("未发现");
+    else empty.textContent = t("待检测");
+    empty.title = error || (asnDataReady === false && checked
+      ? t("BGP 前缀数据未就绪，暂时无法判断精品线路")
+      : status === "reached" ? t("已完成逐跳探测，但未观察到可确认的精品线路 ASN") : t("逐跳路由未能完成识别"));
+    track.appendChild(empty);
+  }
+  row.appendChild(track);
+  container.appendChild(row);
 }
 
 function renderCDNCard(item: ScanResult, container: ParentNode = resultCards) {
@@ -4231,9 +4323,10 @@ function renderCDNCard(item: ScanResult, container: ParentNode = resultCards) {
   if (isCardFieldVisible("tls")) appendCardField(card.fields, "TLS", item.tls ? "已启用" : "未启用");
   if (isCardFieldVisible("native")) appendCardField(card.fields, "IP 属性", item.ipNativeKnown ? (item.ipNative ? "原生" : "广播") : "未知");
   if (isCardFieldVisible("proxyip")) appendCardField(card.fields, "ProxyIP 状态", proxyIPCardStatus(item));
+  appendPremiumRouteField(card.fields, item.premiumRouteStatus, item.premiumRouteError, item.premiumRouteASNDataReady, item.premiumRouteSegments);
   const footer = document.createElement("footer");
   footer.className = "result-card-footer";
-  footer.textContent = item.ispSource ? `信息来源：${item.ispSource}` : "信息来源：IP 情报与 Cloudflare Trace";
+  footer.textContent = t("信息来源：IP 情报");
   card.card.appendChild(footer);
   attachResultCard(card.card);
   container.appendChild(card.card);
@@ -4268,6 +4361,7 @@ function renderProxyIPCard(item: ProxyIPWorkerResult, container: ParentNode = re
   if (isCardFieldVisible("company")) appendCardField(card.fields, "出口网络", workerExitCompanySummary(item), "wide");
   if (isCardFieldVisible("asn")) appendCardField(card.fields, "出口 ASN", workerExitASNDetails(item));
   if (isCardFieldVisible("tcp")) appendCardField(card.fields, "中转 TCP 建连均值", workerRTT(item.responseTime), "metric");
+  appendPremiumRouteField(card.fields, item.premium_route_status, item.premium_route_error, item.premium_route_asn_data_ready, item.premium_route_segments);
 
   const stage = document.createElement("footer");
   stage.className = "result-card-footer result-card-stage";
@@ -4285,14 +4379,23 @@ function appendMihomoBrandLogo(brand: string): SVGSVGElement {
   svg.setAttribute("viewBox", "0 0 24 24");
   svg.setAttribute("aria-hidden", "true");
   svg.classList.add("mihomo-brand-logo");
-  const addPath = (d: string) => { const el = document.createElementNS(ns, "path"); el.setAttribute("d", d); svg.appendChild(el); };
+  svg.dataset.brand = brand;
+  const addPath = (d: string, className = "") => { const el = document.createElementNS(ns, "path"); el.setAttribute("d", d); if (className) el.classList.add(className); svg.appendChild(el); return el; };
   const addText = (text: string, size = "13") => { const el = document.createElementNS(ns, "text"); el.setAttribute("x", "12"); el.setAttribute("y", "17"); el.setAttribute("text-anchor", "middle"); el.setAttribute("font-size", size); el.setAttribute("font-weight", "800"); el.textContent = text; svg.appendChild(el); };
   switch (brand) {
-    case "youtube": { const rect = document.createElementNS(ns, "rect"); rect.setAttribute("x", "2"); rect.setAttribute("y", "5"); rect.setAttribute("width", "20"); rect.setAttribute("height", "14"); rect.setAttribute("rx", "4"); svg.appendChild(rect); addPath("m10 9 6 3-6 3z"); break; }
+    case "youtube": {
+      const rect = document.createElementNS(ns, "rect"); rect.setAttribute("x", "2"); rect.setAttribute("y", "5"); rect.setAttribute("width", "20"); rect.setAttribute("height", "14"); rect.setAttribute("rx", "4"); rect.classList.add("brand-mark-bg"); svg.appendChild(rect);
+      addPath("m10 9 6 3-6 3z", "brand-mark-fg"); break;
+    }
     case "netflix": addText("N", "21"); break;
     case "disney": addText("D+", "11"); break;
     case "gemini": addPath("M12 1.8 14.8 9.2 22.2 12 14.8 14.8 12 22.2 9.2 14.8 1.8 12 9.2 9.2z"); break;
-    case "tiktok": addPath("M14 3v11.2a4.1 4.1 0 1 1-3-3.9V7.2c-1.1-.3-2.2-.4-3.3-.2v8.1a4.1 4.1 0 1 1-3-3.9V8.4c3.1-.8 6.2-.4 9.3 1.2V3h3c.4 2 1.7 3.3 4 3.8v3c-2.4-.3-4.5-1.2-7-3.1z"); break;
+    case "tiktok": {
+      const note = "M14 3v11.2a4.1 4.1 0 1 1-3-3.9V7.2c-1.1-.3-2.2-.4-3.3-.2v8.1a4.1 4.1 0 1 1-3-3.9V8.4c3.1-.8 6.2-.4 9.3 1.2V3h3c.4 2 1.7 3.3 4 3.8v3c-2.4-.3-4.5-1.2-7-3.1z";
+      addPath(note, "brand-mark-cyan").setAttribute("transform", "translate(-1.2 0.7)");
+      addPath(note, "brand-mark-pink").setAttribute("transform", "translate(1.2 -0.7)");
+      addPath(note, "brand-mark-base"); break;
+    }
     case "muse": addText("M", "17"); break;
     case "cloudflare": addPath("M5 17h13a3 3 0 0 0 .2-6 6.5 6.5 0 0 0-12.4-1.5A3.8 3.8 0 0 0 5 17Z"); break;
     case "openai": addPath("M12 2.8 16 5l3.8 2.3v4.5l-3.8 2.3-4 2.2-4-2.2-3.8-2.3V7.3L8 5z M8 5l8 14 M16 5 8 19 M4.2 7.3 19.8 16.7 M19.8 7.3 4.2 16.7"); break;
@@ -4301,37 +4404,50 @@ function appendMihomoBrandLogo(brand: string): SVGSVGElement {
   return svg;
 }
 
-function appendMihomoTagStrip(card: HTMLElement, item: MihomoResult) {
+function appendMihomoTagStrip(item: MihomoResult): HTMLElement | null {
+  // Show positively available platforms, plus YouTube nodes whose videos work
+  // but whose region does not support Premium.
+  const youtubeState = mihomoYouTubeState(item);
+  const availableTags = mihomoServiceTags(item).filter(tag =>
+    tag.brand && tag.brand !== "cloudflare" && (tag.tone === "success" || (tag.brand === "youtube" && youtubeState === "no-premium"))
+  );
+  if (!availableTags.length) return null;
   const strip = document.createElement("div");
   strip.className = "result-card-tags mihomo-result-brand-tags";
-  for (const tag of mihomoServiceTags(item)) {
+  strip.setAttribute("aria-label", t("已解锁服务"));
+  for (const tag of availableTags) {
+    const isYouTube = tag.brand === "youtube";
+    const isNoPremium = isYouTube && youtubeState === "no-premium";
     const chip = document.createElement("span");
-    chip.className = `result-service-tag ${tag.tone} mihomo-brand-chip`;
+    chip.className = `result-service-tag ${tag.tone} mihomo-brand-chip${isYouTube ? isNoPremium ? " youtube-no-premium" : " youtube-premium" : ""}`;
     chip.title = `${tag.text} · ${tag.title}`;
     chip.setAttribute("role", "img");
     chip.setAttribute("aria-label", tag.text);
-    if (tag.text === "Cloudflare 未验证") chip.classList.add("mihomo-cloudflare-unverified");
-    if (tag.brand) {
-      const image = document.createElement("img");
-      image.className = "mihomo-brand-image";
-      image.alt = "";
-      image.decoding = "async";
-      image.dataset.brand = tag.brand;
-      image.dataset.format = "svg";
-      image.src = `/platform-icons/${encodeURIComponent(tag.brand)}.svg`;
-      image.addEventListener("error", () => {
-        if (image.dataset.format === "svg") {
-          image.dataset.format = "png";
-          image.src = `/platform-icons/${encodeURIComponent(tag.brand || "")}.png`;
-          return;
-        }
-        image.replaceWith(appendMihomoBrandLogo(tag.brand || ""));
-      });
-      chip.appendChild(image);
+    const image = document.createElement("img");
+    image.className = "mihomo-brand-image";
+    image.alt = "";
+    image.decoding = "async";
+    image.dataset.brand = tag.brand!;
+    image.dataset.format = "svg";
+    image.src = `/platform-icons/${encodeURIComponent(tag.brand!)}.svg`;
+    image.addEventListener("error", () => {
+      if (image.dataset.format === "svg") {
+        image.dataset.format = "png";
+        image.src = `/platform-icons/${encodeURIComponent(tag.brand || "")}.png`;
+        return;
+      }
+      image.replaceWith(appendMihomoBrandLogo(tag.brand || ""));
+    });
+    chip.appendChild(image);
+    if (isYouTube) {
+      const stateLabel = document.createElement("span");
+      stateLabel.className = "mihomo-brand-state";
+      stateLabel.textContent = isNoPremium ? `YT${mihomoYouTubeRegion(item) ? `-${mihomoYouTubeRegion(item)}` : ""}` : "premium";
+      chip.appendChild(stateLabel);
     }
     strip.appendChild(chip);
   }
-  if (strip.childElementCount) card.appendChild(strip);
+  return strip;
 }
 
 function createCardCopyButton(label: string, getText: () => string): HTMLButtonElement {
@@ -4370,7 +4486,7 @@ function mihomoDiagnosticServiceValue(item: MihomoResult, key: string): string {
     if (!item.youtube) return mihomoDiagnosticStatus(check.status);
     const unsupported = /[ˣ⁻]$/.test(item.youtube);
     const region = item.youtube.replace(/[ˣ⁻]$/, "");
-    if (region === "CN" && unsupported) return "CN · 不支持";
+    if (region === "CN" && unsupported) return check.status === "restricted" ? "CN · 受限" : "CN · Premium 不支持";
     if (region === "CN") return "CN · 地区标记";
     if (!region) return unsupported ? "Premium 不支持 · 地区未确认" : mihomoDiagnosticStatus(check.status);
     return `${region} · Premium ${unsupported ? "不支持" : "可用"}`;
@@ -4512,6 +4628,8 @@ function renderMihomoCard(item: MihomoResult, container: ParentNode = resultCard
   const tone = mihomoLivenessPassed(item) ? "success" : item.transportStatus === "failed" || item.transportStatus === "error" ? "failed" : "unknown";
   const card = createResultCard(key, title, subtitle, status, tone);
   card.card.classList.add("mihomo-result-card");
+  const brandStrip = appendMihomoTagStrip(item);
+  if (brandStrip) card.card.insertBefore(brandStrip, card.fields);
 
   const identifiers = document.createElement("div");
   identifiers.className = "mihomo-identity-grid";
@@ -4556,8 +4674,7 @@ function renderMihomoCard(item: MihomoResult, container: ParentNode = resultCard
   appendCardField(card.fields, "网络组织", item.cfExitOrg || "—", "wide");
   if (item.cfExitIPInfoSource) appendCardField(card.fields, "情报来源", mihomoExitNetworkSourceText(item), "wide");
 
-  // Keep platform outcomes and diagnostic details together at the bottom of the card.
-  appendMihomoTagStrip(card.card, item);
+  // Diagnostic details stay at the bottom; successful platform logos are shown at the top.
   appendMihomoDiagnostics(card.card, item);
 
   const footer = document.createElement("footer");
@@ -4614,6 +4731,18 @@ function setResultMode(mode: "cdn" | "proxyip" | "mihomo", resetFilter = true) {
   }
   const qualified = document.createElement("option"); qualified.value = "qualified"; qualified.textContent = isProxy ? "仅可用" : isMihomo ? "有可用服务" : "达标";
   resultFilter.appendChild(qualified);
+  if (isMihomo) {
+    for (const optionData of [
+      ["youtube-premium", "仅 YT Premium 可用"],
+      ["youtube-no-premium", "仅 YT Premium 不支持"],
+      ["youtube-exclude-no-premium", "排除 YT Premium 不支持"],
+    ]) {
+      const option = document.createElement("option");
+      option.value = optionData[0];
+      option.textContent = optionData[1];
+      resultFilter.appendChild(option);
+    }
+  }
   if (isProxy) {
     for (const optionData of [
       ["proxy-valid", "仅可用"],
@@ -4814,10 +4943,11 @@ function renderCDNRow(item: ScanResult, columns: CDNColumnSpec[], container: Par
         const address = document.createElement("span");
         address.textContent = endpoint;
         valEl.append(cloudflareIPBadge(item), address);
-        appendCDNCell(row, "endpoint", valEl, `${endpoint} · ${!item.cloudflareIPKnown ? "官方 CDN 网段归属未知" : item.cloudflareOfficial ? "已匹配 Cloudflare 官方 CDN 网段" : "未匹配 Cloudflare 官方 CDN 网段"}`);
+        const ownership = !item.cloudflareIPKnown ? t("边缘 IP 归属未知") : item.cloudflareOfficial ? t("Cloudflare 官方边缘 IP") : t("非官方 IP");
+        appendCDNCell(row, "endpoint", valEl, `${endpoint} · ${ownership}`);
         break;
       }
-      case "proxyip": appendCDNCell(row, "proxyip", proxyIPStatusLabel(item), item.proxyIPMessage || "ProxyIP 尚未检测"); break;
+      case "proxyip": appendCDNCell(row, "proxyip", proxyIPStatusLabel(item), proxyIPStatusDescription(item)); break;
       case "location": {
         const locationValue = document.createElement("span");
         locationValue.className = "result-location-value";
@@ -4826,10 +4956,10 @@ function renderCDNRow(item: ScanResult, columns: CDNColumnSpec[], container: Par
         appendCDNCell(row, "location", locationValue, fullLocation || "地区信息未获取");
         break;
       }
-      case "type": appendCDNCell(row, "type", compactISPType(item.ispType) || displayISPType(item.ispType) || "未知", item.ispSource ? `来源：${item.ispSource}` : "网络类型未查询"); break;
+      case "type": appendCDNCell(row, "type", compactISPType(item.ispType) || displayISPType(item.ispType) || "未知", item.ispType || item.ispSource ? t("网络信息已补充") : t("网络类型未查询")); break;
       case "native": appendCDNCell(row, "native", nativeLabel, item.ipNativeKnown
-        ? `${item.ispSource ? `来源：${item.ispSource}；` : ""}IP 位置国家与 ASN 注册国家${item.ipNative ? "一致" : "不一致"}`
-        : "缺少 IP 位置国家或 ASN 注册国家信息"); break;
+        ? t(item.ipNative ? "IP 位置与 ASN 国家一致" : "IP 位置与 ASN 国家不一致")
+        : t("缺少 IP 位置或 ASN 国家信息")); break;
       case "tcp": appendCDNCell(row, "tcp", `${item.tcpLatencyMs} ms`); break;
       case "http": appendCDNCell(row, "http", `${item.latencyMs} ms`); break;
       case "speed": appendCDNCell(row, "speed", speed); break;
@@ -5158,7 +5288,7 @@ function readOptions(): ScanOptions {
     lossLimit: Number(value("lossLimit")), speedTestURL: value("speedTestURL").trim(),
     multipleNum: Number(value("multipleNum")), countries: value("countries").trim(),
     excludedCountries: value("excludedCountries").trim(), cidrSamples: Number(value("cidrSamples")), maxCandidates: Number(value("maxCandidates")),
-    downloadTestAll: checked("downloadTestAll"), downloadTestEnabled: checked("downloadTestEnabled"),
+    downloadTestAll: checked("downloadTestAll"), downloadTestEnabled: checked("downloadTestEnabled"), premiumRouteTraceEnabled: checked("premiumRouteTraceEnabled"),
     autoProxyIPCheck: checked("autoProxyIPCheck"), useIPv6: officialIPv6CIDRSelected() || checked("useIPv6"), ipInfoAPIKey: value("ipInfoAPIKey").trim(),
     ipInfoAPIKeyProxyCheck: value("ipInfoAPIKeyProxyCheck").trim(),
     ipInfoAPIKeyIPLocate: value("ipInfoAPIKeyIPLocate").trim(),
@@ -5919,6 +6049,7 @@ function applyDefaults(defaults: ScanOptions) {
   byId<HTMLInputElement>("enableTLS").checked = defaults.enableTLS;
   byId<HTMLInputElement>("downloadTestAll").checked = defaults.downloadTestAll;
   byId<HTMLInputElement>("downloadTestEnabled").checked = defaults.downloadTestEnabled !== false;
+  byId<HTMLInputElement>("premiumRouteTraceEnabled").checked = defaults.premiumRouteTraceEnabled === true;
   byId<HTMLInputElement>("autoProxyIPCheck").checked = defaults.autoProxyIPCheck !== false;
   useIPv6Preference = useIPv6PreferenceExplicit
     ? defaults.useIPv6 === true
@@ -6283,7 +6414,10 @@ async function startCDNProxyIPCheck(automatic = false) {
     byId<HTMLElement>("metricOutput").textContent = "ProxyIP 检测进行中";
     setCDNProxyIPButtonState("loading");
     addLog(`${automatic ? "CDN 扫描完成，自动" : "手动"}检测 ProxyIP 能力：${candidates.length} 个候选（仅跳过 Cloudflare 官方公布网段；归属未知的地址仍会检测），API：${detectProxyCheckProvider(endpointURL)}。`);
-    await ScanService.CheckProxyIPInput(`@start|${JSON.stringify({ endpoint, token, provider: "auto", input: candidates.join("\n"), mode: "cdn" })}`);
+    const routeTraceIPs = checked("premiumRouteTraceEnabled")
+      ? previousCDN.results.filter(item => !item.premiumRouteStatus).map(item => item.ip)
+      : [];
+    await ScanService.CheckProxyIPInput(`@start|${JSON.stringify({ endpoint, token, provider: "auto", input: candidates.join("\n"), mode: "cdn", routeTraceIPs })}`);
   } catch (error) {
     setRunning(false);
     setCDNProxyIPButtonState("check");
@@ -8227,7 +8361,13 @@ function renderMihomoSummary(summary: MihomoSummary) {
         ? `${candidateSuccess}/${candidateTotal} 个 Server 替换组合测活通过`
         : `${candidateSuccess}/${candidateTotal} 个原节点测活通过`;
   const resultDenominator = mode === "proxyip" && candidateTotal > 0 ? candidateTotal : summary.results.length;
-  setResultCount(noAliveNodes ? (mode === "proxyip" ? "0 个 ProxyIP 替换成功" : "0 个存活节点") : `${items.length} / ${resultDenominator} 项 · ${passLabel}${baselineInfo}`);
+  const youtubeFilterLabels: Record<string, string> = {
+    "youtube-premium": "仅 YT Premium 可用",
+    "youtube-no-premium": "仅 YT Premium 不支持",
+    "youtube-exclude-no-premium": "排除 YT Premium 不支持",
+  };
+  const youtubeFilterLabel = youtubeFilterLabels[resultFilter.value] || "";
+  setResultCount(noAliveNodes ? (mode === "proxyip" ? "0 个 ProxyIP 替换成功" : "0 个存活节点") : `${items.length} / ${resultDenominator} 项 · ${passLabel}${baselineInfo}${youtubeFilterLabel ? ` · ${youtubeFilterLabel}` : ""}`);
   byId<HTMLElement>("resultHint").textContent = mode === "proxyip"
     ? sourceOnlyRun
       ? "当前来源没有符合条件的 ProxyIP 替换任务；原节点只保留统计数据，不显示在结果列表。"
@@ -8253,7 +8393,9 @@ function renderMihomoSummary(summary: MihomoSummary) {
       ? "没有测活通过的节点。"
       : resultFilter.value === "qualified"
         ? mode === "proxyip" ? "没有检测到有可用服务的注入节点。" : "没有检测到有可用服务的节点。"
-        : "没有可展示的 Mihomo 检测结果。");
+        : resultFilter.value.startsWith("youtube-")
+          ? "没有符合 YouTube Premium 筛选条件的节点。"
+          : "没有可展示的 Mihomo 检测结果。");
     renderEmptyResultState(emptyMsg, "mihomo");
   } else {
     startIncrementalResultRender(
@@ -8543,7 +8685,15 @@ try {
     const summary = eventData<ProxyIPTaskSummary>(event);
     if (summary.mode === "cdn" && lastSummary) {
       const resultsByCandidate = new Map((summary.results || []).map(item => [normalizeCandidateKey(item.candidate), item]));
+      const routeEvidence = summary.premiumRouteEvidence || {};
       for (const item of lastSummary.results) {
+        const route = routeEvidence[item.ip];
+        if (route) {
+          item.premiumRouteStatus = route.status || "incomplete";
+          item.premiumRouteError = route.error;
+          item.premiumRouteASNDataReady = route.asnDataReady;
+          item.premiumRouteSegments = route.segments || [];
+        }
         const result = resultsByCandidate.get(normalizeCandidateKey(formatEndpoint(item)));
         if (item.cloudflareIPKnown && item.cloudflareOfficial) {
           item.proxyIPStatus = "skipped";

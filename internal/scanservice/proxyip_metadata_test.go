@@ -69,3 +69,44 @@ func TestProxyIPMetadataAcceptsClassificationWithoutASNFields(t *testing.T) {
 		t.Fatal("network type alone must be retained as useful IP metadata")
 	}
 }
+
+func TestProxyIPRouteTargetAcceptsOfficialAndThirdPartyLiteralAddresses(t *testing.T) {
+	cases := []struct {
+		name   string
+		result edgetunnel.ProxyCheckResult
+		want   string
+	}{
+		{
+			name:   "third party IPv4 candidate",
+			result: edgetunnel.ProxyCheckResult{Candidate: "38.207.178.214:443"},
+			want:   "38.207.178.214",
+		},
+		{
+			name:   "Cloudflare official IPv4 candidate",
+			result: edgetunnel.ProxyCheckResult{Candidate: "104.16.184.241:443"},
+			want:   "104.16.184.241",
+		},
+		{
+			name:   "IPv6 candidate",
+			result: edgetunnel.ProxyCheckResult{Candidate: "[2606:4700::1]:443"},
+			want:   "2606:4700::1",
+		},
+		{
+			name:   "fallback to returned ProxyIP",
+			result: edgetunnel.ProxyCheckResult{Candidate: "proxy.example.com:443", ProxyIP: "8.8.8.8:443"},
+			want:   "8.8.8.8",
+		},
+		{
+			name:   "domain is not silently resolved",
+			result: edgetunnel.ProxyCheckResult{Candidate: "proxy.example.com:443"},
+			want:   "",
+		},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := proxyIPRouteTarget(tt.result); got != tt.want {
+				t.Fatalf("proxyIPRouteTarget() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

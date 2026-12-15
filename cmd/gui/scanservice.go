@@ -9,42 +9,44 @@ import (
 	"time"
 
 	"github.com/sinspired/CloudflareBestIP/internal/engine"
+	"github.com/sinspired/CloudflareBestIP/internal/routeinfo"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 type ScanOptions struct {
-	InputFile              string   `json:"inputFile"`
-	InputFiles             []string `json:"inputFiles,omitempty"`
-	InputSources           []string `json:"inputSources,omitempty"`
-	DirectIP               string   `json:"directIP"`
-	Port                   int      `json:"port"`
-	DefaultPorts           []int    `json:"defaultPorts"`
-	CustomHTTPSPorts        []int    `json:"customHttpsPorts"`
-	MaxThreads             int      `json:"maxThreads"`
-	SpeedTestThreads       int      `json:"speedTestThreads"`
-	SpeedLimit             float64  `json:"speedLimit"`
-	RequestNum             int      `json:"requestNum"`
-	EnableTLS              bool     `json:"enableTLS"`
-	TCPLimit               int      `json:"tcpLimit"`
-	HTTPLimit              int      `json:"httpLimit"`
-	LossLimit              float64  `json:"lossLimit"`
-	SpeedTestURL           string   `json:"speedTestURL"`
-	SNIDomain              string   `json:"sniDomain"`
-	HTTPHost               string   `json:"httpHost"`
-	ProbePath              string   `json:"probePath"`
-	TCPAttempts            int      `json:"tcpAttempts"`
-	SpeedTestRounds        int      `json:"speedTestRounds"`
-	MultipleNum            float64  `json:"multipleNum"`
-	Countries              string   `json:"countries"`
-	ExcludedCountries      string   `json:"excludedCountries"`
-	CIDRSamples            int      `json:"cidrSamples"`
-	MaxCandidates          int      `json:"maxCandidates"`
-	DownloadTestAll        bool     `json:"downloadTestAll"`
-	DownloadTestEnabled    bool     `json:"downloadTestEnabled"`
-	IPInfoAPIKey           string   `json:"ipInfoAPIKey"`
-	IPInfoAPIKeyProxyCheck string   `json:"ipInfoAPIKeyProxyCheck"`
-	IPInfoAPIKeyIPLocate   string   `json:"ipInfoAPIKeyIPLocate"`
-	IPInfoAPIKeyIPData     string   `json:"ipInfoAPIKeyIPData"`
+	InputFile                string   `json:"inputFile"`
+	InputFiles               []string `json:"inputFiles,omitempty"`
+	InputSources             []string `json:"inputSources,omitempty"`
+	DirectIP                 string   `json:"directIP"`
+	Port                     int      `json:"port"`
+	DefaultPorts             []int    `json:"defaultPorts"`
+	CustomHTTPSPorts         []int    `json:"customHttpsPorts"`
+	MaxThreads               int      `json:"maxThreads"`
+	SpeedTestThreads         int      `json:"speedTestThreads"`
+	SpeedLimit               float64  `json:"speedLimit"`
+	RequestNum               int      `json:"requestNum"`
+	EnableTLS                bool     `json:"enableTLS"`
+	TCPLimit                 int      `json:"tcpLimit"`
+	HTTPLimit                int      `json:"httpLimit"`
+	LossLimit                float64  `json:"lossLimit"`
+	SpeedTestURL             string   `json:"speedTestURL"`
+	SNIDomain                string   `json:"sniDomain"`
+	HTTPHost                 string   `json:"httpHost"`
+	ProbePath                string   `json:"probePath"`
+	TCPAttempts              int      `json:"tcpAttempts"`
+	SpeedTestRounds          int      `json:"speedTestRounds"`
+	MultipleNum              float64  `json:"multipleNum"`
+	Countries                string   `json:"countries"`
+	ExcludedCountries        string   `json:"excludedCountries"`
+	CIDRSamples              int      `json:"cidrSamples"`
+	MaxCandidates            int      `json:"maxCandidates"`
+	DownloadTestAll          bool     `json:"downloadTestAll"`
+	DownloadTestEnabled      bool     `json:"downloadTestEnabled"`
+	PremiumRouteTraceEnabled bool     `json:"premiumRouteTraceEnabled"`
+	IPInfoAPIKey             string   `json:"ipInfoAPIKey"`
+	IPInfoAPIKeyProxyCheck   string   `json:"ipInfoAPIKeyProxyCheck"`
+	IPInfoAPIKeyIPLocate     string   `json:"ipInfoAPIKeyIPLocate"`
+	IPInfoAPIKeyIPData       string   `json:"ipInfoAPIKeyIPData"`
 }
 
 type ScanProgress struct {
@@ -57,27 +59,31 @@ type ScanProgress struct {
 }
 
 type ScanResult struct {
-	IP            string  `json:"ip"`
-	Port          int     `json:"port"`
-	TLS           bool    `json:"tls"`
-	DataCenter    string  `json:"dataCenter"`
-	Region        string  `json:"region"`
-	Country       string  `json:"country"`
-	City          string  `json:"city"`
-	LatencyMS     int64   `json:"latencyMs"`
-	TCPLatencyMS  int64   `json:"tcpLatencyMs"`
-	DownloadSpeed float64 `json:"downloadSpeed"`
-	ISPType       string  `json:"ispType,omitempty"`
-	ISPOrg        string  `json:"ispOrg,omitempty"`
-	ISPASN        string  `json:"ispAsn,omitempty"`
-	ISPLine       string  `json:"ispLine,omitempty"`
-	ISPSource     string  `json:"ispSource,omitempty"`
-	IPNative      bool    `json:"ipNative"`
-	IPNativeKnown bool    `json:"ipNativeKnown"`
-	SpeedTested   bool    `json:"speedTested"`
-	SpeedPartial  bool    `json:"speedPartial"`
-	SpeedError    string  `json:"speedError,omitempty"`
-	Qualified     bool    `json:"qualified"`
+	IP                       string                          `json:"ip"`
+	Port                     int                             `json:"port"`
+	TLS                      bool                            `json:"tls"`
+	DataCenter               string                          `json:"dataCenter"`
+	Region                   string                          `json:"region"`
+	Country                  string                          `json:"country"`
+	City                     string                          `json:"city"`
+	LatencyMS                int64                           `json:"latencyMs"`
+	TCPLatencyMS             int64                           `json:"tcpLatencyMs"`
+	DownloadSpeed            float64                         `json:"downloadSpeed"`
+	ISPType                  string                          `json:"ispType,omitempty"`
+	ISPOrg                   string                          `json:"ispOrg,omitempty"`
+	ISPASN                   string                          `json:"ispAsn,omitempty"`
+	ISPLine                  string                          `json:"ispLine,omitempty"`
+	ISPSource                string                          `json:"ispSource,omitempty"`
+	IPNative                 bool                            `json:"ipNative"`
+	IPNativeKnown            bool                            `json:"ipNativeKnown"`
+	SpeedTested              bool                            `json:"speedTested"`
+	SpeedPartial             bool                            `json:"speedPartial"`
+	SpeedError               string                          `json:"speedError,omitempty"`
+	Qualified                bool                            `json:"qualified"`
+	PremiumRouteStatus       string                          `json:"premiumRouteStatus,omitempty"`
+	PremiumRouteError        string                          `json:"premiumRouteError,omitempty"`
+	PremiumRouteASNDataReady bool                            `json:"premiumRouteASNDataReady"`
+	PremiumRouteSegments     []routeinfo.PremiumRouteSegment `json:"premiumRouteSegments,omitempty"`
 }
 
 type ScanSummary struct {
@@ -222,6 +228,7 @@ func (s *ScanService) run(ctx context.Context, options ScanOptions) {
 	o.CIDRSamples = options.CIDRSamples
 	o.MaxCandidates = options.MaxCandidates
 	o.DownloadTestAll = options.DownloadTestAll
+	o.PremiumRouteTraceEnabled = options.PremiumRouteTraceEnabled
 	if !options.DownloadTestEnabled {
 		o.SpeedTestThreads = 0
 	}
@@ -306,7 +313,7 @@ func (w *scanOutputWriter) Flush() {
 func toScanSummary(summary engine.Summary) ScanSummary {
 	result := ScanSummary{Total: summary.Total, Alive: summary.Alive, Qualified: summary.Qualified, OutputFile: summary.OutputFile, ElapsedSeconds: summary.ElapsedSeconds, Results: make([]ScanResult, 0, len(summary.Results))}
 	for _, item := range summary.Results {
-		result.Results = append(result.Results, ScanResult{IP: item.IP, Port: item.Port, TLS: item.TLS, DataCenter: item.DataCenter, Region: item.Region, Country: item.Country, City: item.City, LatencyMS: item.LatencyMS, TCPLatencyMS: item.TCPLatencyMS, DownloadSpeed: item.DownloadSpeed, ISPType: item.ISPType, ISPOrg: item.ISPOrg, ISPASN: item.ISPASN, ISPLine: item.ISPLine, ISPSource: item.ISPSource, IPNative: item.IPNative, IPNativeKnown: item.IPNativeKnown, SpeedTested: item.SpeedTested, SpeedPartial: item.SpeedPartial, SpeedError: item.SpeedError, Qualified: item.Qualified})
+		result.Results = append(result.Results, ScanResult{IP: item.IP, Port: item.Port, TLS: item.TLS, DataCenter: item.DataCenter, Region: item.Region, Country: item.Country, City: item.City, LatencyMS: item.LatencyMS, TCPLatencyMS: item.TCPLatencyMS, DownloadSpeed: item.DownloadSpeed, ISPType: item.ISPType, ISPOrg: item.ISPOrg, ISPASN: item.ISPASN, ISPLine: item.ISPLine, ISPSource: item.ISPSource, IPNative: item.IPNative, IPNativeKnown: item.IPNativeKnown, SpeedTested: item.SpeedTested, SpeedPartial: item.SpeedPartial, SpeedError: item.SpeedError, Qualified: item.Qualified, PremiumRouteStatus: item.RouteTraceStatus, PremiumRouteError: item.RouteTraceError, PremiumRouteASNDataReady: item.PremiumRouteASNDataReady, PremiumRouteSegments: append([]routeinfo.PremiumRouteSegment(nil), item.PremiumRouteSegments...)})
 	}
 	return result
 }

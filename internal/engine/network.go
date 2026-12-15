@@ -2120,9 +2120,9 @@ func parseIPVersePrefixList(reader io.Reader, wantedASN string) ([]string, error
 }
 
 // supplementalASNCIDRSeeds are deliberately partial route hints from
-// Raymond520888/ip-Batch-Track. They are never described as complete ASN space;
-// they supplement live IPVerse/RIPEstat announcements and remain a last-resort
-// candidate source when both dynamic feeds are unavailable.
+// Raymond520888/ip-Batch-Track. They are never described as complete ASN space
+// and are only merged alongside live IPVerse/RIPEstat/RouteViews announcements;
+// a seed-only result is never written or treated as current BGP evidence.
 var supplementalASNCIDRSeeds = map[string][]string{
 	// This is only a narrow, currently observed AS58807 route hint. The
 	// previous 223.120.0.0/16 seed was too broad: current BGP origin data
@@ -2342,15 +2342,13 @@ func downloadCombinedASNCIDRLibrary(fileName, wantedASN, ripeURL string) error {
 		seedCount++
 	}
 
-	// A seed-only refresh is not new BGP evidence. When a cache already exists,
-	// never replace it with only the small hand-maintained seed set just because
-	// every live data source is temporarily unavailable. The caller can then
-	// keep using its validated stale cache (up to the configured 7-day limit).
+	// A seed-only refresh is never BGP evidence. Do not write or version a
+	// cache unless at least one live announcement feed returned usable prefixes.
+	// If a validated recent cache already exists, the caller may keep using it
+	// under the normal seven-day stale-cache policy.
 	dynamicPrefixCount := ipverseCount + ripeCount + routeViewsCount
 	if dynamicPrefixCount == 0 {
-		if info, statErr := os.Stat(fileName); statErr == nil && !info.IsDir() && info.Size() > 0 {
-			return fmt.Errorf("%s 本轮没有动态 BGP 前缀数据；拒绝用仅含 %d 条人工种子的结果覆盖现有缓存", wantedASN, seedCount)
-		}
+		return fmt.Errorf("%s 本轮没有动态 BGP 前缀数据；拒绝将仅含 %d 条人工种子的结果写成有效路由缓存", wantedASN, seedCount)
 	}
 
 	if len(merged) == 0 {

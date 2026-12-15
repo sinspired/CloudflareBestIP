@@ -16,6 +16,7 @@ import (
 
 	"github.com/mattn/go-ieproxy"
 	"github.com/sinspired/CloudflareBestIP/internal/cloudflareip"
+	"github.com/sinspired/CloudflareBestIP/internal/routeinfo"
 )
 
 // FallbackProxyCheckEndpoint is the default built-in public ProxyIP API. Users
@@ -32,35 +33,39 @@ const DefaultProxyCheckEndpoint = FallbackProxyCheckEndpoint
 // responseTime is kept as json.RawMessage because deployed
 // Worker versions have returned both number and human-readable strings.
 type ProxyCheckResult struct {
-	Candidate            string          `json:"candidate"`
-	CandidateASN         string          `json:"candidate_asn,omitempty"`
-	CandidateOrg         string          `json:"candidate_org,omitempty"`
-	CandidateNetworkType string          `json:"candidate_network_type,omitempty"`
-	Success              bool            `json:"success"`
-	Skipped              bool            `json:"skipped,omitempty"`
-	SkipReason           string          `json:"skip_reason,omitempty"`
-	ProxyIP              string          `json:"proxyIP"`
-	PortRemote           int             `json:"portRemote"`
-	InferredStack        string          `json:"inferred_stack"`
-	SupportsIPv4         bool            `json:"supports_ipv4"`
-	SupportsIPv6         bool            `json:"supports_ipv6"`
-	DualStack            bool            `json:"dual_stack"`
-	ResponseTime         json.RawMessage `json:"responseTime"`
-	ResponseFormat       string          `json:"-"`
-	Colo                 string          `json:"colo"`
-	Message              string          `json:"message"`
-	Kind                 string          `json:"kind,omitempty"`
-	AlsoYouxuan          *bool           `json:"alsoYouxuan,omitempty"`
-	TimeStamp            string          `json:"timeStamp"`
-	Timestamp            string          `json:"timestamp"` // compatibility with older deployments
-	ProbeResults         json.RawMessage `json:"probe_results"`
-	RuntimeError         string          `json:"runtime_error,omitempty"`
-	CandidateIPFamily    string          `json:"candidate_ip_family,omitempty"`
-	CloudflareIPKnown    bool            `json:"cloudflare_ip_known"`
-	CloudflareOfficial   bool            `json:"cloudflare_official"`
-	CloudflareCDNChecked bool            `json:"cloudflare_cdn_checked,omitempty"`
-	CloudflareCDNOK      bool            `json:"cloudflare_cdn_ok,omitempty"`
-	CloudflareCDNColo    string          `json:"cloudflare_cdn_colo,omitempty"`
+	Candidate                string                          `json:"candidate"`
+	CandidateASN             string                          `json:"candidate_asn,omitempty"`
+	CandidateOrg             string                          `json:"candidate_org,omitempty"`
+	CandidateNetworkType     string                          `json:"candidate_network_type,omitempty"`
+	Success                  bool                            `json:"success"`
+	Skipped                  bool                            `json:"skipped,omitempty"`
+	SkipReason               string                          `json:"skip_reason,omitempty"`
+	ProxyIP                  string                          `json:"proxyIP"`
+	PortRemote               int                             `json:"portRemote"`
+	InferredStack            string                          `json:"inferred_stack"`
+	SupportsIPv4             bool                            `json:"supports_ipv4"`
+	SupportsIPv6             bool                            `json:"supports_ipv6"`
+	DualStack                bool                            `json:"dual_stack"`
+	ResponseTime             json.RawMessage                 `json:"responseTime"`
+	ResponseFormat           string                          `json:"-"`
+	Colo                     string                          `json:"colo"`
+	Message                  string                          `json:"message"`
+	Kind                     string                          `json:"kind,omitempty"`
+	AlsoYouxuan              *bool                           `json:"alsoYouxuan,omitempty"`
+	TimeStamp                string                          `json:"timeStamp"`
+	Timestamp                string                          `json:"timestamp"` // compatibility with older deployments
+	ProbeResults             json.RawMessage                 `json:"probe_results"`
+	RuntimeError             string                          `json:"runtime_error,omitempty"`
+	CandidateIPFamily        string                          `json:"candidate_ip_family,omitempty"`
+	CloudflareIPKnown        bool                            `json:"cloudflare_ip_known"`
+	CloudflareOfficial       bool                            `json:"cloudflare_official"`
+	CloudflareCDNChecked     bool                            `json:"cloudflare_cdn_checked,omitempty"`
+	CloudflareCDNOK          bool                            `json:"cloudflare_cdn_ok,omitempty"`
+	CloudflareCDNColo        string                          `json:"cloudflare_cdn_colo,omitempty"`
+	PremiumRouteStatus       string                          `json:"premium_route_status,omitempty"`
+	PremiumRouteError        string                          `json:"premium_route_error,omitempty"`
+	PremiumRouteASNDataReady bool                            `json:"premium_route_asn_data_ready"`
+	PremiumRouteSegments     []routeinfo.PremiumRouteSegment `json:"premium_route_segments,omitempty"`
 }
 
 // ClassifyProxyIPResult identifies whether the tested candidate belongs to

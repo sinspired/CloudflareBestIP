@@ -2211,7 +2211,7 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 		switch {
 		case youtubeErr != nil:
 			result.Checks["youtube"] = makeMihomoTargetCheck(false, "待确认", youtubeErr)
-		case youtubeStatus.CNMarked || strings.HasSuffix(result.YouTube, "ˣ") && strings.HasPrefix(result.YouTube, "CN"):
+		case youtubeStatus.CNMarked:
 			result.Checks["youtube"] = MihomoTargetCheck{Status: "restricted", Value: "CN · 不支持"}
 		case result.YouTube == "CN":
 			result.Checks["youtube"] = MihomoTargetCheck{Status: "partial", Value: "CN · 地区标记"}

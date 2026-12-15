@@ -4,6 +4,9 @@
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as json$0 from "../../../../../encoding/json/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as routeinfo$0 from "../routeinfo/models.js";
 
 /**
  * ProxyCheckResult is the normalized result shared by CloudflareBestIP, CMLiu, ToiCF and OTC APIs.
@@ -43,4 +46,8 @@ export interface ProxyCheckResult {
     "cloudflare_cdn_checked"?: boolean;
     "cloudflare_cdn_ok"?: boolean;
     "cloudflare_cdn_colo"?: string;
+    "premium_route_status"?: string;
+    "premium_route_error"?: string;
+    "premium_route_asn_data_ready": boolean;
+    "premium_route_segments"?: routeinfo$0.PremiumRouteSegment[] | null;
 }

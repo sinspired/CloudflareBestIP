@@ -257,7 +257,7 @@ func mihomoCountryCode(result MihomoResult) string {
 		result.CFExitCountryCode,
 		result.CFLocation,
 		result.GoogleCountry,
-		strings.TrimSuffix(result.YouTube, "⁻"),
+		strings.TrimSuffix(strings.TrimSuffix(strings.TrimSpace(result.YouTube), "ˣ"), "⁻"),
 		result.TikTok,
 	} {
 		if code := mihomoTwoLetterCode(candidate); code != "" {
@@ -295,13 +295,10 @@ func mihomoNameTags(result MihomoResult, country string) []string {
 		tags = append(tags, "GPT")
 	}
 	if result.YouTube != "" {
-		region := strings.TrimSuffix(strings.TrimSpace(result.YouTube), "⁻")
+		region := strings.TrimSuffix(strings.TrimSuffix(strings.TrimSpace(result.YouTube), "ˣ"), "⁻")
 		tag := "YT"
 		if code := mihomoTwoLetterCode(region); code != "" && code != country {
 			tag += "-" + code
-		}
-		if strings.HasSuffix(result.YouTube, "⁻") {
-			tag += "⁻"
 		}
 		tags = append(tags, tag)
 	}

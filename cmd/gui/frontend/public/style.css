@@ -703,6 +703,16 @@ html.is-column-resizing, html.is-column-resizing * { cursor: col-resize !importa
 .result-card-details[open] > summary::after { transform: rotate(225deg) translate(-1px, -1px); }
 .result-card-details .result-card-detail-fields { padding-top: 0.5rem; }
 .result-card-footer { padding-top: 0.4375rem; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.53125rem; line-height: 1.45; word-break: break-word; }
+
+.premium-route-field { grid-column: 1 / -1; display: flex; align-items: center; gap: 0.5rem; min-width: 0; padding-top: 0.375rem; border-top: 1px solid var(--line); }
+.premium-route-title { flex: 0 0 auto; color: var(--muted); font-size: 0.5625rem; font-weight: 750; letter-spacing: 0.01em; }
+.premium-route-track { display: flex; flex: 1 1 auto; align-items: center; gap: 0.25rem; min-width: 0; }
+.premium-route-segment { display: inline-flex; flex: 1 1 0; align-items: center; justify-content: center; min-width: 0; min-height: 1.2rem; padding: 0.12rem 0.4rem; overflow: hidden; border: 1px solid transparent; border-radius: 0.35rem; font-size: 0.5rem; font-weight: 800; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
+.premium-route-segment.mobile { color: var(--success); background: color-mix(in srgb, var(--success) 12%, var(--surface-card)); border-color: color-mix(in srgb, var(--success) 28%, var(--line)); }
+.premium-route-segment.unicom { color: var(--accent); background: color-mix(in srgb, var(--accent) 11%, var(--surface-card)); border-color: color-mix(in srgb, var(--accent) 28%, var(--line)); }
+.premium-route-segment.telecom { color: var(--warning); background: color-mix(in srgb, var(--warning) 12%, var(--surface-card)); border-color: color-mix(in srgb, var(--warning) 28%, var(--line)); }
+.premium-route-empty { color: var(--muted); font-size: 0.53125rem; }
+
 .result-card-stage { display: -webkit-box; max-height: 4.35em; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 
 /* Custom Select & Popups */
@@ -2284,6 +2294,32 @@ html.no-flex-gap .help-page-footer > * + * { margin-left: 0.75rem; }
   background: var(--surface-stage);
   color: var(--muted);
 }
+.mihomo-result-brand-tags .mihomo-brand-chip.youtube-premium,
+.mihomo-result-brand-tags .mihomo-brand-chip.youtube-no-premium { position: relative; overflow: visible; }
+.mihomo-brand-state {
+  position: absolute;
+  top: -0.36rem;
+  left: 50%;
+  z-index: 2;
+  display: block;
+  padding: 0.07rem 0.24rem;
+  transform: translateX(-50%);
+  border: 1px solid color-mix(in srgb, var(--success) 28%, transparent);
+  border-radius: 0.28rem;
+  background: color-mix(in srgb, var(--surface-card) 86%, transparent);
+  color: var(--success);
+  font-size: 0.46rem;
+  font-weight: 800;
+  line-height: 1.1;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.mihomo-brand-chip.youtube-no-premium .mihomo-brand-state {
+  border-color: color-mix(in srgb, var(--muted) 30%, transparent);
+  background: color-mix(in srgb, var(--surface-card) 78%, transparent);
+  color: var(--muted);
+  opacity: 0.82;
+}
 .mihomo-result-brand-tags .mihomo-brand-image,
 .mihomo-result-brand-tags .mihomo-brand-logo {
   display: block;
@@ -2383,12 +2419,11 @@ html[data-effective-theme="dark"] .mihomo-result-brand-tags .mihomo-brand-chip.s
   html.is-mobile .quick-settings-speed { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
-/* Keep Mihomo platform outcomes and diagnostics grouped after connection,
-   transport, measurements, and exit-IP intelligence. */
+/* Successful Mihomo platform logos sit at the top, before Host and UUID. */
 .mihomo-result-card > .mihomo-result-brand-tags {
-  margin-top: 0.5rem;
-  padding-top: 0.5rem;
-  border-top: 1px solid var(--line);
+  margin: 0 0 0.55rem;
+  padding: 0 0 0.45rem;
+  border-bottom: 1px solid var(--line);
 }
 .mihomo-result-card > .mihomo-diagnostics {
   margin-top: 0.5rem;

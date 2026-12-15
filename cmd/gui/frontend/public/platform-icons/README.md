@@ -1,8 +1,10 @@
 # Mihomo platform icons
 
-Place transparent brand assets in this directory. The result cards show icon-only marks: successful checks keep the asset's original colors; all other states are grayscale.
+The result cards show successful platform marks only. Failed, unknown and partial checks are hidden; visible icons keep their original full colors in both light and dark themes.
 
-Supported files (SVG preferred; PNG is used as a fallback):
+Bundled transparent SVG assets are used by default. PNG can be supplied as a fallback when replacing an SVG.
+
+Supported files:
 
 - `cloudflare.svg` / `cloudflare.png`
 - `openai.svg` / `openai.png`
@@ -13,4 +15,4 @@ Supported files (SVG preferred; PNG is used as a fallback):
 - `tiktok.svg` / `tiktok.png`
 - `muse.svg` / `muse.png`
 
-Keep the SVG viewBox or PNG canvas square and leave a small amount of transparent padding around the mark. The UI has a built-in monochrome fallback until an asset is added.
+Keep the SVG viewBox or PNG canvas square and leave a small amount of transparent padding around the mark.

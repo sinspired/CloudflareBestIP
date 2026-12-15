@@ -14,6 +14,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sinspired/CloudflareBestIP/internal/routeinfo"
+	"github.com/sinspired/CloudflareBestIP/internal/cloudflareip"
+
 	"golang.org/x/net/icmp"
 	"golang.org/x/net/ipv4"
 	"golang.org/x/net/ipv6"
@@ -22,6 +25,7 @@ import (
 // LineTraceOptions controls a bounded Go-native UDP TTL / ICMP route probe.
 type LineTraceOptions struct {
 	MaxHops       int           `json:"maxHops"`
+	ProbesPerHop  int           `json:"probesPerHop"`
 	ProbeTimeout  time.Duration `json:"probeTimeout"`
 	MaxConcurrent int           `json:"maxConcurrent"`
 }
@@ -121,6 +125,7 @@ func RunLineTracesWithDataDir(ctx context.Context, ids []string, opts LineTraceO
 	if opts.MaxHops > 64 {
 		opts.MaxHops = 64
 	}
+	opts.ProbesPerHop = normalizedProbesPerHop(opts.ProbesPerHop)
 	if opts.ProbeTimeout <= 0 {
 		opts.ProbeTimeout = 2 * time.Second
 	}
@@ -138,7 +143,7 @@ func RunLineTracesWithDataDir(ctx context.Context, ids []string, opts LineTraceO
 	}
 	// Make the premium transit ownership evidence available on a first run too;
 	// this refreshes the same registered CIDR cache files used by CDN scanning.
-	ensureASNPrefixCaches([]ipLibrary{{EnsureBGPASN: "AS4809"}, {EnsureBGPASN: "AS58807"}}, dataDir)
+	ensureASNPrefixCaches([]ipLibrary{{EnsureBGPASN: "AS4809"}, {EnsureBGPASN: "AS58807"}, {EnsureBGPASN: "AS9929"}}, dataDir)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -184,7 +189,9 @@ func traceOneTarget(parent context.Context, target lineTestTarget, opts LineTrac
 		result.DurationMS = result.FinishedAt.Sub(started).Milliseconds()
 		return result
 	}
-	ctx, cancel := context.WithTimeout(parent, time.Duration(opts.MaxHops)*(opts.ProbeTimeout+150*time.Millisecond)+5*time.Second)
+	probeCount := normalizedProbesPerHop(opts.ProbesPerHop)
+	perHopBudget := opts.ProbeTimeout + time.Duration(probeCount-1)*goTraceProbeInterval + 150*time.Millisecond
+	ctx, cancel := context.WithTimeout(parent, time.Duration(opts.MaxHops)*perHopBudget+5*time.Second)
 	defer cancel()
 
 	var hops []LineTraceHop
@@ -208,33 +215,49 @@ func traceOneTarget(parent context.Context, target lineTestTarget, opts LineTrac
 		}
 	}
 	result.Complete = reached
-	switch {
-	case errors.Is(ctx.Err(), context.Canceled), errors.Is(parent.Err(), context.Canceled):
-		result.Status = "cancelled"
-		result.Error = "线路测试已取消"
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		result.Status = "timeout"
-		result.Error = "线路测试超时"
-	case err != nil:
-		result.Status = "error"
-		result.Error = err.Error()
-	case reached:
-		result.Status = "reached"
-	case len(result.Hops) == 0:
-		result.Status = "no_route"
-		result.Error = "Go 原生 UDP/ICMP 探测未收到可解析的逐跳响应"
-	default:
-		result.Status = "incomplete"
-	}
+	result.Status, result.Error = classifyLineTraceResult(ctx.Err(), parent.Err(), err, reached, result.Hops)
 	result.FinishedAt = time.Now()
 	result.DurationMS = result.FinishedAt.Sub(started).Milliseconds()
 	return result
 }
 
 const (
-	goTraceFirstPort = 33434
-	goTraceMaxPacket = 2048
+	goTraceFirstPort     = 33434
+	goTraceMaxPacket     = 2048
+	goTraceProbeInterval = 50 * time.Millisecond
 )
+
+func normalizedProbesPerHop(value int) int {
+	if value <= 0 {
+		return 3
+	}
+	if value > 10 {
+		return 10
+	}
+	return value
+}
+
+func classifyLineTraceResult(ctxErr, parentErr, traceErr error, reached bool, hops []LineTraceHop) (string, string) {
+	switch {
+	case errors.Is(ctxErr, context.Canceled), errors.Is(parentErr, context.Canceled):
+		return "cancelled", "线路测试已取消"
+	case errors.Is(ctxErr, context.DeadlineExceeded), errors.Is(parentErr, context.DeadlineExceeded):
+		return "timeout", "线路测试超时"
+	case traceErr != nil:
+		return "error", traceErr.Error()
+	case reached:
+		return "reached", ""
+	}
+	for _, hop := range hops {
+		if strings.TrimSpace(hop.IP) != "" {
+			return "incomplete", ""
+		}
+	}
+	// traceUDPHops stores empty TimedOut placeholders for every silent TTL.
+	// They are not observed hops and must not turn a fully silent trace into
+	// an "incomplete path" result.
+	return "no_route", "Go 原生 UDP/ICMP 探测未收到可解析的逐跳响应"
+}
 
 func traceUDPIPv4(ctx context.Context, target netip.Addr, opts LineTraceOptions) ([]LineTraceHop, bool, error) {
 	icmpConn, err := net.ListenPacket("ip4:icmp", "0.0.0.0")
@@ -249,16 +272,17 @@ func traceUDPIPv4(ctx context.Context, target netip.Addr, opts LineTraceOptions)
 	defer udpConn.Close()
 	packetConn := ipv4.NewPacketConn(udpConn)
 	localPort := udpConn.LocalAddr().(*net.UDPAddr).Port
+	probeCount := normalizedProbesPerHop(opts.ProbesPerHop)
 	destination := &net.UDPAddr{IP: net.IP(target.AsSlice()), Port: goTraceFirstPort}
-	return traceUDPHops(ctx, opts, func(ttl int) error {
+	return traceUDPHops(ctx, opts, func(ttl, probeIndex int) error {
 		if err := packetConn.SetTTL(ttl); err != nil {
 			return fmt.Errorf("设置 IPv4 TTL=%d 失败: %w", ttl, err)
 		}
-		destination.Port = goTraceFirstPort + ttl
+		destination.Port = goTraceFirstPort + (ttl-1)*probeCount + probeIndex
 		_, err := udpConn.WriteToUDP([]byte("CloudflareBestIP-GoRouteTrace"), destination)
 		return err
-	}, func(ttl int, deadline time.Time) (LineTraceHop, bool, bool, error) {
-		return readIPv4RouteReply(ctx, icmpConn, target, localPort, goTraceFirstPort+ttl, ttl, deadline)
+	}, func(ttl int, remotePorts []int, started, deadline time.Time) ([]LineTraceHop, bool, error) {
+		return readIPv4RouteReplies(ctx, icmpConn, target, localPort, remotePorts, ttl, started, deadline)
 	})
 }
 
@@ -275,43 +299,68 @@ func traceUDPIPv6(ctx context.Context, target netip.Addr, opts LineTraceOptions)
 	defer udpConn.Close()
 	packetConn := ipv6.NewPacketConn(udpConn)
 	localPort := udpConn.LocalAddr().(*net.UDPAddr).Port
+	probeCount := normalizedProbesPerHop(opts.ProbesPerHop)
 	destination := &net.UDPAddr{IP: net.IP(target.AsSlice()), Port: goTraceFirstPort}
-	return traceUDPHops(ctx, opts, func(ttl int) error {
+	return traceUDPHops(ctx, opts, func(ttl, probeIndex int) error {
 		if err := packetConn.SetHopLimit(ttl); err != nil {
 			return fmt.Errorf("设置 IPv6 HopLimit=%d 失败: %w", ttl, err)
 		}
-		destination.Port = goTraceFirstPort + ttl
+		destination.Port = goTraceFirstPort + (ttl-1)*probeCount + probeIndex
 		_, err := udpConn.WriteToUDP([]byte("CloudflareBestIP-GoRouteTrace"), destination)
 		return err
-	}, func(ttl int, deadline time.Time) (LineTraceHop, bool, bool, error) {
-		return readIPv6RouteReply(ctx, icmpConn, target, localPort, goTraceFirstPort+ttl, ttl, deadline)
+	}, func(ttl int, remotePorts []int, started, deadline time.Time) ([]LineTraceHop, bool, error) {
+		return readIPv6RouteReplies(ctx, icmpConn, target, localPort, remotePorts, ttl, started, deadline)
 	})
 }
 
-type routeProbeSender func(ttl int) error
-type routeProbeReceiver func(ttl int, deadline time.Time) (LineTraceHop, bool, bool, error)
+type routeProbeSender func(ttl, probeIndex int) error
+type routeProbeReceiver func(ttl int, remotePorts []int, started, deadline time.Time) ([]LineTraceHop, bool, error)
 
 func traceUDPHops(ctx context.Context, opts LineTraceOptions, send routeProbeSender, receive routeProbeReceiver) ([]LineTraceHop, bool, error) {
 	hops := make([]LineTraceHop, 0, opts.MaxHops)
+	probeCount := normalizedProbesPerHop(opts.ProbesPerHop)
 	for ttl := 1; ttl <= opts.MaxHops; ttl++ {
 		if err := ctx.Err(); err != nil {
 			return hops, false, err
 		}
 		started := time.Now()
-		if err := send(ttl); err != nil {
-			return hops, false, fmt.Errorf("发送 TTL=%d 的 Go UDP 探测包失败: %w", ttl, err)
+		remotePorts := make([]int, 0, probeCount)
+		var sendErrors []string
+		for probeIndex := 0; probeIndex < probeCount; probeIndex++ {
+			if err := send(ttl, probeIndex); err != nil {
+				sendErrors = append(sendErrors, err.Error())
+				continue
+			}
+			remotePorts = append(remotePorts, goTraceFirstPort+(ttl-1)*probeCount+probeIndex)
+			if probeIndex+1 < probeCount {
+				timer := time.NewTimer(goTraceProbeInterval)
+				select {
+				case <-ctx.Done():
+					timer.Stop()
+					return hops, false, ctx.Err()
+				case <-timer.C:
+				}
+			}
 		}
-		deadline := started.Add(opts.ProbeTimeout)
-		hop, reached, received, err := receive(ttl, deadline)
+		if len(remotePorts) == 0 {
+			return hops, false, fmt.Errorf("发送 TTL=%d 的全部 Go UDP 探测包失败: %s", ttl, strings.Join(sendErrors, "; "))
+		}
+		deadline := time.Now().Add(opts.ProbeTimeout)
+		observed, reached, err := receive(ttl, remotePorts, started, deadline)
 		if err != nil {
 			return hops, false, err
 		}
-		if !received {
-			hop = LineTraceHop{TTL: ttl, TimedOut: true}
+		if len(observed) == 0 {
+			hops = append(hops, LineTraceHop{TTL: ttl, TimedOut: true})
 		} else {
-			hop.RTTMillis = float64(time.Since(started).Microseconds()) / 1000
+			for i := range observed {
+				observed[i].TTL = ttl
+				if observed[i].RTTMillis <= 0 {
+					observed[i].RTTMillis = float64(time.Since(started).Microseconds()) / 1000
+				}
+				hops = append(hops, observed[i])
+			}
 		}
-		hops = append(hops, hop)
 		if reached {
 			return hops, true, nil
 		}
@@ -319,11 +368,18 @@ func traceUDPHops(ctx context.Context, opts LineTraceOptions, send routeProbeSen
 	return hops, false, nil
 }
 
-func readIPv4RouteReply(ctx context.Context, conn net.PacketConn, target netip.Addr, localPort, remotePort, ttl int, deadline time.Time) (LineTraceHop, bool, bool, error) {
+func readIPv4RouteReplies(ctx context.Context, conn net.PacketConn, target netip.Addr, localPort int, remotePorts []int, ttl int, started, deadline time.Time) ([]LineTraceHop, bool, error) {
+	allowedPorts := make(map[int]struct{}, len(remotePorts))
+	for _, port := range remotePorts {
+		allowedPorts[port] = struct{}{}
+	}
+	seenPorts := make(map[int]struct{}, len(remotePorts))
+	seenHops := make(map[string]struct{}, len(remotePorts))
+	hops := make([]LineTraceHop, 0, len(remotePorts))
 	buffer := make([]byte, goTraceMaxPacket)
-	for time.Now().Before(deadline) {
+	for time.Now().Before(deadline) && len(seenPorts) < len(allowedPorts) {
 		if err := ctx.Err(); err != nil {
-			return LineTraceHop{}, false, false, err
+			return hops, false, err
 		}
 		readDeadline := time.Now().Add(100 * time.Millisecond)
 		if deadline.Before(readDeadline) {
@@ -335,7 +391,7 @@ func readIPv4RouteReply(ctx context.Context, conn net.PacketConn, target netip.A
 			if netErr, ok := err.(net.Error); ok && netErr.Timeout() {
 				continue
 			}
-			return LineTraceHop{}, false, false, fmt.Errorf("读取 IPv4 ICMP 响应失败: %w", err)
+			return hops, false, fmt.Errorf("读取 IPv4 ICMP 响应失败: %w", err)
 		}
 		message, err := icmp.ParseMessage(1, buffer[:n])
 		if err != nil {
@@ -350,27 +406,45 @@ func readIPv4RouteReply(ctx context.Context, conn net.PacketConn, target netip.A
 		default:
 			continue
 		}
-		if !quotedIPv4UDPMatches(quote, target, localPort, remotePort) {
+		remotePort, ok := quotedIPv4UDPRemotePort(quote, target, localPort)
+		if !ok {
+			continue
+		}
+		if _, ok := allowedPorts[remotePort]; !ok {
 			continue
 		}
 		hopIP := routePeerIP(peer)
 		if hopIP == "" {
 			continue
 		}
+		seenPorts[remotePort] = struct{}{}
 		reached := false
 		if addr, parseErr := netip.ParseAddr(hopIP); parseErr == nil {
 			reached = addr.Unmap() == target.Unmap()
 		}
-		return LineTraceHop{TTL: ttl, IP: hopIP}, reached, true, nil
+		if _, duplicate := seenHops[hopIP]; !duplicate {
+			seenHops[hopIP] = struct{}{}
+			hops = append(hops, LineTraceHop{TTL: ttl, IP: hopIP, RTTMillis: float64(time.Since(started).Microseconds()) / 1000})
+		}
+		if reached {
+			return hops, true, nil
+		}
 	}
-	return LineTraceHop{}, false, false, nil
+	return hops, false, nil
 }
 
-func readIPv6RouteReply(ctx context.Context, conn net.PacketConn, target netip.Addr, localPort, remotePort, ttl int, deadline time.Time) (LineTraceHop, bool, bool, error) {
+func readIPv6RouteReplies(ctx context.Context, conn net.PacketConn, target netip.Addr, localPort int, remotePorts []int, ttl int, started, deadline time.Time) ([]LineTraceHop, bool, error) {
+	allowedPorts := make(map[int]struct{}, len(remotePorts))
+	for _, port := range remotePorts {
+		allowedPorts[port] = struct{}{}
+	}
+	seenPorts := make(map[int]struct{}, len(remotePorts))
+	seenHops := make(map[string]struct{}, len(remotePorts))
+	hops := make([]LineTraceHop, 0, len(remotePorts))
 	buffer := make([]byte, goTraceMaxPacket)
-	for time.Now().Before(deadline) {
+	for time.Now().Before(deadline) && len(seenPorts) < len(allowedPorts) {
 		if err := ctx.Err(); err != nil {
-			return LineTraceHop{}, false, false, err
+			return hops, false, err
 		}
 		readDeadline := time.Now().Add(100 * time.Millisecond)
 		if deadline.Before(readDeadline) {
@@ -382,7 +456,7 @@ func readIPv6RouteReply(ctx context.Context, conn net.PacketConn, target netip.A
 			if netErr, ok := err.(net.Error); ok && netErr.Timeout() {
 				continue
 			}
-			return LineTraceHop{}, false, false, fmt.Errorf("读取 IPv6 ICMP 响应失败: %w", err)
+			return hops, false, fmt.Errorf("读取 IPv6 ICMP 响应失败: %w", err)
 		}
 		message, err := icmp.ParseMessage(58, buffer[:n])
 		if err != nil {
@@ -399,50 +473,75 @@ func readIPv6RouteReply(ctx context.Context, conn net.PacketConn, target netip.A
 		default:
 			continue
 		}
-		if !quotedIPv6UDPMatches(quote, target, localPort, remotePort) {
+		remotePort, ok := quotedIPv6UDPRemotePort(quote, target, localPort)
+		if !ok {
+			continue
+		}
+		if _, ok := allowedPorts[remotePort]; !ok {
 			continue
 		}
 		hopIP := routePeerIP(peer)
 		if hopIP == "" {
 			continue
 		}
+		seenPorts[remotePort] = struct{}{}
 		reached := false
 		if addr, parseErr := netip.ParseAddr(hopIP); parseErr == nil {
 			reached = addr.Unmap() == target.Unmap()
 		}
-		return LineTraceHop{TTL: ttl, IP: hopIP}, reached, true, nil
+		if _, duplicate := seenHops[hopIP]; !duplicate {
+			seenHops[hopIP] = struct{}{}
+			hops = append(hops, LineTraceHop{TTL: ttl, IP: hopIP, RTTMillis: float64(time.Since(started).Microseconds()) / 1000})
+		}
+		if reached {
+			return hops, true, nil
+		}
 	}
-	return LineTraceHop{}, false, false, nil
+	return hops, false, nil
 }
 
-func quotedIPv4UDPMatches(quote []byte, target netip.Addr, localPort, remotePort int) bool {
+func quotedIPv4UDPRemotePort(quote []byte, target netip.Addr, localPort int) (int, bool) {
 	header, err := ipv4.ParseHeader(quote)
 	if err != nil || header.Protocol != 17 || header.Len < 20 || len(quote) < header.Len+8 {
-		return false
+		return 0, false
 	}
 	destination, err := netip.ParseAddr(header.Dst.String())
 	if err != nil || destination.Unmap() != target.Unmap() {
-		return false
+		return 0, false
 	}
-	return int(binary.BigEndian.Uint16(quote[header.Len:header.Len+2])) == localPort &&
-		int(binary.BigEndian.Uint16(quote[header.Len+2:header.Len+4])) == remotePort
+	if int(binary.BigEndian.Uint16(quote[header.Len:header.Len+2])) != localPort {
+		return 0, false
+	}
+	return int(binary.BigEndian.Uint16(quote[header.Len+2 : header.Len+4])), true
 }
 
-func quotedIPv6UDPMatches(quote []byte, target netip.Addr, localPort, remotePort int) bool {
+func quotedIPv4UDPMatches(quote []byte, target netip.Addr, localPort, remotePort int) bool {
+	got, ok := quotedIPv4UDPRemotePort(quote, target, localPort)
+	return ok && got == remotePort
+}
+
+func quotedIPv6UDPRemotePort(quote []byte, target netip.Addr, localPort int) (int, bool) {
 	// The probe uses a plain IPv6+UDP packet without extension headers, so the
 	// quoted UDP header starts at byte 40. Packets with extension headers are
 	// intentionally ignored instead of being loosely attributed to this probe.
 	if len(quote) < 48 || quote[0]>>4 != 6 || quote[6] != 17 {
-		return false
+		return 0, false
 	}
 	var destinationBytes [16]byte
 	copy(destinationBytes[:], quote[24:40])
 	destination := netip.AddrFrom16(destinationBytes)
 	if destination != target {
-		return false
+		return 0, false
 	}
-	return int(binary.BigEndian.Uint16(quote[40:42])) == localPort &&
-		int(binary.BigEndian.Uint16(quote[42:44])) == remotePort
+	if int(binary.BigEndian.Uint16(quote[40:42])) != localPort {
+		return 0, false
+	}
+	return int(binary.BigEndian.Uint16(quote[42:44])), true
+}
+
+func quotedIPv6UDPMatches(quote []byte, target netip.Addr, localPort, remotePort int) bool {
+	got, ok := quotedIPv6UDPRemotePort(quote, target, localPort)
+	return ok && got == remotePort
 }
 
 func routePeerIP(peer net.Addr) string {
@@ -490,6 +589,331 @@ func extractRouteASNEvidence(trace LineTraceResult, targetASNs []string) (pathAS
 		}
 	}
 	return pathASNs, matchedASNs
+}
+
+// premiumRouteASNs are the first carrier networks shown as premium-route
+// evidence. ASN ownership is deliberately conservative: AS4809 is labeled CN2,
+// not CN2 GIA/GIA-E, because an ASN alone cannot identify the retail product.
+var premiumRouteASNs = []string{"AS58807", "AS9929", "AS4809"}
+
+func isPremiumRouteASN(asn string) bool {
+	switch strings.ToUpper(strings.TrimSpace(asn)) {
+	case "AS58807", "AS9929", "AS4809":
+		return true
+	default:
+		return false
+	}
+}
+
+const (
+	premiumRouteMaxHops       = 24
+	premiumRouteProbesPerHop  = 3
+	premiumRouteProbeTimeout  = 900 * time.Millisecond
+	premiumRouteMaxConcurrent = 8
+)
+
+// TracePremiumRouteIPs probes every unique literal IP supplied by a CDN or
+// ProxyIP result. The scan source and Cloudflare ownership are irrelevant: the
+// route detector only needs a target IP. onProgress is called after each IP.
+func TracePremiumRouteIPs(ctx context.Context, ips []string, dataDir string, onProgress func(done, total int)) map[string]routeinfo.PremiumRouteEvidence {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	unique := make([]string, 0, len(ips))
+	seen := make(map[string]struct{}, len(ips))
+	for _, raw := range ips {
+		addr, err := netip.ParseAddr(strings.TrimSpace(raw))
+		if err != nil {
+			continue
+		}
+		addr = addr.Unmap()
+		key := addr.String()
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		unique = append(unique, key)
+	}
+	results := make(map[string]routeinfo.PremiumRouteEvidence, len(unique))
+	if len(unique) == 0 {
+		return results
+	}
+	// Switch the UI to the route-detection phase before any BGP feed refresh.
+	// Otherwise the progress dock can remain on the completed ISP lookup phase
+	// while the three ASN prefix sources are being fetched.
+	if onProgress != nil {
+		onProgress(0, len(unique))
+	}
+
+	libraries := make([]ipLibrary, 0, len(premiumRouteASNs))
+	for _, asn := range premiumRouteASNs {
+		libraries = append(libraries, ipLibrary{EnsureBGPASN: asn})
+	}
+	ensureASNPrefixCaches(libraries, dataDir)
+	if ctx.Err() != nil {
+		return results
+	}
+	asnDataReady := premiumRouteBGPOriginCachesReady(dataDir)
+	asnIndex, prefixCount := loadLineTraceASNPrefixIndexWithPremiumGate(dataDir, true)
+	targets := make([]lineTestTarget, len(unique))
+	for i, ip := range unique {
+		targets[i] = lineTestTarget{ID: "result-" + ip, Name: ip, IP: ip, Provider: "扫描结果", Source: "本机 UDP/ICMP 逐跳探测"}
+	}
+	traces := make([]LineTraceResult, len(targets))
+	opts := LineTraceOptions{MaxHops: premiumRouteMaxHops, ProbesPerHop: premiumRouteProbesPerHop, ProbeTimeout: premiumRouteProbeTimeout, MaxConcurrent: premiumRouteMaxConcurrent}
+	workerCount := min(opts.MaxConcurrent, len(targets))
+	jobs := make(chan int)
+	var wg sync.WaitGroup
+	var progressMu sync.Mutex
+	done := 0
+	markDone := func() {
+		progressMu.Lock()
+		defer progressMu.Unlock()
+		done++
+		if onProgress != nil {
+			onProgress(done, len(unique))
+		}
+	}
+	for worker := 0; worker < workerCount; worker++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for index := range jobs {
+				if ctx.Err() != nil {
+					traces[index] = LineTraceResult{Target: LineTestTargetInfo{ID: targets[index].ID, Name: targets[index].Name, IP: targets[index].IP, Provider: targets[index].Provider, Source: targets[index].Source, CanTrace: true}, Status: "cancelled", Error: ctx.Err().Error()}
+				} else {
+					traces[index] = traceOneTarget(ctx, targets[index], opts, asnIndex, prefixCount)
+				}
+				markDone()
+			}
+		}()
+	}
+	sendCancelled := false
+	for index := range targets {
+		select {
+		case jobs <- index:
+		case <-ctx.Done():
+			for pending := index; pending < len(targets); pending++ {
+				traces[pending] = LineTraceResult{Target: LineTestTargetInfo{ID: targets[pending].ID, Name: targets[pending].Name, IP: targets[pending].IP, Provider: targets[pending].Provider, Source: targets[pending].Source, CanTrace: true}, Status: "cancelled", Error: ctx.Err().Error()}
+				markDone()
+			}
+			sendCancelled = true
+		}
+		if sendCancelled {
+			break
+		}
+	}
+	close(jobs)
+	wg.Wait()
+
+	for i, trace := range traces {
+		if trace.Status == "" {
+			if ctx.Err() != nil {
+				trace.Status = "cancelled"
+				trace.Error = ctx.Err().Error()
+			} else {
+				trace.Status = "not_tested"
+			}
+		}
+		respondingHops := 0
+		for _, hop := range trace.Hops {
+			if hop.IP != "" {
+				respondingHops++
+			}
+		}
+		ip := unique[i]
+		pathASNs, matchedASNs := extractRouteASNEvidence(trace, premiumRouteASNs)
+		results[ip] = routeinfo.PremiumRouteEvidence{
+			Status: trace.Status, Error: trace.Error, Reached: trace.Reached,
+			Hops: respondingHops, UnknownHops: trace.ASNUnknownHops,
+			ASNPrefixCount: prefixCount, ASNDataReady: asnDataReady,
+			PathASNs: pathASNs, MatchedASNs: matchedASNs,
+			Segments: premiumRouteSegmentsFromHops(trace.Hops),
+		}
+	}
+	return results
+}
+
+// PremiumRouteEvidenceDiagnostic summarizes observable trace quality without
+// treating an unresponsive route as evidence that a premium carrier was absent.
+func PremiumRouteEvidenceDiagnostic(evidence map[string]routeinfo.PremiumRouteEvidence) string {
+	if len(evidence) == 0 {
+		return ""
+	}
+	counts := map[string]int{}
+	respondingHops := 0
+	unknownHops := 0
+	prefixCount := 0
+	dataReadyTargets := 0
+	observedASNs := make(map[string]struct{})
+	matchedASNs := make(map[string]struct{})
+	firstError := ""
+	for _, item := range evidence {
+		counts[item.Status]++
+		respondingHops += item.Hops
+		unknownHops += item.UnknownHops
+		if item.ASNDataReady {
+			dataReadyTargets++
+		}
+		if item.ASNPrefixCount > prefixCount {
+			prefixCount = item.ASNPrefixCount
+		}
+		for _, asn := range item.PathASNs {
+			observedASNs[strings.ToUpper(strings.TrimSpace(asn))] = struct{}{}
+		}
+		for _, asn := range item.MatchedASNs {
+			matchedASNs[strings.ToUpper(strings.TrimSpace(asn))] = struct{}{}
+		}
+		if firstError == "" && item.Status != "no_route" && strings.TrimSpace(item.Error) != "" {
+			firstError = strings.TrimSpace(item.Error)
+		}
+	}
+	message := fmt.Sprintf("精品线路逐跳诊断：到达目标 %d · 路径不完整 %d · 无逐跳响应 %d · 超时 %d · 错误 %d · 收到 %d 个跳点响应 · ASN 未识别 %d · BGP 数据就绪 %d/%d 个目标，共 %d 条前缀。", counts["reached"], counts["incomplete"], counts["no_route"], counts["timeout"], counts["error"], respondingHops, unknownHops, dataReadyTargets, len(evidence), prefixCount)
+	if counts["no_route"] == len(evidence) {
+		message += "全部目标均未收到可解析的 ICMP 跳点响应。"
+	} else if respondingHops > 0 && unknownHops > 0 && dataReadyTargets == 0 {
+		message += "已收到路由器响应，但目标 ASN 的 BGP 前缀数据尚未就绪。"
+	} else if len(matchedASNs) == 0 && respondingHops > 0 && unknownHops > 0 {
+		message += "部分响应跳点未能映射到当前 BGP 前缀。"
+	} else if len(matchedASNs) == 0 && len(observedASNs) > 0 {
+		message += "已识别到其他 ASN 跳点，但未观察到 CMIN2、9929 或 CN2。"
+	}
+	if firstError != "" {
+		message += "示例错误：" + firstError
+	}
+	return message
+}
+
+func premiumRouteSegmentsFromHops(hops []LineTraceHop) []routeinfo.PremiumRouteSegment {
+	segments := make([]routeinfo.PremiumRouteSegment, 0, 3)
+	seen := make(map[string]struct{}, 3)
+	for _, hop := range hops {
+		asn := strings.ToUpper(strings.TrimSpace(hop.ASN))
+		var segment routeinfo.PremiumRouteSegment
+		switch asn {
+		case "AS58807":
+			segment = routeinfo.PremiumRouteSegment{ASN: asn, Provider: "中国移动", Line: "CMIN2", Color: "mobile"}
+		case "AS9929":
+			segment = routeinfo.PremiumRouteSegment{ASN: asn, Provider: "中国联通", Line: "9929 / CUII", Color: "unicom"}
+		case "AS4809":
+			segment = routeinfo.PremiumRouteSegment{ASN: asn, Provider: "中国电信", Line: "CN2", Color: "telecom"}
+		default:
+			continue
+		}
+		if _, exists := seen[asn]; exists {
+			continue
+		}
+		if len(segments) >= 3 {
+			continue
+		}
+		segment.HopStart = hop.TTL
+		segment.HopEnd = hop.TTL
+		seen[asn] = struct{}{}
+		segments = append(segments, segment)
+	}
+	return segments
+}
+
+func hasNonOfficialCloudflareRouteCandidate(candidates []latencyTestResult) bool {
+	for _, candidate := range candidates {
+		addr, err := netip.ParseAddr(strings.TrimSpace(candidate.ip))
+		if err != nil {
+			continue
+		}
+		known, official := cloudflareip.CheckAddr(addr.Unmap())
+		if !(known && official) {
+			return true
+		}
+	}
+	return false
+}
+
+func shouldDeferPremiumRouteTrace(routeTraceEnabled, autoProxyIPCheck bool, candidates []latencyTestResult) bool {
+	return routeTraceEnabled && autoProxyIPCheck && hasNonOfficialCloudflareRouteCandidate(candidates)
+}
+
+func tracePremiumRouteResults(ctx context.Context, candidates []latencyTestResult, dataDir string) []latencyTestResult {
+	if len(candidates) == 0 {
+		return candidates
+	}
+	ips := make([]string, 0, len(candidates))
+	for _, item := range candidates {
+		ips = append(ips, item.ip)
+	}
+	uniqueCount := countUniqueLiteralIPs(ips)
+	if uniqueCount == 0 {
+		return candidates
+	}
+	printf("开始检测精品线路：%d 个唯一结果 IP；识别 CMIN2（AS58807）、联通 9929（AS9929）和 CN2（AS4809）。\n", uniqueCount)
+	progressAt := time.Time{}
+	var progressMu sync.Mutex
+	evidence := TracePremiumRouteIPs(ctx, ips, dataDir, func(done, total int) {
+		progressMu.Lock()
+		defer progressMu.Unlock()
+		now := time.Now()
+		if done == 0 || done == total || now.Sub(progressAt) >= 500*time.Millisecond {
+			progressAt = now
+			message := "正在准备 BGP 前缀数据并启动 Go 原生逐跳检测"
+			if done > 0 {
+				message = fmt.Sprintf("精品线路检测 %d/%d", done, total)
+			}
+			emitProgress(Progress{Phase: "premium-route", Done: done, Total: total, Alive: countAlive, Qualified: countQualified, Message: message})
+		}
+	})
+	if diagnostic := PremiumRouteEvidenceDiagnostic(evidence); diagnostic != "" {
+		printf("%s\n", diagnostic)
+	}
+	matchedIPs := make(map[string]struct{})
+	for i := range candidates {
+		item := &candidates[i]
+		item.routeTraceStatus = "未探测"
+		ipKey, validIP := canonicalLiteralRouteIP(item.ip)
+		if !validIP {
+			continue
+		}
+		if route, ok := evidence[ipKey]; ok {
+			item.routeTraceStatus = route.Status
+			item.routeTraceError = route.Error
+			item.routePathASNs = append([]string(nil), route.PathASNs...)
+			item.routeMatchedASNs = append([]string(nil), route.MatchedASNs...)
+			item.routeTraceHops = route.Hops
+			item.routeTraceReached = route.Reached
+			item.premiumRouteASNDataReady = route.ASNDataReady
+			item.premiumRouteSegments = append([]routeinfo.PremiumRouteSegment(nil), route.Segments...)
+			item.routeTargetHit = len(route.Segments) > 0
+			if item.routeTargetHit {
+				matchedIPs[ipKey] = struct{}{}
+				labels := make([]string, 0, len(route.Segments))
+				for _, segment := range route.Segments {
+					labels = append(labels, segment.Line)
+				}
+				printf("精品线路命中：%s -> %s（基于可观测逐跳地址与 BGP 前缀匹配）。\n", item.ip, strings.Join(labels, " / "))
+			}
+			if route.Error != "" {
+				printf("精品线路探测未完成：%s · %s\n", item.ip, route.Error)
+			}
+		}
+	}
+	printf("精品线路检测完成：命中 %d/%d 个唯一结果 IP。未命中不等于路径一定不经过目标网络；未响应跳点和 MPLS 可能隐藏路径。\n", len(matchedIPs), uniqueCount)
+	return candidates
+}
+
+func canonicalLiteralRouteIP(raw string) (string, bool) {
+	addr, err := netip.ParseAddr(strings.TrimSpace(raw))
+	if err != nil {
+		return "", false
+	}
+	return addr.Unmap().String(), true
+}
+
+func countUniqueLiteralIPs(ips []string) int {
+	seen := make(map[string]struct{}, len(ips))
+	for _, raw := range ips {
+		if ip, ok := canonicalLiteralRouteIP(raw); ok {
+			seen[ip] = struct{}{}
+		}
+	}
+	return len(seen)
 }
 
 // traceCandidateRoutes probes a bounded sample of the fastest TCP/HTTP-alive
@@ -619,10 +1043,17 @@ func traceCandidateRoutes(ctx context.Context, candidates []latencyTestResult, t
 // registered BGP CIDR cache files. It deliberately avoids candidateASNPrefixIndex,
 // whose lifecycle belongs to the active CDN scan and may be empty or concurrently reset.
 func loadLineTraceASNPrefixIndex(dataDir string) (map[netip.Prefix]candidateASNInfo, int) {
+	return loadLineTraceASNPrefixIndexWithPremiumGate(dataDir, false)
+}
+
+// loadLineTraceASNPrefixIndexWithPremiumGate optionally requires complete,
+// current caches for all three target ASNs before exposing any premium-route
+// prefixes. General/manual route analysis keeps its historical per-ASN behavior.
+func loadLineTraceASNPrefixIndexWithPremiumGate(dataDir string, requireCompletePremium bool) (map[netip.Prefix]candidateASNInfo, int) {
 	asnPrefixCacheMu.RLock()
 	defer asnPrefixCacheMu.RUnlock()
 	index := make(map[netip.Prefix]candidateASNInfo)
-	premiumCachesReady := premiumBGPOriginCachesReady(dataDir)
+	premiumCachesReady := !requireCompletePremium || premiumRouteBGPOriginCachesReady(dataDir)
 	for _, lib := range ipLibs {
 		if strings.TrimSpace(lib.BGPASN) == "" {
 			continue
@@ -639,9 +1070,9 @@ func loadLineTraceASNPrefixIndex(dataDir string) (map[netip.Prefix]candidateASNI
 			continue
 		}
 		asn := strings.ToUpper(strings.TrimSpace(lib.BGPASN))
-		if (asn == "AS4809" || asn == "AS58807") && !premiumCachesReady {
-			// Keep these two origins paired for MOAS detection; never infer a
-			// unique premium origin from only one current cache.
+		if isPremiumRouteASN(asn) && !premiumCachesReady {
+			// Keep all three target origins together for MOAS detection; never
+			// treat a missing target-ASN feed as evidence that a route avoids it.
 			continue
 		}
 		file, err := os.Open(path)
@@ -687,6 +1118,11 @@ func matchLineTraceASNPrefix(rawIP string, index map[netip.Prefix]candidateASNIn
 	addr, err := netip.ParseAddr(strings.TrimSpace(rawIP))
 	if err != nil {
 		return candidateASNInfo{}, false
+	}
+	if addr.Is6() && addr.Zone() != "" {
+		// Interface-scoped zones are local routing metadata, not part of the
+		// globally announced address used for BGP prefix matching.
+		addr = addr.WithZone("")
 	}
 	addr = addr.Unmap()
 	for bits := addr.BitLen(); bits >= 0; bits-- {

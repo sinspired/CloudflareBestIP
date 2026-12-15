@@ -213,6 +213,24 @@ const EN: Record<string, string> = {
   "下载测速": "Download speed test",
   "全部有效 IP 测速": "Test speed for all valid IPs",
   "自动检测 ProxyIP": "Check ProxyIP automatically",
+  "检测精品线路": "Detect premium routes",
+  "开启后会对 CDN 与 ProxyIP 结果逐跳探测，识别 CMIN2、联通 9929、CN2。需要系统允许 ICMP；部分系统需要管理员权限，且会增加检测耗时。未命中不代表路径一定不经过。": "When enabled, CDN and ProxyIP results are tracerouted hop by hop to identify CMIN2, Unicom 9929 and CN2. ICMP must be permitted; some systems require administrator privileges. This adds scan time. No match does not prove the route avoids these networks.",
+  "精品线路": "Premium route",
+  "未发现": "Not observed",
+  "路径未识别": "Route not identified",
+  "待检测": "Pending",
+  "线路数据未就绪": "Route data unavailable",
+  "探测已取消": "Trace cancelled",
+  "BGP 前缀数据未就绪，暂时无法判断精品线路": "BGP prefix data is not ready; premium routes cannot be determined yet.",
+  "已完成逐跳探测，但未观察到可确认的精品线路 ASN": "Traceroute completed, but no verifiable premium-route ASN was observed.",
+  "逐跳路由未能完成识别": "The hop-by-hop route could not be identified.",
+  "中国移动": "China Mobile",
+  "中国联通": "China Unicom",
+  "中国电信": "China Telecom",
+  "精品线路检测": "Premium route detection",
+  "开始检测精品线路：": "Starting premium-route detection: ",
+  "精品线路检测完成：命中 ": "Premium-route detection complete: found ",
+  "个 ProxyIP 结果地址（不区分官方/第三方来源）。": " ProxyIP result addresses (official and third-party).",
   "启用 IPv6": "Enable IPv6",
   "关闭下载测速仍执行连通性检测；关闭自动 ProxyIP 可在结果区手动触发。": "Connectivity checks still run when speed testing is disabled. If automatic ProxyIP checking is off, it can be started manually from the results panel.",
   "开启后允许所选 IP 地址库中的 IPv6 候选参与扫描；关闭时过滤 IPv6。官方 IPv6 网段会自动开启并锁定。": "When enabled, IPv6 candidates from selected libraries are included. When disabled, IPv6 is filtered out. Official IPv6 ranges enable and lock this option automatically.",
@@ -766,7 +784,6 @@ const EN: Record<string, string> = {
   "香港": "Hong Kong",
   "新加坡": "Singapore",
   "运营商网段": "Carrier IP ranges",
-  "精品线路": "Premium routes",
   "社区优选": "Community picks",
   "全部来源（跨分类）": "All sources (all categories)",
   "等待检测结果": "Waiting for results",
@@ -804,6 +821,30 @@ const EN: Record<string, string> = {
   "已启用": "Enabled",
   "未启用": "Disabled",
   "信息来源：IP 情报与 Cloudflare Trace": "Sources: IP intelligence and Cloudflare Trace",
+  "信息来源：IP 情报": "Source: IP intelligence",
+  "网络信息已补充": "Network information added",
+  "IP 位置与 ASN 国家一致": "IP location matches ASN country",
+  "IP 位置与 ASN 国家不一致": "IP location differs from ASN country",
+  "缺少 IP 位置或 ASN 国家信息": "IP location or ASN country is unavailable",
+  "已解锁服务": "Available services",
+  "Cloudflare 官方边缘 IP": "Cloudflare edge IP",
+  "非官方 IP": "Non-Cloudflare IP",
+  "边缘 IP 归属未知": "Edge IP ownership unknown",
+  "优选可用": "Preferred IP available",
+  "优选不可用": "Preferred IP unavailable",
+  "优选未检测": "Preferred IP not checked",
+  "反代可用": "ProxyIP valid",
+  "反代无效": "ProxyIP invalid",
+  "反代未检测": "ProxyIP not checked",
+  "官方边缘 IP，跳过反代检测": "Official edge IP; ProxyIP check skipped",
+  "仅 YT Premium 可用": "YouTube Premium supported only",
+  "仅 YT Premium 不支持": "YouTube Premium unsupported only",
+  "排除 YT Premium 不支持": "Exclude YouTube Premium unsupported",
+  "YouTube Premium": "YouTube Premium",
+  "Premium 不支持": "Premium unsupported",
+  "CN · Premium 不支持": "CN · Premium unsupported",
+  "CN · 受限": "CN · Restricted",
+  "没有符合 YouTube Premium 筛选条件的节点。": "No nodes match the YouTube Premium filter.",
   "未知候选": "Unknown candidate",
   "中转节点": "Relay node",
   "IP 版本": "IP version",
@@ -1149,6 +1190,9 @@ const EN: Record<string, string> = {
   "这里只显示 ProxyIP 注入后的存活节点；原节点基准只用于统计对照，不进入结果列表。每个候选地址都会单独注入同一 EdgeTunnel 代表节点并执行 Trace + Google 204 测活，成功与失败互不影响。": "Only live nodes with ProxyIP injected are shown here. Original-node baselines are used for comparison only and are excluded from the list. Each candidate is injected into the same representative EdgeTunnel node and tested independently with Trace + Google 204.",
   "共享结构化表没有匹配的入口线路候选": "No matching entry-route candidates were found in the shared structured table.",
   "当前线路没有预筛候选": "No pre-screened candidates are available for this route.",
+  "精品线路检测中": "Detecting premium routes",
+  "正在分析逐跳响应与 ASN 前缀": "Analyzing hop responses and ASN prefixes",
+  "正在准备 BGP 前缀数据并启动 Go 原生逐跳检测": "Preparing BGP prefix data and starting native Go hop-by-hop tracing",
   "连通性检测完成": "Connectivity check complete",
   " · 未测速": " · Not speed-tested",
   "尚未生成结果文件": "No result file has been generated yet.",
@@ -1250,8 +1294,49 @@ function getPreference(): LanguagePreference {
 }
 
 function translateDynamic(source: string): string | undefined {
-  let match = source.match(/^运营商 CIDR 大样本盲扫\s*·\s*已应用推荐参数$/);
+  let match = source.match(/^YouTube(?: ([A-Z]{2}))? · Premium 不支持$/);
+  if (match) return `YouTube${match[1] ? ` ${match[1]}` : ""} · Premium unsupported`;
+  match = source.match(/^YouTube ([A-Z]{2}) · 待确认$/);
+  if (match) return `YouTube ${match[1]} · Pending`;
+  match = source.match(/^运营商 CIDR 大样本盲扫\s*·\s*已应用推荐参数$/);
   if (match) return "Large-sample carrier CIDR blind scan · Recommended settings applied";
+  match = source.match(/^开始检测精品线路：([\d,]+) 个唯一结果 IP；识别 CMIN2（AS58807）、联通 9929（AS9929）和 CN2（AS4809）。$/);
+  if (match) return `Starting premium-route detection for ${match[1]} unique result IPs; matching CMIN2 (AS58807), Unicom 9929 (AS9929) and CN2 (AS4809).`;
+  match = source.match(/^开始检测精品线路：([\d,]+) 个 ProxyIP 结果地址/);
+  if (match) return `Starting premium-route detection for ${match[1]} ProxyIP result addresses (official and third-party).`;
+  match = source.match(/^开始检测精品线路：([\d,]+) 个唯一结果 IP（Go 原生逐跳探测）。$/);
+  if (match) return `Starting Go-native hop-by-hop premium-route detection for ${match[1]} unique result IPs.`;
+  match = source.match(/^精品线路逐跳诊断：到达目标 ([\d,]+) · 路径不完整 ([\d,]+) · 无逐跳响应 ([\d,]+) · 超时 ([\d,]+) · 错误 ([\d,]+) · 收到 ([\d,]+) 个跳点响应 · ASN 未识别 ([\d,]+) · BGP 数据就绪 ([\d,]+)\/([\d,]+) 个目标，共 ([\d,]+) 条前缀。(.*)$/);
+  if (match) {
+    let suffix = match[11] || "";
+    if (suffix === "全部目标均未收到可解析的 ICMP 跳点响应。") suffix = " All targets returned no parseable ICMP hop responses.";
+    else if (suffix === "部分响应跳点未能映射到当前 BGP 前缀。") suffix = " Some responding hops could not be mapped to the current BGP prefixes.";
+    else if (suffix === "已收到路由器响应，但目标 ASN 的 BGP 前缀数据尚未就绪。") suffix = " Routers responded, but BGP prefixes for the target ASNs are not ready.";
+    else if (suffix === "已识别到其他 ASN 跳点，但未观察到 CMIN2、9929 或 CN2。") suffix = " Other ASNs were observed, but no CMIN2, Unicom 9929 or CN2 hops were observed.";
+    else if (suffix.startsWith("示例错误：")) suffix = ` Example error: ${suffix.slice("示例错误：".length)}`;
+    return `Route-trace diagnostics: reached ${match[1]}, incomplete ${match[2]}, no hop replies ${match[3]}, timed out ${match[4]}, errors ${match[5]}; received ${match[6]} hop replies, unmapped ASN hops ${match[7]}; BGP data ready for ${match[8]}/${match[9]} targets (${match[10]} prefixes).${suffix}`;
+  }
+  match = source.match(/^精品线路逐跳诊断：到达目标 ([\d,]+) · 路径不完整 ([\d,]+) · 无逐跳响应 ([\d,]+) · 超时 ([\d,]+) · 错误 ([\d,]+)；收到 ([\d,]+) 个跳点响应（([\d,]+) 个唯一跳点 IP）。$/);
+  if (match) return `Route-trace diagnostics: reached ${match[1]}, incomplete ${match[2]}, no hop replies ${match[3]}, timed out ${match[4]}, errors ${match[5]}; received ${match[6]} hop replies from ${match[7]} unique hop IPs.`;
+  match = source.match(/^精品线路逐跳诊断：到达目标 ([\d,]+) · 路径不完整 ([\d,]+) · 无逐跳响应 ([\d,]+) · 超时 ([\d,]+) · 错误 ([\d,]+) · 收到 ([\d,]+) 个跳点响应。(.*)$/);
+  if (match) {
+    let suffix = match[7] || "";
+    if (suffix === "全部目标均未收到可解析的 ICMP 跳点响应。") suffix = " All targets returned no parseable ICMP hop responses.";
+    else if (suffix.startsWith("示例错误：")) suffix = ` Example error: ${suffix.slice("示例错误：".length)}`;
+    return `Route-trace diagnostics: reached ${match[1]}, incomplete ${match[2]}, no hop replies ${match[3]}, timed out ${match[4]}, errors ${match[5]}; received ${match[6]} hop replies.${suffix}`;
+  }
+  match = source.match(/^精品线路检测 ([\d,]+)\/([\d,]+)$/);
+  if (match) return `Premium-route detection ${match[1]} / ${match[2]}`;
+  match = source.match(/^精品线路命中：(.+) -> (.+)（基于可观测逐跳地址与 BGP 前缀匹配）。$/);
+  if (match) return `Premium route observed: ${match[1]} -> ${match[2]} (matched from responding hop IPs and BGP prefixes).`;
+  match = source.match(/^精品线路探测未完成：(.+) · (.+)$/);
+  if (match) return `Premium-route trace incomplete: ${match[1]} · ${match[2]}`;
+  match = source.match(/^精品线路检测完成：命中 ([\d,]+)\/([\d,]+) 个唯一结果 IP。未命中不等于路径一定不经过目标网络；未响应跳点和 MPLS 可能隐藏路径。$/);
+  if (match) return `Premium-route detection complete: observed a match on ${match[1]} / ${match[2]} unique result IPs. No match does not prove the route avoids these networks; silent hops and MPLS may hide segments.`;
+  match = source.match(/^精品线路检测完成：命中 ([\d,]+)\/([\d,]+) 个唯一 ProxyIP 地址。$/);
+  if (match) return `Premium-route detection complete: observed a match on ${match[1]} / ${match[2]} unique ProxyIP addresses.`;
+  match = source.match(/^精品线路检测跳过：(.*)$/);
+  if (match) return `Premium-route detection skipped: ${match[1]}`;
   match = source.match(/^([\d,]+) 条新日志 · (普通日志|包含警告|包含错误)$/);
   if (match) {
     const level = match[2] === "普通日志" ? "general logs" : match[2] === "包含警告" ? "warnings included" : "errors included";

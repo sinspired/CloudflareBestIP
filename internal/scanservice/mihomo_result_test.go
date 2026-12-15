@@ -194,3 +194,21 @@ func TestMakeMihomoTargetCheckDoesNotTreatGeneric403AsRegionBlock(t *testing.T) 
 		t.Fatalf("explicit geo marker classified as %q, want restricted", check.Status)
 	}
 }
+
+func TestMihomoNameTagsMarksUnsupportedPremiumRegion(t *testing.T) {
+	result := MihomoResult{
+		CFLocation: "US",
+		YouTube:    "CNˣ",
+	}
+	got := mihomoNameTags(result, "US")
+	if !strings.Contains(strings.Join(got, "|"), "YT-CN") {
+		t.Fatalf("expected unsupported Premium region to be tagged YT-CN, got %v", got)
+	}
+}
+
+func TestMihomoCountryCodeTrimsYouTubePremiumMarker(t *testing.T) {
+	result := MihomoResult{YouTube: "USˣ "}
+	if got := mihomoCountryCode(result); got != "US" {
+		t.Fatalf("expected country code US after trimming Premium marker, got %q", got)
+	}
+}

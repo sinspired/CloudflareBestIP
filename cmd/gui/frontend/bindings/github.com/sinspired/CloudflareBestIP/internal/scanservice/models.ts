@@ -4,6 +4,9 @@
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as edgetunnel$0 from "../edgetunnel/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as routeinfo$0 from "../routeinfo/models.js";
 
 export interface IPLibraryInfo {
     "id": string;
@@ -58,6 +61,7 @@ export interface ProxyIPTaskSummary {
     "cdnReachable": number;
     "elapsedSeconds": number;
     "results": edgetunnel$0.ProxyCheckResult[] | null;
+    "premiumRouteEvidence"?: { [_ in string]?: routeinfo$0.PremiumRouteEvidence } | null;
     "serviceError"?: string;
 }
 
@@ -102,6 +106,7 @@ export interface ScanOptions {
     "maxCandidates": number;
     "downloadTestAll": boolean;
     "downloadTestEnabled": boolean;
+    "premiumRouteTraceEnabled": boolean;
     "autoProxyIPCheck": boolean;
     "useIPv6": boolean;
     "ipInfoAPIKey": string;
@@ -113,6 +118,7 @@ export interface ScanOptions {
     "workerProvider": string;
     "workerAPIChoice": string;
     "proxyIPCandidates": string;
+    "mihomoServerFallbackCandidates"?: string;
     "subscriptionInput": string;
     "mihomoSubscriptionState"?: string;
     "mihomoSubscriptionGroups"?: string;
@@ -163,6 +169,10 @@ export interface ScanResult {
     "speedPartial": boolean;
     "speedError"?: string;
     "qualified": boolean;
+    "premiumRouteStatus"?: string;
+    "premiumRouteError"?: string;
+    "premiumRouteASNDataReady": boolean;
+    "premiumRouteSegments"?: routeinfo$0.PremiumRouteSegment[] | null;
 }
 
 export interface ScanState {
@@ -192,6 +202,8 @@ export interface SubscriptionNodeInfo {
     "port": number;
     "proxyIP"?: string;
     "hasUUID": boolean;
+    "hasCredential": boolean;
+    "credentialID"?: string;
     "uuid"?: string;
     "cloudflareServer"?: boolean;
     "sni"?: string;

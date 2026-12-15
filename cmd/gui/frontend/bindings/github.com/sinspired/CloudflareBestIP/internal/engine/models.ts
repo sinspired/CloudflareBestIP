@@ -39,6 +39,7 @@ export interface LineTraceHop {
  */
 export interface LineTraceOptions {
     "maxHops": number;
+    "probesPerHop": number;
     "probeTimeout": time$0.Duration;
     "maxConcurrent": number;
 }
