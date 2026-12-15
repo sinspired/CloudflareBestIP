@@ -2,6 +2,7 @@
 import { Events, Window } from "@wailsio/runtime";
 import { ScanService } from "../bindings/github.com/sinspired/CloudflareBestIP/internal/scanservice";
 import { markdownToHTML } from "./utils/markdown";
+import { initI18n, t } from "./i18n";
 
 function supportsFlexGap(): boolean {
   const probe = document.createElement("div");
@@ -23,6 +24,9 @@ function supportsFlexGap(): boolean {
 }
 
 if (!supportsFlexGap()) document.documentElement.classList.add("no-flex-gap");
+
+// Initialize language before rendering dynamic interface labels.
+initI18n();
 
 const isTouchMac = navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
 const isIOSRuntime = /iPhone|iPad|iPod/i.test(navigator.userAgent) || isTouchMac;
@@ -1587,10 +1591,12 @@ function appendFormattedLogText(line: HTMLElement, message: string) {
 function createLogLine(message: string): HTMLElement {
   const line = document.createElement("div");
   const level = classifyUnreadLogLevel(message);
-  const marker = /^\[([^\]]+)\]\s*/.exec(message);
+  const displayMessage = t(message);
+  const marker = /^\[([^\]]+)\]\s*/.exec(displayMessage);
   const markerText = marker?.[1] || "";
-  const statusTone = markerText === "ProxyIP 有效" || markerText === "检测服务已就绪" || markerText === "批次完成" ? "success"
-    : /异常|失败|拒绝|未检测|无有效|未获得|不可用/.test(markerText) ? "warning" : "";
+  const sourceMarker = /^\[([^\]]+)\]\s*/.exec(message)?.[1] || "";
+  const statusTone = sourceMarker === "ProxyIP 有效" || sourceMarker === "测活通过" || sourceMarker === "ProxyIP Server 兜底通过" || sourceMarker === "检测服务已就绪" || sourceMarker === "批次完成" ? "success"
+    : /异常|失败|拒绝|未检测|无有效|未获得|不可用/.test(sourceMarker) ? "warning" : "";
   const tone = statusTone || toastKind(message);
   line.className = `log-line${tone ? ` log-line-${tone}` : ""}`;
   line.dataset.level = statusTone || level;
@@ -1599,11 +1605,11 @@ function createLogLine(message: string): HTMLElement {
   if (marker && statusTone) {
     const badge = document.createElement("span");
     badge.className = `log-status-badge log-status-${statusTone}`;
-    badge.textContent = markerText;
+    badge.textContent = `[${markerText}]`;
     content.appendChild(badge);
-    appendFormattedLogText(content, message.slice(marker[0].length));
+    appendFormattedLogText(content, displayMessage.slice(marker[0].length));
   } else {
-    appendFormattedLogText(content, message);
+    appendFormattedLogText(content, displayMessage);
   }
   line.appendChild(content);
   return line;
@@ -1620,7 +1626,7 @@ function renderLogHistory(scrollToBottom = false) {
   if (visibleLines.length === 0) {
     const empty = document.createElement("div");
     empty.className = "log-empty";
-    empty.textContent = "运行信息将在这里显示";
+    empty.textContent = t("运行信息将在这里显示");
     fragment.appendChild(empty);
   } else {
     for (const message of visibleLines) fragment.appendChild(createLogLine(message));
@@ -1663,20 +1669,15 @@ function scheduleLogRender(message: string) {
 
 function updateUnreadLogUI() {
   const hasUnread = unreadLogCount > 0;
-  const levelLabels: Record<UnreadLogLevel, string> = {
-    normal: "普通日志",
-    warning: "包含警告",
-    error: "包含错误",
-  };
   logUnreadBadge.hidden = !hasUnread;
   logUnreadBadge.textContent = unreadLogCount > 99 ? "99+" : String(unreadLogCount);
   logUnreadBadge.dataset.level = unreadLogLevel;
-  logUnreadBadge.title = hasUnread ? `${unreadLogCount.toLocaleString()} 条新日志 · ${levelLabels[unreadLogLevel]}` : "";
-  logUnreadBadge.setAttribute("aria-label", hasUnread ? `${unreadLogCount.toLocaleString()} 条新日志，${levelLabels[unreadLogLevel]}` : "");
-  logUnreadLabel.textContent = hasUnread ? `${unreadLogCount.toLocaleString()} 条新日志` : "没有新日志";
+  logUnreadBadge.title = hasUnread ? t(`${unreadLogCount.toLocaleString()} 条新日志 · ${unreadLogLevel === "normal" ? "普通日志" : unreadLogLevel === "warning" ? "包含警告" : "包含错误"}`) : "";
+  logUnreadBadge.setAttribute("aria-label", hasUnread ? t(`${unreadLogCount.toLocaleString()} 条新日志，${unreadLogLevel === "normal" ? "普通日志" : unreadLogLevel === "warning" ? "包含警告" : "包含错误"}`) : "");
+  logUnreadLabel.textContent = hasUnread ? t(`${unreadLogCount.toLocaleString()} 条新日志`) : t("没有新日志");
   const isOpen = !logDrawerBackdrop.hidden;
   openLogButton.setAttribute("aria-expanded", String(isOpen));
-  const logButtonLabel = isOpen ? "关闭运行日志" : "打开运行日志";
+  const logButtonLabel = t(isOpen ? "关闭运行日志" : "打开运行日志");
   openLogButton.setAttribute("aria-label", logButtonLabel);
   openLogButton.title = `${logButtonLabel} · Alt+L`;
   logDrawerBackdrop.setAttribute("aria-hidden", String(!isOpen));
@@ -1718,7 +1719,7 @@ function setLogDrawerOpen(open: boolean) {
   logDrawerBackdrop.classList.toggle("open", open);
   logDrawerBackdrop.setAttribute("aria-hidden", String(!open));
   openLogButton.setAttribute("aria-expanded", String(open));
-  const logButtonLabel = open ? "关闭运行日志" : "打开运行日志";
+  const logButtonLabel = t(open ? "关闭运行日志" : "打开运行日志");
   openLogButton.setAttribute("aria-label", logButtonLabel);
   openLogButton.title = `${logButtonLabel} · Alt+L`;
 }
@@ -1806,13 +1807,14 @@ function addToast(message: string, kind: "error" | "success" | "warning") {
   const open = document.createElement("button");
   open.className = "log-toast-message";
   open.type = "button";
-  open.textContent = message;
-  open.title = "打开完整日志";
+  open.dataset.rawMessage = message;
+  open.textContent = t(message);
+  open.title = t("打开完整日志");
   open.addEventListener("click", () => { removeToast(toast); openLogDrawer(); });
   const dismiss = document.createElement("button");
   dismiss.className = "log-toast-dismiss";
   dismiss.type = "button";
-  dismiss.setAttribute("aria-label", "关闭通知");
+  dismiss.setAttribute("aria-label", t("关闭通知"));
   dismiss.textContent = "×";
   dismiss.addEventListener("click", () => removeToast(toast));
   toast.appendChild(open);
@@ -1823,13 +1825,36 @@ function addToast(message: string, kind: "error" | "success" | "warning") {
   toastTimers.set(toast, timer);
 }
 
+function refreshLocalizedLogUI() {
+  for (const messageButton of toastStack.querySelectorAll<HTMLButtonElement>(".log-toast-message[data-raw-message]")) {
+    messageButton.textContent = t(messageButton.dataset.rawMessage || "");
+    messageButton.title = t("打开完整日志");
+  }
+  toastStack.querySelectorAll<HTMLButtonElement>(".log-toast-dismiss").forEach(button => button.setAttribute("aria-label", t("关闭通知")));
+  const dockState = byId<HTMLElement>("dockState");
+  if (dockState.dataset.rawText) dockState.textContent = t(dockState.dataset.rawText);
+  const dockDetail = byId<HTMLElement>("dockDetail");
+  if (dockDetail.dataset.rawMessage) dockDetail.textContent = t(dockDetail.dataset.rawMessage);
+  if (startButtonLabel.dataset.rawText) startButtonLabel.textContent = t(startButtonLabel.dataset.rawText);
+  if (!logDrawerBackdrop.hidden) renderLogHistory();
+  flushUnreadLogUI();
+}
+window.addEventListener("app:locale-changed", refreshLocalizedLogUI);
+
 function addLog(message: string) {
   storeLogMessage(message);
   if (running && taskMode === "cdn" && lastSummary === null && /正在查询.*(?:运营商|归属|IP\s*信息|IPInfo|ASN)/i.test(message)) {
     const title = "IP 归属与运营商查询";
-    byId<HTMLElement>("dockState").textContent = title;
-    if (isCompactWorkspace()) startButtonLabel.textContent = title;
-    byId<HTMLElement>("dockDetail").textContent = message;
+    const dockState = byId<HTMLElement>("dockState");
+    dockState.dataset.rawText = title;
+    dockState.textContent = t(title);
+    if (isCompactWorkspace()) {
+      startButtonLabel.dataset.rawText = title;
+      startButtonLabel.textContent = t(title);
+    }
+    const dockDetail = byId<HTMLElement>("dockDetail");
+    dockDetail.dataset.rawMessage = message;
+    dockDetail.textContent = t(message);
   }
   if (logDrawerBackdrop.hidden) {
     unreadLogCount++;
@@ -3706,7 +3731,7 @@ function updateScanResultImportButton() {
   // Mihomo, and the import count no longer matches what gets appended.
   const count = (reusableCDNSummary()?.results || []).filter(item => item.qualified).length;
   button.disabled = running || count === 0;
-  button.textContent = count > 0 ? `追加 CDN 达标 IP（${count}）` : "追加 CDN 达标 IP";
+  button.textContent = count > 0 ? `追加优选 IP（${count}）` : "追加优选 IP";
   button.title = count > 0
     ? `将最近一次 CDN 测速中达标的 ${count} 个唯一 IP:端口追加到候选；此数量与 Worker API 有效地址数无关。`
     : "完成 CDN 测速并产生达标 IP 后，可追加到候选。";
@@ -3714,7 +3739,7 @@ function updateScanResultImportButton() {
   if (proxyButton) {
     const proxyCount = (lastProxyIPSummary?.results || []).filter(item => item.success && !item.skipped).length;
     proxyButton.disabled = running || proxyCount === 0;
-    proxyButton.textContent = proxyCount > 0 ? `追加 API 有效 ProxyIP（${proxyCount}）` : "追加 API 有效 ProxyIP";
+    proxyButton.textContent = proxyCount > 0 ? `追加 ProxyIP（${proxyCount}）` : "追加 ProxyIP";
     proxyButton.title = proxyCount > 0
       ? `将 ProxyIP API 确认有效的 ${proxyCount} 个地址追加到 Mihomo ProxyIP 候选后方；CDN 达标 IP 数量单独显示。`
       : "先在 ProxyIP 检测页完成 API 检测，产生有效地址后即可追加。";

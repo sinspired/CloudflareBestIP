@@ -82,6 +82,15 @@
                 <button type="button" class="theme-mode-chip" data-theme-option="dark" aria-pressed="false">深色</button>
               </div>
             </div>
+            <div class="appearance-section appearance-language-section">
+              <div class="appearance-row-head"><span>语言</span></div>
+              <div class="theme-mode-segment language-mode-segment" role="group" aria-label="语言">
+                <button type="button" class="theme-mode-chip" data-language-option="auto" aria-pressed="true">自动</button>
+                <button type="button" class="theme-mode-chip" data-language-option="zh-CN" aria-pressed="false">简体中文</button>
+                <button type="button" class="theme-mode-chip" data-language-option="en" aria-pressed="false">English</button>
+              </div>
+              <small class="language-setting-hint">自动跟随系统语言；手动选择后固定</small>
+            </div>
             <div class="appearance-section appearance-font-section">
               <div class="appearance-row-head">
                 <span>字体大小</span>
@@ -201,6 +210,15 @@
                     <button type="button" class="theme-mode-chip" data-theme-option="light" aria-pressed="false">浅色</button>
                     <button type="button" class="theme-mode-chip" data-theme-option="dark" aria-pressed="false">深色</button>
                   </div>
+                </div>
+                <div class="appearance-section appearance-language-section">
+                  <div class="appearance-row-head"><span>语言</span></div>
+                  <div class="theme-mode-segment language-mode-segment" role="group" aria-label="语言">
+                    <button type="button" class="theme-mode-chip" data-language-option="auto" aria-pressed="true">自动</button>
+                    <button type="button" class="theme-mode-chip" data-language-option="zh-CN" aria-pressed="false">简体中文</button>
+                    <button type="button" class="theme-mode-chip" data-language-option="en" aria-pressed="false">English</button>
+                  </div>
+                  <small class="language-setting-hint">自动跟随系统语言；手动选择后固定</small>
                 </div>
                 <div class="appearance-section appearance-font-section">
                   <div class="appearance-row-head">
@@ -394,8 +412,8 @@
                   </select>
                 </div>
                 <div class="proxyip-actions proxyip-import-actions mihomo-candidate-only"><button class="button button-secondary"
-                    id="importScanResults" type="button" disabled>追加 CDN 达标 IP</button><button class="button button-secondary mihomo-proxyip-import-only"
-                    id="importProxyIPResults" type="button" disabled hidden>追加 API 有效 ProxyIP</button><button class="button button-secondary proxyip-clear-icon"
+                    id="importScanResults" type="button" disabled>追加优选 IP</button><button class="button button-secondary mihomo-proxyip-import-only"
+                    id="importProxyIPResults" type="button" disabled hidden>追加 ProxyIP</button><button class="button button-secondary proxyip-clear-icon"
                     id="clearProxyIPCandidates" type="button" aria-label="清空手动候选" title="清空手动候选"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="m19 6-1 14H6L5 6"/><path d="M10 11v5M14 11v5"/></svg></button></div>
                 <div class="field-group proxyip-candidate-field mihomo-candidate-only"><label for="proxyipInput" id="mihomoCandidateLabel">候选地址
                     <em id="mihomoCandidateRequired">替换模式必填</em></label><textarea id="proxyipInput" rows="5" spellcheck="false"
@@ -508,8 +526,7 @@
                 </div>
 
                 <div class="toggle-row cdn-scan-toggles">
-                  <label class="toggle"><input id="enableTLS" name="enableTLS" type="checkbox" /><span></span><b>TLS
-                      检测</b></label>
+                  <label class="toggle"><input id="enableTLS" name="enableTLS" type="checkbox" /><span></span><b>TLS 检测</b></label>
                   <label class="toggle"><input id="downloadTestEnabled" name="downloadTestEnabled" type="checkbox" checked /><span></span><b>下载测速</b></label>
                   <label class="toggle"><input id="downloadTestAll" name="downloadTestAll"
                       type="checkbox" /><span></span><b>全部有效 IP 测速</b></label>

@@ -781,6 +781,7 @@ html.is-column-resizing, html.is-column-resizing * { cursor: col-resize !importa
 .theme-mode-chip { height: 1.4375rem; padding: 0 0.3125rem; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font-size: 0.59375rem; font-weight: 600; transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease; }
 .theme-mode-chip:hover:not(.active) { color: var(--ink); }
 .theme-mode-chip.active { background: var(--surface-floating); color: var(--accent); font-weight: 700; box-shadow: 0 1px 3px var(--shadow-soft); }
+.language-setting-hint { color: var(--muted); font-size: 0.55rem; line-height: 1.4; }
 
 .font-scale-meta { display: inline-flex; align-items: center; gap: 0.3125rem; }
 .font-scale-readout { padding: 1px 0.375rem; border: 1px solid var(--accent-border); border-radius: 999px; background: var(--accent-soft); color: var(--accent); font: 700 0.5625rem/1.35 ui-monospace, SFMono-Regular, Consolas, monospace; }
