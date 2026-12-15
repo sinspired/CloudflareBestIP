@@ -115,22 +115,18 @@ release:
     | 平台 | 文件 | 说明 |
     | --- | --- | --- |
     | Windows | `CloudflareBestIP-windows-*-setup.exe` | x64 / ARM64 安装程序，未进行 Authenticode 签名 |
-    | Windows | `CloudflareBestIP-windows-amd64.exe`、`CloudflareBestIP-windows-arm64.exe` | 免安装 GUI 二进制，需要 WebView2 Runtime |
+    | Windows | `CloudflareBestIP-windows-amd64.exe`、`CloudflareBestIP-windows-arm64.exe` | 免安装 GUI 二进制 |
     | macOS | `CloudflareBestIP-macos-*.app.zip` | Intel / Apple Silicon；未进行 Developer ID 签名和公证 |
     | Linux | `CloudflareBestIP-linux-*.tar.gz`、`*.deb` | x64 / ARM64；桌面运行需要 GTK 4 和 WebKitGTK 6.0 |
     | Android | `CloudflareBestIP-android-arm64-v8a.apk` | ARM64 设备安装包 |
     | Android | `CloudflareBestIP-android-x86_64.apk` | x86_64 设备 / 模拟器安装包 |
     | Android | `CloudflareBestIP-android-universal.aab` | 同时包含 ARM64 和 x86_64，供 Google Play 上架 |
-    | iOS | `CloudflareBestIP-ios-device-unsigned.ipa` | 未使用项目方 Apple 开发者证书和描述文件签名；不能直接安装，用户必须自行重新签名 |
+    | iOS | `CloudflareBestIP-ios-device-unsigned.ipa` | 未使用项目方 Apple 开发者证书和描述文件签名；用户须自行重新签名 |
     | CLI | `CloudflareBestIP-cli_*` | 按操作系统和处理器架构区分 |
   footer: |
     ## iOS 安装说明
 
     默认 IPA 不能直接安装。请使用自己的 Apple ID/证书进行侧载，或根据设备系统版本选择 TrollStore 等兼容方案。安装方式和注意事项见 [iOS 安装指南](https://github.com/sinspired/CloudflareBestIP/blob/main/docs/ios-signing.md)。
-
-    ## 文件校验
-
-    `checksums-cli.txt` 用于校验 CLI 文件，`checksums-platform.txt` 用于校验 GUI 和移动端安装包。
 
     ## 完整更新记录
 

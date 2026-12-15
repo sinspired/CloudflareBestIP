@@ -942,8 +942,8 @@ function setRunning(next: boolean, preparing = false) {
   startButtonLabel.textContent = next
     ? (starting ? "准备中" : stopping ? "正在停止" : "检测中")
     : taskMode === "proxyip" ? (completed ? "重新筛选" : "开始筛选")
-    : taskMode === "mihomo" ? (completed ? "重新代理实测" : "开始代理实测")
-    : (completed ? "重新测速" : "开始测速");
+      : taskMode === "mihomo" ? (completed ? "重新代理实测" : "开始代理实测")
+        : (completed ? "重新测速" : "开始测速");
 }
 
 function scrollWorkspaceIntoView(tab: "config" | "results") {
@@ -1443,8 +1443,8 @@ document.addEventListener("touchstart", () => {
 
 document.addEventListener("click", event => {
   if (lastCustomSelectScrollEndAt > 0 &&
-      Date.now() - lastCustomSelectScrollEndAt < 1200 &&
-      lastAnyTouchStartAt < lastCustomSelectScrollEndAt) {
+    Date.now() - lastCustomSelectScrollEndAt < 1200 &&
+    lastAnyTouchStartAt < lastCustomSelectScrollEndAt) {
     if (event.cancelable) event.preventDefault();
     event.stopImmediatePropagation();
   }
@@ -2871,9 +2871,9 @@ function applySavedTableColumnWidths() {
   const headers = Array.from(resultHead.querySelectorAll<HTMLTableCellElement>("th[data-column-key]"));
   const mihomoWeights = taskMode === "mihomo"
     ? headers.map(header => {
-        const key = header.dataset.columnKey || "";
-        return tableColumnWidths[tableColumnWidthKey(key)] || mihomoDefaultColumnWeights[key] || 1;
-      })
+      const key = header.dataset.columnKey || "";
+      return tableColumnWidths[tableColumnWidthKey(key)] || mihomoDefaultColumnWeights[key] || 1;
+    })
     : [];
   const mihomoWeightTotal = mihomoWeights.reduce((sum, value) => sum + value, 0);
   if (taskMode === "mihomo") {
@@ -4461,7 +4461,7 @@ function renderProxyIPSummary(summary: ProxyIPTaskSummary) {
   if (summary.serviceError) addLog(`检测服务错误：${summary.serviceError}`);
   if (summary.provider) {
     const providerLabel = proxyCheckProviderLabel(summary.provider);
-    byId<HTMLElement>("resultHint").textContent = `${providerLabel}：中转地址是被测 IP；出口 IP 是探针观察到的公网地址。黄色云朵表示官方 CDN 网段，绿色对号表示本机 Trace 检测通过。此项检测不测速；出口位置、CF 机房和 ASN 分别展示。`;
+    byId<HTMLElement>("resultHint").textContent = `${providerLabel}：中转地址是被测 IP；出口 IP 是探针观察到的公网地址。黄色云朵表示官方 CDN 网段，绿色对号表示本机 Trace 检测通过。`;
     const summaryStatus = summary.serviceError || (summary.stopped ? "任务已停止" : `可用 ${summary.success} · 无效 ${invalidCount} · 跳过 ${skippedCount} · 异常/未检测 ${untestedCount}`);
     byId<HTMLElement>("metricOutput").textContent = `${providerLabel} · ${summaryStatus}`;
   }
@@ -5030,7 +5030,7 @@ function setLibraryPickerSummary() {
 }
 
 function sourceProviderShortName(library: IPLibraryInfo): string {
-  if (library.provider === "skfoa/tg-proxy-fetcher") return "TG-Proxy-Fetcher（OTC + DanFeng）";
+  if (library.provider === "sinspired/tg-proxy-fetcher") return "OTC + DanFeng";
   if (library.provider === "Cloudflare") return "Cloudflare 官方";
   if (library.provider === "LancelotRar") return "Lancelot 社区";
   return library.provider || "社区数据源";
@@ -6110,7 +6110,7 @@ function scheduleNativeAppearance(isDark: boolean, statusBarColor: string, navig
         pendingNativeStatusBarColor,
         pendingNativeNavigationBarColor,
       );
-      if (result && typeof result.catch === "function") result.catch(() => {});
+      if (result && typeof result.catch === "function") result.catch(() => { });
     } catch {
       // Browser preview has no native mobile bridge.
     }

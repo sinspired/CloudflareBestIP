@@ -493,7 +493,7 @@ func parseCFIPCSVByASNLimit(reader io.Reader, wantedASN string, candidateLimit i
 		}
 	}
 	if len(results) == 0 {
-		return nil, fmt.Errorf("%w：TG-Proxy-Fetcher 的结构化 CSV 暂无 %s 入口候选；这不代表该线路没有 CIDR 网段，可切换到‘运营商网段’扫描", errNoMatchingIngressCandidates, wantedASN)
+		return nil, fmt.Errorf("%w：的结构化 CSV 暂无 %s 入口候选；可切换到‘运营商网段’扫描", errNoMatchingIngressCandidates, wantedASN)
 	}
 	return results, nil
 }
@@ -721,7 +721,7 @@ func writeOptimizedLineEvidenceWithGroups(fileName string, lib ipLibrary, ips ma
 		items = append(items, address.Unmap().String())
 	}
 	sort.Strings(items)
-	source := "TG-Proxy-Fetcher 结构化 CSV 的 asn 入口字段（上游声明，非本地 BGP 实测）"
+	source := "结构化 CSV 的 asn 入口字段（上游声明，非本地 BGP 实测）"
 	if provider := strings.TrimSpace(lib.Provider); provider != "" {
 		source += "；来源仓库：" + provider
 	}
@@ -1352,7 +1352,7 @@ func parseTGASNDirectoryEntries(body []byte, wantedASN string) ([]tgASNDirectory
 		return nil, fmt.Errorf("解析 GitHub ASN 附件目录失败: %w", err)
 	}
 	prefix := wantedASN + "_"
-	const rawPrefix = "https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/scan_ips/"
+	const rawPrefix = "https://raw.githubusercontent.com/sinspired/tg-proxy-fetcher/main/data/scan_ips/"
 	filtered := make([]tgASNDirectoryEntry, 0)
 	for _, entry := range entries {
 		name := strings.TrimSpace(entry.Name)
@@ -1365,7 +1365,7 @@ func parseTGASNDirectoryEntries(body []byte, wantedASN string) ([]tgASNDirectory
 		}
 		downloadURL := strings.TrimSpace(entry.DownloadURL)
 		parsedURL, urlErr := url.Parse(downloadURL)
-		if urlErr != nil || parsedURL.Scheme != "https" || parsedURL.Host != "raw.githubusercontent.com" || !strings.HasPrefix(parsedURL.Path, "/skfoa/tg-proxy-fetcher/main/data/scan_ips/") || path.Base(parsedURL.Path) != name || !strings.HasPrefix(downloadURL, rawPrefix) {
+		if urlErr != nil || parsedURL.Scheme != "https" || parsedURL.Host != "raw.githubusercontent.com" || !strings.HasPrefix(parsedURL.Path, "/sinspired/tg-proxy-fetcher/main/data/scan_ips/") || path.Base(parsedURL.Path) != name || !strings.HasPrefix(downloadURL, rawPrefix) {
 			continue
 		}
 		filtered = append(filtered, tgASNDirectoryEntry{Name: name, Path: "data/scan_ips/" + name, Type: "file", DownloadURL: downloadURL})
@@ -1781,7 +1781,7 @@ func downloadOptimizedLineLibrary(lib ipLibrary, fileName string) error {
 
 	if len(candidates) == 0 {
 		if csvHadNoMatch {
-			noMatchErr := fmt.Errorf("%w：TG-Proxy-Fetcher 当前结构化 CSV 中没有 %s 入口候选，也未获得可用的同 ASN 专属分组 TXT。这只表示当前预筛来源没有可用记录，不代表该线路没有其他候选或 CIDR 网段", errNoMatchingIngressCandidates, lib.CSVASN)
+			noMatchErr := fmt.Errorf("%w：当前结构化 CSV 中没有 %s 入口候选，也未获得可用的同 ASN 专属分组 TXT。", errNoMatchingIngressCandidates, lib.CSVASN)
 			if len(sourceErrors) > 0 {
 				return errors.Join(noMatchErr, errors.Join(sourceErrors...))
 			}

@@ -48,41 +48,41 @@ func TestNewCommunitySourcesAreClassifiedByPurpose(t *testing.T) {
 		provider string
 		region   string
 	}{
-		{"ip_TG-CFBest.txt", "community-cdn", "cdn", "skfoa/tg-proxy-fetcher", ""},
-		{"ip_TG-Scan.txt", "community-cdn", "cdn", "skfoa/tg-proxy-fetcher", ""},
-		{"ip_WeTestBest.txt", "tri-network-cdn", "cdn", "WeTest.vip（BestCF TXT 镜像）", ""},
-		{"ip_UOUINBest.txt", "tri-network-cdn", "cdn", "UOUIN（BestCF TXT 镜像）", ""},
-		{"ip_TG-CMIN2.txt", "optimized-line", "cdn", "skfoa/tg-proxy-fetcher", ""},
-		{"ip_TG-CN2.txt", "optimized-line", "cdn", "skfoa/tg-proxy-fetcher", ""},
+		{"ip_TG-CFBest.txt", "community-cdn", "cdn", "sinspired/tg-proxy-fetcher", ""},
+		{"ip_TG-Scan.txt", "community-cdn", "cdn", "sinspired/tg-proxy-fetcher", ""},
+		{"ip_WeTestBest.txt", "tri-network-cdn", "cdn", "WeTest.vip", ""},
+		{"ip_UOUINBest.txt", "tri-network-cdn", "cdn", "UOUIN", ""},
+		{"ip_TG-CMIN2.txt", "optimized-line", "cdn", "sinspired/tg-proxy-fetcher", ""},
+		{"ip_TG-CN2.txt", "optimized-line", "cdn", "sinspired/tg-proxy-fetcher", ""},
 		{"ip_HubbyleiBestCF.txt", "community-cdn", "cdn", "hubbylei/bestcf", ""},
 		{"ip_AhangBestCF.txt", "community-cdn", "cdn", "ahang39/router", ""},
-		{"ip_TG-9929.txt", "optimized-line", "cdn", "skfoa/tg-proxy-fetcher", ""},
-		{"ip_TG-Bandwagon-CF.txt", "optimized-line", "cdn", "skfoa/tg-proxy-fetcher", ""},
-		{"ip_TG-DMIT-CF.txt", "optimized-line", "cdn", "skfoa/tg-proxy-fetcher", ""},
-		{"ip_TG-Aeza-CF.txt", "optimized-line", "cdn", "skfoa/tg-proxy-fetcher", ""},
-		{"ip_TG-ByteVirt-CF.txt", "optimized-line", "cdn", "skfoa/tg-proxy-fetcher", ""},
-		{"ip_TG-DigitalOcean-CF.txt", "optimized-line", "cdn", "skfoa/tg-proxy-fetcher", ""},
-		{"ip_TG-AWS-14618-CF.txt", "optimized-line", "cdn", "skfoa/tg-proxy-fetcher", ""},
-		{"ip_TG-AWS-16509-CF.txt", "optimized-line", "cdn", "skfoa/tg-proxy-fetcher", ""},
-		{"ip_TG-OVH-CF.txt", "optimized-line", "cdn", "skfoa/tg-proxy-fetcher", ""},
-		{"ip_TG-Hetzner-CF.txt", "optimized-line", "cdn", "skfoa/tg-proxy-fetcher", ""},
-		{"ip_TG-Vultr-CF.txt", "optimized-line", "cdn", "skfoa/tg-proxy-fetcher", ""},
+		{"ip_TG-9929.txt", "optimized-line", "cdn", "sinspired/tg-proxy-fetcher", ""},
+		{"ip_TG-Bandwagon-CF.txt", "optimized-line", "cdn", "sinspired/tg-proxy-fetcher", ""},
+		{"ip_TG-DMIT-CF.txt", "optimized-line", "cdn", "sinspired/tg-proxy-fetcher", ""},
+		{"ip_TG-Aeza-CF.txt", "optimized-line", "cdn", "sinspired/tg-proxy-fetcher", ""},
+		{"ip_TG-ByteVirt-CF.txt", "optimized-line", "cdn", "sinspired/tg-proxy-fetcher", ""},
+		{"ip_TG-DigitalOcean-CF.txt", "optimized-line", "cdn", "sinspired/tg-proxy-fetcher", ""},
+		{"ip_TG-AWS-14618-CF.txt", "optimized-line", "cdn", "sinspired/tg-proxy-fetcher", ""},
+		{"ip_TG-AWS-16509-CF.txt", "optimized-line", "cdn", "sinspired/tg-proxy-fetcher", ""},
+		{"ip_TG-OVH-CF.txt", "optimized-line", "cdn", "sinspired/tg-proxy-fetcher", ""},
+		{"ip_TG-Hetzner-CF.txt", "optimized-line", "cdn", "sinspired/tg-proxy-fetcher", ""},
+		{"ip_TG-Vultr-CF.txt", "optimized-line", "cdn", "sinspired/tg-proxy-fetcher", ""},
 		{"ip_CleanIP.txt", "tri-network-cdn", "cdn", "CleanIP", ""},
-		{"ip_SVIPBest.txt", "tri-network-cdn", "cdn", "SVIP-S", "中国陕西移动测试环境"},
-		{"ip_SVIPFull.txt", "tri-network-cdn", "cdn", "SVIP-S", "中国陕西移动测试环境"},
+		{"ip_SVIPBest.txt", "tri-network-cdn", "cdn", "SVIP-S", "陕西移动测试环境"},
+		{"ip_SVIPFull.txt", "tri-network-cdn", "cdn", "SVIP-S", "陕西移动测试环境"},
 		{"ip_LancelotTop100.txt", "tri-network-cdn", "cdn", "LancelotRar", "中国电信测试环境"},
-		{"ip_TG-ProxyIP.txt", "proxyip-community", "proxyip", "skfoa/tg-proxy-fetcher", ""},
-		{"ip_TG-ProxyIP-Carrier.txt", "proxyip-community", "proxyip", "skfoa/tg-proxy-fetcher", ""},
-		{"ip_TG-ProxyIP-BIZ.txt", "proxyip-community", "proxyip", "skfoa/tg-proxy-fetcher", ""},
-		{"ip_TG-ProxyIP-GOV.txt", "proxyip-community", "proxyip", "skfoa/tg-proxy-fetcher", ""},
-		{"ip_TG-ProxyIP-EDU.txt", "proxyip-community", "proxyip", "skfoa/tg-proxy-fetcher", ""},
-		{"ip_TG-ProxyIP-CF.txt", "proxyip-community", "proxyip", "skfoa/tg-proxy-fetcher", ""},
-		{"ip_TG-ProxyIP-Exit-CMIN2.txt", "proxyip-community", "proxyip", "skfoa/tg-proxy-fetcher", ""},
-		{"ip_TG-ProxyIP-Exit-CMI.txt", "proxyip-community", "proxyip", "skfoa/tg-proxy-fetcher", ""},
-		{"ip_TG-ProxyIP-Exit-CN2.txt", "proxyip-community", "proxyip", "skfoa/tg-proxy-fetcher", ""},
-		{"ip_TG-ProxyIP-Exit-9929.txt", "proxyip-community", "proxyip", "skfoa/tg-proxy-fetcher", ""},
-		{"ip_TG-ProxyIP-Exit-DMIT.txt", "proxyip-community", "proxyip", "skfoa/tg-proxy-fetcher", ""},
-		{"ip_TG-ProxyIP-Exit-Bandwagon.txt", "proxyip-community", "proxyip", "skfoa/tg-proxy-fetcher", ""},
+		{"ip_TG-ProxyIP.txt", "proxyip-community", "proxyip", "sinspired/tg-proxy-fetcher", ""},
+		{"ip_TG-ProxyIP-Carrier.txt", "proxyip-community", "proxyip", "sinspired/tg-proxy-fetcher", ""},
+		{"ip_TG-ProxyIP-BIZ.txt", "proxyip-community", "proxyip", "sinspired/tg-proxy-fetcher", ""},
+		{"ip_TG-ProxyIP-GOV.txt", "proxyip-community", "proxyip", "sinspired/tg-proxy-fetcher", ""},
+		{"ip_TG-ProxyIP-EDU.txt", "proxyip-community", "proxyip", "sinspired/tg-proxy-fetcher", ""},
+		{"ip_TG-ProxyIP-CF.txt", "proxyip-community", "proxyip", "sinspired/tg-proxy-fetcher", ""},
+		{"ip_TG-ProxyIP-Exit-CMIN2.txt", "proxyip-community", "proxyip", "sinspired/tg-proxy-fetcher", ""},
+		{"ip_TG-ProxyIP-Exit-CMI.txt", "proxyip-community", "proxyip", "sinspired/tg-proxy-fetcher", ""},
+		{"ip_TG-ProxyIP-Exit-CN2.txt", "proxyip-community", "proxyip", "sinspired/tg-proxy-fetcher", ""},
+		{"ip_TG-ProxyIP-Exit-9929.txt", "proxyip-community", "proxyip", "sinspired/tg-proxy-fetcher", ""},
+		{"ip_TG-ProxyIP-Exit-DMIT.txt", "proxyip-community", "proxyip", "sinspired/tg-proxy-fetcher", ""},
+		{"ip_TG-ProxyIP-Exit-Bandwagon.txt", "proxyip-community", "proxyip", "sinspired/tg-proxy-fetcher", ""},
 		{"ip_XGonce-Cloudflare-IP.txt", "proxyip-community", "proxyip", "xgonce/Cloudflare_IP", ""},
 		{"ip_CFnewProxyIP-JP.txt", "proxyip-community", "proxyip", "byJoey/cfnew-ipdb", "日本"},
 		{"ip_CFnewProxyIP-HK.txt", "proxyip-community", "proxyip", "byJoey/cfnew-ipdb", "中国香港"},
@@ -287,7 +287,7 @@ func TestOptimizedLineUsesOnlyVerifiedASNInputsAndNoMixedPool(t *testing.T) {
 		if library.SupplementalCarrierTag != "" {
 			t.Errorf("%s must not use CleanIP carrier labels in optimized-line candidates", test.id)
 		}
-		if !strings.HasPrefix(library.SupplementalASNDirectoryURL, "https://api.github.com/repos/skfoa/tg-proxy-fetcher/contents/data/scan_ips") {
+		if !strings.HasPrefix(library.SupplementalASNDirectoryURL, "https://api.github.com/repos/sinspired/tg-proxy-fetcher/contents/data/scan_ips") {
 			t.Errorf("%s must discover ASN attachment files only when they actually exist upstream", test.id)
 		}
 	}
@@ -665,10 +665,10 @@ func TestSupplementalASNCIDRSeedsAreValidAndDoNotOverclaimPremiumASNs(t *testing
 }
 
 func TestSourceArtifactIDSeparatesFilesAndRepositories(t *testing.T) {
-	scan := sourceArtifactID("https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/scan_ips.csv")
-	cf := sourceArtifactID("https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/cf_ips.csv")
-	text := sourceArtifactID("https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/scan_ips/AS906_DMIT.txt")
-	if scan != "skfoa/tg-proxy-fetcher/data/scan_ips.csv" || cf != "skfoa/tg-proxy-fetcher/data/cf_ips.csv" || text != "skfoa/tg-proxy-fetcher/data/scan_ips/AS906_DMIT.txt" {
+	scan := sourceArtifactID("https://raw.githubusercontent.com/sinspired/tg-proxy-fetcher/main/data/scan_ips.csv")
+	cf := sourceArtifactID("https://raw.githubusercontent.com/sinspired/tg-proxy-fetcher/main/data/cf_ips.csv")
+	text := sourceArtifactID("https://raw.githubusercontent.com/sinspired/tg-proxy-fetcher/main/data/scan_ips/AS906_DMIT.txt")
+	if scan != "sinspired/tg-proxy-fetcher/data/scan_ips.csv" || cf != "sinspired/tg-proxy-fetcher/data/cf_ips.csv" || text != "sinspired/tg-proxy-fetcher/data/scan_ips/AS906_DMIT.txt" {
 		t.Fatalf("unexpected shared source identities: scan=%q cf=%q txt=%q", scan, cf, text)
 	}
 	otherRepo := sourceArtifactID("https://raw.githubusercontent.com/example/another-feed/main/data/scan_ips.csv")

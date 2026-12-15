@@ -143,7 +143,7 @@ func TestParseCFMetaIPCSVUsesMetaAddressColumn(t *testing.T) {
 }
 
 func TestSharedCSVCacheIdentityIsSharedAcrossLineSelectors(t *testing.T) {
-	url := "https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/scan_ips.csv"
+	url := "https://raw.githubusercontent.com/sinspired/tg-proxy-fetcher/main/data/scan_ips.csv"
 	first := sharedArtifactCachePath(url, "tg-proxy-fetcher/scan_ips.csv")
 	second := sharedArtifactCachePath(url, "tg-proxy-fetcher/scan_ips.csv")
 	if first != second {
@@ -153,11 +153,11 @@ func TestSharedCSVCacheIdentityIsSharedAcrossLineSelectors(t *testing.T) {
 	if first == other {
 		t.Fatal("different repositories/source identities must not share cache paths")
 	}
-	otherURL := "https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/cf_ips.csv"
+	otherURL := "https://raw.githubusercontent.com/sinspired/tg-proxy-fetcher/main/data/cf_ips.csv"
 	if first == sharedArtifactCachePath(otherURL, "tg-proxy-fetcher/scan_ips.csv") {
 		t.Fatal("different files from the same repository must not share cache paths")
 	}
-	branchURL := "https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/dev/data/scan_ips.csv"
+	branchURL := "https://raw.githubusercontent.com/sinspired/tg-proxy-fetcher/dev/data/scan_ips.csv"
 	if first != sharedArtifactCachePath(branchURL, "tg-proxy-fetcher/scan_ips.csv") {
 		t.Fatal("changing a raw GitHub branch should not create a second cache for the same repository file")
 	}
@@ -308,12 +308,12 @@ func TestParseTGScanPoolActiveCandidatesSupportsUnsectionedLegacyList(t *testing
 
 func TestParseTGASNDirectoryEntriesOnlyReturnsVerifiedTargetFiles(t *testing.T) {
 	body := []byte(`[
-		{"name":"AS58807_ChinaMobile.txt","path":"data/scan_ips/AS58807_ChinaMobile.txt","type":"file","download_url":"https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/scan_ips/AS58807_ChinaMobile.txt"},
-		{"name":"AS4809_ChinaTelecom.txt","path":"data/scan_ips/AS4809_ChinaTelecom.txt","type":"file","download_url":"https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/scan_ips/AS4809_ChinaTelecom.txt"},
-		{"name":"AS58807_folder.txt","path":"data/scan_ips/AS58807_folder.txt","type":"dir","download_url":"https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/scan_ips/AS58807_folder.txt"},
+		{"name":"AS58807_ChinaMobile.txt","path":"data/scan_ips/AS58807_ChinaMobile.txt","type":"file","download_url":"https://raw.githubusercontent.com/sinspired/tg-proxy-fetcher/main/data/scan_ips/AS58807_ChinaMobile.txt"},
+		{"name":"AS4809_ChinaTelecom.txt","path":"data/scan_ips/AS4809_ChinaTelecom.txt","type":"file","download_url":"https://raw.githubusercontent.com/sinspired/tg-proxy-fetcher/main/data/scan_ips/AS4809_ChinaTelecom.txt"},
+		{"name":"AS58807_folder.txt","path":"data/scan_ips/AS58807_folder.txt","type":"dir","download_url":"https://raw.githubusercontent.com/sinspired/tg-proxy-fetcher/main/data/scan_ips/AS58807_folder.txt"},
 		{"name":"AS58807_bad.txt","path":"data/scan_ips/AS58807_bad.txt","type":"file","download_url":"https://evil.example/AS58807_bad.txt"},
-		{"name":"AS58807_other.txt","path":"data/other/AS58807_other.txt","type":"file","download_url":"https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/scan_ips/AS58807_other.txt"},
-		{"name":"AS588070_not_target.txt","path":"data/scan_ips/AS588070_not_target.txt","type":"file","download_url":"https://raw.githubusercontent.com/skfoa/tg-proxy-fetcher/main/data/scan_ips/AS588070_not_target.txt"}
+		{"name":"AS58807_other.txt","path":"data/other/AS58807_other.txt","type":"file","download_url":"https://raw.githubusercontent.com/sinspired/tg-proxy-fetcher/main/data/scan_ips/AS58807_other.txt"},
+		{"name":"AS588070_not_target.txt","path":"data/scan_ips/AS588070_not_target.txt","type":"file","download_url":"https://raw.githubusercontent.com/sinspired/tg-proxy-fetcher/main/data/scan_ips/AS588070_not_target.txt"}
 	]`)
 	got, err := parseTGASNDirectoryEntries(body, "AS58807")
 	if err != nil {
