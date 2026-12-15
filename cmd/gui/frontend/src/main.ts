@@ -163,6 +163,7 @@ const workspaceGrid = document.querySelector<HTMLElement>("#workspaceGrid")!;
 const resultSection = document.querySelector<HTMLElement>("#resultSection")!;
 const closeLogDrawerButton = document.querySelector<HTMLButtonElement>("#closeLogDrawer")!;
 const logDrawerBackdrop = document.querySelector<HTMLElement>("#logDrawerBackdrop")!;
+const logDrawerHeader = document.querySelector<HTMLElement>("#logDrawer .log-drawer-header");
 const openLogButton = document.querySelector<HTMLButtonElement>("#openLogButton")!;
 const logUnreadBadge = document.querySelector<HTMLElement>("#logUnreadBadge")!;
 const logUnreadLabel = document.querySelector<HTMLElement>("#logUnreadLabel")!;
@@ -6117,6 +6118,22 @@ function scheduleNativeAppearance(isDark: boolean, statusBarColor: string, navig
 }
 
 let refreshSeededTheme: (() => void) | null = null;
+function refreshLegacyLogDrawerHeader() {
+  const root = document.documentElement;
+  if (!isMobileRuntime || !root.classList.contains("no-flex-gap") || !logDrawerHeader) return;
+
+  // Older Android WebViews can lose this static header spacing after the root
+  // theme attributes and native system-bar appearance are updated. Reapply it
+  // inline so the drawer title keeps its original mobile spacing without
+  // changing the stylesheet behavior on modern WebViews.
+  logDrawerHeader.style.paddingTop = "0.25rem";
+  logDrawerHeader.style.paddingRight = "0.125rem";
+  logDrawerHeader.style.paddingBottom = "0.6875rem";
+  logDrawerHeader.style.paddingLeft = "0.125rem";
+  logDrawerHeader.style.flexShrink = "0";
+  void logDrawerHeader.offsetHeight;
+}
+
 function applyTheme(mode: ThemeMode) {
   document.documentElement.dataset.theme = mode;
   updateThemeControls(mode);
@@ -6125,6 +6142,7 @@ function applyTheme(mode: ThemeMode) {
   effectiveTheme = isDark ? "dark" : "light";
   document.documentElement.dataset.effectiveTheme = effectiveTheme;
   if (refreshSeededTheme) refreshSeededTheme();
+  refreshLegacyLogDrawerHeader();
   try { localStorage.setItem("cfbestip.theme", mode); } catch { /* ignore */ }
   if (settingsReady) scheduleSettingsSave();
 }

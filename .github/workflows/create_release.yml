@@ -29,17 +29,13 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/setup@v3
         with:
-          version: 12.9.1
-
-      - name: Set up Node.js and pnpm
-        uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: cmd/gui/frontend/pnpm-lock.yaml
+          version: 12
+          runtime: node@22
+          working-directory: cmd/gui/frontend
+          cache: true
+          install: false
 
       - name: Install NSIS
         shell: pwsh
@@ -75,11 +71,7 @@ jobs:
 
       - name: Install Wails CLI
         shell: pwsh
-        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
-
-      - name: Install frontend dependencies
-        working-directory: cmd/gui/frontend
-        run: pnpm install --frozen-lockfile
+        run: go install github.com/wailsapp/wails/v3/cmd/wails3@latest
 
       - name: Build Windows installer and portable binary
         shell: pwsh
@@ -145,23 +137,16 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/setup@v3
         with:
-          version: 12.9.1
-
-      - name: Set up Node.js and pnpm
-        uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: cmd/gui/frontend/pnpm-lock.yaml
+          version: 12
+          runtime: node@22
+          working-directory: cmd/gui/frontend
+          cache: true
+          install: false
 
       - name: Install Wails CLI
-        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
-
-      - name: Install frontend dependencies
-        working-directory: cmd/gui/frontend
-        run: pnpm install --frozen-lockfile
+        run: go install github.com/wailsapp/wails/v3/cmd/wails3@latest
 
       - name: Build macOS application bundle
         run: |
@@ -205,16 +190,13 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/setup@v3
         with:
-          version: 12.9.1
-
-      - name: Set up Node.js and pnpm
-        uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: cmd/gui/frontend/pnpm-lock.yaml
+          version: 12
+          runtime: node@22
+          working-directory: cmd/gui/frontend
+          cache: true
+          install: false
 
       - name: Install Wails CLI
         run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
@@ -235,10 +217,6 @@ jobs:
           test -x "$upx_dir/upx"
           echo "$upx_dir" >> "$GITHUB_PATH"
           "$upx_dir/upx" --version
-
-      - name: Install frontend dependencies
-        working-directory: cmd/gui/frontend
-        run: pnpm install --frozen-lockfile
 
       - name: Build Linux application and DEB
         shell: bash
@@ -318,23 +296,16 @@ jobs:
             'ndk;26.3.11579264'
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/26.3.11579264" >> "$GITHUB_ENV"
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/setup@v3
         with:
-          version: 12.9.1
-
-      - name: Set up Node.js and pnpm
-        uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: cmd/gui/frontend/pnpm-lock.yaml
+          version: 12
+          runtime: node@22
+          working-directory: cmd/gui/frontend
+          cache: true
+          install: false
 
       - name: Install Wails CLI
         run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
-
-      - name: Install frontend dependencies
-        working-directory: cmd/gui/frontend
-        run: pnpm install --frozen-lockfile
 
       - name: Configure Android release signing
         shell: bash
@@ -431,23 +402,16 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/setup@v3
         with:
-          version: 12.9.1
-
-      - name: Set up Node.js and pnpm
-        uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: cmd/gui/frontend/pnpm-lock.yaml
+          version: 12
+          runtime: node@22
+          working-directory: cmd/gui/frontend
+          cache: true
+          install: false
 
       - name: Install Wails CLI
         run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
-
-      - name: Install frontend dependencies
-        working-directory: cmd/gui/frontend
-        run: pnpm install --frozen-lockfile
 
       - name: Check iOS signing configuration
         id: ios-signing

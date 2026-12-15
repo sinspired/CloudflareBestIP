@@ -17,7 +17,7 @@ export default defineConfig({
     // Android WebView on older devices may predate Chrome 80. Transpile modern
     // syntax (optional chaining, nullish coalescing, etc.) for the Chrome 64 floor.
     // Runtime APIs still need explicit fallbacks in source code.
-    target: ["es2017", "chrome64"],
+    target: ["es2019", "chrome64"],
     cssTarget: "chrome64",
   },
 });
