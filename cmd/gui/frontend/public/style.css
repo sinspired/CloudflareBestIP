@@ -3602,13 +3602,24 @@ html.is-mobile .help-nav-item > * + * { margin-left: 0.375rem; }
   text-align: center;
 }
 .mihomo-mode-options label.is-active {
-  border-color: var(--accent-border);
-  background: rgba(var(--accent-rgb), 0.18);
-  color: var(--accent);
-  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.045);
+  border-color: rgba(var(--accent-rgb), 0.58);
+  background: rgba(var(--accent-rgb), 0.28);
+  color: var(--accent-hover);
+  box-shadow:
+    inset 0 0 0 1px rgba(var(--accent-rgb), 0.10),
+    0 1px 3px rgba(var(--accent-rgb), 0.10);
+}
+.mihomo-mode-options label.is-active strong {
+  color: inherit;
+  font-weight: 780;
 }
 html[data-effective-theme="dark"] .mihomo-mode-options label.is-active {
-  background: rgba(var(--accent-rgb), 0.22);
+  border-color: rgba(var(--accent-rgb), 0.66);
+  background: rgba(var(--accent-rgb), 0.32);
+  color: var(--accent-hover);
+  box-shadow:
+    inset 0 0 0 1px rgba(var(--accent-rgb), 0.13),
+    0 1px 4px rgba(var(--accent-rgb), 0.13);
 }
 .mihomo-mode-options label:focus-within { outline-offset: 1px; }
 .mihomo-mode-options span { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 1.2rem; }
