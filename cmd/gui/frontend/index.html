@@ -1097,7 +1097,7 @@
         <div class="custom-source-dialog-heading">
           <div>
             <strong id="customSourceDialogTitle">添加自定义来源</strong>
-            <p>选择类型添加；来源保存在本机。</p>
+            <p>可填写多种来源；点击任一添加按钮时，会一并加入其他标签中已填写的内容。</p>
           </div>
           <button id="closeCustomSourceDialog" class="custom-source-dialog-close" type="button" aria-label="关闭">×</button>
         </div>
@@ -1114,7 +1114,7 @@
             </div>
             <textarea id="directIP" name="directIP" rows="6" spellcheck="false" autocomplete="off" placeholder="1.1.1.1:443, 1.0.0.1 或每行一个 IP"></textarea>
             <div class="custom-source-pane-footer">
-              <span>只扫描勾选的手动 IP。</span>
+              <span>已填写的链接也会一并加入当前模式。</span>
               <button class="button button-primary" id="applyManualIPSelection" type="button">加入当前模式</button>
             </div>
           </section>
@@ -1128,7 +1128,7 @@
               <span>选择 IP 地址文件</span>
             </div>
             <div class="custom-source-pane-footer">
-              <span>文件不存在时，可在来源列表中更换路径。</span>
+              <span>已填写的手动 IP 和链接也会一并加入当前模式。</span>
               <button class="button button-primary" id="chooseCustomSourceFile" type="button">选择文件</button>
             </div>
           </section>
@@ -1139,7 +1139,7 @@
             </div>
             <textarea id="customSourceURLInput" rows="6" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="https://example.com/ips.txt&#10;https://example.org/list.csv&#10;example.net/ips.txt"></textarea>
             <div class="custom-source-pane-footer">
-              <span>省略协议时默认 HTTPS。</span>
+              <span>已填写的手动 IP 也会一并加入当前模式。</span>
               <button class="button button-primary" id="addCustomSourceURL" type="button">添加链接</button>
             </div>
           </section>

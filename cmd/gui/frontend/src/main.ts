@@ -760,6 +760,13 @@ function createCustomSourceActions(source: CustomInputSource): HTMLElement {
 }
 
 
+function createCustomSourceCheckboxUI(): HTMLSpanElement {
+  const visual = document.createElement("span");
+  visual.className = "custom-source-checkbox-ui";
+  visual.setAttribute("aria-hidden", "true");
+  return visual;
+}
+
 function createCustomSourceTitleLine(source: CustomInputSource, titleText: string): HTMLElement {
   const line = document.createElement("span");
   line.className = "custom-library-source-titleline";
@@ -1286,7 +1293,7 @@ function renderCustomLibraryOptions(): void {
       updateCustomSourceDescription();
       scheduleSettingsSave();
     });
-    manualLabel.append(manualCheckbox, manualCopy);
+    manualLabel.append(manualCheckbox, createCustomSourceCheckboxUI(), manualCopy);
     manualRow.append(manualLabel, editManual);
     libraryOptionList.appendChild(manualRow);
   }
@@ -1317,7 +1324,7 @@ function renderCustomLibraryOptions(): void {
       subtitle.setAttribute("aria-label", entry.kind === "url" ? `订阅链接：${customInputSourceDetails(entry)}` : `文件路径：${entry.source}`);
       subtitle.dir = "ltr";
       copy.append(titleLine, subtitle);
-      selectLabel.append(checkbox, copy);
+      selectLabel.append(checkbox, createCustomSourceCheckboxUI(), copy);
       row.append(selectLabel, createCustomSourceActions(entry));
       libraryOptionList.appendChild(row);
     }
@@ -1375,7 +1382,9 @@ function syncCustomSourceDialogMode(): void {
   const editing = Boolean(editingCustomSourceID);
   byId<HTMLElement>("customSourceDialogTitle").textContent = t(editing ? "编辑订阅链接" : "添加自定义来源");
   const description = customSourceDialog.querySelector<HTMLElement>(".custom-source-dialog-heading p");
-  if (description) description.textContent = t(editing ? "更新后会同步应用到当前自定义来源。" : "选择类型添加；来源保存在本机。");
+  if (description) description.textContent = t(editing
+    ? "更新后会同步应用到当前自定义来源。"
+    : "可填写多种来源；点击任一添加按钮时，会一并加入其他标签中已填写的内容。");
   const urlHeading = byId<HTMLElement>("customSourceURLHeading");
   const urlHint = byId<HTMLElement>("customSourceURLHint");
   if (urlHeading) urlHeading.textContent = t(editing ? "编辑订阅链接" : "批量添加链接");
@@ -1453,13 +1462,32 @@ customSourceDialog.querySelectorAll<HTMLButtonElement>("[data-custom-source-tab]
     customSourceDialog.querySelector<HTMLButtonElement>(`[data-custom-source-tab="${next}"]`)?.focus();
   });
 });
-byId<HTMLButtonElement>("applyManualIPSelection").addEventListener("click", () => {
-  const count = parseManualCandidateInput(byId<HTMLTextAreaElement>("directIP").value).length;
-  if (!count) {
-    addToast("请先输入有效 IP 或 IP:端口。", "warning");
-    byId<HTMLTextAreaElement>("directIP").focus();
-    return;
+function parseCustomSourceURLInput(rawInput: string): { urls: string[]; invalid: string[] } {
+  const value = rawInput.trim();
+  if (!value) return { urls: [], invalid: [] };
+
+  const urls: string[] = [];
+  const invalid: string[] = [];
+  const markdownLinks = Array.from(value.matchAll(/!?\[[^\]]*\]\(([^)]+)\)/g), match => match[1].trim());
+  const inputWithoutMarkdownLinks = value.replace(/!?\[[^\]]*\]\([^)]+\)/g, "\n");
+  const urlPattern = /(?:https?:\/\/|\/\/|www\.)[^\s<>"'`;，,；|]+|(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?(?:[/?#][^\s<>"'`;，,；|]*)?|\[[0-9a-f:]+\](?::\d+)?(?:[/?#][^\s<>"'`;，,；|]*)?|(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?(?:[/?#][^\s<>"'`;，,；|]*)?/gi;
+  const extracted = [...markdownLinks];
+  for (const match of inputWithoutMarkdownLinks.matchAll(urlPattern)) extracted.push(match[0]);
+  const rawEntries = extracted.length
+    ? extracted
+    : value.split(/[\r\n,，;；\s]+/).filter(Boolean);
+
+  for (const rawEntry of rawEntries) {
+    const entry = rawEntry.trim().replace(/^[\s>*•-]+/, "").replace(/[\s,，;；。]+$/, "");
+    if (!entry) continue;
+    const normalized = normalizeCustomHTTPURL(entry);
+    if (normalized) urls.push(normalized); else invalid.push(entry);
   }
+  return { urls: Array.from(new Set(urls)), invalid };
+}
+
+function selectManualCustomSourceForCurrentMode(candidateCount: number): void {
+  if (!candidateCount) return;
   if (taskMode === "cdn") {
     manualIPSelected = true;
     switchToCustomCategory();
@@ -1467,22 +1495,98 @@ byId<HTMLButtonElement>("applyManualIPSelection").addEventListener("click", () =
     renderCDNLibraryOptions();
     setLibraryPickerSummary();
     updateCustomSourceDescription();
-  } else {
-    selectedProxyIPCustomSourceIDs = Array.from(new Set([...selectedProxyIPCustomSourceIDs, "__manual_ip__"]));
-    proxyIPUseOptimizedCandidates = false;
-    mihomoUseOptimizedCandidates = false;
-    mihomoUsePreviousProxyIPCandidates = false;
-    activeProxyIPTag = "__custom__";
-    proxyipLibrarySearchInput.value = "";
-    proxyipCustomSearchInput.value = "";
-    setProxyIPCustomPickerOpen(false);
-    updateProxyIPCandidatePresetButtons();
-    renderProxyIPLibraryFilters();
-    renderProxyIPLibraryOptions();
-    proxyipLibraryStatus.textContent = `已选择手动 IP（${count} 个候选）。`;
+    return;
   }
+
+  selectedProxyIPCustomSourceIDs = Array.from(new Set([...selectedProxyIPCustomSourceIDs, "__manual_ip__"]));
+  proxyIPUseOptimizedCandidates = false;
+  mihomoUseOptimizedCandidates = false;
+  mihomoUsePreviousProxyIPCandidates = false;
+  activeProxyIPTag = "__custom__";
+  proxyipLibrarySearchInput.value = "";
+  proxyipCustomSearchInput.value = "";
+  setProxyIPCustomPickerOpen(false);
+  updateProxyIPCandidatePresetButtons();
+  renderProxyIPLibraryFilters();
+  renderProxyIPLibraryOptions();
+  proxyipLibraryStatus.textContent = `已选择手动 IP（${candidateCount} 个候选）。`;
+}
+
+type PendingCustomSourceInputs = {
+  manualText: string;
+  manualCandidates: string[];
+  urls: string[];
+  invalidURLs: string[];
+  filePaths: string[];
+};
+
+function collectPendingCustomSourceInputs(manualInput: string, urlInput: string, extraFilePaths: string[] = []): PendingCustomSourceInputs {
+  const parsedURLs = parseCustomSourceURLInput(urlInput);
+  return {
+    manualText: manualInput.trim(),
+    manualCandidates: parseManualCandidateInput(manualInput),
+    urls: parsedURLs.urls,
+    invalidURLs: parsedURLs.invalid,
+    filePaths: extraFilePaths.map(path => path.trim()).filter(Boolean),
+  };
+}
+
+/**
+ * All add actions share one commit path. A tab only controls which input panel
+ * is visible; it must not limit which populated input fields are committed.
+ */
+function addPendingCustomSourceInputs(extraFilePaths: string[] = []): boolean {
+  const pending = collectPendingCustomSourceInputs(
+    byId<HTMLTextAreaElement>("directIP").value,
+    customSourceURLInput.value,
+    extraFilePaths,
+  );
+  const manualCandidates = pending.manualCandidates;
+  const parsedURLs = { urls: pending.urls, invalid: pending.invalidURLs };
+  const filePaths = pending.filePaths;
+  const sourceInputs = [...parsedURLs.urls, ...filePaths];
+
+  if (!manualCandidates.length && !sourceInputs.length) {
+    if (parsedURLs.invalid.length) {
+      addToast(`有 ${parsedURLs.invalid.length} 个链接无法识别，请检查后重试。`, "warning");
+      customSourceURLInput.focus();
+    } else if (pending.manualText) {
+      addToast("请先输入有效 IP 或 IP:端口。", "warning");
+      byId<HTMLTextAreaElement>("directIP").focus();
+    } else {
+      addToast("请至少填写手动 IP、HTTP(S) 链接或选择本地文件。", "warning");
+      (activeCustomSourceDialogTab === "url" ? customSourceURLInput : byId<HTMLTextAreaElement>("directIP")).focus();
+    }
+    return false;
+  }
+
+  const addedSourceCount = sourceInputs.length ? addCustomInputSources(sourceInputs, false) : 0;
+  for (const path of filePaths) {
+    const normalized = normalizeCustomInputSource(path);
+    if (normalized?.kind === "file") customSourceFileStatus[normalized.id] = true;
+  }
+  if (filePaths.length) {
+    renderCDNLibraryOptions();
+    renderProxyIPLibraryOptions();
+  }
+  selectManualCustomSourceForCurrentMode(manualCandidates.length);
+
+  const summary: string[] = [];
+  if (manualCandidates.length) summary.push(`手动 IP ${manualCandidates.length} 个`);
+  if (addedSourceCount) summary.push(`链接/文件 ${addedSourceCount} 项`);
+  if (parsedURLs.invalid.length) {
+    addToast(`已加入${summary.length ? `：${summary.join("，")}；` : ""}另有 ${parsedURLs.invalid.length} 个无效链接已跳过。`, "warning");
+  } else {
+    addToast(`已加入当前模式：${summary.join("，")}。`, "success");
+  }
+
   scheduleSettingsSave();
   closeCustomSourceDialog();
+  return true;
+}
+
+byId<HTMLButtonElement>("applyManualIPSelection").addEventListener("click", () => {
+  addPendingCustomSourceInputs();
 });
 customSourceDialog.addEventListener("click", event => {
   if ((event.target as HTMLElement | null)?.hasAttribute("data-close-custom-source")) closeCustomSourceDialog();
@@ -1491,13 +1595,8 @@ byId<HTMLButtonElement>("chooseCustomSourceFile").addEventListener("click", asyn
   try {
     const path = await ScanService.ChooseInputFile() as string;
     if (path) {
-      addCustomInputSources([path]);
-      const added = normalizeCustomInputSource(path);
-      if (added) customSourceFileStatus[added.id] = true;
-      renderCDNLibraryOptions();
-      renderProxyIPLibraryOptions();
-      addLog(`已添加本地 IP 文件：${path}`);
-      closeCustomSourceDialog();
+      const added = addPendingCustomSourceInputs([path]);
+      if (added) addLog(`已将本地 IP 文件及其他已填写来源一并加入当前模式：${path}`);
     }
   } catch (error) {
     addLog(`打开文件选择器失败：${String(error)}`);
@@ -1522,32 +1621,7 @@ byId<HTMLButtonElement>("addCustomSourceURL").addEventListener("click", () => {
     closeCustomSourceDialog();
     return;
   }
-  if (!rawInput) {
-    addToast("请输入至少一个 HTTP(S) 链接。", "warning");
-    customSourceURLInput.focus();
-    return;
-  }
-  const urls: string[] = [];
-  const invalid: string[] = [];
-  const markdownLinks = Array.from(rawInput.matchAll(/!?\[[^\]]*\]\(([^)]+)\)/g), match => match[1].trim());
-  const inputWithoutMarkdownLinks = rawInput.replace(/!?\[[^\]]*\]\([^)]+\)/g, "\n");
-  const urlPattern = /(?:https?:\/\/|\/\/|www\.)[^\s<>"'`;，,；|]+|(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?(?:[/?#][^\s<>"'`;，,；|]*)?|\[[0-9a-f:]+\](?::\d+)?(?:[/?#][^\s<>"'`;，,；|]*)?|(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?(?:[/?#][^\s<>"'`;，,；|]*)?/gi;
-  const extracted = [...markdownLinks];
-  for (const match of inputWithoutMarkdownLinks.matchAll(urlPattern)) extracted.push(match[0]);
-  const rawEntries = extracted.length
-    ? extracted
-    : rawInput.split(/[\r\n,，;；\s]+/).filter(Boolean);
-  for (const rawEntry of rawEntries) {
-    const entry = rawEntry.trim().replace(/^[\s>*•-]+/, "").replace(/[\s,，;；。]+$/, "");
-    if (!entry) continue;
-    const normalized = normalizeCustomHTTPURL(entry);
-    if (normalized) urls.push(normalized); else invalid.push(entry);
-  }
-  const added = addCustomInputSources(urls, false);
-  if (invalid.length) addToast(`有 ${invalid.length} 个链接无法识别，已跳过。`, "warning");
-  else if (added) addToast(`已添加 / 选中 ${added} 个链接。`, "success");
-  else addToast("链接已存在或没有可添加的链接。", "warning");
-  if (added) closeCustomSourceDialog();
+  addPendingCustomSourceInputs();
 });
 
 
@@ -1968,6 +2042,20 @@ type CustomSelectState = {
 };
 
 const customSelectStates: CustomSelectState[] = [];
+
+// Treat the fixed bottom action dock as an occluded area when placing popup lists.
+// getBoundingClientRect works for both the floating mobile dock and the desktop footer dock.
+function visibleActionDockTop(viewportBottom: number, clearance = 10): number {
+  const dock = document.querySelector<HTMLElement>(".action-dock");
+  if (!dock || dock.hidden) return viewportBottom;
+  const rect = dock.getBoundingClientRect();
+  const style = window.getComputedStyle(dock);
+  if (style.display === "none" || style.visibility === "hidden" || rect.height <= 0 || rect.width <= 0) {
+    return viewportBottom;
+  }
+  return Math.min(viewportBottom, rect.top - clearance);
+}
+
 let lastAnyTouchStartAt = 0;
 let lastCustomSelectScrollEndAt = 0;
 const nativeSelectValueDescriptor = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
@@ -2041,21 +2129,23 @@ function positionCustomSelect(state: CustomSelectState) {
   const rect = state.trigger.getBoundingClientRect();
   const viewportWidth = window.innerWidth || document.documentElement.clientWidth;
   const viewportHeight = window.innerHeight || document.documentElement.clientHeight;
-  const availableBelow = Math.max(0, viewportHeight - rect.bottom - 10);
-  const availableAbove = Math.max(0, rect.top - 10);
+  const edge = 8;
+  const safeBottom = visibleActionDockTop(viewportHeight - edge, 10);
+  const availableBelow = Math.max(0, safeBottom - rect.bottom - 6);
+  const availableAbove = Math.max(0, rect.top - edge - 6);
   const estimatedHeight = Math.min(320, Math.max(96, state.select.options.length * 38 + 8));
-  const openAbove = availableBelow < Math.min(estimatedHeight, 210) && availableAbove > availableBelow;
+  const preferredHeight = Math.min(estimatedHeight, 210);
+  const openAbove = availableBelow < preferredHeight && availableAbove > availableBelow;
   const available = openAbove ? availableAbove : availableBelow;
-  const panelHeight = Math.max(80, Math.min(320, Math.max(available - 6, 80)));
+  const panelHeight = Math.max(48, Math.min(320, estimatedHeight, available - 4));
   const minimumWidth = state.select.id === "resultFilter" ? 116 : 220;
   const panelWidth = Math.min(Math.max(rect.width, minimumWidth), Math.max(160, viewportWidth - 16));
-  const left = Math.max(8, Math.min(rect.left, viewportWidth - panelWidth - 8));
-  const top = openAbove
-    ? Math.max(8, rect.top - panelHeight - 6)
-    : Math.min(viewportHeight - panelHeight - 8, rect.bottom + 6);
+  const left = Math.max(edge, Math.min(rect.left, viewportWidth - panelWidth - edge));
+  const proposedTop = openAbove ? rect.top - panelHeight - 6 : rect.bottom + 6;
+  const top = Math.max(edge, Math.min(proposedTop, safeBottom - panelHeight));
 
   state.panel.style.left = `${left}px`;
-  state.panel.style.top = `${Math.max(8, top)}px`;
+  state.panel.style.top = `${top}px`;
   state.panel.style.width = `${panelWidth}px`;
   state.panel.style.maxHeight = `${panelHeight}px`;
 }
@@ -3511,26 +3601,35 @@ function positionResultCountryMenu() {
   const offsetLeft = (viewport && viewport.offsetLeft) || 0;
   const offsetTop = (viewport && viewport.offsetTop) || 0;
   const edge = 10;
+  const gap = 7;
   const availableWidth = Math.max(1, viewportWidth - edge * 2);
   const preferredWidth = taskMode === "cdn" ? 344 : taskMode === "proxyip" ? 292 : 224;
+  const viewportBottom = visibleActionDockTop(offsetTop + viewportHeight - edge, 10);
 
   resultCountryFilterMenu.style.width = `${Math.min(preferredWidth, availableWidth)}px`;
   resultCountryFilterMenu.style.maxWidth = `${availableWidth}px`;
-  resultCountryFilterMenu.style.maxHeight = `${Math.max(80, Math.min(320, viewportHeight - edge * 2))}px`;
+  resultCountryFilterMenu.style.maxHeight = "320px";
   resultCountryFilterMenu.style.left = `${Math.round(offsetLeft + edge)}px`;
   resultCountryFilterMenu.style.top = `${Math.round(offsetTop + edge)}px`;
 
   const anchor = resultCountryFilterTrigger.getBoundingClientRect();
   const menuRect = resultCountryFilterMenu.getBoundingClientRect();
   const menuWidth = Math.min(menuRect.width || preferredWidth, availableWidth);
-  const menuHeight = Math.min(menuRect.height || 320, viewportHeight - edge * 2);
+  const naturalMenuHeight = Math.min(320, Math.max(80, resultCountryFilterMenu.scrollHeight || menuRect.height || 320));
   const minLeft = offsetLeft + edge;
   const maxLeft = offsetLeft + viewportWidth - menuWidth - edge;
   const left = Math.max(minLeft, Math.min(anchor.right - menuWidth, maxLeft));
-  const viewportBottom = offsetTop + viewportHeight - edge;
-  let top = anchor.bottom + 7;
-  if (top + menuHeight > viewportBottom) top = anchor.top - menuHeight - 7;
-  top = Math.max(offsetTop + edge, Math.min(top, viewportBottom - menuHeight));
+  const safeTop = offsetTop + edge;
+  const availableBelow = Math.max(0, viewportBottom - anchor.bottom - gap);
+  const availableAbove = Math.max(0, anchor.top - safeTop - gap);
+  const openAbove = availableBelow < Math.min(naturalMenuHeight, 170) && availableAbove > availableBelow;
+  const available = openAbove ? availableAbove : availableBelow;
+  const menuMaxHeight = Math.max(64, Math.min(naturalMenuHeight, available - 4));
+  resultCountryFilterMenu.style.maxHeight = `${menuMaxHeight}px`;
+
+  const measuredHeight = resultCountryFilterMenu.getBoundingClientRect().height || menuMaxHeight;
+  const proposedTop = openAbove ? anchor.top - measuredHeight - gap : anchor.bottom + gap;
+  const top = Math.max(safeTop, Math.min(proposedTop, viewportBottom - measuredHeight));
 
   resultCountryFilterMenu.style.left = `${Math.round(left)}px`;
   resultCountryFilterMenu.style.top = `${Math.round(top)}px`;
@@ -7365,6 +7464,50 @@ function updateProxyIPCustomPickerLabel(): void {
   proxyipCustomPickerTrigger.title = count ? `已选择 ${count} 项` : "选择自定义来源";
 }
 
+function positionProxyIPCustomPickerPanel(): void {
+  if (!proxyIPCustomPickerOpen || proxyipCustomPickerPanel.hidden) return;
+  const anchor = document.querySelector<HTMLElement>(".proxyip-custom-picker-anchor");
+  if (!anchor) return;
+
+  const viewport = window.visualViewport;
+  const viewportTop = (viewport && viewport.offsetTop) || 0;
+  const viewportHeight = Math.max(1, (viewport && viewport.height) || window.innerHeight);
+  const edge = 8;
+  const safeBottom = visibleActionDockTop(viewportTop + viewportHeight - edge, 8);
+  const anchorRect = anchor.getBoundingClientRect();
+  const availableAbove = Math.max(0, anchorRect.top - viewportTop - edge - 6);
+  const availableBelow = Math.max(0, safeBottom - anchorRect.bottom - 6);
+  const preferredHeight = Math.max(96, Math.min(480, viewportHeight * 0.72));
+
+  // Reset the cap before measuring so a previous, smaller viewport does not
+  // permanently reduce the measured content height after orientation changes.
+  proxyipCustomPickerPanel.style.maxHeight = `${preferredHeight}px`;
+  const contentHeight = Math.min(preferredHeight, Math.max(80, proxyipCustomPickerPanel.scrollHeight));
+  const openAbove = availableBelow < Math.min(contentHeight, 180) && availableAbove > availableBelow;
+  const available = openAbove ? availableAbove : availableBelow;
+  const panelMaxHeight = Math.max(48, Math.min(contentHeight, available - 8));
+
+  proxyipCustomPickerPanel.classList.toggle("opens-above", openAbove);
+  proxyipCustomPickerPanel.style.maxHeight = `${panelMaxHeight}px`;
+}
+
+let proxyIPPickerPositionFrame = 0;
+function scheduleProxyIPCustomPickerPosition(): void {
+  if (!proxyIPCustomPickerOpen || proxyIPPickerPositionFrame) return;
+  proxyIPPickerPositionFrame = window.requestAnimationFrame(() => {
+    proxyIPPickerPositionFrame = 0;
+    positionProxyIPCustomPickerPanel();
+  });
+}
+
+window.addEventListener("resize", scheduleProxyIPCustomPickerPosition);
+window.addEventListener("orientationchange", scheduleProxyIPCustomPickerPosition);
+document.addEventListener("scroll", scheduleProxyIPCustomPickerPosition, true);
+if (window.visualViewport) {
+  window.visualViewport.addEventListener("resize", scheduleProxyIPCustomPickerPosition);
+  window.visualViewport.addEventListener("scroll", scheduleProxyIPCustomPickerPosition);
+}
+
 function setProxyIPCustomPickerOpen(open: boolean): void {
   const shouldOpen = open && activeProxyIPTag === "__custom__" && !proxyIPCandidatePresetsActive() && !running;
   if (shouldOpen) void refreshCustomSourceFileStatuses();
@@ -7373,6 +7516,11 @@ function setProxyIPCustomPickerOpen(open: boolean): void {
   proxyipCustomPickerTrigger.setAttribute("aria-expanded", String(shouldOpen));
   byId<HTMLElement>("proxyipLibrarySelectRow").classList.toggle("picker-open", shouldOpen);
   byId<HTMLElement>("proxyipLibrarySelectRow").closest<HTMLElement>(".proxyip-library-field")?.classList.toggle("is-picker-open", shouldOpen);
+  if (shouldOpen) scheduleProxyIPCustomPickerPosition();
+  else {
+    proxyipCustomPickerPanel.classList.remove("opens-above");
+    proxyipCustomPickerPanel.style.removeProperty("max-height");
+  }
 }
 
 function updateProxyIPCandidatePresetButtons(): void {
@@ -7520,7 +7668,7 @@ function renderProxyIPLibraryOptions(clearCandidatesOnSelectionChange = false, r
         small.dir = "ltr";
         copy.appendChild(small);
       }
-      selectLabel.append(checkbox, copy);
+      selectLabel.append(checkbox, createCustomSourceCheckboxUI(), copy);
       if (source) row.append(selectLabel, createCustomSourceActions(source));
       else row.append(selectLabel);
       proxyipLibraryOptions.appendChild(row);
@@ -7534,7 +7682,7 @@ function renderProxyIPLibraryOptions(clearCandidatesOnSelectionChange = false, r
       const manualRow = document.createElement("div");
       manualRow.className = "proxyip-library-manual-row";
       const manualLabel = document.createElement("label");
-      manualLabel.className = `proxyip-library-option${selectedProxyIPCustomSourceIDs.includes("__manual_ip__") ? " selected" : ""}`;
+      manualLabel.className = `proxyip-library-option proxyip-library-custom-select${selectedProxyIPCustomSourceIDs.includes("__manual_ip__") ? " selected" : ""}`;
       const manualCheckbox = document.createElement("input");
       manualCheckbox.type = "checkbox";
       manualCheckbox.dataset.proxyipCustomSourceId = "__manual_ip__";
@@ -7547,7 +7695,7 @@ function renderProxyIPLibraryOptions(clearCandidatesOnSelectionChange = false, r
       const manualHint = document.createElement("small");
       manualHint.textContent = manualCount ? `已输入 ${manualCount} 个候选` : "编辑并添加 IP 或 IP:端口";
       manualCopy.append(manualTitle, manualHint);
-      manualLabel.append(manualCheckbox, manualCopy);
+      manualLabel.append(manualCheckbox, createCustomSourceCheckboxUI(), manualCopy);
       const editManual = createManualIPEditButton();
       editManual.addEventListener("click", event => {
         event.preventDefault();
@@ -7608,6 +7756,7 @@ function renderProxyIPLibraryOptions(clearCandidatesOnSelectionChange = false, r
     updateProxyIPCustomPickerLabel();
     proxyipCustomPickerPanel.hidden = !proxyIPCustomPickerOpen;
     proxyipCustomPickerTrigger.setAttribute("aria-expanded", String(proxyIPCustomPickerOpen));
+    if (proxyIPCustomPickerOpen) scheduleProxyIPCustomPickerPosition();
   } else {
     const filtered = filteredProxyIPLibraries();
     const requestedRaw = requestedSelection || selectedProxyIPLibraryIDs[0] || savedProxyIPLibrary || "__scan_current__";
