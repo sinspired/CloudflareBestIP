@@ -11247,7 +11247,7 @@ function renderSubscriptionChips() {
       heading.append(sourceInfo, createSourceNodeToggle(group.nodes.length, nodeList));
 
       const manualPanel = document.createElement("div");
-      manualPanel.className = "subscription-shared-profile";
+      manualPanel.className = "subscription-source-guidance";
       manualPanel.dataset.subscriptionKind = "manual";
       const manualTitle = document.createElement("strong");
       manualTitle.textContent = "本地节点";
@@ -11255,10 +11255,10 @@ function renderSubscriptionChips() {
       const likelyEdgeCount = subscriptionEdgeTunnelCandidateNodes(group.nodes.map(({ node }) => node), true).length;
       manualText.textContent = `${likelyEdgeCount} 个 EdgeTunnel 候选可尝试 ProxyIP；其他节点仅检测原入口。`;
       manualPanel.append(manualTitle, manualText);
-      // Keep the explanatory panel above the heading so the expand control
-      // sits directly adjacent to the node list when it is opened.
-      sourceCard.append(manualPanel, heading, nodeList);
-      localPane.appendChild(sourceCard);
+      // Guidance belongs to the selected source tab, not to the expandable
+      // configuration card. Keep it above the card and outside its boundary.
+      sourceCard.append(heading, nodeList);
+      localPane.append(manualPanel, sourceCard);
       return;
     }
     const sourceCard = document.createElement("section");
@@ -11278,7 +11278,7 @@ function renderSubscriptionChips() {
     // removed as independent cards; remove the URL in raw mode to unsubscribe.
     const profilePanel = profile ? document.createElement("div") : null;
     if (profile && profilePanel) {
-      profilePanel.className = "subscription-shared-profile";
+      profilePanel.className = "subscription-source-guidance";
       const profileTitle = document.createElement("strong");
       const isManualSource = !isSubscription;
       const smallSubscription = isSubscription && group.nodes.length < 10;
@@ -11325,11 +11325,12 @@ function renderSubscriptionChips() {
     nodeList.className = "subscription-source-nodes";
     group.nodes.forEach(({ node, index }) => nodeList.appendChild(createNodeCard(node, index, false, !isSubscription)));
     heading.append(sourceInfo, createSourceNodeToggle(group.nodes.length, nodeList));
-    // Place profile guidance before the heading; the heading and its expanded
-    // node list should remain adjacent for a clear disclosure relationship.
-    if (profilePanel) sourceCard.appendChild(profilePanel);
+    // Keep source guidance below the Local / Subscription tabs, but outside
+    // the expandable configuration card so it reads as context, not settings.
+    const sourcePane = isSubscription ? subscriptionPane : localPane;
+    if (profilePanel) sourcePane.appendChild(profilePanel);
     sourceCard.append(heading, nodeList);
-    (isSubscription ? subscriptionPane : localPane).appendChild(sourceCard);
+    sourcePane.appendChild(sourceCard);
   });
 
   const addCard = document.createElement("button");
