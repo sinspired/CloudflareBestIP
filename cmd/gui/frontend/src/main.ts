@@ -11224,6 +11224,26 @@ function renderSubscriptionChips() {
     return protocols.join(" / ");
   };
 
+  const createSourceGuidanceToggle = (panel: HTMLElement, detail: HTMLElement) => {
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "subscription-source-guidance-toggle";
+    toggle.setAttribute("aria-expanded", "false");
+    toggle.setAttribute("aria-label", "展开说明");
+    toggle.title = "展开说明";
+    toggle.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="m4 6 4 4 4-4"/></svg>';
+    detail.hidden = true;
+    toggle.addEventListener("click", () => {
+      const expanded = toggle.getAttribute("aria-expanded") !== "true";
+      toggle.setAttribute("aria-expanded", String(expanded));
+      toggle.setAttribute("aria-label", expanded ? "收起说明" : "展开说明");
+      toggle.title = expanded ? "收起说明" : "展开说明";
+      detail.hidden = !expanded;
+      panel.classList.toggle("is-expanded", expanded);
+    });
+    return toggle;
+  };
+
   groups.forEach(group => {
     const isSubscription = /^https?:\/\//i.test(group.source);
     const profile = subscriptionProfiles.find(item => (item.source || "inline") === group.source && item.nodeCount === group.nodes.length);
@@ -11254,7 +11274,7 @@ function renderSubscriptionChips() {
       const manualText = document.createElement("span");
       const likelyEdgeCount = subscriptionEdgeTunnelCandidateNodes(group.nodes.map(({ node }) => node), true).length;
       manualText.textContent = `${likelyEdgeCount} 个 EdgeTunnel 候选可尝试 ProxyIP；其他节点仅检测原入口。`;
-      manualPanel.append(manualTitle, manualText);
+      manualPanel.append(manualTitle, createSourceGuidanceToggle(manualPanel, manualText), manualText);
       // Guidance belongs to the selected source tab, not to the expandable
       // configuration card. Keep it above the card and outside its boundary.
       sourceCard.append(heading, nodeList);
@@ -11319,7 +11339,7 @@ function renderSubscriptionChips() {
             ? "按 Host + 凭据识别 EdgeTunnel；Trace 通过但 Google 失败时尝试组内 Server。"
             : "未识别到 EdgeTunnel 候选；只检测原节点。",
       ].join("\n");
-      profilePanel.append(profileTitle, profileText);
+      profilePanel.append(profileTitle, createSourceGuidanceToggle(profilePanel, profileText), profileText);
     }
     const nodeList = document.createElement("div");
     nodeList.className = "subscription-source-nodes";
