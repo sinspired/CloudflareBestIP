@@ -2376,9 +2376,12 @@ html.no-flex-gap .help-page-footer > * + * { margin-left: 0.75rem; }
 .mihomo-transport-params-toggle:focus-visible { outline: 2px solid var(--accent-border); outline-offset: 2px; }
 .mihomo-transport-params-toggle svg { display: block; width: 0.75rem; height: 0.75rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transition: transform 0.16s ease; }
 .mihomo-transport-params.is-expanded .mihomo-transport-params-toggle svg { transform: rotate(180deg); }
-.mihomo-exit-network-type strong { display: inline-flex; width: fit-content; max-width: 100%; padding: 0.12rem 0.42rem; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-stage); }
-.mihomo-exit-network-type.is-residential strong { border-color: var(--success-border); background: var(--success-soft); color: var(--success); }
-.mihomo-exit-network-type.is-mobile strong { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent); }
+.mihomo-exit-network-type strong,
+.mihomo-network-type-cell-value { display: inline-flex; width: fit-content; max-width: 100%; padding: 0.12rem 0.42rem; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-stage); }
+.mihomo-exit-network-type.is-residential strong,
+.mihomo-network-type-cell-value.is-residential { border-color: var(--success-border); background: var(--success-soft); color: var(--success); }
+.mihomo-exit-network-type.is-mobile strong,
+.mihomo-network-type-cell-value.is-mobile { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent); }
 .mihomo-measurement-row .metric-speed.has-numeric strong { display: inline-flex; width: fit-content; max-width: 100%; padding: 0.12rem 0.42rem; border: 1px solid var(--success-border); border-radius: 999px; background: var(--success-soft); color: var(--success); }
 
 

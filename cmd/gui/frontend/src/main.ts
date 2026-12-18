@@ -4558,6 +4558,36 @@ function appendCardField(container: HTMLElement, label: string, fieldValue: stri
   return field;
 }
 
+function networkTypePresentationClass(value?: string): "is-residential" | "is-mobile" | "" {
+  const compact = compactISPType(value);
+  if (compact === "住宅") return "is-residential";
+  if (compact === "移动") return "is-mobile";
+  return "";
+}
+
+function networkTypeDisplayValue(value?: string, fallback = "未获取"): string {
+  return compactISPType(value) || displayISPType(value) || (value || "").trim() || fallback;
+}
+
+function appendNetworkTypeCardField(container: HTMLElement, label: string, value?: string, fallback = "未获取"): HTMLElement {
+  const displayValue = networkTypeDisplayValue(value, fallback);
+  const field = appendCardField(container, label, displayValue, "mihomo-exit-network-type");
+  const stateClass = networkTypePresentationClass(value);
+  if (stateClass) field.classList.add(stateClass);
+  return field;
+}
+
+function networkTypeTableValue(value?: string, fallback = "未获取"): string | HTMLElement {
+  const displayValue = networkTypeDisplayValue(value, fallback);
+  const stateClass = networkTypePresentationClass(value);
+  if (!stateClass) return displayValue;
+  const chip = document.createElement("span");
+  chip.className = `mihomo-network-type-cell-value ${stateClass}`;
+  chip.textContent = displayValue;
+  chip.title = displayValue;
+  return chip;
+}
+
 function appendMihomoHostField(container: HTMLElement, host: string): HTMLElement {
   const hostText = document.createElement("span");
   hostText.className = "mihomo-identity-host-text";
@@ -4820,7 +4850,7 @@ function renderCDNCard(item: ScanResult, container: ParentNode = resultCards) {
   if (isCardFieldVisible("speed")) appendCardField(card.fields, "下载速度", createSpeedValue(item), "metric metric-speed");
   if (isCardFieldVisible("http")) appendCardField(card.fields, "延迟", item.latencyMs > 0 ? `${item.latencyMs} ms` : "—", "metric");
   if (isCardFieldVisible("tcp")) appendCardField(card.fields, "TCP 延迟", item.tcpLatencyMs > 0 ? `${item.tcpLatencyMs} ms` : "—", "metric");
-  if (isCardFieldVisible("type")) appendCardField(card.fields, "网络类型", compactISPType(item.ispType) || displayISPType(item.ispType) || "未知", "metric metric-type");
+  if (isCardFieldVisible("type")) appendNetworkTypeCardField(card.fields, "网络类型", item.ispType, "未知");
   if (isCardFieldVisible("company")) appendCardField(card.fields, "ISP / Company", item.ispOrg || "—", "wide");
   if (isCardFieldVisible("asn")) appendCardField(card.fields, "ASN / 线路", compactASNLineText(item.ispAsn, item.ispLine));
   if (isCardFieldVisible("location")) appendCardField(card.fields, "数据中心", item.dataCenter || "未知");
@@ -4856,7 +4886,7 @@ function renderProxyIPCard(item: ProxyIPWorkerResult, container: ParentNode = re
 
   appendCardGroup(card.fields, "中转节点");
   if (isCardFieldVisible("family")) appendCardField(card.fields, "IP 版本", relayFamily);
-  if (isCardFieldVisible("candidateNetworkType")) appendCardField(card.fields, "网络类型", compactISPType(item.candidate_network_type) || item.candidate_network_type || "未获取", "metric");
+  if (isCardFieldVisible("candidateNetworkType")) appendNetworkTypeCardField(card.fields, "网络类型", item.candidate_network_type);
   if (isCardFieldVisible("candidateOrg")) appendCardField(card.fields, "中转网络", relayNetwork, "wide");
 
   appendCardGroup(card.fields, "出口信息");
@@ -5497,7 +5527,7 @@ function renderProxyIPRow(item: ProxyIPWorkerResult, container: ParentNode) {
   appendModeCell(row, "candidate", candidateValue, item.candidate || "");
   appendModeCell(row, "status", proxyIPStatusPill(item), item.runtime_error || item.skip_reason || item.message || verdict.label);
   appendModeCell(row, "family", item.candidate_ip_family || ipFamilyLabel(item.candidate));
-  appendModeCell(row, "candidateNetworkType", compactISPType(item.candidate_network_type) || item.candidate_network_type || "未获取", item.candidate_network_type || "中转 IP 网络类型来自 IP 情报分类；未获取时不推断");
+  appendModeCell(row, "candidateNetworkType", networkTypeTableValue(item.candidate_network_type), item.candidate_network_type || "中转 IP 网络类型来自 IP 情报分类；未获取时不推断");
   const relayNetwork = [item.candidate_org, item.candidate_asn ? (/^as/i.test(item.candidate_asn) ? item.candidate_asn.toUpperCase() : `AS${item.candidate_asn}`) : ""].filter(Boolean).join(" · ");
   appendModeCell(row, "candidateOrg", relayNetwork || "未获取", relayNetwork || "中转地址的 IP 情报未获取；不影响有效性判定");
   appendModeCell(row, "stack", ({ dual_stack: "双栈", ipv4_only: "仅 IPv4", ipv6_only: "仅 IPv6" } as Record<string, string>)[item.inferred_stack || ""] || "未知");
@@ -5602,7 +5632,7 @@ function renderCDNRow(item: ScanResult, columns: CDNColumnSpec[], container: Par
         appendCDNCell(row, "location", locationValue, fullLocation || "地区信息未获取");
         break;
       }
-      case "type": appendCDNCell(row, "type", compactISPType(item.ispType) || displayISPType(item.ispType) || "未知", item.ispType || item.ispSource ? t("网络信息已补充") : t("网络类型未查询")); break;
+      case "type": appendCDNCell(row, "type", networkTypeTableValue(item.ispType, "未知"), item.ispType || item.ispSource ? t("网络信息已补充") : t("网络类型未查询")); break;
       case "native": appendCDNCell(row, "native", nativeLabel, item.ipNativeKnown
         ? t(item.ipNative ? "IP 位置与 ASN 国家一致" : "IP 位置与 ASN 国家不一致")
         : t("缺少 IP 位置或 ASN 国家信息")); break;
