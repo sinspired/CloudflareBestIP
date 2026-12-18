@@ -1534,18 +1534,19 @@ html.subscription-editor-open, html.subscription-editor-open body { overflow: hi
 .subscription-parse-buttons { display: flex; flex: 0 0 auto; gap: 0.375rem; }
 .subscription-parse-buttons [hidden] { display: none; }
 .subscription-source-card { display: grid; grid-gap: 0.3125rem; gap: 0.3125rem; min-width: 0; padding: 0.375rem; border: 1px solid var(--accent-border); border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--line)); border-radius: 0.5rem; background: var(--accent-soft); background: color-mix(in srgb, var(--accent) 4%, var(--surface)); }
-.subscription-source-heading { display: flex; align-items: center; justify-content: space-between; gap: 0.625rem; min-width: 0; }
-.subscription-source-info { display: grid; grid-gap: 2px; gap: 2px; flex: 1 1 auto; min-width: 0; }
-.subscription-source-info strong { color: var(--ink); font-size: 0.625rem; font-weight: 720; }
-.subscription-source-info small { color: var(--muted); font-size: 0.5rem; }
+.subscription-source-heading { display: flex; align-items: stretch; justify-content: space-between; gap: 0.625rem; min-width: 0; }
+.subscription-source-info { display: grid; grid-gap: 2px; gap: 2px; flex: 1 1 auto; align-self: center; min-width: 0; overflow: hidden; }
+.subscription-source-info strong { overflow: hidden; color: var(--ink); font-size: 0.625rem; line-height: 1.2; font-weight: 720; text-overflow: ellipsis; white-space: nowrap; }
+.subscription-source-info small { overflow: hidden; color: var(--muted); font-size: 0.5rem; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
+.subscription-source-toggle { display: inline-flex; flex: 0 0 auto; align-items: center; align-self: stretch; justify-content: center; gap: 0.25rem; min-width: 0; margin: 0; padding: 0 0.125rem 0 0.625rem; border: 0; border-left: 1px solid var(--line); border-radius: 0; background: transparent; color: var(--muted); font-family: inherit; font-size: 0.5rem; font-weight: 650; line-height: 1.2; white-space: nowrap; cursor: pointer; transition: color 0.14s ease, opacity 0.14s ease; }
+.subscription-source-toggle::before { content: "＋"; color: var(--accent); font-size: 0.625rem; line-height: 1; }
+.subscription-source-toggle[aria-expanded="true"]::before { content: "−"; }
+.subscription-source-toggle:hover { color: var(--ink); }
+.subscription-source-toggle:focus-visible { outline: 2px solid var(--accent-border); outline-offset: 2px; border-radius: 0.25rem; }
+.subscription-source-nodes[hidden] { display: none !important; }
 .subscription-source-url { overflow: hidden; color: var(--muted); font: 0.5rem/1.35 ui-monospace, SFMono-Regular, Consolas, monospace; text-overflow: ellipsis; white-space: nowrap; }
 .subscription-source-remove { flex: 0 0 auto; padding: 0.3125rem 0.4375rem; border: 1px solid var(--line); border-radius: 0.375rem; background: var(--surface-inset); color: var(--muted); font-size: 0.5rem; cursor: pointer; }
 .subscription-source-remove:hover, .subscription-node-remove:hover { color: var(--danger, #c45b54); }
-.subscription-source-disclosure { min-width: 0; }
-.subscription-source-disclosure > summary { display: flex; align-items: center; gap: 0.375rem; width: fit-content; min-height: 1.5rem; padding: 0.125rem 0.4375rem; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-inset); color: var(--muted); font-size: 0.5rem; font-weight: 650; cursor: pointer; list-style: none; }
-.subscription-source-disclosure > summary::-webkit-details-marker { display: none; }
-.subscription-source-disclosure > summary::before { content: "＋"; color: var(--accent); font-size: 0.625rem; }
-.subscription-source-disclosure[open] > summary::before { content: "−"; }
 .subscription-source-nodes { display: flex; flex-wrap: wrap; gap: 0.375rem; min-width: 0; margin-top: 0.375rem; }
 .subscription-node-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; grid-gap: 4px 7px; gap: 4px 7px; min-width: 0; min-height: 2.5rem; padding: 0.25rem 0.4375rem; border: 1px solid var(--line); border-radius: 0.5rem; background: var(--surface-inset); }
 .subscription-node-card-main, .subscription-node-pill-main { display: grid; grid-gap: 3px; gap: 3px; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--ink); text-align: left; cursor: pointer; }
@@ -1566,7 +1567,7 @@ html.subscription-editor-open, html.subscription-editor-open body { overflow: hi
   .subscription-parse-actions { align-items: center; }
   .subscription-parse-buttons { gap: 5px; }
   .subscription-source-card { padding: 0.5rem; }
-  .subscription-source-heading { align-items: center; }
+  .subscription-source-heading { align-items: stretch; }
   .subscription-node-card { padding: 0.375rem; }
   .subscription-node-pill { width: auto; justify-content: flex-start; }
   .subscription-node-pill-main { max-width: min(200px, 42vw); }
@@ -2550,8 +2551,7 @@ html[data-effective-theme="dark"] .mihomo-result-brand-tags .mihomo-brand-chip.y
 }
 .subscription-source-pane[hidden] { display: none !important; }
 .subscription-source-pane > .subscription-shared-profile,
-.subscription-source-pane > .subscription-source-card,
-.subscription-source-pane > .subscription-source-disclosure { min-width: 0; }
+.subscription-source-pane > .subscription-source-card { min-width: 0; }
 .no-flex-gap .subscription-source-tabs > * + * { margin-left: 3px; }
 
 /* Remote subscription node cards are informational only; the source URL remains editable in raw mode. */
@@ -2698,8 +2698,7 @@ html.is-mobile .dock-actions > * + * { margin-left: 0.4375rem; }
 .subscription-editor-tabs > * + * { margin-left: 3px; }
 .subscription-editor-actions > * + * { margin-left: 0.4375rem; }
 .subscription-parse-buttons > * + * { margin-left: 0.375rem; }
-.subscription-source-heading > * + * { margin-left: 0.625rem; }
-.subscription-source-disclosure > summary > * + * { margin-left: 0.375rem; }
+.no-flex-gap .subscription-source-heading > * + * { margin-left: 0.625rem; }
 .subscription-source-nodes > * + * { margin-left: 0.375rem; }
 .subscription-node-title-line > * + * { margin-left: 0.3125rem; }
 .subscription-node-actions > * + * { margin-left: 2px; }

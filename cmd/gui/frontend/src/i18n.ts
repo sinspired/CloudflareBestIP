@@ -1848,6 +1848,8 @@ function translateDynamic(source: string): string | undefined {
   if (match) return `Expand ${match[1]} manual nodes`;
   match = source.match(/^展开 ([\d,]+) 个节点$/);
   if (match) return `Expand ${match[1]} nodes`;
+  match = source.match(/^收起 ([\d,]+) 个节点$/);
+  if (match) return `Collapse ${match[1]} nodes`;
   match = source.match(/^([\d,]+) 个节点 · (.+)$/);
   if (match) return `${match[1]} nodes · ${match[2]}`;
   match = source.match(/^本地 EdgeTunnel 共享参数 · ([\d,]+) 个节点$/);

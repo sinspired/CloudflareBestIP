@@ -10947,10 +10947,51 @@ function renderSubscriptionChips() {
     return card;
   };
 
+  const createSourceNodeToggle = (count: number, nodeList: HTMLElement) => {
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "subscription-source-toggle";
+    toggle.setAttribute("aria-expanded", "false");
+    nodeList.hidden = true;
+    const update = (expanded: boolean) => {
+      nodeList.hidden = !expanded;
+      toggle.setAttribute("aria-expanded", String(expanded));
+      toggle.textContent = expanded ? `收起 ${count} 个节点` : `展开 ${count} 个节点`;
+    };
+    update(false);
+    toggle.addEventListener("click", () => update(nodeList.hidden));
+    return toggle;
+  };
+
+  const groupProtocols = (group: { source: string; nodes: Array<{ node: SubscriptionNode; index: number }> }, known?: string[]) => {
+    const protocols = known?.length
+      ? known
+      : Array.from(new Set(group.nodes.map(({ node }) => (node.scheme || "").toUpperCase()).filter(Boolean)));
+    return protocols.join(" / ");
+  };
+
   groups.forEach(group => {
     const isSubscription = /^https?:\/\//i.test(group.source);
     const profile = subscriptionProfiles.find(item => (item.source || "inline") === group.source && item.nodeCount === group.nodes.length);
     if (!isSubscription && !profile) {
+      const sourceCard = document.createElement("section");
+      sourceCard.className = "subscription-source-card";
+      const heading = document.createElement("div");
+      heading.className = "subscription-source-heading";
+      const sourceInfo = document.createElement("div");
+      sourceInfo.className = "subscription-source-info";
+      const sourceTitle = document.createElement("strong");
+      sourceTitle.textContent = "本地配置";
+      const sourceMeta = document.createElement("small");
+      const protocols = groupProtocols(group);
+      sourceMeta.textContent = `${group.nodes.length} 个节点${protocols ? ` · ${protocols}` : ""}`;
+      sourceInfo.append(sourceTitle, sourceMeta);
+
+      const nodeList = document.createElement("div");
+      nodeList.className = "subscription-source-nodes";
+      group.nodes.forEach(({ node, index }) => nodeList.appendChild(createNodeCard(node, index)));
+      heading.append(sourceInfo, createSourceNodeToggle(group.nodes.length, nodeList));
+
       const manualPanel = document.createElement("div");
       manualPanel.className = "subscription-shared-profile";
       manualPanel.dataset.subscriptionKind = "manual";
@@ -10960,15 +11001,10 @@ function renderSubscriptionChips() {
       const likelyEdgeCount = subscriptionEdgeTunnelCandidateNodes(group.nodes.map(({ node }) => node), true).length;
       manualText.textContent = `${likelyEdgeCount} 个 EdgeTunnel 候选可尝试 ProxyIP；其他节点仅检测原入口。`;
       manualPanel.append(manualTitle, manualText);
-      const disclosure = document.createElement("details");
-      disclosure.className = "subscription-source-disclosure";
-      const summary = document.createElement("summary");
-      summary.textContent = `展开 ${group.nodes.length} 个手动节点`;
-      const nodeList = document.createElement("div");
-      nodeList.className = "subscription-source-nodes";
-      group.nodes.forEach(({ node, index }) => nodeList.appendChild(createNodeCard(node, index)));
-      disclosure.append(summary, nodeList);
-      localPane.append(manualPanel, disclosure);
+      // Keep the explanatory panel above the heading so the expand control
+      // sits directly adjacent to the node list when it is opened.
+      sourceCard.append(manualPanel, heading, nodeList);
+      localPane.appendChild(sourceCard);
       return;
     }
     const sourceCard = document.createElement("section");
@@ -10980,14 +11016,14 @@ function renderSubscriptionChips() {
     const sourceTitle = document.createElement("strong");
     try { sourceTitle.textContent = new URL(group.source).host; } catch { sourceTitle.textContent = profile ? "本地配置 · 共享参数" : "订阅来源"; }
     const sourceMeta = document.createElement("small");
-    sourceMeta.textContent = `${group.nodes.length} 个节点${profile?.protocols?.length ? ` · ${profile.protocols.join(" / ")}` : ""}`;
+    const protocols = groupProtocols(group, profile?.protocols);
+    sourceMeta.textContent = `${group.nodes.length} 个节点${protocols ? ` · ${protocols}` : ""}`;
     sourceInfo.append(sourceTitle, sourceMeta);
     // Remote subscriptions are represented by their original URL in the raw
     // input. Their downloaded nodes are display-only and cannot be edited or
     // removed as independent cards; remove the URL in raw mode to unsubscribe.
-    heading.append(sourceInfo);
-    if (profile) {
-      const profilePanel = document.createElement("div");
+    const profilePanel = profile ? document.createElement("div") : null;
+    if (profile && profilePanel) {
       profilePanel.className = "subscription-shared-profile";
       const profileTitle = document.createElement("strong");
       const isManualSource = !isSubscription;
@@ -11030,17 +11066,15 @@ function renderSubscriptionChips() {
             : "未识别到 EdgeTunnel 候选；只检测原节点。",
       ].join("\n");
       profilePanel.append(profileTitle, profileText);
-      sourceCard.appendChild(profilePanel);
     }
-    const disclosure = document.createElement("details");
-    disclosure.className = "subscription-source-disclosure";
-    const disclosureSummary = document.createElement("summary");
-    disclosureSummary.textContent = `展开 ${group.nodes.length} 个节点`;
     const nodeList = document.createElement("div");
     nodeList.className = "subscription-source-nodes";
     group.nodes.forEach(({ node, index }) => nodeList.appendChild(createNodeCard(node, index, false, !isSubscription)));
-    disclosure.append(disclosureSummary, nodeList);
-    sourceCard.append(heading, disclosure);
+    heading.append(sourceInfo, createSourceNodeToggle(group.nodes.length, nodeList));
+    // Place profile guidance before the heading; the heading and its expanded
+    // node list should remain adjacent for a clear disclosure relationship.
+    if (profilePanel) sourceCard.appendChild(profilePanel);
+    sourceCard.append(heading, nodeList);
     (isSubscription ? subscriptionPane : localPane).appendChild(sourceCard);
   });
 
