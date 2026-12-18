@@ -1544,8 +1544,19 @@ html[data-effective-theme="dark"] .log-line-success { background: rgba(121, 207,
 .subscription-parse-actions .button { flex: 0 0 auto; min-height: 1.875rem; padding: 0.3125rem 0.6875rem; font-size: 0.5625rem; }
 .subscription-chips { display: grid; grid-gap: 0.4375rem; gap: 0.4375rem; margin-top: 0.3125rem; }
 .subscription-chips[hidden] { display: none; }
-.subscription-chip-summary { display: flex; align-items: center; gap: 0.375rem; min-width: 0; margin: 0.0625rem 0 0.125rem; color: var(--muted); font-size: 0.5625rem; font-weight: 520; line-height: 1.4; }
-.subscription-chip-summary::before { content: ""; display: block; width: 0.3125rem; height: 0.3125rem; flex: 0 0 0.3125rem; border-radius: 50%; background: var(--success); opacity: 0.72; }
+.subscription-chip-summary-row { display: flex; align-items: center; justify-content: space-between; grid-column: 1 / -1; min-width: 0; margin: 0.0625rem 0 0.125rem; }
+.subscription-chip-summary { display: flex; align-items: center; flex: 1 1 auto; min-width: 0; margin: 0; color: var(--muted); font-size: 0.5625rem; font-weight: 520; line-height: 1.4; }
+.subscription-chip-summary::before { content: ""; display: block; width: 0.3125rem; height: 0.3125rem; flex: 0 0 0.3125rem; margin-right: 0.375rem; border-radius: 50%; background: var(--accent); opacity: 0.78; }
+.subscription-chip-summary-info { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 1.5rem; width: 1.5rem; height: 1.5rem; min-width: 1.5rem; margin: 0 0 0 0.25rem; padding: 0; border: 1px solid transparent; border-radius: 50%; background: transparent; color: var(--muted); opacity: 0.78; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.subscription-chip-summary-info svg { display: block; width: 0.875rem; height: 0.875rem; fill: none; stroke: currentColor; stroke-width: 1.45; stroke-linecap: round; stroke-linejoin: round; }
+.subscription-chip-summary-info[hidden] { display: none !important; }
+.subscription-chip-summary-info:hover, .subscription-chip-summary-info[aria-expanded="true"] { border-color: color-mix(in srgb, var(--accent) 24%, transparent); background: color-mix(in srgb, var(--accent) 8%, transparent); color: var(--accent); opacity: 1; }
+.subscription-chip-summary-help { grid-column: 1 / -1; min-width: 0; max-height: 12rem; margin: 0 0 0.125rem; padding: 0.5rem 0.625rem; overflow: auto; border: 1px solid var(--line); border-radius: 0.5rem; background: var(--surface-stage); color: var(--muted); }
+.subscription-chip-summary-help[hidden] { display: none !important; }
+.subscription-chip-summary-help-item { min-width: 0; }
+.subscription-chip-summary-help-item + .subscription-chip-summary-help-item { margin-top: 0.4375rem; padding-top: 0.4375rem; border-top: 1px solid var(--line); }
+.subscription-chip-summary-help-item strong { display: block; margin-bottom: 0.1875rem; color: var(--ink); font-size: 0.5625rem; font-weight: 680; line-height: 1.35; }
+.subscription-chip-summary-help-item span { display: block; min-width: 0; color: var(--muted); font-size: 0.5rem; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
 .subscription-chip-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); grid-gap: 0.4375rem; gap: 0.4375rem; }
 .subscription-chip { display: flex; align-items: stretch; min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 0.5625rem; background: var(--surface-inset); }
 .subscription-chip-main { display: grid; grid-gap: 3px; gap: 3px; flex: 1 1 auto; min-width: 0; padding: 0.5rem 0.5625rem; border: 0; background: transparent; color: var(--ink); text-align: left; cursor: pointer; }
@@ -1622,6 +1633,7 @@ html.subscription-editor-open, html.subscription-editor-open body { overflow: hi
   .subscription-parse-actions { align-items: center; }
   .subscription-parse-buttons { gap: 5px; }
   .subscription-source-card { padding: 0.5rem; }
+  .subscription-add-card { min-height: 2.625rem; padding: 0.375rem 0.625rem; }
   .subscription-source-heading { align-items: stretch; }
   .subscription-node-card { padding: 0.375rem; }
   .subscription-node-pill { width: auto; justify-content: flex-start; }
@@ -1640,7 +1652,7 @@ html.subscription-editor-open, html.subscription-editor-open body { overflow: hi
 .subscription-add-editor-actions { display: flex; justify-content: flex-end; gap: 6px; }
 .subscription-add-editor-actions .button { min-height: 1.6875rem; padding: 0.25rem 0.5625rem; font-size: 0.5625rem; }
 .subscription-chips { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); align-items: start; }
-.subscription-chip-summary, .subscription-source-card { grid-column: 1 / -1; }
+.subscription-source-card { grid-column: 1 / -1; }
 @media (max-width: 520px) { .subscription-chips { grid-template-columns: minmax(0, 1fr); } .subscription-node-card { min-width: 0; } }
 
 @media (max-width: 760px) {
@@ -1668,11 +1680,10 @@ html.subscription-editor-open, html.subscription-editor-open body { overflow: hi
 .subscription-view-toggle { display: inline-grid; place-items: center; flex: 0 0 1.75rem; width: 1.75rem; height: 1.75rem; margin: -3px -4px -3px 0; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; transition: color .15s ease, background-color .15s ease; }
 .subscription-view-toggle svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
 .subscription-view-toggle:hover, .subscription-view-toggle:focus-visible { color: var(--accent); background: var(--accent-soft); background: var(--accent-soft); background: color-mix(in srgb, var(--accent) 7%, transparent); outline: none; }
-.subscription-add-card { display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 7px; width: 100%; min-width: 0; min-height: 2.5rem; padding: 0.25rem 0.625rem; border: 1px dashed var(--accent-border); border: 1px dashed var(--accent-border); border: 1px dashed color-mix(in srgb, var(--accent) 48%, var(--line)); border-radius: 8px; background: var(--surface-hover); background: var(--surface-hover); background: color-mix(in srgb, var(--accent) 3%, var(--surface)); color: var(--muted); cursor: pointer; grid-column: auto; justify-self: stretch; }
+.subscription-add-card { display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 7px; width: 100%; min-width: 0; min-height: 2.375rem; padding: 0.25rem 0.625rem; border: 1px dashed color-mix(in srgb, var(--accent) 48%, var(--line)); border-radius: 8px; background: color-mix(in srgb, var(--accent) 3%, var(--surface)); color: var(--muted); cursor: pointer; grid-column: auto; justify-self: stretch; }
 .subscription-add-card:hover { border-color: var(--accent); background: var(--accent-soft); background: color-mix(in srgb, var(--accent) 7%, var(--surface)); color: var(--accent); }
 .subscription-add-card svg { flex: 0 0 16px; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
 .subscription-add-card span { font-size: 0.5625rem; }
-@media (max-width: 520px) { .subscription-add-card { min-height: 2.25rem; } }
 
 .result-card-copy-strip { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .result-card-mini-btn { border-color: transparent; background: transparent; border-radius: 999px; }
@@ -2381,89 +2392,6 @@ html.no-flex-gap .help-page-footer > * + * { margin-left: 0.75rem; }
 @media (max-width: 760px) {
   .mihomo-list-node-meta { max-width: 12rem; font-size: 0.46875rem; }
 }
-/* Source guidance is contextual help, not part of the editable configuration card. */
-.subscription-source-guidance {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  grid-gap: 0.125rem 0.375rem;
-  gap: 0.125rem 0.375rem;
-  min-width: 0;
-  padding: 0.125rem 0.1875rem;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: var(--muted);
-}
-.subscription-source-guidance::before {
-  content: "ⓘ";
-  grid-column: 1;
-  grid-row: 1 / span 2;
-  align-self: start;
-  margin-top: 0.015rem;
-  color: var(--muted);
-  font-size: 0.625rem;
-  line-height: 1.25;
-  opacity: 0.68;
-}
-.subscription-source-guidance strong {
-  grid-column: 2;
-  grid-row: 1;
-  min-width: 0;
-  color: var(--muted);
-  font-size: 0.53125rem;
-  line-height: 1.25;
-  font-weight: 650;
-  overflow-wrap: anywhere;
-}
-.subscription-source-guidance span {
-  grid-column: 2 / 4;
-  grid-row: 2;
-  min-width: 0;
-  color: var(--muted);
-  font-family: inherit;
-  font-size: 0.5rem;
-  font-weight: 400;
-  line-height: 1.45;
-  white-space: pre-line;
-  overflow-wrap: anywhere;
-}
-.subscription-source-guidance span[hidden] { display: none !important; }
-.subscription-source-guidance-toggle {
-  grid-column: 3;
-  grid-row: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 1.125rem;
-  min-width: 1.125rem;
-  height: 1.125rem;
-  min-height: 1.125rem;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--muted);
-  opacity: 0.72;
-  cursor: pointer;
-  transition: color 140ms ease, opacity 140ms ease;
-}
-.subscription-source-guidance-toggle:hover { color: var(--ink); opacity: 1; }
-.subscription-source-guidance-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; opacity: 1; }
-.subscription-source-guidance-toggle svg {
-  display: block;
-  width: 0.75rem;
-  height: 0.75rem;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.65;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  transition: transform 160ms ease;
-}
-.subscription-source-guidance-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
-
 /* Mihomo uses the same shared result-card primitives as CDN and ProxyIP. */
 .result-skeleton.is-empty .result-skeleton-indicator { background: var(--muted); opacity: 0.8; box-shadow: none; animation: none; }
 .result-skeleton.is-empty .result-skeleton-preview { display: none; }
@@ -2661,6 +2589,9 @@ html[data-effective-theme="dark"] .mihomo-result-brand-tags .mihomo-brand-chip.y
   background: var(--surface-stage);
 }
 .subscription-source-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-width: 0;
   min-height: 2rem;
   padding: 0.25rem 0.5rem;
@@ -2669,14 +2600,36 @@ html[data-effective-theme="dark"] .mihomo-result-brand-tags .mihomo-brand-chip.y
   background: transparent;
   color: var(--muted);
   font-size: 0.625rem;
-  font-weight: 650;
+  font-weight: 620;
   cursor: pointer;
 }
 .subscription-source-tab.active {
+  /* These are parallel editing views, not competing task modes: use a neutral raised surface. */
   border-color: var(--line);
-  background: var(--surface-card);
+  background: var(--surface-floating);
   color: var(--ink);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+  box-shadow: 0 1px 2px var(--shadow-soft);
+  font-weight: 720;
+}
+.subscription-source-tab-content { display: inline-flex; align-items: center; justify-content: center; min-width: 0; }
+.subscription-source-tab-label { min-width: 0; white-space: nowrap; }
+.subscription-source-tab-separator { margin: 0 0.27rem; color: var(--muted); font-weight: 500; }
+.subscription-source-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.1rem;
+  min-height: 1.05rem;
+  margin-left: 0;
+  padding: 0.04rem 0.32rem;
+  border: 1px solid rgba(var(--accent-rgb), 0.14);
+  border-radius: 999px;
+  background: rgba(var(--accent-rgb), 0.075);
+  color: var(--accent);
+  font-size: 0.55rem;
+  font-weight: 760;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
 }
 .subscription-source-tab:disabled { opacity: 0.42; cursor: default; }
 .subscription-source-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -2687,7 +2640,6 @@ html[data-effective-theme="dark"] .mihomo-result-brand-tags .mihomo-brand-chip.y
   min-width: 0;
 }
 .subscription-source-pane[hidden] { display: none !important; }
-.subscription-source-pane > .subscription-source-guidance,
 .subscription-source-pane > .subscription-source-card { min-width: 0; }
 .no-flex-gap .subscription-source-tabs > * + * { margin-left: 3px; }
 
@@ -2837,6 +2789,8 @@ html.is-mobile .dock-actions > * + * { margin-left: 0.4375rem; }
 .subscription-editor-actions > * + * { margin-left: 0.4375rem; }
 .subscription-parse-buttons > * + * { margin-left: 0.375rem; }
 .no-flex-gap .subscription-source-heading > * + * { margin-left: 0.625rem; }
+.no-flex-gap .subscription-chip-summary-info { margin-left: 0.25rem; }
+.no-flex-gap .subscription-chip-summary-help-item + .subscription-chip-summary-help-item { margin-top: 0.4375rem; }
 .subscription-source-nodes > * + * { margin-left: 0.375rem; }
 .subscription-node-title-line > * + * { margin-left: 0.3125rem; }
 .subscription-node-actions > * + * { margin-left: 2px; }
@@ -4070,7 +4024,6 @@ input[type="reset"]:focus, input[type="reset"]:focus-visible,
   -webkit-tap-highlight-color: transparent;
 }
 
-.subscription-add-card { min-height: 2.75rem; }
 
 
 /* Round 16.13: legacy WebView-safe custom-source overlay geometry.
@@ -5393,6 +5346,8 @@ textarea,
 .result-hint,
 #resultSkeletonHint,
 #customSourceURLHint,
+.subscription-chip-summary-help-item strong,
+.subscription-chip-summary-help-item span,
 .custom-source-dialog-heading p,
 .custom-source-pane-heading > span,
 .custom-source-pane-footer > span,

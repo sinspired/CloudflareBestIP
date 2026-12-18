@@ -11704,12 +11704,59 @@ function renderSubscriptionChips() {
     currentSourceCounts.set(source, (currentSourceCounts.get(source) || 0) + 1);
   }
   subscriptionProfiles = subscriptionProfiles.filter(profile => currentSourceCounts.get(profile.source || "inline") === profile.nodeCount);
+  const summaryRow = document.createElement("div");
+  summaryRow.className = "subscription-chip-summary-row";
+  summaryRow.setAttribute("role", "group");
+  summaryRow.setAttribute("aria-label", "节点识别摘要");
   const summary = document.createElement("div");
   summary.className = "subscription-chip-summary";
   summary.setAttribute("role", "status");
   const sourceCount = currentSourceCounts.size;
   const edgeProfileCount = subscriptionProfiles.filter(profile => profile.isEdgeTunnel).length;
   summary.textContent = `已识别 ${subscriptionNodes.length} 个节点 · ${sourceCount} 个来源${edgeProfileCount ? ` · ${edgeProfileCount} 个 EdgeTunnel 风格来源` : ""}`;
+  const summaryInfoButton = document.createElement("button");
+  summaryInfoButton.type = "button";
+  summaryInfoButton.className = "subscription-chip-summary-info";
+  summaryInfoButton.setAttribute("aria-label", "查看节点来源说明");
+  summaryInfoButton.setAttribute("aria-expanded", "false");
+  summaryInfoButton.setAttribute("aria-controls", "subscriptionSummaryHelp");
+  summaryInfoButton.title = "查看节点来源说明";
+  summaryInfoButton.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.1"/><path d="M8 7.15v4.05"/><path d="M8 4.75h.01"/></svg>';
+  const summaryHelp = document.createElement("div");
+  summaryHelp.className = "subscription-chip-summary-help";
+  summaryHelp.id = "subscriptionSummaryHelp";
+  summaryHelp.setAttribute("role", "region");
+  summaryHelp.setAttribute("aria-label", "节点来源识别说明");
+  summaryHelp.hidden = true;
+  const guidanceItems: Array<{ tab: "local" | "subscription"; title: string; text: string }> = [];
+  const renderSummaryHelp = (tab: "local" | "subscription") => {
+    const visibleItems = guidanceItems.filter(item => item.tab === tab);
+    summaryHelp.textContent = "";
+    summaryHelp.hidden = true;
+    summaryInfoButton.setAttribute("aria-expanded", "false");
+    summaryInfoButton.setAttribute("aria-label", "查看节点来源说明");
+    summaryInfoButton.title = "查看节点来源说明";
+    summaryInfoButton.hidden = visibleItems.length === 0;
+    for (const item of visibleItems) {
+      const itemElement = document.createElement("section");
+      itemElement.className = "subscription-chip-summary-help-item";
+      const title = document.createElement("strong");
+      title.textContent = item.title;
+      const text = document.createElement("span");
+      text.textContent = item.text;
+      itemElement.append(title, text);
+      summaryHelp.appendChild(itemElement);
+    }
+  };
+  summaryInfoButton.addEventListener("click", event => {
+    event.stopPropagation();
+    const expanded = summaryInfoButton.getAttribute("aria-expanded") !== "true";
+    summaryInfoButton.setAttribute("aria-expanded", String(expanded));
+    summaryInfoButton.setAttribute("aria-label", expanded ? "收起节点来源说明" : "查看节点来源说明");
+    summaryInfoButton.title = expanded ? "收起节点来源说明" : "查看节点来源说明";
+    summaryHelp.hidden = !expanded;
+  });
+  summaryRow.append(summary, summaryInfoButton);
 
   const groups = new Map<string, { source: string; nodes: Array<{ node: SubscriptionNode; index: number }> }>();
   subscriptionNodes.forEach((node, index) => {
@@ -11729,12 +11776,27 @@ function renderSubscriptionChips() {
   localTab.type = "button";
   localTab.className = "subscription-source-tab";
   localTab.setAttribute("role", "tab");
-  localTab.textContent = `本地配置 · ${localCount}`;
+  const createSourceTabContent = (label: string, count: number) => {
+    const content = document.createElement("span");
+    content.className = "subscription-source-tab-content";
+    const title = document.createElement("span");
+    title.className = "subscription-source-tab-label";
+    title.textContent = label;
+    const separator = document.createElement("span");
+    separator.className = "subscription-source-tab-separator";
+    separator.textContent = "·";
+    const countBadge = document.createElement("span");
+    countBadge.className = "subscription-source-tab-count";
+    countBadge.textContent = String(count);
+    content.append(title, separator, countBadge);
+    return content;
+  };
+  localTab.append(createSourceTabContent("本地配置", localCount));
   const subscriptionTab = document.createElement("button");
   subscriptionTab.type = "button";
   subscriptionTab.className = "subscription-source-tab";
   subscriptionTab.setAttribute("role", "tab");
-  subscriptionTab.textContent = `订阅 · ${subscriptionCount}`;
+  subscriptionTab.append(createSourceTabContent("订阅", subscriptionCount));
   const localPane = document.createElement("section");
   localPane.className = "subscription-source-pane";
   localPane.id = "subscriptionLocalPane";
@@ -11764,6 +11826,9 @@ function renderSubscriptionChips() {
     subscriptionTab.setAttribute("aria-selected", String(!localActive));
     localPane.hidden = !localActive;
     subscriptionPane.hidden = localActive;
+    // The info panel follows the active source tab. Close any open panel and
+    // render only guidance belonging to the currently visible source type.
+    renderSummaryHelp(tab);
     try { window.localStorage.setItem(tabStorageKey, tab); } catch { /* storage unavailable */ }
   };
   localTab.addEventListener("click", () => activateSourceTab("local"));
@@ -11771,7 +11836,7 @@ function renderSubscriptionChips() {
   sourceTabs.append(localTab, subscriptionTab);
   // Keep the recognition summary directly beneath the source switcher so the
   // heading/actions and source tabs read as one control group.
-  subscriptionChips.append(sourceTabs, summary, localPane, subscriptionPane);
+  subscriptionChips.append(sourceTabs, summaryRow, summaryHelp, localPane, subscriptionPane);
   activateSourceTab(activeSourceTab);
 
   const createNodeActions = (index: number) => {
@@ -11924,26 +11989,6 @@ function renderSubscriptionChips() {
     return protocols.join(" / ");
   };
 
-  const createSourceGuidanceToggle = (panel: HTMLElement, detail: HTMLElement) => {
-    const toggle = document.createElement("button");
-    toggle.type = "button";
-    toggle.className = "subscription-source-guidance-toggle";
-    toggle.setAttribute("aria-expanded", "false");
-    toggle.setAttribute("aria-label", "展开说明");
-    toggle.title = "展开说明";
-    toggle.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="m4 6 4 4 4-4"/></svg>';
-    detail.hidden = true;
-    toggle.addEventListener("click", () => {
-      const expanded = toggle.getAttribute("aria-expanded") !== "true";
-      toggle.setAttribute("aria-expanded", String(expanded));
-      toggle.setAttribute("aria-label", expanded ? "收起说明" : "展开说明");
-      toggle.title = expanded ? "收起说明" : "展开说明";
-      detail.hidden = !expanded;
-      panel.classList.toggle("is-expanded", expanded);
-    });
-    return toggle;
-  };
-
   groups.forEach(group => {
     const isSubscription = /^https?:\/\//i.test(group.source);
     const profile = subscriptionProfiles.find(item => (item.source || "inline") === group.source && item.nodeCount === group.nodes.length);
@@ -11966,19 +12011,14 @@ function renderSubscriptionChips() {
       group.nodes.forEach(({ node, index }) => nodeList.appendChild(createNodeCard(node, index)));
       heading.append(sourceInfo, createSourceNodeToggle(group.nodes.length, nodeList));
 
-      const manualPanel = document.createElement("div");
-      manualPanel.className = "subscription-source-guidance";
-      manualPanel.dataset.subscriptionKind = "manual";
-      const manualTitle = document.createElement("strong");
-      manualTitle.textContent = "本地节点";
-      const manualText = document.createElement("span");
       const likelyEdgeCount = subscriptionEdgeTunnelCandidateNodes(group.nodes.map(({ node }) => node), true).length;
-      manualText.textContent = `${likelyEdgeCount} 个 EdgeTunnel 候选可尝试 ProxyIP；其他节点仅检测原入口。`;
-      manualPanel.append(manualTitle, createSourceGuidanceToggle(manualPanel, manualText), manualText);
-      // Guidance belongs to the selected source tab, not to the expandable
-      // configuration card. Keep it above the card and outside its boundary.
+      guidanceItems.push({
+        tab: "local",
+        title: "本地节点",
+        text: `${likelyEdgeCount} 个 EdgeTunnel 候选可尝试 ProxyIP；其他节点仅检测原入口。`,
+      });
       sourceCard.append(heading, nodeList);
-      localPane.append(manualPanel, sourceCard);
+      localPane.appendChild(sourceCard);
       return;
     }
     const sourceCard = document.createElement("section");
@@ -11996,19 +12036,14 @@ function renderSubscriptionChips() {
     // Remote subscriptions are represented by their original URL in the raw
     // input. Their downloaded nodes are display-only and cannot be edited or
     // removed as independent cards; remove the URL in raw mode to unsubscribe.
-    const profilePanel = profile ? document.createElement("div") : null;
-    if (profile && profilePanel) {
-      profilePanel.className = "subscription-source-guidance";
-      const profileTitle = document.createElement("strong");
+    if (profile) {
       const isManualSource = !isSubscription;
       const smallSubscription = isSubscription && group.nodes.length < 10;
       const canReplaceShared = profile.isEdgeTunnel;
       const cloudflareTargets = profile.cloudflareServerTargetCount || 0;
       const likelyEdgeCount = subscriptionEdgeTunnelCandidateNodes(group.nodes.map(({ node }) => node), isManualSource, smallSubscription).length;
-      const canProxyIP = smallSubscription || canReplaceShared || likelyEdgeCount > 0 || cloudflareTargets > 0;
-      profilePanel.dataset.subscriptionKind = isManualSource ? (canProxyIP ? "manual-edge" : "manual") : smallSubscription && canProxyIP ? "small-subscription" : canReplaceShared ? "edge" : cloudflareTargets > 0 ? "cdn-targets" : "source-only";
       const proxyTargetCount = smallSubscription ? group.nodes.length : canReplaceShared ? group.nodes.length : likelyEdgeCount + cloudflareTargets;
-      profileTitle.textContent = isManualSource
+      const profileTitle = isManualSource
         ? canReplaceShared
           ? `本地 EdgeTunnel 共享参数 · ${group.nodes.length} 个节点`
           : proxyTargetCount > 0
@@ -12030,8 +12065,7 @@ function renderSubscriptionChips() {
         profile.sharedMode ? `Mode ${profile.sharedMode}` : "",
         profile.sharedALPN ? `ALPN ${profile.sharedALPN}` : "",
       ].filter(Boolean);
-      const profileText = document.createElement("span");
-      profileText.textContent = [
+      const profileText = [
         profileValues.length ? profileValues.join(" · ") : "无共享参数",
         canReplaceShared
           ? "同组共享 Host 与凭据；Path、传输方式可不同。"
@@ -12039,19 +12073,20 @@ function renderSubscriptionChips() {
             ? "按 Host + 凭据识别 EdgeTunnel；Trace 通过但 Google 失败时尝试组内 Server。"
             : "未识别到 EdgeTunnel 候选；只检测原节点。",
       ].join("\n");
-      profilePanel.append(profileTitle, createSourceGuidanceToggle(profilePanel, profileText), profileText);
+      guidanceItems.push({ tab: isSubscription ? "subscription" : "local", title: profileTitle, text: profileText });
     }
     const nodeList = document.createElement("div");
     nodeList.className = "subscription-source-nodes";
     group.nodes.forEach(({ node, index }) => nodeList.appendChild(createNodeCard(node, index, false, !isSubscription)));
     heading.append(sourceInfo, createSourceNodeToggle(group.nodes.length, nodeList));
-    // Keep source guidance below the Local / Subscription tabs, but outside
-    // the expandable configuration card so it reads as context, not settings.
     const sourcePane = isSubscription ? subscriptionPane : localPane;
-    if (profilePanel) sourcePane.appendChild(profilePanel);
     sourceCard.append(heading, nodeList);
     sourcePane.appendChild(sourceCard);
   });
+
+  // The source panes have now populated their guidance. Refresh the info
+  // panel for the initially active tab; switching tabs refreshes it in place.
+  renderSummaryHelp(activeSourceTab);
 
   const addCard = document.createElement("button");
   addCard.type = "button";
