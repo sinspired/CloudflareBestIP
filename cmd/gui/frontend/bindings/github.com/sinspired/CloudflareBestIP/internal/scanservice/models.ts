@@ -78,6 +78,7 @@ export interface ScanOptions {
     "inputFiles"?: string[] | null;
     "inputSources"?: string[] | null;
     "customSources"?: { "id": string; "source": string; "kind": string }[] | null;
+    "customSourceFileStatus"?: { [_ in string]?: boolean } | null;
     "selectedCustomSourceIDs"?: string[] | null;
     "libraryCategory"?: string;
     "directIP": string;

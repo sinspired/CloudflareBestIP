@@ -196,7 +196,7 @@ type ScanSummary = {
 type CDNLibraryCategory = "cidr" | "optimized" | "tri-network" | "community" | "custom";
 type CustomInputSource = { id: string; source: string; kind: "file" | "url" };
 type ScanOptions = {
-  inputFile: string; inputFiles: string[]; inputSources: string[]; customSources?: CustomInputSource[]; selectedCustomSourceIDs?: string[]; libraryCategory?: CDNLibraryCategory; directIP: string; manualIPSelected?: boolean; port: number; defaultPorts: number[]; customHttpsPorts: number[]; maxThreads: number; speedTestThreads: number;
+  inputFile: string; inputFiles: string[]; inputSources: string[]; customSources?: CustomInputSource[]; customSourceFileStatus?: Record<string, boolean>; selectedCustomSourceIDs?: string[]; libraryCategory?: CDNLibraryCategory; directIP: string; manualIPSelected?: boolean; port: number; defaultPorts: number[]; customHttpsPorts: number[]; maxThreads: number; speedTestThreads: number;
   speedLimit: number; requestNum: number; enableTLS: boolean; tcpLimit: number; httpLimit: number;
   lossLimit: number; speedTestURL: string; sniDomain: string; httpHost: string; probePath: string; tcpAttempts: number; speedTestRounds: number;
   multipleNum: number; countries: string; excludedCountries: string; cidrSamples: number; maxCandidates: number;
@@ -679,6 +679,10 @@ const customSourceURLInput = byId<HTMLTextAreaElement>("customSourceURLInput");
 type CustomSourceDialogTab = "manual" | "file" | "url";
 let activeCustomSourceDialogTab: CustomSourceDialogTab = "manual";
 let customSourceDialogReturnFocus: HTMLElement | null = null;
+let editingCustomSourceID: string | null = null;
+let customSourceFileStatus: Record<string, boolean> = {};
+let customSourceStatusRefreshAt = 0;
+let customSourceStatusRefreshPromise: Promise<void> | null = null;
 
 function customInputSourceLabel(source: CustomInputSource | string): string {
   const raw = typeof source === "string" ? source : source.source;
@@ -691,17 +695,404 @@ function customInputSourceLabel(source: CustomInputSource | string): string {
 }
 
 function customInputSourceDetails(source: CustomInputSource): string {
-  if (source.kind === "url") {
-    try {
-      const url = new URL(source.source);
-      const decode = (value: string) => value.replace(/(?:%[0-9a-f]{2})+/gi, sequence => {
-        try { return decodeURIComponent(sequence); } catch { return sequence; }
-      });
-      const path = `${decode(url.pathname)}${decode(url.search)}${decode(url.hash)}`;
-      return path && path !== "/" ? path : "根路径";
-    } catch { return source.source; }
+  // Decode readable URL characters for display. Keep the stored URL untouched
+  // so subscription requests and editing continue to use the original value.
+  if (source.kind !== "url") return source.source;
+  try { return decodeURI(source.source); } catch { return source.source; }
+}
+
+function customInputSourceCopyValue(source: CustomInputSource): string {
+  // Copy/share the same decoded URL shown in the custom-source list. decodeURI
+  // preserves reserved URL delimiters, unlike decodeURIComponent on the full URL.
+  return source.kind === "url" ? customInputSourceDetails(source) : source.source.trim();
+}
+
+function customSourceFileStatusLabel(source: CustomInputSource): string {
+  if (source.kind !== "file") return "";
+  if (!Object.prototype.hasOwnProperty.call(customSourceFileStatus, source.id)) return t("尚未检查");
+  return customSourceFileStatus[source.id] ? t("文件正常") : t("文件不存在");
+}
+
+type CustomSourceActionIcon = "edit" | "delete" | "copy" | "share";
+
+// One lightweight outline icon family for every custom-source action.
+// All icons share a 24px viewBox and stroke treatment so their visual weight stays consistent.
+const customSourceActionIconPaths: Record<CustomSourceActionIcon, string> = {
+  edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4Z"/>',
+  delete: '<path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="m6 7 1 14h10l1-14"/><path d="M9 7V4h6v3"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>',
+  share: '<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.8 7.6-4.5M8.2 13.2l7.6 4.5"/>',
+};
+
+function customSourceActionSVG(icon: CustomSourceActionIcon): string {
+  return `<svg class="custom-source-action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${customSourceActionIconPaths[icon]}</svg>`;
+}
+
+function createCustomSourceActionButton(source: CustomInputSource, action: "edit" | "replace" | "remove"): HTMLButtonElement {
+  const config = {
+    edit: { label: "编辑链接", icon: "edit" as const },
+    replace: { label: "更换路径", icon: "edit" as const },
+    remove: { label: "移除此来源", icon: "delete" as const },
+  }[action];
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = `custom-source-action${action === "remove" ? " is-remove" : ""}`;
+  if (action !== "remove") {
+    button.dataset.customSourceAction = action;
+    button.dataset.customSourceId = source.id;
+  } else {
+    button.dataset.removeCustomSource = source.id;
   }
-  return source.source;
+  const label = t(config.label);
+  button.title = label;
+  button.setAttribute("aria-label", `${label} ${customInputSourceLabel(source)}`);
+  button.innerHTML = customSourceActionSVG(config.icon);
+  return button;
+}
+
+function createCustomSourceActions(source: CustomInputSource): HTMLElement {
+  const actions = document.createElement("div");
+  actions.className = "custom-source-row-actions";
+  // Keep only the two actions relevant to this row. Bulk copy/share live in the footer.
+  actions.appendChild(createCustomSourceActionButton(source, source.kind === "url" ? "edit" : "replace"));
+  actions.appendChild(createCustomSourceActionButton(source, "remove"));
+  return actions;
+}
+
+
+function createCustomSourceTitleLine(source: CustomInputSource, titleText: string): HTMLElement {
+  const line = document.createElement("span");
+  line.className = "custom-library-source-titleline";
+  const title = document.createElement("strong");
+  title.textContent = titleText;
+  title.title = customInputSourceDetails(source);
+  line.appendChild(title);
+  if (source.kind === "file") {
+    const status = document.createElement("span");
+    const known = Object.prototype.hasOwnProperty.call(customSourceFileStatus, source.id);
+    const exists = known && customSourceFileStatus[source.id];
+    status.className = `custom-source-file-status${known ? (exists ? " is-present" : " is-missing") : " is-pending"}`;
+    status.textContent = customSourceFileStatusLabel(source);
+    line.appendChild(status);
+  }
+  return line;
+}
+
+type CustomSourceSelectionScope = "cdn" | "proxyip";
+type SelectedCustomSourcePayload = { count: number; copyText: string; shareText: string };
+
+function selectedCustomSourcePayload(scope: CustomSourceSelectionScope): SelectedCustomSourcePayload {
+  const selectedIDs = new Set(scope === "cdn" ? selectedCustomSourceIDs : selectedProxyIPCustomSourceIDs);
+  const manualRequested = scope === "cdn" ? manualIPSelected : selectedIDs.has("__manual_ip__");
+  const selectedSources = customInputSources.filter(source => selectedIDs.has(source.id));
+  const directIPText = byId<HTMLTextAreaElement>("directIP").value.trim();
+  const manualText = manualRequested ? directIPText : "";
+  const manualSelected = Boolean(manualRequested && manualText);
+  const copyValues = [
+    ...(manualText ? [manualText] : []),
+    ...selectedSources.map(customInputSourceCopyValue).map(value => value.trim()).filter(Boolean),
+  ];
+  // Local filesystem paths are useful to copy on this device, but are not portable share content.
+  const shareValues = [
+    ...(manualText ? [manualText] : []),
+    ...selectedSources.filter(source => source.kind === "url").map(customInputSourceCopyValue).map(value => value.trim()).filter(Boolean),
+  ];
+  return {
+    count: selectedSources.length + (manualSelected ? 1 : 0),
+    copyText: Array.from(new Set(copyValues)).join("\n"),
+    shareText: Array.from(new Set(shareValues)).join("\n"),
+  };
+}
+
+function customSourceCheckboxIsSelected(checkbox: HTMLInputElement, scope: CustomSourceSelectionScope): boolean {
+  if (scope === "cdn" && checkbox.hasAttribute("data-manual-ip-selected")) {
+    return manualIPSelected && !checkbox.disabled;
+  }
+  const id = scope === "cdn"
+    ? checkbox.dataset.customSourceId || ""
+    : checkbox.dataset.proxyipCustomSourceId || "";
+  if (!id) return false;
+  const selectedIDs = scope === "cdn" ? selectedCustomSourceIDs : selectedProxyIPCustomSourceIDs;
+  return selectedIDs.includes(id);
+}
+
+function visibleCustomSourceCheckboxes(container: HTMLElement, scope: CustomSourceSelectionScope): HTMLInputElement[] {
+  const selector = scope === "cdn"
+    ? "[data-custom-source-id], [data-manual-ip-selected]"
+    : "[data-proxyip-custom-source-id]";
+  return Array.from(container.querySelectorAll<HTMLInputElement>(selector))
+    .filter(checkbox => !checkbox.disabled);
+}
+
+function updateCustomSourceSelectionToggle(container: HTMLElement, scope: CustomSourceSelectionScope): void {
+  const button = container.querySelector<HTMLButtonElement>(`[data-custom-source-select-visible="${scope}"]`);
+  if (!button) return;
+  const visibleCheckboxes = visibleCustomSourceCheckboxes(container, scope);
+  const selectedCount = visibleCheckboxes.reduce((count, checkbox) => {
+    const selected = customSourceCheckboxIsSelected(checkbox, scope);
+    // The saved selection arrays are authoritative; keep the rendered checkbox
+    // state synchronized before updating the footer action label.
+    checkbox.checked = selected;
+    return count + (selected ? 1 : 0);
+  }, 0);
+  const allSelected = visibleCheckboxes.length > 0 && selectedCount === visibleCheckboxes.length;
+  button.disabled = visibleCheckboxes.length === 0;
+  button.textContent = allSelected ? "取消当前" : "全选当前";
+  button.title = allSelected ? "取消选择当前筛选结果" : "选择当前筛选结果";
+  button.setAttribute("aria-label", button.title);
+  button.setAttribute("aria-pressed", String(allSelected));
+}
+
+function updateSelectedCustomSourceActions(container: HTMLElement, scope: CustomSourceSelectionScope): void {
+  const payload = selectedCustomSourcePayload(scope);
+  const group = container.querySelector<HTMLElement>("[data-custom-source-selection-actions]");
+  const divider = container.querySelector<HTMLElement>("[data-custom-source-footer-divider]");
+  const copyButton = container.querySelector<HTMLButtonElement>(`[data-custom-source-selection-action="copy"][data-custom-source-selection-scope="${scope}"]`);
+  const shareButton = container.querySelector<HTMLButtonElement>(`[data-custom-source-selection-action="share"][data-custom-source-selection-scope="${scope}"]`);
+  if (group) group.hidden = payload.count === 0;
+  if (divider) divider.hidden = payload.count === 0;
+  if (copyButton) {
+    copyButton.disabled = !payload.copyText;
+    copyButton.title = `${t("复制所选内容")}（${payload.count}）`;
+    copyButton.setAttribute("aria-label", copyButton.title);
+  }
+  if (shareButton) {
+    shareButton.disabled = !payload.shareText;
+    shareButton.title = payload.shareText ? `${t("分享所选内容")}（${payload.count}）` : t("所选内容仅包含本地文件，无法分享。");
+    shareButton.setAttribute("aria-label", shareButton.title);
+  }
+  updateCustomSourceSelectionToggle(container, scope);
+}
+
+function createSelectedCustomSourceActionButton(scope: CustomSourceSelectionScope, action: "copy" | "share"): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = `custom-source-selection-action is-${action}`;
+  button.dataset.customSourceSelectionAction = action;
+  button.dataset.customSourceSelectionScope = scope;
+  button.setAttribute("aria-label", t(action === "copy" ? "复制所选内容" : "分享所选内容"));
+  button.title = t(action === "copy" ? "复制所选内容" : "分享所选内容");
+  button.innerHTML = customSourceActionSVG(action);
+  return button;
+}
+
+function createSelectedCustomSourceActions(scope: CustomSourceSelectionScope): HTMLElement {
+  const group = document.createElement("div");
+  group.className = "custom-source-selection-actions";
+  group.dataset.customSourceSelectionActions = "true";
+  group.hidden = true;
+  group.append(
+    createSelectedCustomSourceActionButton(scope, "copy"),
+    createSelectedCustomSourceActionButton(scope, "share"),
+  );
+  return group;
+}
+
+async function copySelectedCustomSourceSelection(scope: CustomSourceSelectionScope): Promise<void> {
+  const payload = selectedCustomSourcePayload(scope);
+  if (!payload.copyText) return;
+  const copied = await copyText(payload.copyText);
+  addToast(copied ? t("已复制所选内容。") : t("复制失败。"), copied ? "success" : "warning");
+}
+
+async function shareSelectedCustomSourceSelection(scope: CustomSourceSelectionScope): Promise<void> {
+  const payload = selectedCustomSourcePayload(scope);
+  if (!payload.shareText) return;
+  const share = navigator as Navigator & { share?: (data: ShareData) => Promise<void> };
+  if (typeof share.share === "function") {
+    try {
+      await share.share({ title: t("分享所选内容"), text: payload.shareText });
+      return;
+    } catch (error) {
+      if ((error as DOMException)?.name === "AbortError") return;
+    }
+  }
+  const copied = await copyText(payload.shareText);
+  addToast(copied ? t("已复制分享内容，可发送给他人。") : t("复制失败。"), copied ? "success" : "warning");
+}
+
+function handleSelectedCustomSourceAction(event: MouseEvent): boolean {
+  const target = event.target instanceof Element ? event.target : null;
+  const button = target?.closest<HTMLButtonElement>("[data-custom-source-selection-action]");
+  if (!button) return false;
+  event.preventDefault();
+  event.stopPropagation();
+  const scope = button.dataset.customSourceSelectionScope as CustomSourceSelectionScope;
+  if (scope !== "cdn" && scope !== "proxyip") return true;
+  if (button.dataset.customSourceSelectionAction === "copy") void copySelectedCustomSourceSelection(scope);
+  else if (button.dataset.customSourceSelectionAction === "share") void shareSelectedCustomSourceSelection(scope);
+  return true;
+}
+
+function createCustomSourceFooterActions(scope: CustomSourceSelectionScope, addButton: HTMLButtonElement): HTMLElement {
+  const actions = document.createElement("div");
+  actions.className = "custom-library-source-footer-actions";
+  const selectVisible = document.createElement("button");
+  selectVisible.type = "button";
+  selectVisible.className = "custom-source-select-visible";
+  selectVisible.dataset.customSourceSelectVisible = scope;
+  selectVisible.textContent = "全选当前";
+  selectVisible.setAttribute("aria-pressed", "false");
+  actions.append(selectVisible, createSelectedCustomSourceActions(scope));
+  const divider = document.createElement("span");
+  divider.className = "custom-source-footer-divider";
+  divider.dataset.customSourceFooterDivider = "true";
+  divider.hidden = true;
+  divider.setAttribute("aria-hidden", "true");
+  actions.append(divider, addButton);
+  return actions;
+}
+
+function handleCustomSourceVisibleSelection(event: MouseEvent, container: HTMLElement, scope: CustomSourceSelectionScope): boolean {
+  const target = event.target instanceof Element ? event.target : null;
+  const button = target?.closest<HTMLButtonElement>(`[data-custom-source-select-visible="${scope}"]`);
+  if (!button) return false;
+  event.preventDefault();
+  event.stopPropagation();
+
+  const visibleCheckboxes = visibleCustomSourceCheckboxes(container, scope);
+  if (!visibleCheckboxes.length) return true;
+  const selectedCount = visibleCheckboxes.reduce((count, checkbox) =>
+    count + (customSourceCheckboxIsSelected(checkbox, scope) ? 1 : 0), 0);
+  const shouldSelect = selectedCount !== visibleCheckboxes.length;
+
+  if (scope === "cdn") {
+    const selected = new Set(selectedCustomSourceIDs);
+    for (const checkbox of visibleCheckboxes) {
+      if (checkbox.hasAttribute("data-manual-ip-selected")) {
+        manualIPSelected = shouldSelect;
+        continue;
+      }
+      const id = checkbox.dataset.customSourceId || "";
+      if (!id) continue;
+      if (shouldSelect) selected.add(id); else selected.delete(id);
+    }
+    selectedCustomSourceIDs = customInputSources.map(source => source.id).filter(id => selected.has(id));
+    renderLibraryCategoryFilters();
+    setLibraryPickerSummary();
+    updateCustomSourceDescription();
+    syncRenderedCDNPickerSelection();
+  } else {
+    const selected = new Set(selectedProxyIPCustomSourceIDs);
+    for (const checkbox of visibleCheckboxes) {
+      const id = checkbox.dataset.proxyipCustomSourceId || "";
+      if (!id) continue;
+      if (shouldSelect) selected.add(id); else selected.delete(id);
+    }
+    selectedProxyIPCustomSourceIDs = Array.from(selected);
+    syncRenderedProxyIPPickerSelection();
+    proxyipLibraryStatus.textContent = `已选择「${proxyIPSelectionLabel()}」。`;
+  }
+  scheduleSettingsSave();
+  return true;
+}
+
+function createManualIPEditButton(): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "custom-source-manual-edit";
+  button.dataset.focusDirectIp = "true";
+  button.title = t("编辑手动 IP");
+  button.setAttribute("aria-label", t("编辑手动 IP"));
+  button.innerHTML = customSourceActionSVG("edit");
+  return button;
+}
+
+function replaceSourceIDInSelection(ids: string[], oldID: string, newID: string): string[] {
+  return Array.from(new Set(ids.map(id => id === oldID ? newID : id)));
+}
+
+function refreshCustomSourceViews(): void {
+  updateProxyIPCustomPickerLabel();
+  renderLibraryCategoryFilters();
+  renderProxyIPLibraryFilters();
+  renderProxyIPLibraryOptions();
+  renderCDNLibraryOptions();
+  setLibraryPickerSummary();
+  updateCustomSourceDescription();
+  scheduleSettingsSave();
+}
+
+function replaceCustomInputSource(sourceID: string, replacement: CustomInputSource): boolean {
+  const oldIndex = customInputSources.findIndex(item => item.id === sourceID);
+  if (oldIndex < 0) return false;
+  const duplicate = customInputSources.find(item => item.id !== sourceID && item.source.toLocaleLowerCase() === replacement.source.toLocaleLowerCase());
+  const nextID = duplicate?.id || replacement.id;
+  if (duplicate) {
+    customInputSources = customInputSources.filter(item => item.id !== sourceID);
+  } else {
+    customInputSources[oldIndex] = { ...replacement, id: nextID };
+  }
+  selectedCustomSourceIDs = replaceSourceIDInSelection(selectedCustomSourceIDs, sourceID, nextID);
+  selectedProxyIPCustomSourceIDs = replaceSourceIDInSelection(selectedProxyIPCustomSourceIDs, sourceID, nextID);
+  delete customSourceFileStatus[sourceID];
+  if (replacement.kind === "file" && !duplicate) customSourceFileStatus[nextID] = true;
+  refreshCustomSourceViews();
+  return !duplicate;
+}
+
+async function refreshCustomSourceFileStatuses(force = false): Promise<void> {
+  if (customSourceStatusRefreshPromise) return customSourceStatusRefreshPromise;
+  if (!customInputSources.some(item => item.kind === "file")) return;
+  const now = Date.now();
+  if (!force && now - customSourceStatusRefreshAt < 15000) return;
+  customSourceStatusRefreshAt = now;
+  customSourceStatusRefreshPromise = (async () => {
+    try {
+      // Flush a pending settings debounce first. GetDefaults checks the saved
+      // source paths on disk, so it must see the same source list as this view.
+      if (settingsSaveTimer !== undefined) {
+        window.clearTimeout(settingsSaveTimer);
+        settingsSaveTimer = undefined;
+        await saveAppSettings();
+      }
+      const defaults = await ScanService.GetDefaults() as ScanOptions;
+      const statuses = defaults.customSourceFileStatus || {};
+      for (const source of customInputSources) {
+        if (source.kind === "file" && Object.prototype.hasOwnProperty.call(statuses, source.id)) {
+          customSourceFileStatus[source.id] = statuses[source.id];
+        }
+      }
+      if (activeLibraryCategory === "custom") renderCDNLibraryOptions();
+      if (activeProxyIPTag === "__custom__") renderProxyIPLibraryOptions();
+    } catch (error) {
+      console.warn("检查自定义文件是否存在失败：", error);
+    }
+  })().finally(() => { customSourceStatusRefreshPromise = null; });
+  return customSourceStatusRefreshPromise;
+}
+
+
+async function handleCustomSourceRowAction(event: MouseEvent): Promise<boolean> {
+  const target = event.target as HTMLElement | null;
+  const button = target?.closest<HTMLButtonElement>("[data-custom-source-action]");
+  if (!button) return false;
+  event.preventDefault();
+  event.stopPropagation();
+  const id = button.dataset.customSourceId || "";
+  const source = customInputSources.find(item => item.id === id);
+  if (!source) return true;
+  const action = button.dataset.customSourceAction;
+  if (action === "edit" && source.kind === "url") {
+    openCustomSourceURLForEdit(id);
+  } else if (action === "replace" && source.kind === "file") {
+    try {
+      const path = await ScanService.ChooseInputFile() as string;
+      if (!path) return true;
+      const replacement = normalizeCustomInputSource(path);
+      if (!replacement || replacement.kind !== "file") {
+        addToast(t("请选择有效的本地文件路径。"), "warning");
+        return true;
+      }
+      const updated = replaceCustomInputSource(id, replacement);
+      addToast(updated ? t("文件路径已更新。") : t("该文件已在列表中，已合并重复来源。"), updated ? "success" : "warning");
+      addLog(`已更新本地 IP 文件路径：${path}`);
+    } catch (error) {
+      addLog(`更换本地文件失败：${String(error)}`);
+      addToast(t("更换文件失败。"), "warning");
+    }
+  }
+  return true;
 }
 
 function normalizeCustomHTTPURL(raw: string): string | null {
@@ -851,46 +1242,54 @@ function addCustomInputSources(sources: string[], showFeedback = true): number {
 
 function renderCustomLibraryOptions(): void {
   const selected = new Set(selectedCustomSourceIDs);
-  const localFiles = customInputSources.filter(item => item.kind === "file");
-  const links = customInputSources.filter(item => item.kind === "url");
+  const query = librarySearchInput.value.trim().toLocaleLowerCase();
+  const allLocalFiles = customInputSources.filter(item => item.kind === "file");
+  const allLinks = customInputSources.filter(item => item.kind === "url");
+  const matchesQuery = (source: CustomInputSource) => !query
+    || `${customInputSourceLabel(source)} ${customInputSourceDetails(source)}`.toLocaleLowerCase().includes(query);
+  const localFiles = allLocalFiles.filter(matchesQuery);
+  const links = allLinks.filter(matchesQuery);
+  const directIPText = byId<HTMLTextAreaElement>("directIP").value.trim();
+  const manualMatches = !query || "手动 ip manual".includes(query) || directIPText.toLocaleLowerCase().includes(query);
   clearChildren(libraryOptionList);
 
-  const manualRow = document.createElement("div");
-  manualRow.className = `custom-library-source custom-library-manual-ip${manualIPSelected ? " selected" : ""}`;
-  const manualLabel = document.createElement("label");
-  manualLabel.className = "custom-library-source-select";
-  const directIPText = byId<HTMLTextAreaElement>("directIP").value.trim();
-  const manualCount = parseManualCandidateInput(directIPText).length;
-  const manualCheckbox = document.createElement("input");
-  manualCheckbox.type = "checkbox";
-  manualCheckbox.checked = manualIPSelected && manualCount > 0;
-  manualCheckbox.disabled = manualCount === 0;
-  manualCheckbox.dataset.manualIPSelected = "true";
-  manualCheckbox.setAttribute("aria-label", "选择手动 IP");
-  const manualCopy = document.createElement("span");
-  manualCopy.className = "custom-library-source-copy";
-  const manualTitle = document.createElement("strong");
-  manualTitle.textContent = "手动 IP";
-  const manualSubtitle = document.createElement("small");
-  manualSubtitle.textContent = manualCount ? `已输入 ${manualCount} 个候选` : "点击编辑添加 IP 或 IP:端口";
-  manualCopy.append(manualTitle, manualSubtitle);
-  const editManual = document.createElement("button");
-  editManual.type = "button";
-  editManual.className = "custom-library-source-edit";
-  editManual.setAttribute("data-focus-direct-ip", "true");
-  editManual.textContent = "编辑";
-  editManual.addEventListener("click", event => {
-    event.preventDefault();
-    event.stopPropagation();
-    setLibraryPickerOpen(false);
-    openCustomSourceDialog();
-    window.setTimeout(() => byId<HTMLTextAreaElement>("directIP").focus(), 0);
-    updateCustomSourceDescription();
-    scheduleSettingsSave();
-  });
-  manualLabel.append(manualCheckbox, manualCopy);
-  manualRow.append(manualLabel, editManual);
-  libraryOptionList.appendChild(manualRow);
+  if (manualMatches) {
+    const manualHeading = document.createElement("div");
+    manualHeading.className = "custom-library-section-heading";
+    manualHeading.textContent = "手动输入";
+    libraryOptionList.appendChild(manualHeading);
+    const manualRow = document.createElement("div");
+    manualRow.className = `custom-library-source custom-library-manual-ip${manualIPSelected ? " selected" : ""}`;
+    const manualLabel = document.createElement("label");
+    manualLabel.className = "custom-library-source-select";
+    const manualCount = parseManualCandidateInput(directIPText).length;
+    const manualCheckbox = document.createElement("input");
+    manualCheckbox.type = "checkbox";
+    manualCheckbox.checked = manualIPSelected && manualCount > 0;
+    manualCheckbox.disabled = manualCount === 0;
+    manualCheckbox.dataset.manualIpSelected = "true";
+    manualCheckbox.setAttribute("aria-label", "选择手动 IP");
+    const manualCopy = document.createElement("span");
+    manualCopy.className = "custom-library-source-copy";
+    const manualTitle = document.createElement("strong");
+    manualTitle.textContent = "手动 IP";
+    const manualSubtitle = document.createElement("small");
+    manualSubtitle.textContent = manualCount ? `已输入 ${manualCount} 个候选` : "点击编辑添加 IP 或 IP:端口";
+    manualCopy.append(manualTitle, manualSubtitle);
+    const editManual = createManualIPEditButton();
+    editManual.addEventListener("click", event => {
+      event.preventDefault();
+      event.stopPropagation();
+      setLibraryPickerOpen(false);
+      openCustomSourceDialog();
+      window.setTimeout(() => byId<HTMLTextAreaElement>("directIP").focus(), 0);
+      updateCustomSourceDescription();
+      scheduleSettingsSave();
+    });
+    manualLabel.append(manualCheckbox, manualCopy);
+    manualRow.append(manualLabel, editManual);
+    libraryOptionList.appendChild(manualRow);
+  }
 
   const appendSection = (headingText: string, entries: CustomInputSource[]) => {
     if (!entries.length) return;
@@ -910,39 +1309,42 @@ function renderCustomLibraryOptions(): void {
       checkbox.setAttribute("aria-label", `选择 ${customInputSourceLabel(entry)}`);
       const copy = document.createElement("span");
       copy.className = "custom-library-source-copy";
-      const title = document.createElement("strong");
-      title.textContent = customInputSourceLabel(entry);
-      title.title = entry.source;
+      const titleLine = createCustomSourceTitleLine(entry, customInputSourceLabel(entry));
       const subtitle = document.createElement("small");
+      subtitle.className = entry.kind === "url" ? "custom-source-url-value" : "custom-source-file-value";
       subtitle.textContent = customInputSourceDetails(entry);
-      subtitle.title = entry.source;
-      copy.append(title, subtitle);
-      const remove = document.createElement("button");
-      remove.type = "button";
-      remove.className = "custom-library-source-remove";
-      remove.dataset.removeCustomSource = entry.id;
-      remove.textContent = "×";
-      remove.title = "移除此来源";
-      remove.setAttribute("aria-label", `移除此来源 ${customInputSourceLabel(entry)}`);
+      subtitle.title = customInputSourceDetails(entry);
+      subtitle.setAttribute("aria-label", entry.kind === "url" ? `订阅链接：${customInputSourceDetails(entry)}` : `文件路径：${entry.source}`);
+      subtitle.dir = "ltr";
+      copy.append(titleLine, subtitle);
       selectLabel.append(checkbox, copy);
-      row.append(selectLabel, remove);
+      row.append(selectLabel, createCustomSourceActions(entry));
       libraryOptionList.appendChild(row);
     }
   };
 
-  if (!customInputSources.length) {
+  if (!customInputSources.length && !directIPText && !query) {
     const empty = document.createElement("div");
     empty.className = "custom-source-empty";
-    empty.textContent = "还没有来源。添加本地文件或 HTTP(S) 链接后，会显示在这里。";
+    empty.textContent = "还没有来源。添加本地文件、HTTP(S) 链接或手动 IP 后，会显示在这里。";
     libraryOptionList.appendChild(empty);
   }
-  appendSection(`本地文件${localFiles.length ? ` · ${localFiles.length}` : ""}`, localFiles);
-  appendSection(`链接${links.length ? ` · ${links.length}` : ""}`, links);
+  const sectionCount = (visible: CustomInputSource[], total: CustomInputSource[]) => query
+    ? ` · ${visible.length}/${total.length}`
+    : ` · ${total.length}`;
+  appendSection(`本地文件${sectionCount(localFiles, allLocalFiles)}`, localFiles);
+  appendSection(`链接${sectionCount(links, allLinks)}`, links);
+  if (!manualMatches && !localFiles.length && !links.length) {
+    const empty = document.createElement("div");
+    empty.className = "custom-source-empty";
+    empty.textContent = "没有匹配的自定义来源。请调整搜索词。";
+    libraryOptionList.appendChild(empty);
+  }
 
   const footer = document.createElement("div");
   footer.className = "custom-library-source-footer";
   const summary = document.createElement("span");
-  const selectedCount = selected.size + (manualIPSelected ? 1 : 0);
+  const selectedCount = selectedCustomSourcePayload("cdn").count;
   summary.textContent = `已选择 ${selectedCount} 项`;
   summary.dataset.customSelectionSummary = "true";
   const addButton = document.createElement("button");
@@ -957,16 +1359,46 @@ function renderCustomLibraryOptions(): void {
     event.stopPropagation();
     openCustomSourceDialog();
   });
-  footer.append(summary, addButton);
+  const footerActions = createCustomSourceFooterActions("cdn", addButton);
+  footer.append(summary, footerActions);
   libraryOptionList.appendChild(footer);
+  updateSelectedCustomSourceActions(libraryOptionList, "cdn");
 }
 
 function updateCustomSelectionSummary(): void {
   const summary = libraryOptionList.querySelector<HTMLElement>("[data-custom-selection-summary]");
-  if (summary) summary.textContent = `已选择 ${selectedCustomSourceIDs.length + (manualIPSelected ? 1 : 0)} 项`;
+  if (summary) summary.textContent = `已选择 ${selectedCustomSourcePayload("cdn").count} 项`;
+  updateSelectedCustomSourceActions(libraryOptionList, "cdn");
+}
+
+function syncCustomSourceDialogMode(): void {
+  const editing = Boolean(editingCustomSourceID);
+  byId<HTMLElement>("customSourceDialogTitle").textContent = t(editing ? "编辑订阅链接" : "添加自定义来源");
+  const description = customSourceDialog.querySelector<HTMLElement>(".custom-source-dialog-heading p");
+  if (description) description.textContent = t(editing ? "更新后会同步应用到当前自定义来源。" : "选择类型添加；来源保存在本机。");
+  const urlHeading = byId<HTMLElement>("customSourceURLHeading");
+  const urlHint = byId<HTMLElement>("customSourceURLHint");
+  if (urlHeading) urlHeading.textContent = t(editing ? "编辑订阅链接" : "批量添加链接");
+  if (urlHint) urlHint.textContent = t(editing ? "修改链接地址后保存；原有勾选状态会保留。" : "每行一个，也支持空格、逗号或分号分隔。");
+  byId<HTMLButtonElement>("addCustomSourceURL").textContent = t(editing ? "保存修改" : "添加链接");
+  byId<HTMLButtonElement>("customSourceTabManual").disabled = editing;
+  byId<HTMLButtonElement>("customSourceTabFile").disabled = editing;
+}
+
+function openCustomSourceURLForEdit(sourceID: string): void {
+  const source = customInputSources.find(item => item.id === sourceID && item.kind === "url");
+  if (!source) return;
+  customSourceDialogReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  editingCustomSourceID = sourceID;
+  customSourceDialog.hidden = false;
+  customSourceURLInput.value = customInputSourceDetails(source);
+  syncCustomSourceDialogMode();
+  setCustomSourceDialogTab("url", false);
+  window.setTimeout(() => customSourceURLInput.focus(), 0);
 }
 
 function setCustomSourceDialogTab(tab: CustomSourceDialogTab, focus = false): void {
+  if (editingCustomSourceID && tab !== "url") tab = "url";
   activeCustomSourceDialogTab = tab;
   for (const button of Array.from(customSourceDialog.querySelectorAll<HTMLButtonElement>("[data-custom-source-tab]"))) {
     const active = button.dataset.customSourceTab === tab;
@@ -986,13 +1418,18 @@ function setCustomSourceDialogTab(tab: CustomSourceDialogTab, focus = false): vo
 
 function openCustomSourceDialog(): void {
   customSourceDialogReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  editingCustomSourceID = null;
   customSourceDialog.hidden = false;
   customSourceURLInput.value = "";
+  syncCustomSourceDialogMode();
   setCustomSourceDialogTab("manual", !isMobileRuntime);
+  void refreshCustomSourceFileStatuses(true);
 }
 
 function closeCustomSourceDialog(): void {
   customSourceDialog.hidden = true;
+  editingCustomSourceID = null;
+  syncCustomSourceDialogMode();
   const returnTarget = customSourceDialogReturnFocus?.isConnected ? customSourceDialogReturnFocus : libraryPickerTrigger;
   returnTarget?.focus();
   customSourceDialogReturnFocus = null;
@@ -1008,7 +1445,7 @@ customSourceDialog.querySelectorAll<HTMLButtonElement>("[data-custom-source-tab]
   button.addEventListener("keydown", event => {
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
     event.preventDefault();
-    const tabs: CustomSourceDialogTab[] = ["manual", "file", "url"];
+    const tabs: CustomSourceDialogTab[] = editingCustomSourceID ? ["url"] : ["manual", "file", "url"];
     const direction = event.key === "ArrowRight" ? 1 : -1;
     const current = tabs.indexOf(activeCustomSourceDialogTab);
     const next = tabs[(current + direction + tabs.length) % tabs.length];
@@ -1055,6 +1492,10 @@ byId<HTMLButtonElement>("chooseCustomSourceFile").addEventListener("click", asyn
     const path = await ScanService.ChooseInputFile() as string;
     if (path) {
       addCustomInputSources([path]);
+      const added = normalizeCustomInputSource(path);
+      if (added) customSourceFileStatus[added.id] = true;
+      renderCDNLibraryOptions();
+      renderProxyIPLibraryOptions();
       addLog(`已添加本地 IP 文件：${path}`);
       closeCustomSourceDialog();
     }
@@ -1064,6 +1505,23 @@ byId<HTMLButtonElement>("chooseCustomSourceFile").addEventListener("click", asyn
 });
 byId<HTMLButtonElement>("addCustomSourceURL").addEventListener("click", () => {
   const rawInput = customSourceURLInput.value.trim();
+  if (editingCustomSourceID) {
+    const normalizedURL = normalizeCustomHTTPURL(rawInput);
+    if (!normalizedURL) {
+      addToast(t("请输入有效的 HTTP(S) 链接。"), "warning");
+      customSourceURLInput.focus();
+      return;
+    }
+    const replacement = normalizeCustomInputSource(normalizedURL);
+    if (!replacement || replacement.kind !== "url") {
+      addToast(t("请输入有效的 HTTP(S) 链接。"), "warning");
+      return;
+    }
+    const updated = replaceCustomInputSource(editingCustomSourceID, replacement);
+    addToast(updated ? t("订阅链接已更新。") : t("该链接已存在，已合并重复来源。"), updated ? "success" : "warning");
+    closeCustomSourceDialog();
+    return;
+  }
   if (!rawInput) {
     addToast("请输入至少一个 HTTP(S) 链接。", "warning");
     customSourceURLInput.focus();
@@ -6733,7 +7191,9 @@ function renderCDNLibraryOptions() {
   libraryOptionList.setAttribute("role", "group");
   libraryOptionList.removeAttribute("aria-multiselectable");
   libraryOptionList.setAttribute("aria-label", isCustomCategory ? "自定义来源" : "IP 地址来源列表");
-  librarySearchInput.hidden = isCustomCategory;
+  librarySearchInput.hidden = false;
+  librarySearchInput.placeholder = isCustomCategory ? "搜索文件名、路径或链接…" : "搜索名称或线路：CMIN2、CN2、DMIT、搬瓦工、OTC…";
+  librarySearchInput.setAttribute("aria-label", isCustomCategory ? "搜索自定义来源名称、路径或链接" : "搜索来源名称、线路或运营商");
   if (isCustomCategory) {
     clearChildren(libraryOptionList);
     renderCustomLibraryOptions();
@@ -6900,13 +7360,14 @@ function proxyIPCandidatePresetsActive(): boolean {
 }
 
 function updateProxyIPCustomPickerLabel(): void {
-  const count = selectedProxyIPCustomSourceIDs.length;
+  const count = selectedCustomSourcePayload("proxyip").count;
   proxyipCustomPickerLabel.textContent = count ? `已选择 ${count} 项` : "选择自定义来源";
   proxyipCustomPickerTrigger.title = count ? `已选择 ${count} 项` : "选择自定义来源";
 }
 
 function setProxyIPCustomPickerOpen(open: boolean): void {
   const shouldOpen = open && activeProxyIPTag === "__custom__" && !proxyIPCandidatePresetsActive() && !running;
+  if (shouldOpen) void refreshCustomSourceFileStatuses();
   proxyIPCustomPickerOpen = shouldOpen;
   proxyipCustomPickerPanel.hidden = !shouldOpen;
   proxyipCustomPickerTrigger.setAttribute("aria-expanded", String(shouldOpen));
@@ -7041,23 +7502,27 @@ function renderProxyIPLibraryOptions(clearCandidatesOnSelectionChange = false, r
       checkbox.setAttribute("aria-label", `选择 ${label}`);
       const copy = document.createElement("span");
       copy.className = "proxyip-library-option-copy";
-      const title = document.createElement("strong");
-      title.textContent = label;
-      copy.appendChild(title);
+      const source = customInputSources.find(item => item.id === id);
+      if (source) {
+        copy.appendChild(createCustomSourceTitleLine(source, label));
+      } else {
+        const title = document.createElement("strong");
+        title.textContent = label;
+        copy.appendChild(title);
+      }
       if (hint) {
         const small = document.createElement("small");
+        if (source?.kind === "url") small.className = "custom-source-url-value";
+        else if (source?.kind === "file") small.className = "custom-source-file-value";
         small.textContent = hint;
+        small.title = source ? customInputSourceDetails(source) : hint;
+        small.setAttribute("aria-label", source?.kind === "url" ? `订阅链接：${customInputSourceDetails(source)}` : hint);
+        small.dir = "ltr";
         copy.appendChild(small);
       }
       selectLabel.append(checkbox, copy);
-      const remove = document.createElement("button");
-      remove.type = "button";
-      remove.className = "proxyip-library-custom-remove";
-      remove.dataset.removeCustomSource = id;
-      remove.textContent = "×";
-      remove.title = "移除此来源";
-      remove.setAttribute("aria-label", `移除此来源 ${label}`);
-      row.append(selectLabel, remove);
+      if (source) row.append(selectLabel, createCustomSourceActions(source));
+      else row.append(selectLabel);
       proxyipLibraryOptions.appendChild(row);
     };
 
@@ -7073,7 +7538,8 @@ function renderProxyIPLibraryOptions(clearCandidatesOnSelectionChange = false, r
       const manualCheckbox = document.createElement("input");
       manualCheckbox.type = "checkbox";
       manualCheckbox.dataset.proxyipCustomSourceId = "__manual_ip__";
-      manualCheckbox.checked = selectedProxyIPCustomSourceIDs.includes("__manual_ip__");
+      manualCheckbox.checked = selectedProxyIPCustomSourceIDs.includes("__manual_ip__") && manualCount > 0;
+      manualCheckbox.disabled = manualCount === 0;
       const manualCopy = document.createElement("span");
       manualCopy.className = "proxyip-library-option-copy";
       const manualTitle = document.createElement("strong");
@@ -7082,11 +7548,7 @@ function renderProxyIPLibraryOptions(clearCandidatesOnSelectionChange = false, r
       manualHint.textContent = manualCount ? `已输入 ${manualCount} 个候选` : "编辑并添加 IP 或 IP:端口";
       manualCopy.append(manualTitle, manualHint);
       manualLabel.append(manualCheckbox, manualCopy);
-      const editManual = document.createElement("button");
-      editManual.type = "button";
-      editManual.className = "proxyip-library-edit-manual";
-      editManual.dataset.focusDirectIp = "true";
-      editManual.textContent = "编辑";
+      const editManual = createManualIPEditButton();
       editManual.addEventListener("click", event => {
         event.preventDefault();
         event.stopPropagation();
@@ -7099,34 +7561,33 @@ function renderProxyIPLibraryOptions(clearCandidatesOnSelectionChange = false, r
       proxyipLibraryOptions.appendChild(manualRow);
     }
 
-    const localFiles = customInputSources.filter(item => item.kind === "file")
-      .filter(item => !query || `${customInputSourceLabel(item)} ${item.source}`.toLocaleLowerCase().includes(query));
-    const links = customInputSources.filter(item => item.kind === "url")
-      .filter(item => !query || `${customInputSourceLabel(item)} ${item.source}`.toLocaleLowerCase().includes(query));
+    const allLocalFiles = customInputSources.filter(item => item.kind === "file");
+    const allLinks = customInputSources.filter(item => item.kind === "url");
+    const matchesQuery = (item: CustomInputSource) => !query
+      || `${customInputSourceLabel(item)} ${customInputSourceDetails(item)}`.toLocaleLowerCase().includes(query);
+    const localFiles = allLocalFiles.filter(matchesQuery);
+    const links = allLinks.filter(matchesQuery);
+    const sectionCount = (visible: CustomInputSource[], total: CustomInputSource[]) => query
+      ? `${visible.length}/${total.length}` : String(total.length);
     if (localFiles.length) {
-      appendHeading(`本地文件 · ${localFiles.length}`);
+      appendHeading(`本地文件 · ${sectionCount(localFiles, allLocalFiles)}`);
       for (const item of localFiles) appendCustomOption(item.id, customInputSourceLabel(item), customInputSourceDetails(item));
     }
     if (links.length) {
-      appendHeading(`链接 · ${links.length}`);
+      appendHeading(`链接 · ${sectionCount(links, allLinks)}`);
       for (const item of links) appendCustomOption(item.id, customInputSourceLabel(item), customInputSourceDetails(item));
     }
-    if (!manualCount && !localFiles.length && !links.length) {
+    if ((!manualMatches || manualCount === 0) && !localFiles.length && !links.length) {
       const empty = document.createElement("div");
       empty.className = "source-picker-empty";
       empty.textContent = query ? "没有匹配的自定义来源。" : "还没有自定义来源，点击 + 添加。";
-      proxyipLibraryOptions.appendChild(empty);
-    } else if (!manualMatches && !localFiles.length && !links.length) {
-      const empty = document.createElement("div");
-      empty.className = "source-picker-empty";
-      empty.textContent = "没有匹配的自定义来源。";
       proxyipLibraryOptions.appendChild(empty);
     }
 
     const footer = document.createElement("div");
     footer.className = "proxyip-library-options-footer";
     const count = document.createElement("span");
-    count.textContent = `已选择 ${selectedProxyIPCustomSourceIDs.length} 项`;
+    count.textContent = `已选择 ${selectedCustomSourcePayload("proxyip").count} 项`;
     count.dataset.proxyipCustomSelectionSummary = "true";
     const add = document.createElement("button");
     add.type = "button";
@@ -7140,8 +7601,10 @@ function renderProxyIPLibraryOptions(clearCandidatesOnSelectionChange = false, r
       event.stopPropagation();
       openCustomSourceDialog();
     });
-    footer.append(count, add);
+    const footerActions = createCustomSourceFooterActions("proxyip", add);
+    footer.append(count, footerActions);
     proxyipLibraryOptions.appendChild(footer);
+    updateSelectedCustomSourceActions(proxyipLibraryOptions, "proxyip");
     updateProxyIPCustomPickerLabel();
     proxyipCustomPickerPanel.hidden = !proxyIPCustomPickerOpen;
     proxyipCustomPickerTrigger.setAttribute("aria-expanded", String(proxyIPCustomPickerOpen));
@@ -7444,6 +7907,7 @@ function applyDefaults(defaults: ScanOptions) {
     requestedCategory = "custom";
     restoredLibraries = [];
   }
+  customSourceFileStatus = { ...(defaults.customSourceFileStatus || {}) };
   customInputSources = [];
   const seenSources = new Set<string>();
   for (const entry of [...normalizedCustomSources, ...legacyCustomSource.flatMap(source => {
@@ -9493,6 +9957,7 @@ document.addEventListener("mousedown", clearKeyboardNavigation, true);
 document.addEventListener("touchstart", clearKeyboardNavigation, { capture: true, passive: true });
 
 function setLibraryPickerOpen(open: boolean) {
+  if (open && activeLibraryCategory === "custom") void refreshCustomSourceFileStatuses();
   libraryPickerPanel.hidden = !open;
   libraryPickerTrigger.setAttribute("aria-expanded", open ? "true" : "false");
   libraryPickerTrigger.closest<HTMLElement>(".source-group")?.classList.toggle("is-picker-open", open);
@@ -9510,6 +9975,12 @@ libraryPickerTrigger.addEventListener("click", () => {
 libraryOptionList.addEventListener("click", event => {
   event.stopPropagation();
   const target = event.target as HTMLElement | null;
+  if (handleCustomSourceVisibleSelection(event, libraryOptionList, "cdn")) return;
+  if (handleSelectedCustomSourceAction(event)) return;
+  if (target?.closest("[data-custom-source-action]")) {
+    void handleCustomSourceRowAction(event);
+    return;
+  }
   const mergeCategory = target?.closest<HTMLButtonElement>("[data-select-category-all]");
   if (mergeCategory) {
     const category = mergeCategory.dataset.selectCategoryAll as CDNLibraryCategory | undefined;
@@ -9656,6 +10127,7 @@ libraryCategoryFilters.addEventListener("click", event => {
   librarySearchInput.value = "";
 
   if (nextCategory === "custom") {
+    void refreshCustomSourceFileStatuses();
     selectedLibraryIDs = [];
     inputFile.value = "";
     librarySelectionValue.value = "__local";
@@ -9736,7 +10208,8 @@ function syncRenderedProxyIPPickerSelection(): void {
     checkbox.closest<HTMLElement>(".proxyip-library-option")?.classList.toggle("selected", checkbox.checked);
   }
   const count = proxyipLibraryOptions.querySelector<HTMLElement>("[data-proxyip-custom-selection-summary]");
-  if (count) count.textContent = `已选择 ${selectedProxyIPCustomSourceIDs.length} 项`;
+  if (count) count.textContent = `已选择 ${selectedCustomSourcePayload("proxyip").count} 项`;
+  updateSelectedCustomSourceActions(proxyipLibraryOptions, "proxyip");
   updateProxyIPCustomPickerLabel();
 }
 
@@ -9771,6 +10244,12 @@ proxyipLibrarySelect.addEventListener("change", () => {
 proxyipLibraryOptions.addEventListener("click", event => {
   event.stopPropagation();
   const target = event.target as HTMLElement | null;
+  if (handleCustomSourceVisibleSelection(event, proxyipLibraryOptions, "proxyip")) return;
+  if (handleSelectedCustomSourceAction(event)) return;
+  if (target?.closest("[data-custom-source-action]")) {
+    void handleCustomSourceRowAction(event);
+    return;
+  }
   const removeCustom = target?.closest<HTMLButtonElement>("[data-remove-custom-source]");
   if (removeCustom) {
     const id = removeCustom.dataset.removeCustomSource || "";

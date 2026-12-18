@@ -1112,7 +1112,7 @@
               <strong>输入 IP 候选</strong>
               <span>支持 IP、IP:端口、IPv6；可批量粘贴。</span>
             </div>
-            <textarea id="directIP" name="directIP" rows="5" spellcheck="false" autocomplete="off" placeholder="1.1.1.1:443, 1.0.0.1 或每行一个 IP"></textarea>
+            <textarea id="directIP" name="directIP" rows="6" spellcheck="false" autocomplete="off" placeholder="1.1.1.1:443, 1.0.0.1 或每行一个 IP"></textarea>
             <div class="custom-source-pane-footer">
               <span>只扫描勾选的手动 IP。</span>
               <button class="button button-primary" id="applyManualIPSelection" type="button">加入当前模式</button>
@@ -1121,18 +1121,21 @@
           <section class="custom-source-dialog-pane" id="customSourcePanelFile" role="tabpanel" aria-labelledby="customSourceTabFile" data-custom-source-panel="file" hidden>
             <div class="custom-source-pane-heading">
               <strong>添加本地文件</strong>
-              <span>支持 TXT、CSV、ZIP、CIDR 等地址列表。</span>
+              <span>支持 TXT、CSV、ZIP、CIDR 等地址列表；路径保存在本机。</span>
             </div>
             <div class="custom-source-file-drop">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8"/></svg>
-              <span>从设备中选择文件</span>
+              <span>选择 IP 地址文件</span>
+            </div>
+            <div class="custom-source-pane-footer">
+              <span>文件不存在时，可在来源列表中更换路径。</span>
               <button class="button button-primary" id="chooseCustomSourceFile" type="button">选择文件</button>
             </div>
           </section>
           <section class="custom-source-dialog-pane" id="customSourcePanelURL" role="tabpanel" aria-labelledby="customSourceTabURL" data-custom-source-panel="url" hidden>
             <div class="custom-source-pane-heading">
-              <strong>批量添加链接</strong>
-              <span>每行一个，也支持空格、逗号或分号分隔。</span>
+              <strong id="customSourceURLHeading">批量添加链接</strong>
+              <span id="customSourceURLHint">每行一个，也支持空格、逗号或分号分隔。</span>
             </div>
             <textarea id="customSourceURLInput" rows="6" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="https://example.com/ips.txt&#10;https://example.org/list.csv&#10;example.net/ips.txt"></textarea>
             <div class="custom-source-pane-footer">

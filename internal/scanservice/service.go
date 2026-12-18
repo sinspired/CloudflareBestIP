@@ -45,6 +45,7 @@ type ScanOptions struct {
 	InputFiles                         []string            `json:"inputFiles,omitempty"`
 	InputSources                       []string            `json:"inputSources,omitempty"`
 	CustomSources                      []CustomInputSource `json:"customSources,omitempty"`
+	CustomSourceFileStatus             map[string]bool     `json:"customSourceFileStatus,omitempty"` // Runtime-only file availability, omitted when persisting settings.
 	SelectedCustomSourceIDs            []string            `json:"selectedCustomSourceIDs"`
 	LibraryCategory                    string              `json:"libraryCategory,omitempty"`
 	DirectIP                           string              `json:"directIP"`
@@ -859,9 +860,10 @@ func (s *ScanService) saveSettings(settings ScanOptions) error {
 	if len(settings.ProxyIPCandidates) > 2<<20 || len(settings.SubscriptionInput) > 4<<20 || len(settings.MihomoSubscriptionState) > 6<<20 || len(settings.MihomoServerFallbackCandidates) > maxMihomoServerFallbackInputBytes {
 		return errors.New("ProxyIP 候选超过 2 MiB、订阅内容超过 4 MiB、节点状态超过 6 MiB 或 Server 兜底候选超过 16 KiB")
 	}
-	// Subscription groups are request-only execution data. Do not persist the
-	// expanded YAML/URI payload a second time in settings.json.
+	// Subscription groups and local-file availability are runtime-only data.
+	// Do not persist expanded payloads or stale filesystem checks in settings.
 	settings.MihomoSubscriptionGroups = ""
+	settings.CustomSourceFileStatus = nil
 	s.settingsMu.Lock()
 	defer s.settingsMu.Unlock()
 	path, err := s.settingsFilePath()
@@ -1009,6 +1011,17 @@ func (s *ScanService) GetDefaults() ScanOptions {
 	if err != nil {
 		return s.defaultScanOptions()
 	}
+	// Return live local-file availability alongside persisted custom sources.
+	// This field is stripped by saveSettings and is never stored as stale state.
+	fileStatus := make(map[string]bool)
+	for _, source := range settings.CustomSources {
+		if source.Kind != "file" || strings.TrimSpace(source.Source) == "" {
+			continue
+		}
+		info, statErr := os.Stat(source.Source)
+		fileStatus[source.ID] = statErr == nil && info.Mode().IsRegular()
+	}
+	settings.CustomSourceFileStatus = fileStatus
 	return settings
 }
 
