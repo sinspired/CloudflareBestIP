@@ -9456,6 +9456,9 @@ function createThemeRoles(seedHex: string, isDark: boolean, explicitHue?: number
     btnBorder = `rgba(${accentRgbText}, 0.22)`;
   }
 
+  const accentBtnRgb = hslToRgb(hue, btnS, btnL);
+  const accentBtnRgbText = accentBtnRgb.join(", ");
+
   const btnHoverL = clamp(btnL + (isTruePastel ? (isDark ? 0.04 : -0.04) : (isDark ? 0.05 : -0.045)), 0.16, 0.88);
   const accentSoft = `rgba(${accentRgbText}, ${isDark ? 0.15 : 0.10})`;
   const accentBorder = `rgba(${accentRgbText}, ${isDark ? 0.32 : 0.26})`;
@@ -9504,6 +9507,7 @@ function createThemeRoles(seedHex: string, isDark: boolean, explicitHue?: number
     "--accent-hover": hsl(textS, clamp(textL + (isDark ? 0.05 : -0.05), 0.16, 0.88)),
     "--accent-track": hsl(trackS, trackL),
     "--accent-btn": hsl(btnS, btnL),
+    "--accent-btn-rgb": accentBtnRgbText,
     "--accent-btn-hover": hsl(btnS, btnHoverL),
     "--accent-btn-border": btnBorder,
     "--accent-soft": accentSoft,
