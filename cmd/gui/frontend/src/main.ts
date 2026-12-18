@@ -4540,7 +4540,7 @@ function isCardFieldVisible(key: string): boolean {
   return visibleResultColumnKeys(taskMode, "cards").indexOf(key) >= 0;
 }
 
-function appendCardField(container: HTMLElement, label: string, fieldValue: string | HTMLElement, className = "") {
+function appendCardField(container: HTMLElement, label: string, fieldValue: string | HTMLElement, className = ""): HTMLElement {
   const field = document.createElement("div");
   field.className = `result-card-field${className ? ` ${className}` : ""}`;
   const caption = document.createElement("small");
@@ -4555,6 +4555,48 @@ function appendCardField(container: HTMLElement, label: string, fieldValue: stri
   }
   field.append(caption, content);
   container.appendChild(field);
+  return field;
+}
+
+function appendMihomoHostField(container: HTMLElement, host: string): HTMLElement {
+  const hostText = document.createElement("span");
+  hostText.className = "mihomo-identity-host-text";
+  hostText.textContent = host;
+  hostText.title = host;
+  const field = appendCardField(container, "Host", hostText, "mihomo-identity-field mihomo-identity-host");
+  const content = field.querySelector("strong");
+  if (!content) return field;
+
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "mihomo-identity-host-toggle";
+  toggle.setAttribute("aria-label", t("展开 Host"));
+  toggle.setAttribute("aria-expanded", "false");
+  toggle.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 5.75 4.5 4.5 4.5-4.5"></path></svg>';
+  toggle.addEventListener("click", event => {
+    event.stopPropagation();
+    const expanded = field.classList.toggle("is-expanded");
+    field.classList.toggle("has-overflow", expanded);
+    toggle.setAttribute("aria-expanded", String(expanded));
+    toggle.setAttribute("aria-label", t(expanded ? "收起 Host" : "展开 Host"));
+    if (!expanded) updateOverflow();
+  });
+  content.appendChild(toggle);
+
+  const updateOverflow = () => {
+    if (!field.isConnected || field.classList.contains("is-expanded")) return;
+    // Measure with the disclosure hidden so it only appears when the full Host
+    // value cannot fit in the available column width.
+    field.classList.remove("has-overflow");
+    if (hostText.scrollWidth > hostText.clientWidth + 1) field.classList.add("has-overflow");
+  };
+
+  if (typeof ResizeObserver !== "undefined") {
+    const observer = new ResizeObserver(updateOverflow);
+    observer.observe(field);
+  }
+  requestAnimationFrame(updateOverflow);
+  return field;
 }
 
 function appendCardGroup(container: HTMLElement, title: string) {
@@ -5053,22 +5095,51 @@ function mihomoCardNodeKind(item: MihomoResult): string {
   return "原节点";
 }
 
-function mihomoTransportDetails(item: MihomoResult): string {
+type MihomoTransportDetail = { label: string; value: string };
+
+function mihomoExtractProxyIP(path?: string): { path: string; proxyIP: string } {
+  const rawPath = (path || "").trim();
+  if (!rawPath) return { path: "", proxyIP: "" };
+
+  // Mihomo transport paths may contain query-like parameters that are not
+  // standard URL query strings (for example escaped DoH URLs).
+  const match = rawPath.match(/(?:^|[?&])proxyip=([^&#\s]*)/i);
+  if (!match) return { path: rawPath, proxyIP: "" };
+
+  let proxyIP = match[1].trim();
+  try {
+    proxyIP = decodeURIComponent(proxyIP.replace(/\+/g, "%20"));
+  } catch {
+    // Keep the original value if it contains malformed percent escapes.
+  }
+
+  const cleanedPath = rawPath
+    .replace(/(?:[?&])proxyip=[^&#\s]*/ig, "")
+    .replace(/\?&/g, "?")
+    .replace(/&&+/g, "&")
+    .replace(/[?&]$/g, "")
+    .trim();
+
+  return { path: cleanedPath, proxyIP };
+}
+
+function mihomoTransportDetailEntries(item: MihomoResult): MihomoTransportDetail[] {
   const network = (item.network || "").trim().toLowerCase();
-  const details: string[] = [];
+  const { path } = mihomoExtractProxyIP(item.path);
+  const details: MihomoTransportDetail[] = [];
   const add = (label: string, value?: string) => {
     const normalized = (value || "").trim();
-    if (normalized) details.push(`${label} ${normalized}`);
+    if (normalized) details.push({ label, value: normalized });
   };
 
   // Show only the most useful transport-specific parameters; never expose
   // client fingerprints as a primary transport detail.
   if (network === "xhttp") {
-    add("Path", item.path);
+    add("Path", path);
     add("Mode", item.mode);
     if (!details.length) add("ALPN", item.alpn);
   } else if (network === "ws" || network === "httpupgrade" || network === "http-upgrade") {
-    add("Path", item.path);
+    add("Path", path);
     add("ALPN", item.alpn);
   } else if (network === "grpc") {
     add("Service", item.serviceName);
@@ -5078,7 +5149,7 @@ function mihomoTransportDetails(item: MihomoResult): string {
     add("ALPN", item.alpn);
     if (!details.length) add("Cipher", item.cipher);
   } else {
-    add("Path", item.path);
+    add("Path", path);
     add("Mode", item.mode);
     add("Service", item.serviceName);
     add("Flow", item.flow);
@@ -5086,7 +5157,75 @@ function mihomoTransportDetails(item: MihomoResult): string {
     add("Cipher", item.cipher);
   }
 
-  return details.slice(0, 2).join(" · ") || "无额外参数";
+  return details.slice(0, 2);
+}
+
+function createMihomoTransportDetails(item: MihomoResult): HTMLElement {
+  const entries = mihomoTransportDetailEntries(item);
+  const container = document.createElement("div");
+  container.className = "mihomo-transport-params";
+  if (!entries.length) {
+    container.textContent = t("无额外参数");
+    return container;
+  }
+
+  // Keep multi-row or unusually long values compact by default. The small
+  // disclosure icon sits beside the first visible value, not on a separate line.
+  const shouldCollapse = entries.length > 1 || entries.some(entry => entry.value.length > 64);
+  if (shouldCollapse) container.classList.add("is-collapsed");
+
+  entries.forEach((entry, index) => {
+    const row = document.createElement("div");
+    row.className = "mihomo-transport-param";
+    const label = document.createElement("span");
+    label.className = "mihomo-transport-param-label";
+    label.textContent = entry.label;
+    const value = document.createElement("span");
+    value.className = "mihomo-transport-param-value";
+    const valueText = document.createElement("span");
+    valueText.className = "mihomo-transport-param-value-text";
+    valueText.textContent = entry.value;
+    valueText.title = entry.value;
+    value.appendChild(valueText);
+
+    if (shouldCollapse && index === 0) {
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "mihomo-transport-params-toggle";
+      toggle.setAttribute("aria-label", t("展开参数"));
+      toggle.setAttribute("aria-expanded", "false");
+      toggle.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 5.75 4.5 4.5 4.5-4.5"></path></svg>';
+      toggle.addEventListener("click", event => {
+        event.stopPropagation();
+        const expanded = container.classList.toggle("is-expanded");
+        container.classList.toggle("is-collapsed", !expanded);
+        toggle.setAttribute("aria-expanded", String(expanded));
+        toggle.setAttribute("aria-label", t(expanded ? "收起参数" : "展开参数"));
+      });
+      value.appendChild(toggle);
+    }
+
+    row.append(label, value);
+    container.appendChild(row);
+  });
+
+  return container;
+}
+
+function appendMihomoIdentityChip(container: HTMLElement, value: string, classes: string, description: string): HTMLElement {
+  const chip = document.createElement("span");
+  chip.className = `mihomo-identity-chip ${classes}`;
+  chip.title = description;
+  chip.setAttribute("aria-label", description);
+
+  const dot = document.createElement("span");
+  dot.className = "mihomo-identity-chip-dot";
+  dot.setAttribute("aria-hidden", "true");
+  const text = document.createElement("span");
+  text.textContent = value;
+  chip.append(dot, text);
+  container.appendChild(chip);
+  return chip;
 }
 
 function renderMihomoCard(item: MihomoResult, container: ParentNode = resultCards) {
@@ -5108,9 +5247,28 @@ function renderMihomoCard(item: MihomoResult, container: ParentNode = resultCard
   const identifiers = document.createElement("div");
   identifiers.className = "mihomo-identity-grid";
   const unifiedHost = (item.host || item.sni || "").trim();
-  if (unifiedHost) appendCardField(identifiers, "Host", unifiedHost, "mihomo-identity-field");
-  if (item.uuid) appendCardField(identifiers, "UUID", item.uuid, "mihomo-identity-field");
-  appendCardField(identifiers, "节点", nodeType, "mihomo-identity-field mihomo-identity-node-type");
+  if (unifiedHost) {
+    identifiers.classList.add("has-host");
+    appendMihomoHostField(identifiers, unifiedHost);
+  }
+
+  // Node kind and exit-network type are compact, content-sized status chips;
+  // the Host column takes the remaining width instead of sharing it equally.
+  const nodeKindClass = nodeType === "原节点" ? "is-original"
+    : nodeType === "替换 ProxyIP" ? "is-proxyip" : "is-server-override";
+  appendMihomoIdentityChip(identifiers, nodeType, `mihomo-identity-node-chip ${nodeKindClass}`, `节点类型：${nodeType}`);
+
+  const identityNetworkType = compactISPType(item.cfExitNetworkType);
+  const networkTypeClasses: Record<string, string> = {
+    "机房": "is-data-center",
+    "住宅": "is-residential",
+    "移动": "is-mobile",
+  };
+  const identityNetworkClass = networkTypeClasses[identityNetworkType];
+  if (identityNetworkClass) {
+    identifiers.classList.add("has-network-type");
+    appendMihomoIdentityChip(identifiers, identityNetworkType, `mihomo-identity-network-chip ${identityNetworkClass}`, `出口网络类型：${identityNetworkType}`);
+  }
   if (identifiers.childElementCount) card.card.insertBefore(identifiers, card.fields);
 
   appendCardGroup(card.fields, "连接入口");
@@ -5119,17 +5277,28 @@ function renderMihomoCard(item: MihomoResult, container: ParentNode = resultCard
   appendCardField(card.fields, "端口", String(item.port || "—"));
 
   appendCardGroup(card.fields, "传输配置");
-  appendCardField(card.fields, "传输方式", item.network?.toUpperCase() || "—");
-  appendCardField(card.fields, "安全层", item.reality ? "REALITY" : item.tls ? "TLS" : "无");
-  appendCardField(card.fields, "传输参数", mihomoTransportDetails(item));
+  // Keep the transport summary as a dedicated three-column row so ProxyIP,
+  // when present, always occupies column three instead of flowing into the
+  // transport-parameter field below.
+  const transportSummary = document.createElement("div");
+  transportSummary.className = "mihomo-transport-summary-grid";
+  appendCardField(transportSummary, "传输方式", item.network?.toUpperCase() || "—");
+  const securityLayer = item.reality ? "REALITY" : item.tls ? "TLS" : "无";
+  appendCardField(transportSummary, "安全层", securityLayer);
+  const pathProxyIP = mihomoExtractProxyIP(item.path).proxyIP;
+  if (pathProxyIP) appendCardField(transportSummary, "ProxyIP", pathProxyIP);
+  card.fields.appendChild(transportSummary);
+  appendCardField(card.fields, "传输参数", createMihomoTransportDetails(item), "mihomo-transport-parameters-field wide");
 
   appendCardGroup(card.fields, "测活与测速");
   const latency = mihomoLivenessPassed(item) && item.latencyMs > 0 ? `${item.latencyMs} ms` : "—";
   const speedState = mihomoSpeedPresentation(item);
+  const numericSpeed = numericValue(item.speedMBps);
+  const hasNumericSpeed = numericSpeed !== null && numericSpeed > 0;
   const measurementRow = document.createElement("div");
   measurementRow.className = "mihomo-measurement-row";
   appendCardField(measurementRow, "测活耗时", latency, "metric");
-  appendCardField(measurementRow, "下载速度", speedState.text, `metric metric-speed ${speedState.tone}`);
+  appendCardField(measurementRow, "下载速度", speedState.text, `metric metric-speed ${speedState.tone}${hasNumericSpeed ? " has-numeric" : ""}`);
   const cloudflareText = item.cloudflare ? "可达"
     : item.cloudflareChecked ? `未通过${item.cloudflareStatusCode ? ` · HTTP ${item.cloudflareStatusCode}` : ""}`
       : "未验证";
@@ -5142,7 +5311,11 @@ function renderMihomoCard(item: MihomoResult, container: ParentNode = resultCard
   appendCardField(card.fields, "出口 IP", item.cfExitIP || "未获取");
   appendCardField(card.fields, "地区", mihomoExitCountryText(item));
   appendCardField(card.fields, "Cloudflare POP", item.cfColo || "—");
-  appendCardField(card.fields, "网络类型", item.cfExitNetworkType || "—");
+  const networkTypeLabel = compactISPType(item.cfExitNetworkType) || displayISPType(item.cfExitNetworkType) || item.cfExitNetworkType || "—";
+  const networkTypeField = appendCardField(card.fields, "网络类型", networkTypeLabel, "mihomo-exit-network-type");
+  const compactNetworkType = compactISPType(item.cfExitNetworkType);
+  if (compactNetworkType === "住宅") networkTypeField.classList.add("is-residential");
+  else if (compactNetworkType === "移动") networkTypeField.classList.add("is-mobile");
   appendCardField(card.fields, "ASN", item.cfExitASN ? (/^as/i.test(item.cfExitASN) ? item.cfExitASN.toUpperCase() : `AS${item.cfExitASN}`) : "—");
   appendCardField(card.fields, "网络组织", item.cfExitOrg || "—", "wide");
   if (item.cfExitIPInfoSource) appendCardField(card.fields, "情报来源", mihomoExitNetworkSourceText(item), "wide");
