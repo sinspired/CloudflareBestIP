@@ -8568,6 +8568,9 @@ window.addEventListener("resize", () => {
   }, 180);
 });
 
+// Single source of truth for both desktop rail and mobile topbar accent pickers.
+// index.html only provides the two .accent-swatch-grid mount points; this renderer
+// creates the same preset set in every picker so their options cannot drift apart.
 const THEME_PRESETS: Array<{ seed: string; name: string }> = [
   { seed: "#3A76A8", name: "海盐" },
   { seed: "#4A7FA8", name: "雾蓝" },
