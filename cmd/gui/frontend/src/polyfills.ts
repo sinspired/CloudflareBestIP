@@ -32,3 +32,56 @@ if (typeof String.prototype.replaceAll !== 'function') {
     }
   });
 }
+
+// 兼容旧版 Android WebView：Array.prototype.flatMap（ES2019）。
+if (typeof Array.prototype.flatMap !== 'function') {
+  Object.defineProperty(Array.prototype, 'flatMap', {
+    configurable: true,
+    writable: true,
+    value: function <T, U>(this: T[], callback: (value: T, index: number, array: T[]) => U | U[], thisArg?: unknown): U[] {
+      const source = Object(this) as T[];
+      const output: U[] = [];
+      for (let index = 0; index < source.length; index++) {
+        if (!(index in source)) continue;
+        const mapped = callback.call(thisArg, source[index], index, source);
+        if (Array.isArray(mapped)) {
+          for (let inner = 0; inner < mapped.length; inner++) {
+            if (inner in mapped) output.push(mapped[inner] as U);
+          }
+        } else {
+          output.push(mapped as U);
+        }
+      }
+      return output;
+    }
+  });
+}
+
+// String.prototype.matchAll is newer than the Chrome 64 WebView baseline.
+// The frontend only needs global RegExp matching, so provide a small iterator
+// compatible implementation for older embedded browsers.
+if (typeof String.prototype.matchAll !== 'function') {
+  Object.defineProperty(String.prototype, 'matchAll', {
+    configurable: true,
+    writable: true,
+    value: function (this: string, expression: RegExp): IterableIterator<RegExpMatchArray> {
+      if (!(expression instanceof RegExp)) {
+        throw new TypeError('matchAll requires a RegExp');
+      }
+      if (!expression.global) {
+        throw new TypeError('matchAll requires a global RegExp');
+      }
+      const source = String(this);
+      const matcher = new RegExp(expression.source, expression.flags);
+      matcher.lastIndex = expression.lastIndex;
+      const matches: RegExpMatchArray[] = [];
+      let match: RegExpExecArray | null;
+      while ((match = matcher.exec(source)) !== null) {
+        matches.push(match as RegExpMatchArray);
+        // Avoid an infinite loop when a global expression matches an empty string.
+        if (match[0] === '') matcher.lastIndex += 1;
+      }
+      return matches[Symbol.iterator]() as IterableIterator<RegExpMatchArray>;
+    },
+  });
+}
