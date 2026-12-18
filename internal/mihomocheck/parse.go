@@ -646,18 +646,50 @@ func singBoxOutboundToMihomo(input map[string]any) map[string]any {
 			mapping[key] = value
 		}
 	}
+	// Map the shared TCP dial options to Mihomo's proxy-level equivalents.
+	if value, ok := input["tcp_fast_open"]; ok {
+		mapping["tfo"] = value
+	}
+	if value, ok := input["tcp_multi_path"]; ok {
+		mapping["mptcp"] = value
+	}
+	// sing-box spells this field with an underscore; Mihomo uses a hyphen.
+	if packetEncoding := strings.TrimSpace(stringValue(input["packet_encoding"])); packetEncoding != "" {
+		mapping["packet-encoding"] = packetEncoding
+	}
 	if typ == "shadowsocks" {
 		if method := stringValue(input["method"]); method != "" {
 			mapping["cipher"] = method
 		}
 	}
 	if tls, ok := input["tls"].(map[string]any); ok {
-		mapping["tls"] = true
-		if serverName := stringValue(tls["server_name"]); serverName != "" {
-			mapping["servername"] = serverName
+		tlsEnabled := true
+		if enabled, exists := tls["enabled"].(bool); exists {
+			tlsEnabled = enabled
 		}
-		if reality, ok := tls["reality"].(map[string]any); ok {
-			mapping["reality-opts"] = map[string]any{"public-key": reality["public_key"], "short-id": reality["short_id"]}
+		mapping["tls"] = tlsEnabled
+		if tlsEnabled {
+			if serverName := stringValue(tls["server_name"]); serverName != "" {
+				mapping["servername"] = serverName
+			}
+			if alpn, exists := tls["alpn"]; exists {
+				mapping["alpn"] = alpn
+			}
+			if insecure, exists := tls["insecure"].(bool); exists {
+				mapping["skip-cert-verify"] = insecure
+			}
+			if utls, ok := tls["utls"].(map[string]any); ok {
+				utlsEnabled := true
+				if enabled, exists := utls["enabled"].(bool); exists {
+					utlsEnabled = enabled
+				}
+				if fingerprint := strings.TrimSpace(stringValue(utls["fingerprint"])); utlsEnabled && fingerprint != "" {
+					mapping["client-fingerprint"] = fingerprint
+				}
+			}
+			if reality, ok := tls["reality"].(map[string]any); ok {
+				mapping["reality-opts"] = map[string]any{"public-key": reality["public_key"], "short-id": reality["short_id"]}
+			}
 		}
 	}
 	if transport, ok := input["transport"].(map[string]any); ok {

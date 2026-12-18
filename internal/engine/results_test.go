@@ -210,7 +210,7 @@ func TestParseOfficialCloudflareCIDRSmallBudgetSpreadsAcrossPrefixes(t *testing.
 	}
 }
 
-func TestParseOfficialCloudflareCIDRAllModeUsesSmallPerPrefixQuota(t *testing.T) {
+func TestParseOfficialCloudflareCIDRUsesPerPrefixQuota(t *testing.T) {
 	input := strings.NewReader("9.9.9.0/24\n8.8.8.0/24\n")
 	targets, err := parseOfficialCloudflareCIDR(input, 443, 0, 4)
 	if err != nil {
@@ -238,6 +238,33 @@ func TestParseCleanIPFormat(t *testing.T) {
 	}
 	if targets[2].IP != "2606:4700:90d7::1" || targets[2].Port != 443 {
 		t.Fatalf("IPv6 target = %#v", targets[2])
+	}
+}
+
+func TestParseMetadataRichCommunityIPFormats(t *testing.T) {
+	content := strings.NewReader(strings.Join([]string{
+		"IP地址,端口,TLS,数据中心,地区,城市,网络延迟",
+		"IP地址,端口,TLS,数据中心,地区,城市,网络延迟",
+		"**154.9.227.100**,**443**,true,LAX,北美洲,美国洛杉矶,**0**:ms",
+		"**155.103.116.198**,**8443**,true,LAX,北美洲,美国洛杉矶,**0**:ms",
+		"| IP 地址 | 端口 | TLS | 数据中心 | 地区 | 城市 | 网络延迟 |",
+		"| **38.246.236.104** | **443** | true | LAX | 北美洲 | 美国洛杉矶 | **0**:ms |",
+		"192.0.2.10;2053;true;LAX;北美洲;美国洛杉矶;3:ms",
+		"198.51.100.20\t8443\ttrue\tLAX\t北美洲\t美国洛杉矶\t0:ms",
+	}, "\n"))
+	targets, err := parseIPTargets(content, 443)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []IPPort{
+		{IP: "154.9.227.100", Port: 443},
+		{IP: "155.103.116.198", Port: 8443},
+		{IP: "38.246.236.104", Port: 443},
+		{IP: "192.0.2.10", Port: 2053},
+		{IP: "198.51.100.20", Port: 8443},
+	}
+	if !reflect.DeepEqual(targets, want) {
+		t.Fatalf("metadata-rich IP candidates = %#v, want %#v", targets, want)
 	}
 }
 

@@ -99,13 +99,22 @@ func parseIPTargetsWithPortsLimited(reader io.Reader, fallbackPorts []int, limit
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		if strings.Count(line, "\t") == 1 {
-			parts := strings.SplitN(line, "\t", 2)
-			line = net.JoinHostPort(strings.Trim(parts[0], "[]"), strings.TrimSpace(parts[1]))
-		}
 		line, _, _ = strings.Cut(line, "#")
 		line = strings.TrimSpace(line)
 		if line == "" {
+			continue
+		}
+
+		// Community feeds commonly export either a plain IP list or a metadata
+		// table (CSV/TSV/semicolon/Markdown). Extract only valid IP and adjacent
+		// port fields; TLS, colo, region, city and latency columns are metadata.
+		if hasDelimitedIPSourceRow(line) {
+			if rowTargets, ok := parseCSVIPTargetLine(line, ports); ok {
+				for _, target := range rowTargets {
+					addTarget(target)
+				}
+			}
+			// Header/separator rows and malformed table rows are not scan targets.
 			continue
 		}
 
@@ -271,7 +280,118 @@ func parseCIDRWithPorts(reader io.Reader, fallbackPorts []int, candidateLimit, p
 	return result, nil
 }
 
+// hasDelimitedIPSourceRow detects tabular source formats without mistaking
+// ordinary IPv6 addresses or host:port strings for CSV records.
+func hasDelimitedIPSourceRow(line string) bool {
+	return strings.ContainsAny(line, ",;，；|\t")
+}
+
+// parseCSVIPTargetLine accepts CSV, TSV, semicolon-separated and Markdown
+// table rows. The port is read only from the column immediately following the
+// IP; unrelated numeric metadata such as latency is never mistaken for a port.
+func parseCSVIPTargetLine(line string, fallbackPorts []int) ([]IPPort, bool) {
+	line = strings.TrimSpace(line)
+	line = strings.Trim(line, "|")
+	delimiter := ','
+	counts := map[rune]int{',': strings.Count(line, ","), ';': strings.Count(line, ";"), '|': strings.Count(line, "|"), '\t': strings.Count(line, "\t"), '，': strings.Count(line, "，"), '；': strings.Count(line, "；")}
+	for candidate, count := range counts {
+		if count > counts[delimiter] {
+			delimiter = candidate
+		}
+	}
+	if delimiter == '，' {
+		delimiter = ','
+		line = strings.ReplaceAll(line, "，", ",")
+	}
+	if delimiter == '；' {
+		delimiter = ';'
+		line = strings.ReplaceAll(line, "；", ";")
+	}
+	reader := csv.NewReader(strings.NewReader(line))
+	reader.Comma = delimiter
+	reader.FieldsPerRecord = -1
+	reader.LazyQuotes = true
+	reader.TrimLeadingSpace = true
+	fields, err := reader.Read()
+	if err != nil || len(fields) == 0 {
+		return nil, false
+	}
+	if len(fallbackPorts) == 0 {
+		fallbackPorts = []int{443}
+	}
+	result := make([]IPPort, 0, 2)
+	seen := make(map[IPPort]struct{})
+	for index, raw := range fields {
+		token := cleanIPSourceToken(raw)
+		if token == "" {
+			continue
+		}
+		if addrPort, parseErr := netip.ParseAddrPort(token); parseErr == nil {
+			target := IPPort{IP: addrPort.Addr().Unmap().String(), Port: int(addrPort.Port())}
+			if target.Port > 0 && target.Port <= 65535 {
+				if _, exists := seen[target]; !exists {
+					seen[target] = struct{}{}
+					result = append(result, target)
+				}
+				continue
+			}
+		}
+		addr, parseErr := netip.ParseAddr(strings.Trim(token, "[]"))
+		if parseErr != nil {
+			continue
+		}
+		addr = addr.Unmap()
+		port := 0
+		if index+1 < len(fields) {
+			port = parseIPSourcePort(fields[index+1])
+		}
+		if port > 0 {
+			target := IPPort{IP: addr.String(), Port: port}
+			if _, exists := seen[target]; !exists {
+				seen[target] = struct{}{}
+				result = append(result, target)
+			}
+			continue
+		}
+		for _, fallbackPort := range fallbackPorts {
+			if fallbackPort < 1 || fallbackPort > 65535 {
+				continue
+			}
+			target := IPPort{IP: addr.String(), Port: fallbackPort}
+			if _, exists := seen[target]; !exists {
+				seen[target] = struct{}{}
+				result = append(result, target)
+			}
+		}
+	}
+	return result, len(result) > 0
+}
+
+func cleanIPSourceToken(value string) string {
+	value = strings.TrimSpace(value)
+	value = strings.Trim(value, "*`\"'<>| \t")
+	return strings.TrimSpace(value)
+}
+
+func parseIPSourcePort(value string) int {
+	value = cleanIPSourceToken(value)
+	if value == "" {
+		return 0
+	}
+	// Some feeds decorate the port with a protocol suffix, e.g. 443/tcp.
+	if before, _, ok := strings.Cut(value, "/"); ok {
+		value = strings.TrimSpace(before)
+	}
+	port, err := strconv.Atoi(value)
+	if err != nil || port < 1 || port > 65535 {
+		return 0
+	}
+	return port
+}
+
 func parseIPPort(value string, fallbackPort int) (IPPort, error) {
+	value = strings.TrimSpace(value)
+	value = strings.Trim(value, "*`\"'<>| \t")
 	value = strings.TrimSpace(value)
 	if addrPort, err := netip.ParseAddrPort(value); err == nil {
 		addr := addrPort.Addr().Unmap()

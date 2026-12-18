@@ -153,7 +153,7 @@ func tempRootDir() string {
 
 func DefaultOptions() Options {
 	return Options{
-		File: "all", OutputFile: "result.csv", DefaultPort: 443,
+		File: cidrBlindScanBundleID, OutputFile: "result.csv", DefaultPort: 443,
 		MaxThreads: 1000, SpeedTestThreads: 10, SpeedLimit: 1,
 		SpeedTestURL: "speed.cloudflare.com/__down?bytes=200000000", EnableTLS: true,
 		TCPAttempts: 2, SpeedTestRounds: 1,
@@ -252,7 +252,16 @@ func Run(ctx context.Context, opts Options, writer io.Writer, onProgress func(Pr
 		}
 	}
 	if config.File == "" {
-		config.File = "all"
+		config.File = cidrBlindScanBundleID
+	}
+	// The old cross-category "all" option could expand to every CDN source.
+	// Keep legacy settings safe by migrating it to the official IPv4 + IPv6
+	// blind-scan bundle; other sources are selected explicitly by category.
+	if strings.EqualFold(strings.TrimSpace(config.File), "all") || strings.EqualFold(strings.TrimSpace(config.File), carrierCIDRBundleID) {
+		config.File = cidrBlindScanBundleID
+	}
+	if strings.TrimSpace(config.DirectIP) == "" && len(config.InputFiles) == 0 && len(config.InputSources) == 0 && len(ipLibraryBundleMembers(config.File)) > 0 {
+		config.InputFiles = []string{config.File}
 	}
 	if config.OutputFile == "" {
 		config.OutputFile = "result.csv"
@@ -458,13 +467,14 @@ var (
 		{Name: "ip_CFV6_CIDR.txt", Label: "Cloudflare 官方 IPv6 网段", Description: "Cloudflare 官方公布的 IPv6 CIDR。抽样盲扫，大海捞针；小扫怡情，大嫂伤身！", Format: "CIDR", Category: "official-cidr", Tags: []string{"Cloudflare 官方", "IPv6", "CIDR", "盲扫"}, Modes: []string{"cdn"}, Provider: "Cloudflare", SourceURL: "https://www.cloudflare.com/ips-v6", URLs: []string{"https://www.cloudflare.com/ips-v6"}, MaxAge: 7 * 24 * time.Hour},
 
 		{Name: "ip_AS58807_CMIN2_CIDR.txt", Label: "CMIN2 网段", Description: "CMIN2 网络归属候选，不证明完整路由。抽样盲扫，大海捞针；小扫怡情，大嫂伤身！", Format: "CIDR", Category: "line-cidr", Tags: []string{"CMIN2", "移动", "AS58807", "BGP", "CIDR", "盲扫", "IPVerse"}, Modes: []string{"cdn"}, ProxyIPExcludeFromDefault: true, Provider: "China Mobile International", SourceURL: "https://github.com/ipverse/as-ip-blocks", URLs: []string{"https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS58807&min_peers_seeing=1"}, MaxAge: 24 * time.Hour, BGPASN: "AS58807", IPVerseASN: "AS58807", EnsureBGPASN: "AS58807", CacheRevision: "bgp-origin-v2"},
-		{Name: "ip_AS58453_CMI_CIDR.txt", Label: "CMI 网段", Description: "AS58453 公告前缀；这是 CMI，不与 AS58807 CMIN2 混为一类。抽样盲扫，大海捞针；小扫怡情，大嫂伤身！", Format: "CIDR", Category: "line-cidr", Tags: []string{"CMI", "移动国际", "AS58453", "BGP", "CIDR", "盲扫", "IPVerse"}, Modes: []string{"cdn"}, ProxyIPExcludeFromDefault: true, Provider: "China Mobile International", SourceURL: "https://github.com/ipverse/as-ip-blocks", URLs: []string{"https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS58453&min_peers_seeing=1"}, MaxAge: 24 * time.Hour, BGPASN: "AS58453", IPVerseASN: "AS58453"},
+		{Name: "ip_AS58453_CMI_CIDR.txt", Label: "CMI 网段", Description: "AS58453 公告前缀；这是 CMI，不与 AS58807 CMIN2 混为一类。抽样盲扫，大海捞针；小扫怡情，大嫂伤身！", Format: "CIDR", Category: "line-cidr", Tags: []string{"CMI", "移动国际", "AS58453", "BGP", "CIDR", "盲扫", "IPVerse"}, Modes: []string{"cdn"}, ProxyIPExcludeFromDefault: true, Provider: "China Mobile International", SourceURL: "https://github.com/ipverse/as-ip-blocks", URLs: []string{"https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS58453&min_peers_seeing=1"}, MaxAge: 24 * time.Hour, BGPASN: "AS58453", IPVerseASN: "AS58453", EnsureBGPASN: "AS58453", CacheRevision: "bgp-origin-v2"},
 		{Name: "ip_AS4809_CN2_CIDR.txt", Label: "CN2 网段", Description: "AS4809 公告前缀；ASN 只能识别 CN2 网络归属，不能区分 GIA/GIA-E。抽样盲扫，大海捞针；小扫怡情，大嫂伤身！", Format: "CIDR", Category: "line-cidr", Tags: []string{"CN2", "电信", "AS4809", "BGP", "CIDR", "盲扫", "IPVerse"}, Modes: []string{"cdn"}, ProxyIPExcludeFromDefault: true, Provider: "China Telecom CN2", SourceURL: "https://github.com/ipverse/as-ip-blocks", URLs: []string{"https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS4809&min_peers_seeing=1"}, MaxAge: 24 * time.Hour, BGPASN: "AS4809", IPVerseASN: "AS4809", EnsureBGPASN: "AS4809", CacheRevision: "bgp-origin-v2"},
 		{Name: "ip_AS9929_9929_CIDR.txt", Label: "联通 9929 网段", Description: "AS9929 公告前缀；代表 CUII 网络归属候选，不代表完整去回程路径。抽样盲扫，大海捞针；小扫怡情，大嫂伤身！", Format: "CIDR", Category: "line-cidr", Tags: []string{"9929", "CUII", "联通", "AS9929", "BGP", "CIDR", "盲扫", "IPVerse"}, Modes: []string{"cdn"}, ProxyIPExcludeFromDefault: true, Provider: "China Unicom CUII", SourceURL: "https://github.com/ipverse/as-ip-blocks", URLs: []string{"https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS9929&min_peers_seeing=1"}, MaxAge: 24 * time.Hour, BGPASN: "AS9929", IPVerseASN: "AS9929", EnsureBGPASN: "AS9929", CacheRevision: "bgp-origin-v2"},
-		{Name: "ip_AS10099_CUG_CIDR.txt", Label: "联通 10099 网段", Description: "AS10099 公告前缀；与 AS9929（CUII）分开维护。抽样盲扫，大海捞针；小扫怡情，大嫂伤身！", Format: "CIDR", Category: "line-cidr", Tags: []string{"10099", "CUG", "联通", "AS10099", "BGP", "CIDR", "盲扫", "IPVerse"}, Modes: []string{"cdn"}, ProxyIPExcludeFromDefault: true, Provider: "China Unicom CUG", SourceURL: "https://github.com/ipverse/as-ip-blocks", URLs: []string{"https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS10099&min_peers_seeing=1"}, MaxAge: 24 * time.Hour, BGPASN: "AS10099", IPVerseASN: "AS10099"},
+		{Name: "ip_AS10099_CUG_CIDR.txt", Label: "联通 10099 网段", Description: "AS10099（China Unicom Global）公告前缀；与 AS9929（CUII）分开识别，作为联通国际承载线路候选。", Format: "CIDR", Category: "line-cidr", Tags: []string{"10099", "CUG", "联通国际", "AS10099", "BGP", "CIDR", "盲扫", "IPVerse"}, Modes: []string{"cdn"}, ProxyIPExcludeFromDefault: true, Provider: "China Unicom Global", SourceURL: "https://github.com/ipverse/as-ip-blocks", URLs: []string{"https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS10099&min_peers_seeing=1"}, MaxAge: 24 * time.Hour, BGPASN: "AS10099", IPVerseASN: "AS10099", EnsureBGPASN: "AS10099", CacheRevision: "bgp-origin-v2"},
+		{Name: "ip_AS23764_CTGNet_CIDR.txt", Label: "CTGNet 网段", Description: "AS23764（China Telecom Global）公告前缀；仅作为电信国际承载的辅助路由标记，不等同于 CN2 或特定商业等级。", Format: "CIDR", Category: "line-cidr", Tags: []string{"CTGNet", "China Telecom Global", "AS23764", "BGP", "CIDR"}, Modes: []string{"route"}, Provider: "China Telecom Global", SourceURL: "https://www.chinatelecomglobal.com/", URLs: []string{"https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS23764&min_peers_seeing=1"}, MaxAge: 24 * time.Hour, BGPASN: "AS23764", IPVerseASN: "AS23764", EnsureBGPASN: "AS23764", CacheRevision: "bgp-origin-v2"},
 		{Name: "ip_AS906_DMIT_CIDR.txt", Label: "DMIT 网段", Description: "AS906 公告前缀；作为 DMIT 网络地址候选盲扫，不保证每个地址提供 Cloudflare 服务。抽样盲扫，大海捞针；小扫怡情，大嫂伤身！", Format: "CIDR", Category: "line-cidr", Tags: []string{"DMIT", "AS906", "VPS", "BGP", "CIDR", "盲扫", "IPVerse"}, Modes: []string{"cdn"}, ProxyIPExcludeFromDefault: true, Provider: "DMIT", SourceURL: "https://github.com/ipverse/as-ip-blocks", URLs: []string{"https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS906&min_peers_seeing=1"}, MaxAge: 24 * time.Hour, BGPASN: "AS906", IPVerseASN: "AS906"},
 		{Name: "ip_AS25820_IT7_CIDR.txt", Label: "搬瓦工相关网段", Description: "AS25820 公告前缀；AS 归属为 IT7 Networks，与 BandwagonHost 有关联，但不代表所有前缀都是搬瓦工实例。抽样盲扫，大海捞针；小扫怡情，大嫂伤身！", Format: "CIDR", Category: "line-cidr", Tags: []string{"IT7", "搬瓦工", "BandwagonHost", "AS25820", "VPS", "BGP", "CIDR", "盲扫", "IPVerse"}, Modes: []string{"cdn"}, ProxyIPExcludeFromDefault: true, Provider: "IT7 Networks", SourceURL: "https://github.com/ipverse/as-ip-blocks", URLs: []string{"https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS25820&min_peers_seeing=1"}, MaxAge: 24 * time.Hour, BGPASN: "AS25820", IPVerseASN: "AS25820"},
-		{Name: "ip_AS4812_CN2_CIDR.txt", Label: "电信 CN2 网段", Description: "AS4812 公告网段；与 AS4809 分开维护。抽样盲扫，大海捞针；小扫怡情，大嫂伤身！", Format: "CIDR", Category: "line-cidr", Tags: []string{"电信", "CN2", "AS4812", "BGP", "CIDR", "盲扫", "IPVerse"}, Modes: []string{"cdn"}, ProxyIPExcludeFromDefault: true, Provider: "China Telecom", SourceURL: "https://github.com/ipverse/as-ip-blocks", URLs: []string{"https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS4812&min_peers_seeing=1"}, MaxAge: 24 * time.Hour, BGPASN: "AS4812", IPVerseASN: "AS4812"},
+		{Name: "ip_AS4812_CN2_CIDR.txt", Label: "上海电信网段", Description: "AS4812 中国电信上海网络公告前缀；与 CN2（AS4809）分开识别。", Format: "CIDR", Category: "line-cidr", Tags: []string{"电信", "上海电信", "AS4812", "BGP", "CIDR", "盲扫", "IPVerse"}, Modes: []string{"cdn"}, ProxyIPExcludeFromDefault: true, Provider: "China Telecom Shanghai", SourceURL: "https://github.com/ipverse/as-ip-blocks", URLs: []string{"https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS4812&min_peers_seeing=1"}, MaxAge: 24 * time.Hour, BGPASN: "AS4812", IPVerseASN: "AS4812"},
 		{Name: "ip_AS4134_163_CIDR.txt", Label: "电信 163 骨干网", Description: "AS4134 公告网段；用于 163 骨干网络候选抽样，不代表特定产品或完整路由。抽样盲扫，大海捞针；小扫怡情，大嫂伤身！", Format: "CIDR", Category: "line-cidr", Tags: []string{"电信", "163", "AS4134", "骨干网", "BGP", "CIDR", "盲扫", "IPVerse"}, Modes: []string{"cdn"}, ProxyIPExcludeFromDefault: true, Provider: "China Telecom", SourceURL: "https://github.com/ipverse/as-ip-blocks", URLs: []string{"https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS4134&min_peers_seeing=1"}, MaxAge: 24 * time.Hour, BGPASN: "AS4134", IPVerseASN: "AS4134"},
 		{Name: "ip_AS4837_Unicom169_CIDR.txt", Label: "联通 169 骨干网", Description: "AS4837 公告网段；用于联通 169 骨干网络候选抽样。抽样盲扫，大海捞针；小扫怡情，大嫂伤身！", Format: "CIDR", Category: "line-cidr", Tags: []string{"联通", "169", "AS4837", "骨干网", "BGP", "CIDR", "盲扫", "IPVerse"}, Modes: []string{"cdn"}, ProxyIPExcludeFromDefault: true, Provider: "China Unicom", SourceURL: "https://github.com/ipverse/as-ip-blocks", URLs: []string{"https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS4837&min_peers_seeing=1"}, MaxAge: 24 * time.Hour, BGPASN: "AS4837", IPVerseASN: "AS4837"},
 		{Name: "ip_AS9808_MobileBackbone_CIDR.txt", Label: "移动骨干网", Description: "AS9808 公告网段；用于移动骨干网络候选抽样，与 CMIN2 / CMI 国际线路分开维护。抽样盲扫，大海捞针；小扫怡情，大嫂伤身！", Format: "CIDR", Category: "line-cidr", Tags: []string{"移动", "AS9808", "骨干网", "BGP", "CIDR", "盲扫", "IPVerse"}, Modes: []string{"cdn"}, ProxyIPExcludeFromDefault: true, Provider: "China Mobile", SourceURL: "https://github.com/ipverse/as-ip-blocks", URLs: []string{"https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS9808&min_peers_seeing=1"}, MaxAge: 24 * time.Hour, BGPASN: "AS9808", IPVerseASN: "AS9808"},
@@ -515,7 +525,7 @@ func tgVPSScanLibrary(id, label, asn, attachment string, extraTags ...string) ip
 	tags = append(tags, extraTags...)
 	return ipLibrary{
 		Name: id, Label: label,
-		Description: label + " · 按上游 " + strings.ToUpper(asn) + " 只是 VPS 机房候选，不代表 CN2/CMIN2 或本机路径。",
+		Description: label + " · " + strings.ToUpper(asn) + " IP 地址。",
 		Format:      "IP:端口", Category: "optimized-line", Tags: tags, Modes: []string{"cdn", "proxyip", "mihomo"},
 		Provider: "sinspired/tg-proxy-fetcher", SourceURL: "https://github.com/sinspired/tg-proxy-fetcher",
 		URLs: []string{tgProxyFetcherCSV}, AdditionalCSVURLs: []string{tgProxyFetcherCFCSV},
@@ -609,6 +619,7 @@ const (
 	legacyPremiumLineBundleID = "premium-line-bundle"
 	optimizedLineBundleID     = "optimized-line-bundle"
 	carrierCIDRBundleID       = "carrier-cidr-bundle"
+	cidrBlindScanBundleID     = "cidr-blind-scan-bundle"
 )
 
 var optimizedLineLibraryIDs = []string{
@@ -634,16 +645,18 @@ type ipLibraryBundle struct {
 	Members     []string
 }
 
+var cidrBlindScanLibraryIDs = []string{"ip_CFV4_CIDR.txt", "ip_CFV6_CIDR.txt"}
+
 var carrierLineBundles = []ipLibraryBundle{
+	{
+		ID: cidrBlindScanBundleID, Label: "Cloudflare 官方网段盲扫（IPv4 + IPv6）", Category: "cidr-blind-scan-bundle",
+		Description: "仅合并 Cloudflare 官方公布的 IPv4 / IPv6 CIDR，按网段抽样生成候选并在本机复测；不包含运营商 BGP 网段。",
+		Tags:        []string{"CIDR", "盲扫", "Cloudflare 官方", "IPv4", "IPv6"}, Members: cidrBlindScanLibraryIDs,
+	},
 	{
 		ID: optimizedLineBundleID, Label: "精品线路综合", Category: "optimized-line-bundle",
 		Description: "汇总有明确入口 ASN 证据的 CMIN2 / CMI / CN2 / 联通线路候选，以及 DMIT、搬瓦工、Aeza、ByteVirt、DigitalOcean、AWS、OVH、Hetzner、Vultr 等 VPS 扫描附件；VPS 仅代表机房来源，不自动等同精品线路。",
 		Tags:        []string{"OTC", "CMIN2", "CMI", "CN2", "联通", "DMIT", "搬瓦工", "Aeza", "ByteVirt", "DigitalOcean", "AWS", "OVH", "Hetzner", "Vultr", "VPS", "IP:端口"}, Members: optimizedLineLibraryIDs,
-	},
-	{
-		ID: carrierCIDRBundleID, Label: "运营商网段综合", Category: "line-cidr-bundle",
-		Description: "合并 CMIN2 / CMI、CN2、163、联通 9929 / 10099 / 4837、移动骨干、教育网、科技网、DMIT、搬瓦工相关 BGP 网段，按前缀抽样；可手动选作 ProxyIP 目标池，不计入默认 ProxyIP 聚合。",
-		Tags:        []string{"CIDR", "BGP", "CMIN2", "CMI", "CN2", "163", "联通", "移动", "教育网", "科技网", "DMIT", "搬瓦工"}, Members: carrierCIDRLibraryIDs,
 	},
 }
 
@@ -651,6 +664,8 @@ func legacyIPLibraryID(id string) string {
 	switch strings.TrimSpace(id) {
 	case legacyPremiumLineBundleID, "vps-line-bundle":
 		return optimizedLineBundleID
+	case carrierCIDRBundleID:
+		return cidrBlindScanBundleID
 	case "mobile-line-bundle":
 		return "ip_TG-CMIN2.txt"
 	case "telecom-line-bundle":
@@ -696,14 +711,11 @@ func AvailableIPLibraries() []IPLibraryInfo {
 	for _, bundle := range carrierLineBundles {
 		provider := "OTC/DANFENG"
 		sourceURL := "https://github.com/sinspired/tg-proxy-fetcher"
-		if bundle.ID == carrierCIDRBundleID {
-			provider = "IPVerse + RIPEstat BGP"
-			sourceURL = "https://github.com/ipverse/as-ip-blocks"
+		if bundle.ID == cidrBlindScanBundleID {
+			provider = "Cloudflare 官方"
+			sourceURL = "https://www.cloudflare.com/ips/"
 		}
 		modes := []string{"cdn"}
-		if bundle.ID == carrierCIDRBundleID {
-			modes = append(modes, "proxyip")
-		}
 		result = append(result, IPLibraryInfo{
 			ID: bundle.ID, Label: bundle.Label, Description: bundle.Description,
 			Format: "组合来源", Category: bundle.Category,
@@ -775,7 +787,7 @@ type featureLine struct {
 // route quality or a specific carrier product.
 var featureLines = map[string]featureLine{
 	"AS4134":   {ISP: "中国电信", Line: "163 骨干"},
-	"AS4812":   {ISP: "中国电信", Line: "CN2"},
+	"AS4812":   {ISP: "中国电信", Line: "上海电信网络"},
 	"AS4809":   {ISP: "中国电信", Line: "CN2"},
 	"AS4837":   {ISP: "中国联通", Line: "169 骨干"},
 	"AS9929":   {ISP: "中国联通", Line: "CUII（A 网）"},
@@ -783,6 +795,7 @@ var featureLines = map[string]featureLine{
 	"AS9808":   {ISP: "中国移动", Line: "CMNET"},
 	"AS58453":  {ISP: "中国移动", Line: "CMI"},
 	"AS58807":  {ISP: "中国移动", Line: "CMIN2"},
+	"AS23764":  {ISP: "中国电信国际", Line: "CTGNet"},
 	"AS4538":   {ISP: "中国教育网", Line: "CERNET"},
 	"AS7497":   {ISP: "中国科技网", Line: "CSTNET"},
 	"AS906":    {ISP: "DMIT", Line: "DMIT"},
@@ -1067,24 +1080,23 @@ func premiumBGPOriginCachesReady(dataDir string) bool {
 }
 
 func premiumRouteBGPOriginCachesReady(dataDir string) bool {
-	if !premiumBGPOriginCachesReady(dataDir) {
-		return false
-	}
-	lib, ok := findBGPASNLibrary("AS9929")
-	if !ok || strings.TrimSpace(lib.CacheRevision) == "" {
-		return false
-	}
-	fileName := dataPathUnder(dataDir, lib.Name)
-	info, err := os.Stat(fileName)
-	if err != nil || info.IsDir() || info.Size() == 0 {
-		return false
-	}
-	age := time.Since(info.ModTime())
-	if age < 0 || age > supplementalASNCacheMaxStale || !libraryCacheRevisionMatches(lib, fileName) {
-		return false
-	}
-	if _, err := countScannableASNPrefixes(fileName); err != nil {
-		return false
+	for _, asn := range premiumRouteASNs {
+		lib, ok := findBGPASNLibrary(asn)
+		if !ok || strings.TrimSpace(lib.CacheRevision) == "" {
+			return false
+		}
+		fileName := dataPathUnder(dataDir, lib.Name)
+		info, err := os.Stat(fileName)
+		if err != nil || info.IsDir() || info.Size() == 0 {
+			return false
+		}
+		age := time.Since(info.ModTime())
+		if age < 0 || age > supplementalASNCacheMaxStale || !libraryCacheRevisionMatches(lib, fileName) {
+			return false
+		}
+		if _, err := countScannableASNPrefixes(fileName); err != nil {
+			return false
+		}
 	}
 	return true
 }
@@ -1280,16 +1292,27 @@ func run() error {
 
 	baseLens = len(fmt.Sprintf("-IP %-15s 端口 %-5d 位置:%2s %3s 延迟 %3d ms [ %-3d ms ]\n", "255.255.255.255", 65001, "US", "SJX", 999, 999))
 	var jobs []probeJob
-	if direct := strings.TrimSpace(config.DirectIP); direct != "" {
-		config.OutputFile = dataPath("result_TestIP.csv")
+	direct := strings.TrimSpace(config.DirectIP)
+	var sourceFailures []error
+	if direct != "" {
 		targets, err := parseIPTargetsWithPortsLimited(strings.NewReader(strings.ReplaceAll(direct, ",", "\n")), defaultPorts(config), config.MaxCandidates)
 		if err != nil {
 			return fmt.Errorf("解析直接检测 IP 失败: %w", err)
 		}
 		jobs = makeProbeJobs(targets, config.EnableTLS)
-	} else {
-		var sourceFailures []error
-		if len(config.InputFiles) > 0 {
+		if len(config.InputFiles) == 0 && len(config.InputSources) == 0 {
+			config.OutputFile = dataPath("result_TestIP.csv")
+		} else {
+			config.OutputFile = "result_MultiSource.csv"
+		}
+	}
+	// Direct IP is a source of its own, not an exclusive scan mode. When
+	// custom files/URLs or built-in sources are also selected, merge them
+	// with the manually entered targets and deduplicate by IP:port.
+	if direct == "" || len(config.InputFiles) > 0 || len(config.InputSources) > 0 {
+		if direct != "" {
+			config.OutputFile = "result_MultiSource.csv"
+		} else if len(config.InputFiles) > 0 {
 			if len(config.InputFiles) == 1 && len(config.InputSources) == 0 {
 				resetOutFileName(config.InputFiles[0])
 			} else {
@@ -1300,20 +1323,21 @@ func run() error {
 		}
 
 		if len(config.InputFiles) > 0 {
-			var err error
-			jobs, err = loadSelectedIPLibraries(config.InputFiles)
+			selectedJobs, err := loadSelectedIPLibraries(config.InputFiles)
 			if err != nil {
-				if len(config.InputSources) == 0 {
+				if len(config.InputSources) == 0 && len(jobs) == 0 {
 					return fmt.Errorf("加载所选 IP 库失败: %w", err)
 				}
-				printf("所选内置来源暂时不可用，继续尝试自定义来源：%v\n", err)
+				printf("所选内置来源暂时不可用，继续使用其他已选来源：%v\n", err)
 				sourceFailures = append(sourceFailures, fmt.Errorf("内置来源: %w", err))
-			}
-		} else if len(config.InputSources) == 0 && strings.EqualFold(strings.TrimSpace(config.File), "all") {
-			var err error
-			jobs, err = loadAllIPLibraries()
-			if err != nil {
-				return fmt.Errorf("加载全部内置 IP 库失败: %w", err)
+			} else {
+				seen := make(map[IPPort]struct{}, len(jobs))
+				for _, job := range jobs {
+					seen[job.IPPort] = struct{}{}
+				}
+				for _, job := range selectedJobs {
+					appendUniqueProbeJob(&jobs, seen, job)
+				}
 			}
 		} else if len(config.InputSources) == 0 && strings.EqualFold(filepath.Ext(config.File), ".zip") {
 			zipName := strings.TrimSuffix(filepath.Base(config.File), filepath.Ext(config.File))
@@ -1362,7 +1386,7 @@ func run() error {
 				}
 				printf("自定义来源 %s：读取 %d 个 IP:端口任务，新增 %d 个\n", filepath.Base(source), len(sourceJobs), len(jobs)-before)
 			}
-			if len(config.InputFiles) > 0 || len(config.InputSources) > 1 {
+			if direct != "" || len(config.InputFiles) > 0 || len(config.InputSources) > 1 {
 				config.OutputFile = "result_MultiSource.csv"
 			} else if len(config.InputFiles) == 0 && len(config.InputSources) == 1 && config.OutputFile == "result.csv" {
 				resetOutFileName(config.InputSources[0])
@@ -1373,7 +1397,7 @@ func run() error {
 		}
 		config.OutputFile = dataPath(config.OutputFile)
 	}
-	if strings.TrimSpace(config.DirectIP) == "" && !config.UseIPv6 {
+	if !config.UseIPv6 {
 		before := len(jobs)
 		jobs = filterProbeJobsIPv6(jobs, false)
 		if skipped := before - len(jobs); skipped > 0 {
@@ -1381,7 +1405,7 @@ func run() error {
 		}
 	}
 	if len(jobs) == 0 {
-		if strings.TrimSpace(config.DirectIP) == "" && !config.UseIPv6 {
+		if !config.UseIPv6 {
 			return errors.New("所选 IP 地址库没有可用的 IPv4 候选；如需扫描 IPv6，请开启 IPv6 开关")
 		}
 		return errors.New("没有读取到有效的 IP 地址")
@@ -1415,7 +1439,7 @@ func run() error {
 	deferPremiumRoute := shouldDeferPremiumRouteTrace(config.PremiumRouteTraceEnabled, config.DeferPremiumRouteUntilProxyIP, totalResultChan)
 	if config.PremiumRouteTraceEnabled && runCtx.Err() == nil {
 		if deferPremiumRoute {
-			printf("已启用自动检测 ProxyIP：精品线路检测延后至 ProxyIP 检测完成后执行，避免重复追踪。\n")
+			printf("已启用 ProxyIP 检测：精品线路检测延后至 ProxyIP 检测完成后执行，避免重复追踪。\n")
 		} else {
 			totalResultChan = tracePremiumRouteResults(runCtx, totalResultChan, config.DataDir)
 		}
@@ -1627,8 +1651,11 @@ func resolveCustomInputSource(source string) (string, error) {
 }
 
 func resolveInputFile() error {
-	// "all" is a virtual source that is expanded by run() into every built-in library.
+	// Legacy "all" values are migrated to the official Cloudflare IPv4 + IPv6
+	// bundle in Run before input resolution; this function never expands a
+	// cross-category source collection.
 	if strings.EqualFold(strings.TrimSpace(config.File), "all") {
+		config.File = cidrBlindScanBundleID
 		return nil
 	}
 	// 自定义 HTTP(S) 地址下载到临时目录，不覆盖用户本地文件。
@@ -1688,14 +1715,50 @@ func resolveInputFile() error {
 	return nil
 }
 
-func loadAllIPLibraries() ([]probeJob, error) {
-	selected := make([]ipLibrary, 0, len(ipLibs))
-	for _, lib := range ipLibs {
-		if librarySupportsMode(lib, "cdn") {
-			selected = append(selected, lib)
+func ipLibrarySelectionCategory(id string) (string, bool) {
+	id = legacyIPLibraryID(id)
+	switch strings.ToLower(id) {
+	case cidrBlindScanBundleID:
+		return "cidr", true
+	case optimizedLineBundleID:
+		return "optimized", true
+	}
+	for _, library := range ipLibs {
+		if !strings.EqualFold(library.Name, id) {
+			continue
+		}
+		switch library.Category {
+		case "official-cidr", "line-cidr":
+			return "cidr", true
+		case "optimized-line":
+			return "optimized", true
+		case "tri-network-cdn":
+			return "tri-network", true
+		case "community-cdn":
+			return "community", true
+		default:
+			return library.Category, true
 		}
 	}
-	return loadIPLibrarySetJobs(selected, true)
+	return "", false
+}
+
+func validateSelectedIPLibraryCategory(ids []string) error {
+	category := ""
+	for _, id := range ids {
+		current, exists := ipLibrarySelectionCategory(id)
+		if !exists {
+			continue // loadSelectedIPLibraries reports unknown IDs with their original name.
+		}
+		if category == "" {
+			category = current
+			continue
+		}
+		if current != category {
+			return errors.New("不能跨分类合并 IP 来源；请只选择当前分类中的来源")
+		}
+	}
+	return nil
 }
 
 func normalizeSelectedIPLibraryIDs(ids []string) []string {
@@ -1706,8 +1769,11 @@ func normalizeSelectedIPLibraryIDs(ids []string) []string {
 		if id == "" {
 			continue
 		}
+		// Older versions exposed a cross-category "all" action that fetched a
+		// very large collection of sources. Migrate it to the bounded official
+		// Cloudflare IPv4 + IPv6 scan instead of retaining that expensive behavior.
 		if strings.EqualFold(id, "all") {
-			return []string{"all"}
+			id = cidrBlindScanBundleID
 		}
 		folded := strings.ToLower(id)
 		if _, exists := seen[folded]; exists {
@@ -1720,38 +1786,16 @@ func normalizeSelectedIPLibraryIDs(ids []string) []string {
 		return unique
 	}
 
-	optimizedSet := make(map[string]struct{}, len(optimizedLineLibraryIDs))
-	for _, id := range optimizedLineLibraryIDs {
-		optimizedSet[strings.ToLower(id)] = struct{}{}
-	}
-	cidrSet := make(map[string]struct{}, len(carrierCIDRLibraryIDs))
-	for _, id := range carrierCIDRLibraryIDs {
-		cidrSet[strings.ToLower(id)] = struct{}{}
-	}
-	optimizedCount, cidrCount := 0, 0
+	// The bundled official blind scan is a deliberate, exclusive choice. The
+	// separately listed IPv4 and IPv6 official ranges remain independently
+	// selectable and may be selected together when the user wants both feeds
+	// without the bundle action.
 	for _, id := range unique {
-		if strings.EqualFold(id, optimizedLineBundleID) {
-			return []string{optimizedLineBundleID}
-		}
-		if strings.EqualFold(id, carrierCIDRBundleID) {
-			return []string{carrierCIDRBundleID}
-		}
-		if _, ok := optimizedSet[strings.ToLower(id)]; ok {
-			optimizedCount++
-		}
-		if _, ok := cidrSet[strings.ToLower(id)]; ok {
-			cidrCount++
+		if strings.EqualFold(id, cidrBlindScanBundleID) {
+			return []string{cidrBlindScanBundleID}
 		}
 	}
-	if optimizedCount >= 2 && cidrCount == 0 {
-		return []string{optimizedLineBundleID}
-	}
-	if cidrCount >= 2 && optimizedCount == 0 {
-		return []string{carrierCIDRBundleID}
-	}
-	// Mixed or legacy arbitrary multi-source selections are never combined
-	// implicitly. Keep the first source to preserve the single-source contract.
-	return unique[:1]
+	return unique
 }
 
 func selectedRouteEvidenceASNs() []string {
@@ -1809,37 +1853,45 @@ func loadSelectedIPLibraries(ids []string) ([]probeJob, error) {
 	if len(ids) == 0 {
 		return nil, errors.New("没有选择 CDN IP 库；请选择来源或导入本地文件")
 	}
-	if strings.EqualFold(ids[0], "all") {
-		return loadAllIPLibraries()
+	if err := validateSelectedIPLibraryCategory(ids); err != nil {
+		return nil, err
 	}
 
-	selected := make([]ipLibrary, 0, max(len(optimizedLineLibraryIDs), len(carrierCIDRLibraryIDs)))
-	id := legacyIPLibraryID(ids[0])
-	if memberIDs := ipLibraryBundleMembers(id); len(memberIDs) > 0 {
-		for _, bundleID := range memberIDs {
-			for index := range ipLibs {
-				if strings.EqualFold(ipLibs[index].Name, bundleID) && librarySupportsMode(ipLibs[index], "cdn") {
-					selected = append(selected, ipLibs[index])
-					break
-				}
+	selected := make([]ipLibrary, 0, len(ids))
+	selectedNames := make(map[string]struct{}, len(ids))
+	appendLibrary := func(id string) error {
+		for index := range ipLibs {
+			if !strings.EqualFold(ipLibs[index].Name, id) {
+				continue
 			}
-		}
-		if len(selected) == 0 {
-			return nil, fmt.Errorf("%s 没有配置可用来源", id)
-		}
-		return loadIPLibrarySetJobs(selected, false)
-	}
-
-	for index := range ipLibs {
-		if strings.EqualFold(ipLibs[index].Name, id) {
 			if !librarySupportsMode(ipLibs[index], "cdn") {
-				return nil, fmt.Errorf("%s 不是 CDN 扫描来源", ipLibs[index].Label)
+				return fmt.Errorf("%s 不是 CDN 扫描来源", ipLibs[index].Label)
 			}
-			selected = append(selected, ipLibs[index])
-			return loadIPLibrarySetJobs(selected, false)
+			folded := strings.ToLower(ipLibs[index].Name)
+			if _, exists := selectedNames[folded]; !exists {
+				selectedNames[folded] = struct{}{}
+				selected = append(selected, ipLibs[index])
+			}
+			return nil
+		}
+		return fmt.Errorf("未知的内置 IP 库: %s", id)
+	}
+
+	for _, id := range ids {
+		members := ipLibraryBundleMembers(id)
+		if len(members) == 0 {
+			members = []string{legacyIPLibraryID(id)}
+		}
+		for _, memberID := range members {
+			if err := appendLibrary(memberID); err != nil {
+				return nil, err
+			}
 		}
 	}
-	return nil, fmt.Errorf("未知的内置 IP 库: %s", id)
+	if len(selected) == 0 {
+		return nil, errors.New("所选来源没有可用的 CDN 地址库")
+	}
+	return loadIPLibrarySetJobs(selected)
 }
 
 func filterProbeJobsIPv6(jobs []probeJob, useIPv6 bool) []probeJob {
@@ -1857,7 +1909,7 @@ func filterProbeJobsIPv6(jobs []probeJob, useIPv6 bool) []probeJob {
 	return filtered
 }
 
-func loadIPLibrarySetJobs(libraries []ipLibrary, allMode bool) ([]probeJob, error) {
+func loadIPLibrarySetJobs(libraries []ipLibrary) ([]probeJob, error) {
 	ensureASNPrefixCaches(libraries, config.DataDir)
 	loadCachedCandidateASNPrefixes()
 	buckets := make([][]probeJob, 0, len(libraries))
@@ -1915,11 +1967,6 @@ func loadIPLibrarySetJobs(libraries []ipLibrary, allMode bool) ([]probeJob, erro
 			}
 		} else if isCIDRSource {
 			perPrefix := config.CIDRSamples
-			if allMode {
-				// In "all sources" mode, sample CIDR sources lightly so they do not
-				// crowd out curated lists. Dedicated CIDR selections use full settings.
-				perPrefix = min(perPrefix, 2)
-			}
 			if estimate, estimateErr := estimateCIDRAddressSpace(path); estimateErr == nil {
 				printf("CIDR 地址空间估算 %s：%d 个前缀，IPv4 %s 个地址，IPv6 %s 个地址；本来源候选上限 %d，每前缀抽样上限 %d。网段地址总量不等于本次抽样量。\n",
 					lib.Label, estimate.PrefixCount, formatAddressCount(estimate.IPv4), formatAddressCount(estimate.IPv6), sourceCandidateLimit, perPrefix)
@@ -2297,6 +2344,52 @@ func ReadProxyIPCandidatesWithDataDir(fileName string, fallbackPort, limit int, 
 	return readProxyIPCandidates(fileName, fallbackPort, limit)
 }
 
+// ReadCustomProxyIPCandidatesWithDataDir parses one persisted custom file or
+// HTTP(S) source with the same parser used by the CDN scanner. It deliberately
+// returns IP:port targets only; TLS and other CDN probe metadata are irrelevant
+// to ProxyIP/Mihomo candidate selection.
+func ReadCustomProxyIPCandidatesWithDataDir(source string, fallbackPort int, dataDir string) ([]IPPort, error) {
+	runMu.Lock()
+	defer runMu.Unlock()
+	previous := config
+	defer func() { config = previous }()
+	config.DataDir = strings.TrimSpace(dataDir)
+	if fallbackPort < 1 || fallbackPort > 65535 {
+		fallbackPort = 443
+	}
+	config.DefaultPort = fallbackPort
+	config.DefaultPorts = []int{fallbackPort}
+	if config.CIDRSamples < 1 {
+		config.CIDRSamples = DefaultOptions().CIDRSamples
+	}
+	if config.MaxCandidates < 1 {
+		config.MaxCandidates = DefaultOptions().MaxCandidates
+	}
+	if err := EnsureDataLayout(config.DataDir); err != nil {
+		return nil, err
+	}
+	jobs, err := loadCustomInputSourceJobs(source)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]IPPort, 0, len(jobs))
+	seen := make(map[IPPort]struct{}, len(jobs))
+	for _, job := range jobs {
+		if job.IP == "" || job.Port < 1 || job.Port > 65535 {
+			continue
+		}
+		if _, exists := seen[job.IPPort]; exists {
+			continue
+		}
+		seen[job.IPPort] = struct{}{}
+		items = append(items, job.IPPort)
+	}
+	if len(items) == 0 {
+		return nil, errors.New("自定义来源中没有可用的 IP:端口候选")
+	}
+	return items, nil
+}
+
 // ProxyIPCandidateSource groups candidates by their registered source for the
 // ProxyIP tab. Errors are kept per-source so one stale upstream does not block
 // the other configured community libraries.
@@ -2412,6 +2505,12 @@ func readProxyIPCandidates(fileName string, fallbackPort, limit int) ([]IPPort, 
 			return nil, errors.New("没有已解析的自定义 IP 库；请先运行一次该地址库的测速")
 		}
 	}
+	if strings.EqualFold(fileName, carrierCIDRBundleID) {
+		return nil, errors.New("运营商 CIDR 综合池已停用；请在网段盲扫分类中单独选择需要的运营商网段")
+	}
+	if strings.EqualFold(fileName, cidrBlindScanBundleID) {
+		return nil, errors.New("Cloudflare 官方 IPv4 + IPv6 网段仅用于 CDN 盲扫，不能作为 ProxyIP 候选")
+	}
 	if fallbackPort < 1 || fallbackPort > 65535 {
 		fallbackPort = 443
 	}
@@ -2474,8 +2573,8 @@ func readProxyIPCandidates(fileName string, fallbackPort, limit int) ([]IPPort, 
 		}
 		return all, nil
 	}
-	// The operator CIDR bundle is a deliberate manual-only ProxyIP target pool.
-	// Its members are sampled with the same configured per-prefix CIDR budget.
+	// Retain compatibility for other legacy grouped source IDs. The retired
+	// carrier-CIDR aggregate is rejected above and is never expanded here.
 	if members := ipLibraryBundleMembers(fileName); len(members) > 0 {
 		var combined []IPPort
 		var failures []error
@@ -2506,7 +2605,7 @@ func readProxyIPCandidates(fileName string, fallbackPort, limit int) ([]IPPort, 
 			return combined, nil
 		}
 		if len(failures) > 0 {
-			return nil, fmt.Errorf("运营商网段综合没有可用候选：%w", errors.Join(failures...))
+			return nil, fmt.Errorf("所选组合来源没有可用候选：%w", errors.Join(failures...))
 		}
 		return nil, errors.New("所选组合来源没有可用于 ProxyIP 的网段候选")
 	}

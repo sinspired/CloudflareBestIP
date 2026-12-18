@@ -77,7 +77,11 @@ export interface ScanOptions {
     "inputFile": string;
     "inputFiles"?: string[] | null;
     "inputSources"?: string[] | null;
+    "customSources"?: { "id": string; "source": string; "kind": string }[] | null;
+    "selectedCustomSourceIDs"?: string[] | null;
+    "libraryCategory"?: string;
     "directIP": string;
+    "manualIPSelected": boolean;
 
     /**
      * Legacy single-port fallback for older settings and library import paths.
@@ -123,9 +127,14 @@ export interface ScanOptions {
     "mihomoSubscriptionState"?: string;
     "mihomoSubscriptionGroups"?: string;
     "proxyIPLibrary": string;
+    "proxyIPLibraryTag"?: string;
+    "proxyIPUseOptimizedCandidates": boolean;
+    "mihomoUseOptimizedCandidates": boolean;
+    "mihomoUsePreviousProxyIPCandidates": boolean;
     "taskMode": string;
     "mihomoMediaCheck": boolean;
     "mihomoSpeedTest": boolean;
+    "mihomoProxyIPSpeedTest": boolean;
     "mihomoSpeedTestURL": string;
     "mihomoSpeedConcurrency": number;
     "mihomoLivenessTimeoutMs": number;

@@ -41,62 +41,82 @@ type IPLibraryInfo struct {
 }
 
 type ScanOptions struct {
-	InputFile                      string   `json:"inputFile"`
-	InputFiles                     []string `json:"inputFiles,omitempty"`
-	InputSources                   []string `json:"inputSources,omitempty"`
-	DirectIP                       string   `json:"directIP"`
-	Port                           int      `json:"port"` // Legacy single-port fallback for older settings and library import paths.
-	DefaultPorts                   []int    `json:"defaultPorts"`
-	CustomHTTPSPorts               []int    `json:"customHttpsPorts"`
-	MaxThreads                     int      `json:"maxThreads"`
-	SpeedTestThreads               int      `json:"speedTestThreads"`
-	SpeedLimit                     float64  `json:"speedLimit"`
-	RequestNum                     int      `json:"requestNum"`
-	EnableTLS                      bool     `json:"enableTLS"`
-	TCPLimit                       int      `json:"tcpLimit"`
-	HTTPLimit                      int      `json:"httpLimit"`
-	LossLimit                      float64  `json:"lossLimit"`
-	SpeedTestURL                   string   `json:"speedTestURL"`
-	SNIDomain                      string   `json:"sniDomain"`
-	HTTPHost                       string   `json:"httpHost"`
-	ProbePath                      string   `json:"probePath"`
-	TCPAttempts                    int      `json:"tcpAttempts"`
-	SpeedTestRounds                int      `json:"speedTestRounds"`
-	MultipleNum                    float64  `json:"multipleNum"`
-	Countries                      string   `json:"countries"`
-	ExcludedCountries              string   `json:"excludedCountries"`
-	CIDRSamples                    int      `json:"cidrSamples"`
-	MaxCandidates                  int      `json:"maxCandidates"`
-	DownloadTestAll                bool     `json:"downloadTestAll"`
-	DownloadTestEnabled            bool     `json:"downloadTestEnabled"`
-	PremiumRouteTraceEnabled       bool     `json:"premiumRouteTraceEnabled"`
-	AutoProxyIPCheck               bool     `json:"autoProxyIPCheck"`
-	UseIPv6                        bool     `json:"useIPv6"`
-	IPInfoAPIKey                   string   `json:"ipInfoAPIKey"`
-	IPInfoAPIKeyProxyCheck         string   `json:"ipInfoAPIKeyProxyCheck"`
-	IPInfoAPIKeyIPLocate           string   `json:"ipInfoAPIKeyIPLocate"`
-	IPInfoAPIKeyIPData             string   `json:"ipInfoAPIKeyIPData"`
-	WorkerEndpoint                 string   `json:"workerEndpoint"`
-	WorkerToken                    string   `json:"workerToken"`
-	WorkerProvider                 string   `json:"workerProvider"`
-	WorkerAPIChoice                string   `json:"workerAPIChoice"`
-	ProxyIPCandidates              string   `json:"proxyIPCandidates"`
-	MihomoServerFallbackCandidates string   `json:"mihomoServerFallbackCandidates,omitempty"`
-	SubscriptionInput              string   `json:"subscriptionInput"`
-	MihomoSubscriptionState        string   `json:"mihomoSubscriptionState,omitempty"`
-	MihomoSubscriptionGroups       string   `json:"mihomoSubscriptionGroups,omitempty"`
-	ProxyIPLibrary                 string   `json:"proxyIPLibrary"`
-	TaskMode                       string   `json:"taskMode"`
-	MihomoMediaCheck               bool     `json:"mihomoMediaCheck"`
-	MihomoSpeedTest                bool     `json:"mihomoSpeedTest"`
-	MihomoSpeedTestURL             string   `json:"mihomoSpeedTestURL"`
-	MihomoSpeedConcurrency         int      `json:"mihomoSpeedConcurrency"`
-	MihomoLivenessTimeoutMS        int      `json:"mihomoLivenessTimeoutMs"`
-	MihomoSpeedTimeoutMS           int      `json:"mihomoSpeedTimeoutMs"`
-	MihomoSpeedMaxBytesMB          int      `json:"mihomoSpeedMaxBytesMB"`
-	MihomoMode                     string   `json:"mihomoMode"`
-	MihomoConcurrency              int      `json:"mihomoConcurrency"`
-	StatusBarTheme                 string   `json:"statusBarTheme"`
+	InputFile                          string              `json:"inputFile"`
+	InputFiles                         []string            `json:"inputFiles,omitempty"`
+	InputSources                       []string            `json:"inputSources,omitempty"`
+	CustomSources                      []CustomInputSource `json:"customSources,omitempty"`
+	SelectedCustomSourceIDs            []string            `json:"selectedCustomSourceIDs"`
+	LibraryCategory                    string              `json:"libraryCategory,omitempty"`
+	DirectIP                           string              `json:"directIP"`
+	ManualIPSelected                   bool                `json:"manualIPSelected"`
+	Port                               int                 `json:"port"` // Legacy single-port fallback for older settings and library import paths.
+	DefaultPorts                       []int               `json:"defaultPorts"`
+	CustomHTTPSPorts                   []int               `json:"customHttpsPorts"`
+	MaxThreads                         int                 `json:"maxThreads"`
+	SpeedTestThreads                   int                 `json:"speedTestThreads"`
+	SpeedLimit                         float64             `json:"speedLimit"`
+	RequestNum                         int                 `json:"requestNum"`
+	EnableTLS                          bool                `json:"enableTLS"`
+	TCPLimit                           int                 `json:"tcpLimit"`
+	HTTPLimit                          int                 `json:"httpLimit"`
+	LossLimit                          float64             `json:"lossLimit"`
+	SpeedTestURL                       string              `json:"speedTestURL"`
+	SNIDomain                          string              `json:"sniDomain"`
+	HTTPHost                           string              `json:"httpHost"`
+	ProbePath                          string              `json:"probePath"`
+	TCPAttempts                        int                 `json:"tcpAttempts"`
+	SpeedTestRounds                    int                 `json:"speedTestRounds"`
+	MultipleNum                        float64             `json:"multipleNum"`
+	Countries                          string              `json:"countries"`
+	ExcludedCountries                  string              `json:"excludedCountries"`
+	CIDRSamples                        int                 `json:"cidrSamples"`
+	MaxCandidates                      int                 `json:"maxCandidates"`
+	DownloadTestAll                    bool                `json:"downloadTestAll"`
+	DownloadTestEnabled                bool                `json:"downloadTestEnabled"`
+	PremiumRouteTraceEnabled           bool                `json:"premiumRouteTraceEnabled"`
+	AutoProxyIPCheck                   bool                `json:"autoProxyIPCheck"`
+	UseIPv6                            bool                `json:"useIPv6"`
+	IPInfoAPIKey                       string              `json:"ipInfoAPIKey"`
+	IPInfoAPIKeyProxyCheck             string              `json:"ipInfoAPIKeyProxyCheck"`
+	IPInfoAPIKeyIPLocate               string              `json:"ipInfoAPIKeyIPLocate"`
+	IPInfoAPIKeyIPData                 string              `json:"ipInfoAPIKeyIPData"`
+	WorkerEndpoint                     string              `json:"workerEndpoint"`
+	WorkerToken                        string              `json:"workerToken"`
+	WorkerProvider                     string              `json:"workerProvider"`
+	WorkerAPIChoice                    string              `json:"workerAPIChoice"`
+	ProxyIPCandidates                  string              `json:"proxyIPCandidates"`
+	MihomoServerFallbackCandidates     string              `json:"mihomoServerFallbackCandidates,omitempty"`
+	SubscriptionInput                  string              `json:"subscriptionInput"`
+	MihomoSubscriptionState            string              `json:"mihomoSubscriptionState,omitempty"`
+	MihomoSubscriptionGroups           string              `json:"mihomoSubscriptionGroups,omitempty"`
+	ProxyIPLibrary                     string              `json:"proxyIPLibrary"`
+	ProxyIPLibraryIDs                  []string            `json:"proxyIPLibraryIDs,omitempty"`
+	ProxyIPCustomSourceIDs             []string            `json:"proxyIPCustomSourceIDs,omitempty"`
+	ProxyIPLibraryTag                  string              `json:"proxyIPLibraryTag,omitempty"`
+	ProxyIPUseOptimizedCandidates      bool                `json:"proxyIPUseOptimizedCandidates"`
+	MihomoUseOptimizedCandidates       bool                `json:"mihomoUseOptimizedCandidates"`
+	MihomoUsePreviousProxyIPCandidates bool                `json:"mihomoUsePreviousProxyIPCandidates"`
+	TaskMode                           string              `json:"taskMode"`
+	MihomoMediaCheck                   bool                `json:"mihomoMediaCheck"`
+	MihomoSpeedTest                    bool                `json:"mihomoSpeedTest"`
+	MihomoProxyIPSpeedTest             bool                `json:"mihomoProxyIPSpeedTest"`
+	MihomoSpeedTestURL                 string              `json:"mihomoSpeedTestURL"`
+	MihomoSpeedConcurrency             int                 `json:"mihomoSpeedConcurrency"`
+	MihomoLivenessTimeoutMS            int                 `json:"mihomoLivenessTimeoutMs"`
+	MihomoSpeedTimeoutMS               int                 `json:"mihomoSpeedTimeoutMs"`
+	MihomoSpeedMaxBytesMB              int                 `json:"mihomoSpeedMaxBytesMB"`
+	MihomoMode                         string              `json:"mihomoMode"`
+	MihomoConcurrency                  int                 `json:"mihomoConcurrency"`
+	StatusBarTheme                     string              `json:"statusBarTheme"`
+}
+
+// CustomInputSource is a persisted user-managed scan source. InputSources
+// remains the effective list for the current scan; CustomSources stores the
+// complete library so unchecked entries are not lost between launches.
+type CustomInputSource struct {
+	ID     string `json:"id"`
+	Source string `json:"source"`
+	Kind   string `json:"kind"`
 }
 
 type ScanProgress struct {
@@ -154,6 +174,7 @@ type ScanState struct {
 
 type ScanLog struct {
 	Message string `json:"message"`
+	Level   string `json:"level,omitempty"`
 }
 
 type ScanError struct {
@@ -692,6 +713,20 @@ func (s *ScanService) loadSettings() (ScanOptions, error) {
 	}
 	fallbacks := defaults
 	mergeScanOptions(&defaults, saved)
+	if _, exists := savedFields["proxyIPUseOptimizedCandidates"]; !exists {
+		defaults.ProxyIPUseOptimizedCandidates = fallbacks.ProxyIPUseOptimizedCandidates
+	}
+	if _, exists := savedFields["mihomoUseOptimizedCandidates"]; !exists {
+		defaults.MihomoUseOptimizedCandidates = fallbacks.MihomoUseOptimizedCandidates
+	}
+	if _, exists := savedFields["mihomoUsePreviousProxyIPCandidates"]; !exists {
+		defaults.MihomoUsePreviousProxyIPCandidates = fallbacks.MihomoUsePreviousProxyIPCandidates
+	}
+	// Before manualIPSelected existed, a non-empty directIP field implicitly
+	// enabled direct probing. Preserve that behavior for existing settings.
+	if _, exists := savedFields["manualIPSelected"]; !exists {
+		defaults.ManualIPSelected = strings.TrimSpace(saved.DirectIP) != ""
+	}
 	// Explicitly saved concurrency values always belong to the user.
 	// Do not infer that 200/1 are defaults: users may have intentionally
 	// selected those values. Apply 1000/10 only when the corresponding field
@@ -852,7 +887,9 @@ func (s *ScanService) saveSettings(settings ScanOptions) error {
 	if settings.MihomoMode != "proxyip" && settings.MihomoMode != "server" {
 		settings.MihomoMode = "original"
 	}
-	if strings.TrimSpace(settings.MihomoSpeedTestURL) == "" {
+	if strings.TrimSpace(settings.MihomoSpeedTestURL) == "" ||
+		strings.TrimSpace(settings.MihomoSpeedTestURL) == "https://cachefly.cachefly.net/50mb.test" {
+		// Upgrade the previous built-in default while preserving user-defined URLs.
 		settings.MihomoSpeedTestURL = defaultMihomoSpeedTestURL
 	}
 	if settings.MihomoSpeedConcurrency <= 0 {
@@ -951,13 +988,14 @@ func (s *ScanService) proxyIPDataDir() (string, error) {
 func (s *ScanService) defaultScanOptions() ScanOptions {
 	o := engine.DefaultOptions()
 	return ScanOptions{
-		InputFile: o.File, Port: o.DefaultPort, DefaultPorts: engine.DefaultCloudflarePorts(), CustomHTTPSPorts: nil, MaxThreads: o.MaxThreads,
+		InputFile: "cidr-blind-scan-bundle", Port: o.DefaultPort, DefaultPorts: engine.DefaultCloudflarePorts(), CustomHTTPSPorts: nil, MaxThreads: o.MaxThreads,
 		SpeedTestThreads: o.SpeedTestThreads, SpeedLimit: o.SpeedLimit,
 		RequestNum: o.RequestNum, EnableTLS: o.EnableTLS, TCPLimit: o.TCPLimit,
 		HTTPLimit: o.HTTPLimit, LossLimit: o.LossLimit, SpeedTestURL: o.SpeedTestURL,
 		SNIDomain: o.SNIDomain, HTTPHost: o.HTTPHost, ProbePath: o.ProbePath, TCPAttempts: o.TCPAttempts, SpeedTestRounds: o.SpeedTestRounds,
 		MultipleNum: o.MultipleNum, CIDRSamples: o.CIDRSamples, MaxCandidates: o.MaxCandidates,
 		WorkerEndpoint: defaultProxyIPWorkerEndpoint, WorkerProvider: "auto", WorkerAPIChoice: "wasmer", ProxyIPLibrary: "__scan_current__", TaskMode: "cdn",
+		ProxyIPUseOptimizedCandidates: true, MihomoUseOptimizedCandidates: true, MihomoUsePreviousProxyIPCandidates: true,
 		DownloadTestEnabled: true, AutoProxyIPCheck: true, UseIPv6: true,
 		MihomoMediaCheck: true, MihomoMode: "original", MihomoConcurrency: defaultMihomoConcurrency,
 		MihomoSpeedTestURL: defaultMihomoSpeedTestURL, MihomoSpeedConcurrency: defaultMihomoSpeedConcurrency,
@@ -975,15 +1013,22 @@ func (s *ScanService) GetDefaults() ScanOptions {
 }
 
 func (s *ScanService) Start(options ScanOptions) error {
+	effectiveDirectIP := strings.TrimSpace(options.DirectIP)
+	if options.LibraryCategory == "custom" && !options.ManualIPSelected {
+		effectiveDirectIP = ""
+	}
+	if options.LibraryCategory == "custom" && len(options.InputSources) == 0 && effectiveDirectIP == "" {
+		return errors.New("自定义分类没有勾选任何来源")
+	}
 	defaults := s.GetDefaults()
-	if options.InputFile == "" && len(options.InputFiles) == 0 && len(options.InputSources) == 0 && strings.TrimSpace(options.DirectIP) == "" {
+	if options.LibraryCategory != "custom" && options.InputFile == "" && len(options.InputFiles) == 0 && len(options.InputSources) == 0 && strings.TrimSpace(options.DirectIP) == "" {
 		options.InputFile = defaults.InputFile
 	}
 	if options.Port == 0 {
 		options.Port = defaults.Port
 	}
 	for _, selected := range append(append([]string(nil), options.InputFiles...), options.InputFile) {
-		if strings.EqualFold(filepath.Base(strings.TrimSpace(selected)), "ip_CFV6_CIDR.txt") {
+		if strings.EqualFold(filepath.Base(strings.TrimSpace(selected)), "ip_CFV6_CIDR.txt") || strings.EqualFold(strings.TrimSpace(selected), "cidr-blind-scan-bundle") {
 			options.UseIPv6 = true
 			break
 		}
@@ -1065,6 +1110,9 @@ func (s *ScanService) run(ctx context.Context, options ScanOptions) {
 	}
 	o.DataDir = dataDir
 	o.DirectIP = options.DirectIP
+	if options.LibraryCategory == "custom" && !options.ManualIPSelected {
+		o.DirectIP = ""
+	}
 	if options.InputFile != "" {
 		o.File = options.InputFile
 	}
@@ -1576,6 +1624,49 @@ func (s *ScanService) CheckProxyIPInput(input string) ([]ProxyIPCheckItem, error
 		out := make([]ProxyIPCheckItem, 0, len(items))
 		for _, item := range items {
 			out = append(out, ProxyIPCheckItem{Source: item.Source, Candidate: item.Candidate})
+		}
+		return out, nil
+	}
+	if strings.HasPrefix(input, "@custom|") {
+		var sources []string
+		if err := json.Unmarshal([]byte(strings.TrimPrefix(input, "@custom|")), &sources); err != nil {
+			return nil, fmt.Errorf("自定义来源参数无效: %w", err)
+		}
+		if len(sources) == 0 || len(sources) > 64 {
+			return nil, errors.New("自定义来源数量无效（最多 64 个）")
+		}
+		dataDir, err := s.proxyIPDataDir()
+		if err != nil {
+			return nil, err
+		}
+		out := make([]ProxyIPCheckItem, 0)
+		var failures []string
+		for _, source := range sources {
+			source = strings.TrimSpace(source)
+			if source == "" {
+				continue
+			}
+			candidates, readErr := engine.ReadCustomProxyIPCandidatesWithDataDir(source, 443, dataDir)
+			if readErr != nil {
+				failures = append(failures, fmt.Sprintf("%s：%v", source, readErr))
+				continue
+			}
+			for _, candidate := range candidates {
+				host := candidate.IP
+				if strings.Contains(host, ":") {
+					host = "[" + strings.Trim(host, "[]") + "]"
+				}
+				out = append(out, ProxyIPCheckItem{Source: source, Candidate: net.JoinHostPort(strings.Trim(host, "[]"), strconv.Itoa(candidate.Port))})
+			}
+		}
+		if len(out) == 0 {
+			if len(failures) > 0 {
+				return nil, errors.New("自定义来源读取失败：" + strings.Join(failures, "；"))
+			}
+			return nil, errors.New("自定义来源中没有可用候选")
+		}
+		if len(failures) > 0 {
+			s.emit("scan:log", ScanLog{Message: "部分自定义 ProxyIP 来源读取失败：" + strings.Join(failures, "；")})
 		}
 		return out, nil
 	}

@@ -18,6 +18,7 @@ type ScanOptions struct {
 	InputFiles               []string `json:"inputFiles,omitempty"`
 	InputSources             []string `json:"inputSources,omitempty"`
 	DirectIP                 string   `json:"directIP"`
+	ManualIPSelected         bool     `json:"manualIPSelected"`
 	Port                     int      `json:"port"`
 	DefaultPorts             []int    `json:"defaultPorts"`
 	CustomHTTPSPorts         []int    `json:"customHttpsPorts"`

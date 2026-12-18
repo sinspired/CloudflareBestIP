@@ -40,6 +40,103 @@ func TestSingBoxWebSocketWithoutHeadersDoesNotPanic(t *testing.T) {
 	}
 }
 
+func TestParseSingBoxConfigWithTLSFingerprintAndPacketEncoding(t *testing.T) {
+	input := []byte(`{
+  "log": {"level": "warn", "timestamp": true},
+  "outbounds": [
+    {"type": "direct", "tag": "DIRECT", "domain_resolver": "dns_resolver"},
+    {
+      "type": "vless",
+      "tag": "ip.skk.moe",
+      "tcp_fast_open": true,
+      "domain_resolver": "dns_resolver",
+      "server": "time.is",
+      "server_port": 2096,
+      "uuid": "ca337d1b-10d0-4e61-8f74-ba7d18ebda55",
+      "tls": {
+        "enabled": true,
+        "server_name": "main.arises.dynv6.net",
+        "utls": {"enabled": true, "fingerprint": "chrome"}
+      },
+      "transport": {
+        "type": "ws",
+        "path": "/admin/aries/?ed=2560&https:/223.5.5.5/dns-query&https:/sm2.doh.pub/dns-query&proxyip=ProxyIP.SG.CMLiussss.net",
+        "headers": {"Host": "main.arises.dynv6.net"}
+      },
+      "packet_encoding": "xudp"
+    },
+    {"type": "selector", "tag": "节点选择", "outbounds": ["ip.skk.moe", "DIRECT"]},
+    {"type": "block", "tag": "REJECT"}
+  ],
+  "experimental": {"cache_file": {"enabled": true, "store_fakeip": true}}
+}`)
+
+	got, err := ParseSubscriptionData(input, "sing-box.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("解析出 %d 个代理节点，期望只提取 1 个 VLESS 节点：%#v", len(got), got)
+	}
+	node := got[0]
+	for key, want := range map[string]any{
+		"type":               "vless",
+		"name":               "ip.skk.moe",
+		"server":             "time.is",
+		"port":               2096,
+		"servername":         "main.arises.dynv6.net",
+		"client-fingerprint": "chrome",
+		"packet-encoding":    "xudp",
+		"tfo":                true,
+		"network":            "ws",
+	} {
+		if node[key] != want {
+			t.Errorf("%s=%v，期望 %v；完整映射：%#v", key, node[key], want, node)
+		}
+	}
+	wsOpts, ok := node["ws-opts"].(map[string]any)
+	if !ok {
+		t.Fatalf("缺少 ws-opts：%#v", node)
+	}
+	wantPath := "/admin/aries/?ed=2560&https:/223.5.5.5/dns-query&https:/sm2.doh.pub/dns-query&proxyip=ProxyIP.SG.CMLiussss.net"
+	if wsOpts["path"] != wantPath {
+		t.Errorf("WebSocket path=%q，期望保留原始查询字符串 %q", wsOpts["path"], wantPath)
+	}
+	headers, ok := wsOpts["headers"].(map[string]any)
+	if !ok || headers["Host"] != "main.arises.dynv6.net" {
+		t.Errorf("WebSocket Host header 转换不正确：%#v", wsOpts)
+	}
+}
+
+func TestParseSingBoxTLSDisabledDoesNotEnableMihomoTLS(t *testing.T) {
+	input := []byte(`outbounds:
+  - type: vless
+    tag: no-tls
+    server: example.com
+    server_port: 443
+    uuid: 123e4567-e89b-12d3-a456-426614174000
+    tls:
+      enabled: false
+      server_name: ignored.example.com
+      utls:
+        enabled: true
+        fingerprint: chrome
+`)
+	got, err := ParseSubscriptionData(input, "sing-box.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0]["tls"] != false {
+		t.Fatalf("显式关闭的 sing-box TLS 不应被转换成启用状态：%#v", got)
+	}
+	if _, exists := got[0]["servername"]; exists {
+		t.Fatalf("TLS 关闭时不应继续传递 SNI：%#v", got[0])
+	}
+	if _, exists := got[0]["client-fingerprint"]; exists {
+		t.Fatalf("TLS 关闭时不应继续传递 uTLS 指纹：%#v", got[0])
+	}
+}
+
 func TestParseVLESSXHTTPURIUsesMihomoConverter(t *testing.T) {
 	extra := url.QueryEscape(`{"xPaddingBytes":"100-1000","uplinkHTTPMethod":"POST","scMaxEachPostBytes":65536,"xmux":{"maxConcurrency":8}}`)
 	uri := "vless://123e4567-e89b-12d3-a456-426614174000@edge.example.com:443?encryption=none&security=tls&sni=origin.example.com&fp=chrome&type=xhttp&host=cdn.example.com&path=%2Fupload&mode=packet-up&extra=" + extra + "#edge-xhttp"

@@ -15,11 +15,14 @@ func TestDefaultMihomoTimeoutAndDownloadLimit(t *testing.T) {
 	if defaults.MihomoSpeedTimeoutMS != 10000 {
 		t.Fatalf("default speed timeout = %dms, want 10000ms", defaults.MihomoSpeedTimeoutMS)
 	}
-	if defaults.MihomoSpeedMaxBytesMB != 20 {
-		t.Fatalf("default speed download cap = %dMB, want 20MB", defaults.MihomoSpeedMaxBytesMB)
+	if defaults.MihomoSpeedMaxBytesMB != defaultMihomoSpeedMaxBytesMB {
+		t.Fatalf("default speed download cap = %dMB, want %dMB", defaults.MihomoSpeedMaxBytesMB, defaultMihomoSpeedMaxBytesMB)
 	}
 	if !defaults.UseIPv6 {
 		t.Fatal("IPv6 should be enabled by default outside the official IPv4-only source override")
+	}
+	if defaults.InputFile != "cidr-blind-scan-bundle" {
+		t.Fatalf("default CDN source = %q, want unified CIDR blind-scan bundle", defaults.InputFile)
 	}
 }
 
@@ -54,6 +57,37 @@ func TestPrevious15SecondMihomoTimeoutMigratesTo6SecondDialTimeout(t *testing.T)
 	}
 }
 
+func TestPreviousMihomoCacheFly50MBDefaultMigratesTo100MB(t *testing.T) {
+	configDir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", configDir)
+	t.Setenv("APPDATA", configDir)
+	t.Setenv("AppData", configDir)
+	t.Setenv("HOME", configDir)
+
+	service := New(nil)
+	settings := service.defaultScanOptions()
+	settings.MihomoSpeedTestURL = "https://cachefly.cachefly.net/50mb.test"
+	payload, err := json.Marshal(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := service.settingsFilePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	loaded := service.GetDefaults()
+	if loaded.MihomoSpeedTestURL != defaultMihomoSpeedTestURL {
+		t.Fatalf("previous built-in URL = %q, want migrated URL %q", loaded.MihomoSpeedTestURL, defaultMihomoSpeedTestURL)
+	}
+}
+
 func TestSettingsPersistAcrossServiceInstances(t *testing.T) {
 	configDir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configDir)
@@ -77,6 +111,9 @@ func TestSettingsPersistAcrossServiceInstances(t *testing.T) {
 	settings.MihomoSpeedTest = false
 	settings.PremiumRouteTraceEnabled = true
 	settings.MihomoMode = "proxyip"
+	settings.ProxyIPUseOptimizedCandidates = false
+	settings.MihomoUseOptimizedCandidates = true
+	settings.MihomoUsePreviousProxyIPCandidates = false
 	settings.MihomoConcurrency = 12
 	settings.MihomoLivenessTimeoutMS = 9000
 	settings.MihomoSpeedTimeoutMS = 15000
@@ -86,6 +123,15 @@ func TestSettingsPersistAcrossServiceInstances(t *testing.T) {
 	settings.AutoProxyIPCheck = false
 	settings.DefaultPorts = []int{443, 2083, 8443, 5000, 3001}
 	settings.CustomHTTPSPorts = []int{5000, 3001}
+	settings.InputFile = ""
+	settings.InputFiles = nil
+	settings.InputSources = []string{"https://example.com/custom-ips.txt"}
+	settings.CustomSources = []CustomInputSource{
+		{ID: "custom-local-01", Source: "/tmp/custom-ips.txt", Kind: "file"},
+		{ID: "custom-url-01", Source: "https://example.com/custom-ips.txt", Kind: "url"},
+	}
+	settings.SelectedCustomSourceIDs = []string{"custom-url-01"}
+	settings.LibraryCategory = "custom"
 
 	payload, err := json.Marshal(settings)
 	if err != nil {
@@ -106,6 +152,9 @@ func TestSettingsPersistAcrossServiceInstances(t *testing.T) {
 	if loaded.ProxyIPCandidates != settings.ProxyIPCandidates || loaded.MihomoServerFallbackCandidates != settings.MihomoServerFallbackCandidates || loaded.SubscriptionInput != settings.SubscriptionInput || loaded.TaskMode != "mihomo" || !loaded.PremiumRouteTraceEnabled || loaded.MihomoMediaCheck != settings.MihomoMediaCheck || loaded.MihomoSpeedTest != settings.MihomoSpeedTest || loaded.MihomoMode != settings.MihomoMode || loaded.MihomoConcurrency != settings.MihomoConcurrency || loaded.MihomoLivenessTimeoutMS != settings.MihomoLivenessTimeoutMS || loaded.MihomoSpeedTimeoutMS != settings.MihomoSpeedTimeoutMS || loaded.MihomoSpeedMaxBytesMB != settings.MihomoSpeedMaxBytesMB || loaded.StatusBarTheme != "dark" {
 		t.Fatalf("ProxyIP settings were not restored: %#v", loaded)
 	}
+	if loaded.ProxyIPUseOptimizedCandidates != settings.ProxyIPUseOptimizedCandidates || loaded.MihomoUseOptimizedCandidates != settings.MihomoUseOptimizedCandidates || loaded.MihomoUsePreviousProxyIPCandidates != settings.MihomoUsePreviousProxyIPCandidates {
+		t.Fatalf("quick candidate preferences were not restored: proxyip optimized=%t, mihomo optimized=%t, mihomo previous=%t", loaded.ProxyIPUseOptimizedCandidates, loaded.MihomoUseOptimizedCandidates, loaded.MihomoUsePreviousProxyIPCandidates)
+	}
 	if loaded.DownloadTestEnabled || loaded.AutoProxyIPCheck {
 		t.Fatalf("disabled scan toggles were not restored: download=%t autoProxyIP=%t", loaded.DownloadTestEnabled, loaded.AutoProxyIPCheck)
 	}
@@ -114,6 +163,73 @@ func TestSettingsPersistAcrossServiceInstances(t *testing.T) {
 	}
 	if len(loaded.CustomHTTPSPorts) != 2 || loaded.CustomHTTPSPorts[0] != 5000 || loaded.CustomHTTPSPorts[1] != 3001 {
 		t.Fatalf("custom HTTPS ports were not restored: %v", loaded.CustomHTTPSPorts)
+	}
+	if loaded.LibraryCategory != "custom" || len(loaded.CustomSources) != 2 || len(loaded.SelectedCustomSourceIDs) != 1 || loaded.SelectedCustomSourceIDs[0] != "custom-url-01" {
+		t.Fatalf("custom source list / selection was not restored: category=%q sources=%+v selected=%v", loaded.LibraryCategory, loaded.CustomSources, loaded.SelectedCustomSourceIDs)
+	}
+
+	// An intentionally empty selection must survive JSON persistence. Omitting
+	// this field would make the frontend treat it as a legacy config and select
+	// every custom entry again on the next launch.
+	settings.SelectedCustomSourceIDs = []string{}
+	emptySelectionPayload, err := json.Marshal(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var persistedFields map[string]json.RawMessage
+	if err := json.Unmarshal(emptySelectionPayload, &persistedFields); err != nil {
+		t.Fatal(err)
+	}
+	if string(persistedFields["selectedCustomSourceIDs"]) != "[]" {
+		t.Fatalf("empty custom selection was not persisted explicitly: %s", persistedFields["selectedCustomSourceIDs"])
+	}
+	if _, err := first.SaveResults(string(emptySelectionPayload), "", "settings"); err != nil {
+		t.Fatalf("save empty custom selection: %v", err)
+	}
+	loadedEmptySelection := New(nil).GetDefaults()
+	if loadedEmptySelection.SelectedCustomSourceIDs == nil || len(loadedEmptySelection.SelectedCustomSourceIDs) != 0 {
+		t.Fatalf("empty custom selection was not restored: %v", loadedEmptySelection.SelectedCustomSourceIDs)
+	}
+}
+
+func TestLegacySettingsDefaultQuickCandidatePreferencesToEnabled(t *testing.T) {
+	configDir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", configDir)
+	t.Setenv("APPDATA", configDir)
+	t.Setenv("AppData", configDir)
+	t.Setenv("HOME", configDir)
+
+	service := New(nil)
+	path, err := service.settingsFilePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacySettings := service.defaultScanOptions()
+	payload, err := json.Marshal(legacySettings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(payload, &fields); err != nil {
+		t.Fatal(err)
+	}
+	delete(fields, "proxyIPUseOptimizedCandidates")
+	delete(fields, "mihomoUseOptimizedCandidates")
+	delete(fields, "mihomoUsePreviousProxyIPCandidates")
+	payload, err = json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	loaded := New(nil).GetDefaults()
+	if !loaded.ProxyIPUseOptimizedCandidates || !loaded.MihomoUseOptimizedCandidates || !loaded.MihomoUsePreviousProxyIPCandidates {
+		t.Fatalf("legacy settings should default available quick candidate sources to enabled: proxyip=%t mihomo=%t previous=%t", loaded.ProxyIPUseOptimizedCandidates, loaded.MihomoUseOptimizedCandidates, loaded.MihomoUsePreviousProxyIPCandidates)
 	}
 }
 
@@ -393,6 +509,50 @@ func TestSettingsMigrateMissingScanTogglesToEnabled(t *testing.T) {
 	}
 	if !loaded.DownloadTestEnabled || !loaded.AutoProxyIPCheck {
 		t.Fatalf("legacy settings should migrate both toggles to enabled: download=%t autoProxyIP=%t", loaded.DownloadTestEnabled, loaded.AutoProxyIPCheck)
+	}
+}
+
+func TestSettingsMigrateLegacyDirectIPToSelected(t *testing.T) {
+	configDir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", configDir)
+	t.Setenv("APPDATA", configDir)
+	t.Setenv("AppData", configDir)
+	t.Setenv("HOME", configDir)
+
+	service := New(nil)
+	legacy := service.defaultScanOptions()
+	legacy.LibraryCategory = "custom"
+	legacy.DirectIP = "154.9.227.100:443"
+	payload, err := json.Marshal(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(payload, &fields); err != nil {
+		t.Fatal(err)
+	}
+	delete(fields, "manualIPSelected")
+	payload, err = json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := service.settingsFilePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	loaded, err := service.loadSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !loaded.ManualIPSelected {
+		t.Fatal("legacy non-empty directIP should migrate to selected")
 	}
 }
 
