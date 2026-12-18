@@ -1025,16 +1025,32 @@ func (s *ScanService) GetDefaults() ScanOptions {
 	return settings
 }
 
-func (s *ScanService) Start(options ScanOptions) error {
+// validateCDNSourceSelection validates the IP-library selection used by the
+// CDN scanner. Mihomo scans subscription nodes and its own replacement
+// candidates; the active CDN library category is unrelated and must never
+// prevent a Mihomo task from starting.
+func validateCDNSourceSelection(options ScanOptions) error {
+	if options.TaskMode == "mihomo" || options.LibraryCategory != "custom" {
+		return nil
+	}
 	effectiveDirectIP := strings.TrimSpace(options.DirectIP)
-	if options.LibraryCategory == "custom" && !options.ManualIPSelected {
+	if !options.ManualIPSelected {
 		effectiveDirectIP = ""
 	}
-	if options.LibraryCategory == "custom" && len(options.InputSources) == 0 && effectiveDirectIP == "" {
+	if len(options.InputSources) == 0 && effectiveDirectIP == "" {
 		return errors.New("自定义分类没有勾选任何来源")
 	}
+	return nil
+}
+
+func (s *ScanService) Start(options ScanOptions) error {
+	if err := validateCDNSourceSelection(options); err != nil {
+		return err
+	}
 	defaults := s.GetDefaults()
-	if options.LibraryCategory != "custom" && options.InputFile == "" && len(options.InputFiles) == 0 && len(options.InputSources) == 0 && strings.TrimSpace(options.DirectIP) == "" {
+	// The selected CDN IP library is not an input to Mihomo subscription
+	// checks. Avoid injecting the CDN default library into unrelated tasks.
+	if options.TaskMode != "mihomo" && options.LibraryCategory != "custom" && options.InputFile == "" && len(options.InputFiles) == 0 && len(options.InputSources) == 0 && strings.TrimSpace(options.DirectIP) == "" {
 		options.InputFile = defaults.InputFile
 	}
 	if options.Port == 0 {
