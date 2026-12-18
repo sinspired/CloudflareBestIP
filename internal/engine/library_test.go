@@ -333,16 +333,20 @@ func TestManualProxyIPPoolsAreSelectableButExcludedFromDefaultAggregate(t *testi
 			t.Errorf("manual ProxyIP source %s does not expose proxyip mode: %v", id, library.Modes)
 		}
 	}
-	bundle, ok := available[carrierCIDRBundleID]
-	if !ok {
-		t.Fatalf("manual carrier CIDR bundle %q is missing from source picker metadata", carrierCIDRBundleID)
-	}
-	if !librarySupportsMode(ipLibrary{Modes: bundle.Modes}, "proxyip") {
-		t.Fatalf("carrier CIDR bundle must be manually selectable for ProxyIP, modes=%v", bundle.Modes)
+	if _, ok := available[carrierCIDRBundleID]; ok {
+		t.Fatalf("retired carrier CIDR aggregate %q must not be exposed as a selectable source", carrierCIDRBundleID)
 	}
 	for _, id := range []string{"ip_CFV4_CIDR.txt", "ip_CFV6_CIDR.txt"} {
 		if library, ok := available[id]; ok && librarySupportsMode(ipLibrary{Modes: library.Modes}, "proxyip") {
 			t.Errorf("Cloudflare official CIDR source %s must not appear as a ProxyIP option", id)
+		}
+	}
+}
+
+func TestReadProxyIPCandidatesRejectsRetiredCIDRAggregates(t *testing.T) {
+	for _, source := range []string{carrierCIDRBundleID, cidrBlindScanBundleID} {
+		if _, err := readProxyIPCandidates(source, 443, 100); err == nil {
+			t.Errorf("readProxyIPCandidates(%q) should reject retired / official CIDR aggregate", source)
 		}
 	}
 }
@@ -480,7 +484,7 @@ func TestDynamicBGPLineSourcesHaveDistinctASNLabels(t *testing.T) {
 		{"ip_AS10099_CUG_CIDR.txt", "AS10099", "CUG"},
 		{"ip_AS906_DMIT_CIDR.txt", "AS906", "DMIT"},
 		{"ip_AS25820_IT7_CIDR.txt", "AS25820", "IT7"},
-		{"ip_AS4812_CN2_CIDR.txt", "AS4812", "CN2"},
+		{"ip_AS4812_CN2_CIDR.txt", "AS4812", "上海电信"},
 		{"ip_AS4134_163_CIDR.txt", "AS4134", "163"},
 		{"ip_AS4837_Unicom169_CIDR.txt", "AS4837", "169"},
 		{"ip_AS9808_MobileBackbone_CIDR.txt", "AS9808", "骨干网"},
@@ -553,7 +557,7 @@ func TestAvailableLibrariesSeparateCarrierCIDRFromOptimizedOTC(t *testing.T) {
 		found[library.ID] = library
 	}
 	for _, id := range []string{
-		"ip_AS58807_CMIN2_CIDR.txt", "ip_AS58453_CMI_CIDR.txt", "ip_AS4809_CN2_CIDR.txt",
+		"ip_AS58807_CMIN2_CIDR.txt", "ip_AS58453_CMI_CIDR.txt", "ip_AS4809_CN2_CIDR.txt", "ip_AS23764_CTGNet_CIDR.txt",
 		"ip_AS9929_9929_CIDR.txt", "ip_AS10099_CUG_CIDR.txt", "ip_AS906_DMIT_CIDR.txt", "ip_AS25820_IT7_CIDR.txt",
 		"ip_AS4812_CN2_CIDR.txt", "ip_AS4134_163_CIDR.txt", "ip_AS4837_Unicom169_CIDR.txt", "ip_AS9808_MobileBackbone_CIDR.txt",
 	} {
@@ -568,8 +572,8 @@ func TestAvailableLibrariesSeparateCarrierCIDRFromOptimizedOTC(t *testing.T) {
 			t.Errorf("%s should be exposed as an OTC optimized IP:port source, got %+v", id, library)
 		}
 	}
-	if found[carrierCIDRBundleID].Category != "line-cidr-bundle" {
-		t.Errorf("carrier CIDR bundle category = %q", found[carrierCIDRBundleID].Category)
+	if _, exists := found[carrierCIDRBundleID]; exists {
+		t.Errorf("retired carrier CIDR aggregate %q must not be exposed", carrierCIDRBundleID)
 	}
 	if found[optimizedLineBundleID].Category != "optimized-line-bundle" {
 		t.Errorf("optimized line bundle category = %q", found[optimizedLineBundleID].Category)
@@ -595,21 +599,53 @@ func TestLineBundlesDoNotMixCIDRAndCuratedIPPortSources(t *testing.T) {
 			t.Errorf("optimized-line member %s is not an OTC IP:port source", id)
 		}
 	}
-	cidr := ipLibraryBundleMembers(carrierCIDRBundleID)
-	if len(cidr) == 0 {
-		t.Fatal("carrier CIDR bundle is empty")
+	if migrated := normalizeSelectedIPLibraryIDs([]string{carrierCIDRBundleID}); strings.Join(migrated, "|") != cidrBlindScanBundleID {
+		t.Fatalf("retired carrier CIDR aggregate should migrate to the bounded official scan, got %v", migrated)
 	}
-	for _, id := range cidr {
+	for _, id := range carrierCIDRLibraryIDs {
 		library := findIPLibrary(t, id)
 		if library.Category != "line-cidr" || library.Format != "CIDR" {
-			t.Errorf("carrier CIDR member %s is not a CIDR source", id)
+			t.Errorf("carrier CIDR member %s is not an independently selectable CIDR source", id)
 		}
 	}
+
+	blindScan := ipLibraryBundleMembers(cidrBlindScanBundleID)
+	if len(blindScan) != len(cidrBlindScanLibraryIDs) {
+		t.Fatalf("unified CIDR blind-scan bundle has %d members, want %d", len(blindScan), len(cidrBlindScanLibraryIDs))
+	}
+	blindScanSet := make(map[string]struct{}, len(blindScan))
+	for _, id := range blindScan {
+		blindScanSet[id] = struct{}{}
+		library := findIPLibrary(t, id)
+		if library.Format != "CIDR" || !librarySupportsMode(library, "cdn") {
+			t.Errorf("unified blind-scan member %s is not a CDN CIDR source", id)
+		}
+	}
+	for _, id := range []string{"ip_CFV4_CIDR.txt", "ip_CFV6_CIDR.txt"} {
+		if _, ok := blindScanSet[id]; !ok {
+			t.Errorf("official blind-scan bundle is missing %s", id)
+		}
+	}
+	for _, id := range carrierCIDRLibraryIDs {
+		if _, ok := blindScanSet[id]; ok {
+			t.Errorf("official blind-scan bundle must not include carrier range %s", id)
+		}
+	}
+	for _, item := range AvailableIPLibraries() {
+		if item.ID != cidrBlindScanBundleID {
+			continue
+		}
+		if item.Category != "cidr-blind-scan-bundle" || !containsString(item.Modes, "cdn") {
+			t.Fatalf("unified blind-scan metadata is incorrect: %+v", item)
+		}
+		return
+	}
+	t.Fatal("unified CIDR blind-scan bundle is not exposed in the library catalog")
 }
 
 func TestAllPremiumASNLineSourcesHaveIndependentIPVerseFallback(t *testing.T) {
 	for _, id := range []string{
-		"ip_AS58807_CMIN2_CIDR.txt", "ip_AS58453_CMI_CIDR.txt", "ip_AS4809_CN2_CIDR.txt",
+		"ip_AS58807_CMIN2_CIDR.txt", "ip_AS58453_CMI_CIDR.txt", "ip_AS4809_CN2_CIDR.txt", "ip_AS23764_CTGNet_CIDR.txt",
 		"ip_AS9929_9929_CIDR.txt", "ip_AS10099_CUG_CIDR.txt", "ip_AS906_DMIT_CIDR.txt", "ip_AS25820_IT7_CIDR.txt",
 		"ip_AS4812_CN2_CIDR.txt", "ip_AS4134_163_CIDR.txt", "ip_AS4837_Unicom169_CIDR.txt", "ip_AS9808_MobileBackbone_CIDR.txt",
 	} {
@@ -617,6 +653,16 @@ func TestAllPremiumASNLineSourcesHaveIndependentIPVerseFallback(t *testing.T) {
 		if lib.IPVerseASN == "" || lib.BGPASN != lib.IPVerseASN {
 			t.Errorf("%s does not combine independent IPVerse and RIPEstat sources", id)
 		}
+	}
+}
+
+func TestCTGNetLibraryIsOnlyUsedForRouteEvidence(t *testing.T) {
+	lib := findIPLibrary(t, "ip_AS23764_CTGNet_CIDR.txt")
+	if lib.BGPASN != "AS23764" || lib.EnsureBGPASN != "AS23764" || lib.IPVerseASN != "AS23764" {
+		t.Fatalf("CTGNet route library has inconsistent ASN metadata: %+v", lib)
+	}
+	if !librarySupportsMode(lib, "route") || librarySupportsMode(lib, "cdn") || librarySupportsMode(lib, "proxyip") || librarySupportsMode(lib, "mihomo") {
+		t.Fatalf("CTGNet should only support internal route evidence, got modes=%v", lib.Modes)
 	}
 }
 
@@ -677,19 +723,53 @@ func TestSourceArtifactIDSeparatesFilesAndRepositories(t *testing.T) {
 	}
 }
 
-func TestNormalizeSelectedIPLibraryIDsEnforcesSingleSource(t *testing.T) {
+func TestDefaultOptionsUseOfficialIPv4IPv6BlindScan(t *testing.T) {
+	if got := DefaultOptions().File; got != cidrBlindScanBundleID {
+		t.Fatalf("default source = %q, want %q", got, cidrBlindScanBundleID)
+	}
+	wantMembers := []string{"ip_CFV4_CIDR.txt", "ip_CFV6_CIDR.txt"}
+	gotMembers := ipLibraryBundleMembers(cidrBlindScanBundleID)
+	if strings.Join(gotMembers, "|") != strings.Join(wantMembers, "|") {
+		t.Fatalf("official blind-scan members = %v, want only %v", gotMembers, wantMembers)
+	}
+}
+
+func TestSelectedIPLibrariesCannotMergeAcrossCategories(t *testing.T) {
+	tests := []struct {
+		name    string
+		ids     []string
+		wantErr bool
+	}{
+		{name: "same optimized category", ids: []string{"ip_TG-CMIN2.txt", "ip_TG-CN2.txt"}},
+		{name: "same community category", ids: []string{"ip_TG-CFBest.txt", "ip_HubbyleiBestCF.txt"}},
+		{name: "same carrier CIDR category", ids: []string{"ip_AS58807_CMIN2_CIDR.txt", "ip_AS4809_CN2_CIDR.txt"}},
+		{name: "mixed optimized and community", ids: []string{"ip_TG-CMIN2.txt", "ip_TG-CFBest.txt"}, wantErr: true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			err := validateSelectedIPLibraryCategory(test.ids)
+			if (err != nil) != test.wantErr {
+				t.Fatalf("validateSelectedIPLibraryCategory(%v) error = %v, wantErr %t", test.ids, err, test.wantErr)
+			}
+		})
+	}
+}
+
+func TestNormalizeSelectedIPLibraryIDsMergesSelectedSourcesWithinCategory(t *testing.T) {
 	tests := []struct {
 		name string
 		ids  []string
 		want []string
 	}{
 		{name: "single", ids: []string{"ip_TG-CMIN2.txt"}, want: []string{"ip_TG-CMIN2.txt"}},
-		{name: "optimized line members collapse to optimized bundle", ids: []string{"ip_TG-CMIN2.txt", "ip_TG-CN2.txt"}, want: []string{optimizedLineBundleID}},
-		{name: "carrier CIDR members collapse to CIDR bundle", ids: []string{"ip_AS58807_CMIN2_CIDR.txt", "ip_AS4809_CN2_CIDR.txt"}, want: []string{carrierCIDRBundleID}},
+		{name: "optimized line members are preserved for merge", ids: []string{"ip_TG-CMIN2.txt", "ip_TG-CN2.txt"}, want: []string{"ip_TG-CMIN2.txt", "ip_TG-CN2.txt"}},
+		{name: "carrier CIDR members are preserved for merge", ids: []string{"ip_AS58807_CMIN2_CIDR.txt", "ip_AS4809_CN2_CIDR.txt"}, want: []string{"ip_AS58807_CMIN2_CIDR.txt", "ip_AS4809_CN2_CIDR.txt"}},
+		{name: "unified CIDR blind scan is exclusive", ids: []string{cidrBlindScanBundleID, "ip_CleanIP.txt"}, want: []string{cidrBlindScanBundleID}},
 		{name: "legacy friendly carrier source maps to OTC CMIN2", ids: []string{"mobile-line-bundle"}, want: []string{"ip_TG-CMIN2.txt"}},
-		{name: "optimized bundle is exclusive", ids: []string{"ip_TG-CMIN2.txt", optimizedLineBundleID, "ip_CleanIP.txt"}, want: []string{optimizedLineBundleID}},
-		{name: "legacy arbitrary multi keeps first", ids: []string{"ip_CleanIP.txt", "ip_SVIPBest.txt"}, want: []string{"ip_CleanIP.txt"}},
-		{name: "all is exclusive", ids: []string{"ip_CleanIP.txt", "all"}, want: []string{"all"}},
+		{name: "optimized bundle and selected members are preserved", ids: []string{"ip_TG-CMIN2.txt", optimizedLineBundleID, "ip_CleanIP.txt"}, want: []string{"ip_TG-CMIN2.txt", optimizedLineBundleID, "ip_CleanIP.txt"}},
+		{name: "community sources are preserved for merge", ids: []string{"ip_CleanIP.txt", "ip_SVIPBest.txt"}, want: []string{"ip_CleanIP.txt", "ip_SVIPBest.txt"}},
+		{name: "legacy all migrates to official blind scan", ids: []string{"ip_CleanIP.txt", "all"}, want: []string{cidrBlindScanBundleID}},
+		{name: "retired carrier aggregate migrates to official blind scan", ids: []string{carrierCIDRBundleID}, want: []string{cidrBlindScanBundleID}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

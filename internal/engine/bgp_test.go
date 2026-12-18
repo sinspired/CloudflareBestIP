@@ -145,7 +145,11 @@ func TestFeatureLineForASN(t *testing.T) {
 		want string
 	}{
 		{name: "CN2 ASN does not imply product tier", asn: "AS4809 China Telecom", want: "CN2（AS4809）"},
+		{name: "CUG", asn: "AS10099 China Unicom Global", want: "CUG"},
+		{name: "CMI", asn: "AS58453 China Mobile International", want: "CMI"},
 		{name: "CMIN2", asn: `"AS58807 China Mobile International"`, want: "CMIN2"},
+		{name: "CTGNet", asn: "AS23764 China Telecom Global", want: "CTGNet"},
+		{name: "Shanghai Telecom is not CN2", asn: "AS4812", want: "上海电信网络"},
 		{name: "CERNET", asn: "AS4538", want: "CERNET"},
 		{name: "CSTNET", asn: "AS7497 China Science and Technology Network", want: "CSTNET"},
 		{name: "unknown", asn: "AS1002 Bytefilter LLC", want: ""},

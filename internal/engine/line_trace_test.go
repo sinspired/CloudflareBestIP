@@ -157,9 +157,12 @@ func TestAutoProxyIPDefersRouteTraceOnlyWhenRelayCandidatesExist(t *testing.T) {
 func TestLineTraceASNIndexLoadsCacheAndUsesLongestPrefix(t *testing.T) {
 	dir := t.TempDir()
 	files := map[string]string{
-		"ip_AS58807_CMIN2_CIDR.txt": "45.67.88.0/23\n45.67.90.0/24\n2001:4860:1000::/48\n",
-		"ip_AS4809_CN2_CIDR.txt":    "45.67.90.0/24\n45.67.90.8/32\n",
-		"ip_AS9929_9929_CIDR.txt":   "45.67.91.0/24\n",
+		"ip_AS58807_CMIN2_CIDR.txt":  "45.67.88.0/23\n45.67.90.0/24\n2001:4860:1000::/48\n",
+		"ip_AS4809_CN2_CIDR.txt":     "45.67.90.0/24\n45.67.90.8/32\n",
+		"ip_AS9929_9929_CIDR.txt":    "45.67.91.0/24\n",
+		"ip_AS10099_CUG_CIDR.txt":    "45.67.92.0/24\n",
+		"ip_AS58453_CMI_CIDR.txt":    "45.67.93.0/24\n",
+		"ip_AS23764_CTGNet_CIDR.txt": "45.67.94.0/24\n",
 	}
 	for name, body := range files {
 		path := filepath.Join(dir, name)
@@ -172,8 +175,8 @@ func TestLineTraceASNIndexLoadsCacheAndUsesLongestPrefix(t *testing.T) {
 		}
 	}
 	index, count := loadLineTraceASNPrefixIndex(dir)
-	if count != 5 {
-		t.Fatalf("loaded unique prefix count = %d, want 5", count)
+	if count != 8 {
+		t.Fatalf("loaded unique prefix count = %d, want 8", count)
 	}
 	if got, ok := matchLineTraceASNPrefix("45.67.89.1", index); !ok || got.ASN != "AS58807" {
 		t.Fatalf("broad prefix match = %#v, %v", got, ok)
@@ -186,6 +189,15 @@ func TestLineTraceASNIndexLoadsCacheAndUsesLongestPrefix(t *testing.T) {
 	}
 	if got, ok := matchLineTraceASNPrefix("2001:4860:1000::1", index); !ok || got.ASN != "AS58807" {
 		t.Fatalf("IPv6 prefix match = %#v, %v", got, ok)
+	}
+	for ip, wantASN := range map[string]string{
+		"45.67.92.1": "AS10099",
+		"45.67.93.1": "AS58453",
+		"45.67.94.1": "AS23764",
+	} {
+		if got, ok := matchLineTraceASNPrefix(ip, index); !ok || got.ASN != wantASN {
+			t.Errorf("%s prefix match = %#v, %v; want %s", ip, got, ok, wantASN)
+		}
 	}
 }
 
@@ -216,42 +228,49 @@ func TestLineTraceASNMatchCanonicalizesMappedIPv4(t *testing.T) {
 func TestExtractRouteASNEvidenceMatchesOnlyObservedTargetASNs(t *testing.T) {
 	trace := LineTraceResult{Hops: []LineTraceHop{
 		{TTL: 1, ASN: "AS123"},
-		{TTL: 2, ASN: "AS58807"},
-		{TTL: 3, ASN: "AS58807"},
-		{TTL: 4, ASN: "AS4809"},
+		{TTL: 2, ASN: "AS10099"},
+		{TTL: 3, ASN: "AS58453"},
+		{TTL: 4, ASN: "AS23764"},
+		{TTL: 5, ASN: "AS58807"},
+		{TTL: 6, ASN: "AS9929"},
+		{TTL: 7, ASN: "AS4809"},
+		{TTL: 8, ASN: "AS4134"},
 	}}
-	path, matched := extractRouteASNEvidence(trace, []string{"AS58807"})
-	if strings.Join(path, ",") != "AS123,AS58807,AS4809" {
+	path, matched := extractRouteASNEvidence(trace, premiumRouteASNs)
+	if strings.Join(path, ",") != "AS123,AS10099,AS58453,AS23764,AS58807,AS9929,AS4809,AS4134" {
 		t.Fatalf("path ASN sequence = %v", path)
 	}
-	if strings.Join(matched, ",") != "AS58807" {
-		t.Fatalf("matched target ASNs = %v, want AS58807", matched)
+	if strings.Join(matched, ",") != "AS10099,AS58453,AS23764,AS58807,AS9929,AS4809" {
+		t.Fatalf("matched target ASNs = %v, want all six supported route networks", matched)
 	}
 }
 
-func TestPremiumRouteSegmentsFromHopsShowsAtMostThreeUniqueLinesInHopOrder(t *testing.T) {
+func TestPremiumRouteSegmentsFromHopsFindsAllSupportedLinesAtAnyHop(t *testing.T) {
 	hops := []LineTraceHop{
-		{TTL: 2, ASN: "AS58807"},
-		{TTL: 3, ASN: "AS58807"},
-		{TTL: 5, ASN: "AS9929"},
-		{TTL: 7, ASN: "AS4809"},
-		{TTL: 8, ASN: "AS58807"},
+		{TTL: 1, ASN: "AS4134"}, // 普通骨干网不作为精品线路标记。
+		{TTL: 4, ASN: "AS10099"},
+		{TTL: 7, ASN: "AS58453"},
+		{TTL: 11, ASN: "AS23764"},
+		{TTL: 15, ASN: "AS58807"},
+		{TTL: 18, ASN: "AS9929"},
+		{TTL: 22, ASN: "AS4809"},
+		{TTL: 23, ASN: "AS58807"},
 	}
 	segments := premiumRouteSegmentsFromHops(hops)
-	if len(segments) != 3 {
-		t.Fatalf("segment count = %d, want 3: %#v", len(segments), segments)
+	if len(segments) != 6 {
+		t.Fatalf("segment count = %d, want 6: %#v", len(segments), segments)
 	}
-	want := []string{"AS58807", "AS9929", "AS4809"}
+	want := []string{"AS10099", "AS58453", "AS23764", "AS58807", "AS9929", "AS4809"}
 	for i, asn := range want {
 		if segments[i].ASN != asn {
 			t.Fatalf("segment %d ASN = %s, want %s", i, segments[i].ASN, asn)
 		}
 	}
-	if segments[0].Line != "CMIN2" || segments[1].Line != "9929 / CUII" || segments[2].Line != "CN2" {
+	if segments[0].Line != "10099 / CUG" || segments[1].Line != "CMI" || segments[2].Line != "CTGNet" || segments[3].Line != "CMIN2" || segments[4].Line != "9929 / CUII" || segments[5].Line != "CN2" {
 		t.Fatalf("unexpected line labels: %#v", segments)
 	}
-	if segments[0].HopStart != 2 || segments[0].HopEnd != 2 {
-		t.Fatalf("segment hop marker should preserve the first observed hop, got %#v", segments[0])
+	if segments[3].HopStart != 15 || segments[3].HopEnd != 15 {
+		t.Fatalf("segment hop marker should preserve the first observed hop, got %#v", segments[3])
 	}
 }
 
@@ -270,27 +289,46 @@ func TestCountUniqueLiteralIPsCanonicalizesMappedIPv4(t *testing.T) {
 
 func TestPremiumRouteBGPReadinessRequiresAllTargetASNs(t *testing.T) {
 	dir := t.TempDir()
-	for _, name := range []string{"ip_AS58807_CMIN2_CIDR.txt", "ip_AS4809_CN2_CIDR.txt"} {
+	for _, asn := range premiumRouteASNs[:len(premiumRouteASNs)-1] {
+		lib, ok := findBGPASNLibrary(asn)
+		if !ok {
+			t.Fatalf("missing BGP library for %s", asn)
+		}
+		name := lib.Name
 		path := filepath.Join(dir, name)
 		if err := os.WriteFile(path, []byte("45.67.88.0/24\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := writeLibraryCacheRevision(findIPLibrary(t, name), path); err != nil {
+		if err := writeLibraryCacheRevision(lib, path); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if premiumRouteBGPOriginCachesReady(dir) {
-		t.Fatal("premium BGP data must not be ready while AS9929 is missing")
+		t.Fatalf("premium BGP data must not be ready while %s is missing", premiumRouteASNs[len(premiumRouteASNs)-1])
 	}
-	path := filepath.Join(dir, "ip_AS9929_9929_CIDR.txt")
+	lastLibrary, _ := findBGPASNLibrary(premiumRouteASNs[len(premiumRouteASNs)-1])
+	path := filepath.Join(dir, lastLibrary.Name)
 	if err := os.WriteFile(path, []byte("45.67.89.0/24\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeLibraryCacheRevision(findIPLibrary(t, "ip_AS9929_9929_CIDR.txt"), path); err != nil {
+	if err := writeLibraryCacheRevision(lastLibrary, path); err != nil {
 		t.Fatal(err)
 	}
 	if !premiumRouteBGPOriginCachesReady(dir) {
-		t.Fatal("premium BGP data should be ready when all three validated caches exist")
+		t.Fatal("premium BGP data should be ready when all target validated caches exist")
+	}
+}
+
+func TestPremiumRouteASNSetExcludesOrdinaryBackbones(t *testing.T) {
+	for _, asn := range []string{"AS58807", "AS9929", "AS4809", "AS10099", "AS58453", "AS23764"} {
+		if !isPremiumRouteASN(asn) {
+			t.Errorf("expected %s to be a recognized route indicator", asn)
+		}
+	}
+	for _, asn := range []string{"AS4134", "AS4837", "AS9808", "AS4812"} {
+		if isPremiumRouteASN(asn) {
+			t.Errorf("ordinary/regional network %s must not be marked as premium", asn)
+		}
 	}
 }
 

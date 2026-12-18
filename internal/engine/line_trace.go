@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sinspired/CloudflareBestIP/internal/routeinfo"
 	"github.com/sinspired/CloudflareBestIP/internal/cloudflareip"
+	"github.com/sinspired/CloudflareBestIP/internal/routeinfo"
 
 	"golang.org/x/net/icmp"
 	"golang.org/x/net/ipv4"
@@ -143,7 +143,7 @@ func RunLineTracesWithDataDir(ctx context.Context, ids []string, opts LineTraceO
 	}
 	// Make the premium transit ownership evidence available on a first run too;
 	// this refreshes the same registered CIDR cache files used by CDN scanning.
-	ensureASNPrefixCaches([]ipLibrary{{EnsureBGPASN: "AS4809"}, {EnsureBGPASN: "AS58807"}, {EnsureBGPASN: "AS9929"}}, dataDir)
+	ensureASNPrefixCaches(premiumRouteASNCacheLibraries(), dataDir)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -591,18 +591,28 @@ func extractRouteASNEvidence(trace LineTraceResult, targetASNs []string) (pathAS
 	return pathASNs, matchedASNs
 }
 
-// premiumRouteASNs are the first carrier networks shown as premium-route
-// evidence. ASN ownership is deliberately conservative: AS4809 is labeled CN2,
-// not CN2 GIA/GIA-E, because an ASN alone cannot identify the retail product.
-var premiumRouteASNs = []string{"AS58807", "AS9929", "AS4809"}
+// premiumRouteASNs covers carrier international networks commonly used as
+// optimized-route indicators. These are observed-hop labels, not guarantees
+// of a retail tier or end-to-end route quality. CTGNet is supplementary
+// international-carriage evidence, not a synonym for CN2.
+var premiumRouteASNs = []string{"AS58807", "AS9929", "AS4809", "AS10099", "AS58453", "AS23764"}
+
+func premiumRouteASNCacheLibraries() []ipLibrary {
+	libraries := make([]ipLibrary, 0, len(premiumRouteASNs))
+	for _, asn := range premiumRouteASNs {
+		libraries = append(libraries, ipLibrary{EnsureBGPASN: asn})
+	}
+	return libraries
+}
 
 func isPremiumRouteASN(asn string) bool {
-	switch strings.ToUpper(strings.TrimSpace(asn)) {
-	case "AS58807", "AS9929", "AS4809":
-		return true
-	default:
-		return false
+	asn = strings.ToUpper(strings.TrimSpace(asn))
+	for _, target := range premiumRouteASNs {
+		if asn == target {
+			return true
+		}
 	}
+	return false
 }
 
 const (
@@ -640,16 +650,12 @@ func TracePremiumRouteIPs(ctx context.Context, ips []string, dataDir string, onP
 	}
 	// Switch the UI to the route-detection phase before any BGP feed refresh.
 	// Otherwise the progress dock can remain on the completed ISP lookup phase
-	// while the three ASN prefix sources are being fetched.
+	// while the six target ASN prefix sources are being fetched.
 	if onProgress != nil {
 		onProgress(0, len(unique))
 	}
 
-	libraries := make([]ipLibrary, 0, len(premiumRouteASNs))
-	for _, asn := range premiumRouteASNs {
-		libraries = append(libraries, ipLibrary{EnsureBGPASN: asn})
-	}
-	ensureASNPrefixCaches(libraries, dataDir)
+	ensureASNPrefixCaches(premiumRouteASNCacheLibraries(), dataDir)
 	if ctx.Err() != nil {
 		return results
 	}
@@ -776,7 +782,7 @@ func PremiumRouteEvidenceDiagnostic(evidence map[string]routeinfo.PremiumRouteEv
 	} else if len(matchedASNs) == 0 && respondingHops > 0 && unknownHops > 0 {
 		message += "部分响应跳点未能映射到当前 BGP 前缀。"
 	} else if len(matchedASNs) == 0 && len(observedASNs) > 0 {
-		message += "已识别到其他 ASN 跳点，但未观察到 CMIN2、9929 或 CN2。"
+		message += "已识别到其他 ASN 跳点，但未观察到 CMIN2、9929、CN2、10099/CUG、CMI 或 CTGNet。"
 	}
 	if firstError != "" {
 		message += "示例错误：" + firstError
@@ -785,8 +791,8 @@ func PremiumRouteEvidenceDiagnostic(evidence map[string]routeinfo.PremiumRouteEv
 }
 
 func premiumRouteSegmentsFromHops(hops []LineTraceHop) []routeinfo.PremiumRouteSegment {
-	segments := make([]routeinfo.PremiumRouteSegment, 0, 3)
-	seen := make(map[string]struct{}, 3)
+	segments := make([]routeinfo.PremiumRouteSegment, 0, len(premiumRouteASNs))
+	seen := make(map[string]struct{}, len(premiumRouteASNs))
 	for _, hop := range hops {
 		asn := strings.ToUpper(strings.TrimSpace(hop.ASN))
 		var segment routeinfo.PremiumRouteSegment
@@ -797,13 +803,19 @@ func premiumRouteSegmentsFromHops(hops []LineTraceHop) []routeinfo.PremiumRouteS
 			segment = routeinfo.PremiumRouteSegment{ASN: asn, Provider: "中国联通", Line: "9929 / CUII", Color: "unicom"}
 		case "AS4809":
 			segment = routeinfo.PremiumRouteSegment{ASN: asn, Provider: "中国电信", Line: "CN2", Color: "telecom"}
+		case "AS10099":
+			segment = routeinfo.PremiumRouteSegment{ASN: asn, Provider: "中国联通国际", Line: "10099 / CUG", Color: "unicom"}
+		case "AS58453":
+			segment = routeinfo.PremiumRouteSegment{ASN: asn, Provider: "中国移动国际", Line: "CMI", Color: "mobile"}
+		case "AS23764":
+			segment = routeinfo.PremiumRouteSegment{ASN: asn, Provider: "中国电信国际", Line: "CTGNet", Color: "telecom"}
 		default:
 			continue
 		}
 		if _, exists := seen[asn]; exists {
 			continue
 		}
-		if len(segments) >= 3 {
+		if len(segments) >= len(premiumRouteASNs) {
 			continue
 		}
 		segment.HopStart = hop.TTL
@@ -844,7 +856,7 @@ func tracePremiumRouteResults(ctx context.Context, candidates []latencyTestResul
 	if uniqueCount == 0 {
 		return candidates
 	}
-	printf("开始检测精品线路：%d 个唯一结果 IP；识别 CMIN2（AS58807）、联通 9929（AS9929）和 CN2（AS4809）。\n", uniqueCount)
+	printf("开始检测精品线路：%d 个唯一结果 IP；识别 CMIN2（AS58807）、CMI（AS58453）、联通 9929/CUII（AS9929）、10099/CUG（AS10099）、CN2（AS4809）及 CTGNet（AS23764）。\n", uniqueCount)
 	progressAt := time.Time{}
 	var progressMu sync.Mutex
 	evidence := TracePremiumRouteIPs(ctx, ips, dataDir, func(done, total int) {
@@ -887,7 +899,7 @@ func tracePremiumRouteResults(ctx context.Context, candidates []latencyTestResul
 				for _, segment := range route.Segments {
 					labels = append(labels, segment.Line)
 				}
-				printf("精品线路命中：%s -> %s（基于可观测逐跳地址与 BGP 前缀匹配）。\n", item.ip, strings.Join(labels, " / "))
+				printf("精品/国际承载线路命中：%s -> %s（基于可观测逐跳地址与 BGP 前缀匹配）。\n", item.ip, strings.Join(labels, " / "))
 			}
 			if route.Error != "" {
 				printf("精品线路探测未完成：%s · %s\n", item.ip, route.Error)
@@ -1047,7 +1059,7 @@ func loadLineTraceASNPrefixIndex(dataDir string) (map[netip.Prefix]candidateASNI
 }
 
 // loadLineTraceASNPrefixIndexWithPremiumGate optionally requires complete,
-// current caches for all three target ASNs before exposing any premium-route
+// current caches for all six target ASNs before exposing any premium-route
 // prefixes. General/manual route analysis keeps its historical per-ASN behavior.
 func loadLineTraceASNPrefixIndexWithPremiumGate(dataDir string, requireCompletePremium bool) (map[netip.Prefix]candidateASNInfo, int) {
 	asnPrefixCacheMu.RLock()
@@ -1071,7 +1083,7 @@ func loadLineTraceASNPrefixIndexWithPremiumGate(dataDir string, requireCompleteP
 		}
 		asn := strings.ToUpper(strings.TrimSpace(lib.BGPASN))
 		if isPremiumRouteASN(asn) && !premiumCachesReady {
-			// Keep all three target origins together for MOAS detection; never
+			// Keep all target origins together for MOAS detection; never
 			// treat a missing target-ASN feed as evidence that a route avoids it.
 			continue
 		}
