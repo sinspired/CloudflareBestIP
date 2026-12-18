@@ -383,6 +383,9 @@ let starting = false;
 let stopping = false;
 let taskMode: "cdn" | "proxyip" | "mihomo" = "cdn";
 let mihomoMode: MihomoMode = "original";
+// Keep the ProxyIP-only speed-test preference while showing the control as off
+// whenever the selected mode cannot use it.
+let mihomoProxyIPSpeedTestPreference = false;
 let mihomoProgressMax = 0;
 let lastProxyIPSummary: ProxyIPTaskSummary | null = null;
 let lastMihomoSummary: MihomoSummary | null = null;
@@ -764,6 +767,16 @@ function createCustomSourceCheckboxUI(): HTMLSpanElement {
   const visual = document.createElement("span");
   visual.className = "custom-source-checkbox-ui";
   visual.setAttribute("aria-hidden", "true");
+
+  // Use a real SVG check mark so its geometry stays centered at every checkbox size.
+  const mark = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  mark.setAttribute("viewBox", "0 0 16 16");
+  mark.setAttribute("focusable", "false");
+  mark.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", "M3.1 8.2 6.35 11.35 12.9 4.7");
+  mark.appendChild(path);
+  visual.appendChild(mark);
   return visual;
 }
 
@@ -1768,7 +1781,11 @@ function syncMihomoSpeedTargetUI() {
   const speedEnabled = checked("mihomoSpeedTest");
   const customURL = mihomoSpeedPreset.value === "custom";
   const proxyIPSpeedToggle = byId<HTMLInputElement>("mihomoProxyIPSpeedTest");
-  proxyIPSpeedToggle.disabled = running || !speedEnabled || mihomoMode !== "proxyip";
+  const proxyIPSpeedAvailable = speedEnabled && mihomoMode === "proxyip";
+  // A mode-specific option must not look enabled in Original / Server mode.
+  // Keep its preference separately so returning to ProxyIP restores the choice.
+  proxyIPSpeedToggle.checked = proxyIPSpeedAvailable && mihomoProxyIPSpeedTestPreference;
+  proxyIPSpeedToggle.disabled = running || !proxyIPSpeedAvailable;
   proxyIPSpeedToggle.closest(".field-group")?.classList.toggle("is-disabled", proxyIPSpeedToggle.disabled);
   const speedToggle = byId<HTMLInputElement>("mihomoSpeedTest");
   speedToggle.setAttribute("aria-expanded", String(speedEnabled));
@@ -1832,7 +1849,11 @@ byId<HTMLInputElement>("mihomoSpeedTest").addEventListener("change", () => {
   syncMihomoSpeedTargetUI();
   scheduleSettingsSave();
 });
-byId<HTMLInputElement>("mihomoProxyIPSpeedTest").addEventListener("change", scheduleSettingsSave);
+byId<HTMLInputElement>("mihomoProxyIPSpeedTest").addEventListener("change", () => {
+  mihomoProxyIPSpeedTestPreference = checked("mihomoProxyIPSpeedTest");
+  syncMihomoSpeedTargetUI();
+  scheduleSettingsSave();
+});
 
 function setActionButtonLabel(button: HTMLButtonElement, text: string) {
   const span = button.querySelector<HTMLElement>("span");
@@ -6761,7 +6782,7 @@ function readOptions(): ScanOptions {
     ipInfoAPIKeyProxyCheck: value("ipInfoAPIKeyProxyCheck").trim(),
     ipInfoAPIKeyIPLocate: value("ipInfoAPIKeyIPLocate").trim(),
     ipInfoAPIKeyIPData: value("ipInfoAPIKeyIPData").trim(),
-    mihomoMediaCheck: checked("mihomoMediaCheck"), mihomoSpeedTest: checked("mihomoSpeedTest"), mihomoProxyIPSpeedTest: checked("mihomoProxyIPSpeedTest"),
+    mihomoMediaCheck: checked("mihomoMediaCheck"), mihomoSpeedTest: checked("mihomoSpeedTest"), mihomoProxyIPSpeedTest: mihomoMode === "proxyip" && checked("mihomoSpeedTest") && mihomoProxyIPSpeedTestPreference,
     mihomoSpeedTestURL: mihomoSpeedPreset.value === "random" ? "random" : (mihomoSpeedURLInput.value.trim() || defaultMihomoSpeedTestURL),
     mihomoSpeedConcurrency: Math.min(1000, Math.max(1, Math.trunc(Number(value("mihomoSpeedConcurrency")) || 2))),
     mihomoLivenessTimeoutMs: Math.min(15000, Math.max(1000, Math.trunc(Number(value("mihomoLivenessTimeoutMs")) || 6000))),
@@ -7633,23 +7654,23 @@ function renderProxyIPLibraryOptions(clearCandidatesOnSelectionChange = false, r
     clearChildren(proxyipLibraryOptions);
     const appendHeading = (label: string) => {
       const heading = document.createElement("div");
-      heading.className = "proxyip-library-section-heading";
+      heading.className = "custom-library-section-heading";
       heading.textContent = label;
       proxyipLibraryOptions.appendChild(heading);
     };
     const appendCustomOption = (id: string, label: string, hint = "") => {
       const checked = selectedProxyIPCustomSourceIDs.includes(id);
       const row = document.createElement("div");
-      row.className = `proxyip-library-option selected-custom${checked ? " selected" : ""} proxyip-library-custom-row`;
+      row.className = `custom-library-source${checked ? " selected" : ""}`;
       const selectLabel = document.createElement("label");
-      selectLabel.className = "proxyip-library-custom-select";
+      selectLabel.className = "custom-library-source-select";
       const checkbox = document.createElement("input");
       checkbox.type = "checkbox";
       checkbox.dataset.proxyipCustomSourceId = id;
       checkbox.checked = checked;
       checkbox.setAttribute("aria-label", `选择 ${label}`);
       const copy = document.createElement("span");
-      copy.className = "proxyip-library-option-copy";
+      copy.className = "custom-library-source-copy";
       const source = customInputSources.find(item => item.id === id);
       if (source) {
         copy.appendChild(createCustomSourceTitleLine(source, label));
@@ -7679,17 +7700,18 @@ function renderProxyIPLibraryOptions(clearCandidatesOnSelectionChange = false, r
     const manualMatches = !query || "手动 ip".includes(query) || manualText.toLocaleLowerCase().includes(query);
     if (manualMatches) {
       appendHeading("手动 IP");
+      const manualSelected = selectedProxyIPCustomSourceIDs.includes("__manual_ip__");
       const manualRow = document.createElement("div");
-      manualRow.className = "proxyip-library-manual-row";
+      manualRow.className = `custom-library-source custom-library-manual-ip${manualSelected ? " selected" : ""}`;
       const manualLabel = document.createElement("label");
-      manualLabel.className = `proxyip-library-option proxyip-library-custom-select${selectedProxyIPCustomSourceIDs.includes("__manual_ip__") ? " selected" : ""}`;
+      manualLabel.className = "custom-library-source-select";
       const manualCheckbox = document.createElement("input");
       manualCheckbox.type = "checkbox";
       manualCheckbox.dataset.proxyipCustomSourceId = "__manual_ip__";
       manualCheckbox.checked = selectedProxyIPCustomSourceIDs.includes("__manual_ip__") && manualCount > 0;
       manualCheckbox.disabled = manualCount === 0;
       const manualCopy = document.createElement("span");
-      manualCopy.className = "proxyip-library-option-copy";
+      manualCopy.className = "custom-library-source-copy";
       const manualTitle = document.createElement("strong");
       manualTitle.textContent = "手动 IP";
       const manualHint = document.createElement("small");
@@ -7727,13 +7749,13 @@ function renderProxyIPLibraryOptions(clearCandidatesOnSelectionChange = false, r
     }
     if ((!manualMatches || manualCount === 0) && !localFiles.length && !links.length) {
       const empty = document.createElement("div");
-      empty.className = "source-picker-empty";
+      empty.className = "custom-source-empty";
       empty.textContent = query ? "没有匹配的自定义来源。" : "还没有自定义来源，点击 + 添加。";
       proxyipLibraryOptions.appendChild(empty);
     }
 
     const footer = document.createElement("div");
-    footer.className = "proxyip-library-options-footer";
+    footer.className = "custom-library-source-footer";
     const count = document.createElement("span");
     count.textContent = `已选择 ${selectedCustomSourcePayload("proxyip").count} 项`;
     count.dataset.proxyipCustomSelectionSummary = "true";
@@ -8291,7 +8313,8 @@ async function loadAppSettings() {
     const subscriptionStateRestored = restoreMihomoSubscriptionState(settings.mihomoSubscriptionState);
     byId<HTMLInputElement>("mihomoMediaCheck").checked = settings.mihomoMediaCheck !== undefined ? settings.mihomoMediaCheck : true;
     byId<HTMLInputElement>("mihomoSpeedTest").checked = settings.mihomoSpeedTest !== undefined ? settings.mihomoSpeedTest : false;
-    byId<HTMLInputElement>("mihomoProxyIPSpeedTest").checked = settings.mihomoProxyIPSpeedTest === true;
+    mihomoProxyIPSpeedTestPreference = settings.mihomoProxyIPSpeedTest === true;
+    byId<HTMLInputElement>("mihomoProxyIPSpeedTest").checked = mihomoProxyIPSpeedTestPreference;
     byId<HTMLInputElement>("mihomoSpeedConcurrency").value = String(Math.min(1000, Math.max(1, settings.mihomoSpeedConcurrency || 2)));
     byId<HTMLInputElement>("mihomoConcurrency").value = String(Math.min(1000, Math.max(1, settings.mihomoConcurrency || 100)));
     byId<HTMLInputElement>("mihomoLivenessTimeoutMs").value = String(Math.min(15000, Math.max(1000, settings.mihomoLivenessTimeoutMs || 6000)));
@@ -8351,6 +8374,7 @@ async function loadAppSettings() {
     }
   } catch (error) {
     applyDefaults(fallbackOptions);
+    mihomoProxyIPSpeedTestPreference = fallbackOptions.mihomoProxyIPSpeedTest === true;
     hydrateManualScanPresetOverrides();
     byId<HTMLSelectElement>("workerAPIChoice").value = "wasmer";
     setValue("workerEndpoint", "");
@@ -8372,6 +8396,8 @@ function collectAppSettings(): ScanOptions {
     mihomoServerFallbackCandidates: byId<HTMLTextAreaElement>("mihomoServerFallbackCandidates").value,
     subscriptionInput: byId<HTMLTextAreaElement>("subscriptionInput").value,
     mihomoSubscriptionState: serializeMihomoSubscriptionState(),
+    // Persist the remembered preference even while another Mihomo mode is active.
+    mihomoProxyIPSpeedTest: mihomoProxyIPSpeedTestPreference,
     proxyIPLibrary: selectedProxyIPLibraryIDs[0] || savedProxyIPLibrary || "__custom_only__",
     proxyIPLibraryIDs: [...selectedProxyIPLibraryIDs],
     proxyIPCustomSourceIDs: [...selectedProxyIPCustomSourceIDs],
@@ -10354,7 +10380,7 @@ proxyipCustomSearchInput.addEventListener("input", () => {
 function syncRenderedProxyIPPickerSelection(): void {
   for (const checkbox of Array.from(proxyipLibraryOptions.querySelectorAll<HTMLInputElement>("[data-proxyip-custom-source-id]"))) {
     checkbox.checked = selectedProxyIPCustomSourceIDs.includes(checkbox.dataset.proxyipCustomSourceId || "");
-    checkbox.closest<HTMLElement>(".proxyip-library-option")?.classList.toggle("selected", checkbox.checked);
+    checkbox.closest<HTMLElement>(".custom-library-source")?.classList.toggle("selected", checkbox.checked);
   }
   const count = proxyipLibraryOptions.querySelector<HTMLElement>("[data-proxyip-custom-selection-summary]");
   if (count) count.textContent = `已选择 ${selectedCustomSourcePayload("proxyip").count} 项`;
