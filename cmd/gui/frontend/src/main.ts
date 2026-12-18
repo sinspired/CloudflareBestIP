@@ -8572,18 +8572,23 @@ window.addEventListener("resize", () => {
 // index.html only provides the two .accent-swatch-grid mount points; this renderer
 // creates the same preset set in every picker so their options cannot drift apart.
 const THEME_PRESETS: Array<{ seed: string; name: string }> = [
+  // 淡雅自然
   { seed: "#3A76A8", name: "海盐" },
-  { seed: "#4A7FA8", name: "雾蓝" },
-  { seed: "#3D7A62", name: "松石" },
-  { seed: "#9E664D", name: "陶茶" },
-  { seed: "#2563EB", name: "海蓝" },
-  { seed: "#059669", name: "翡翠" },
-  { seed: "#7C3AED", name: "紫罗兰" },
-  { seed: "#E11D48", name: "玫红" },
-  { seed: "#D97706", name: "琥珀" },
-  { seed: "#0891B2", name: "青蓝" },
-  { seed: "#475569", name: "石墨" },
-  { seed: "#C81E2B", name: "中国红" },
+  { seed: "#96A7A2", name: "雾青" },
+  { seed: "#A36F55", name: "陶土" },
+  { seed: "#3D7A62", name: "松针" },
+
+  // 宝石个性
+  { seed: "#078B70", name: "翡翠" },
+  { seed: "#00B8AD", name: "电青" },
+  { seed: "#7652B5", name: "紫罗兰" },
+  { seed: "#A93466", name: "莓果" },
+
+  // 高能表达
+  { seed: "#FE0166", name: "玫焰" },
+  { seed: "#B4D600", name: "青柠" },
+  { seed: "#00C853", name: "矩阵" },
+  { seed: "#C62836", name: "中国红" },
 ];
 const THEME_ACCENT_STORAGE_KEY = "cfbestip.accent.v2.hex";
 
@@ -8596,6 +8601,8 @@ function renderAllAccentSwatches(): HTMLButtonElement[] {
       btn.type = "button";
       btn.className = "accent-swatch";
       btn.dataset.seed = preset.seed;
+      // Keep the Chinese source string here; localizeAccentSwatches() applies
+      // the active locale explicitly for dynamically generated controls.
       btn.title = `${preset.name} · ${preset.seed}`;
       const chip = document.createElement("span");
       chip.style.backgroundColor = preset.seed;
@@ -8607,6 +8614,16 @@ function renderAllAccentSwatches(): HTMLButtonElement[] {
     }
   });
   return buttons;
+}
+
+function localizeAccentSwatches() {
+  document.querySelectorAll<HTMLButtonElement>(".accent-swatch[data-seed]").forEach(button => {
+    const preset = THEME_PRESETS.find(item => item.seed === button.dataset.seed);
+    if (!preset) return;
+    const label = button.querySelector<HTMLElement>("small");
+    if (label) label.textContent = t(preset.name);
+    button.title = t(`${preset.name} · ${preset.seed}`);
+  });
 }
 
 function normalizeThemeHex(val: string, fallback = "#3A76A8"): string {
@@ -8885,6 +8902,11 @@ type AccentPickerDOMCache = {
 };
 
 const builtSwatches = renderAllAccentSwatches();
+// Swatches are created after initI18n() has performed its initial DOM walk.
+// Localize them explicitly now and whenever the user changes language.
+localizeAccentSwatches();
+window.addEventListener("app:locale-changed", localizeAccentSwatches);
+
 const pickerCache: AccentPickerDOMCache = {
   swatches: builtSwatches,
   currents: Array.from(document.querySelectorAll<HTMLElement>(".accent-picker-current")),
