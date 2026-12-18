@@ -1853,6 +1853,8 @@ function translateDynamic(source: string): string | undefined {
   if (match) return `Expand ${match[1]} nodes`;
   match = source.match(/^收起 ([\d,]+) 个节点$/);
   if (match) return `Collapse ${match[1]} nodes`;
+  match = source.match(/^已识别 ([\d,]+) 个节点 · ([\d,]+) 个来源(?: · ([\d,]+) 个 EdgeTunnel 风格来源)?$/);
+  if (match) return `Recognized ${match[1]} nodes · ${match[2]} sources${match[3] ? ` · ${match[3]} EdgeTunnel-style sources` : ""}`;
   match = source.match(/^([\d,]+) 个节点 · (.+)$/);
   if (match) return `${match[1]} nodes · ${match[2]}`;
   match = source.match(/^本地 EdgeTunnel 共享参数 · ([\d,]+) 个节点$/);

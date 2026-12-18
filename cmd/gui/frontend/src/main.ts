@@ -7618,9 +7618,15 @@ function restoreMihomoSubscriptionState(serialized?: string): boolean {
     subscriptionParsedInput = input;
     renderSubscriptionChips();
     setSubscriptionCardsMode(subscriptionNodes.length > 0);
-    subscriptionParseStatus.textContent = subscriptionNodes.length
-      ? `已恢复上次解析结果：${subscriptionNodes.length} 个节点，${new Set(subscriptionNodes.map(node => node.source || "本地配置")).size} 个来源。`
-      : "已恢复上次订阅状态：所有节点均已移除，不会自动重新导入。";
+    if (subscriptionNodes.length) {
+      // The single node/source summary is rendered above the source tabs.
+      // Keep the adjacent parse hint for transient progress and error states only.
+      subscriptionParseStatus.textContent = "";
+      subscriptionParseStatus.hidden = true;
+    } else {
+      subscriptionParseStatus.textContent = "已恢复上次订阅状态：所有节点均已移除，不会自动重新导入。";
+      subscriptionParseStatus.hidden = false;
+    }
     syncMihomoReplacementAvailability();
     return true;
   } catch {
@@ -8085,7 +8091,10 @@ function syncSubscriptionTextFromCards(statusMessage?: string) {
   subscriptionParseRevision++;
   if (subscriptionParseTimer) clearTimeout(subscriptionParseTimer);
   scheduleSettingsSave();
-  if (statusMessage) subscriptionParseStatus.textContent = statusMessage;
+  if (statusMessage) {
+    subscriptionParseStatus.textContent = statusMessage;
+    subscriptionParseStatus.hidden = false;
+  }
 }
 
 function buildMihomoInputFromSubscriptionNodes(nodes: SubscriptionNode[]): string {
@@ -11009,9 +11018,10 @@ function renderSubscriptionChips() {
   subscriptionProfiles = subscriptionProfiles.filter(profile => currentSourceCounts.get(profile.source || "inline") === profile.nodeCount);
   const summary = document.createElement("div");
   summary.className = "subscription-chip-summary";
-  const edgeProfiles = subscriptionProfiles.filter(profile => profile.isEdgeTunnel).length;
-  summary.textContent = `已识别 ${subscriptionNodes.length} 个节点${edgeProfiles ? ` · ${edgeProfiles} 个 EdgeTunnel 风格来源` : ""}`;
-  subscriptionChips.appendChild(summary);
+  summary.setAttribute("role", "status");
+  const sourceCount = currentSourceCounts.size;
+  const edgeProfileCount = subscriptionProfiles.filter(profile => profile.isEdgeTunnel).length;
+  summary.textContent = `已识别 ${subscriptionNodes.length} 个节点 · ${sourceCount} 个来源${edgeProfileCount ? ` · ${edgeProfileCount} 个 EdgeTunnel 风格来源` : ""}`;
 
   const groups = new Map<string, { source: string; nodes: Array<{ node: SubscriptionNode; index: number }> }>();
   subscriptionNodes.forEach((node, index) => {
@@ -11071,7 +11081,9 @@ function renderSubscriptionChips() {
   localTab.addEventListener("click", () => activateSourceTab("local"));
   subscriptionTab.addEventListener("click", () => activateSourceTab("subscription"));
   sourceTabs.append(localTab, subscriptionTab);
-  subscriptionChips.append(sourceTabs, localPane, subscriptionPane);
+  // Keep the recognition summary directly beneath the source switcher so the
+  // heading/actions and source tabs read as one control group.
+  subscriptionChips.append(sourceTabs, summary, localPane, subscriptionPane);
   activateSourceTab(activeSourceTab);
 
   const createNodeActions = (index: number) => {
@@ -11087,7 +11099,7 @@ function renderSubscriptionChips() {
         const source = subscriptionNodes[index]?.source || "本地配置";
         subscriptionNodes.splice(index, 1);
         await refreshSubscriptionProfileForSource(source);
-        syncSubscriptionTextFromCards(`已删除解析节点；文本模式保留原始输入，当前 ${subscriptionNodes.length} 个节点参与检测。`);
+        syncSubscriptionTextFromCards("已删除解析节点；文本模式保留原始输入。");
         renderSubscriptionChips();
         if (!subscriptionNodes.length) setSubscriptionCardsMode(false);
         syncMihomoReplacementAvailability();
@@ -11399,7 +11411,7 @@ function renderSubscriptionChips() {
         if (addedRemoteLinks.length) subscriptionInput.value = [rawInput, ...addedRemoteLinks].filter(Boolean).join("\n");
         const addedSources = Array.from(new Set(additions.map(node => (node.source || "本地配置").trim() || "本地配置")));
         for (const source of addedSources) await refreshSubscriptionProfileForSource(source);
-        syncSubscriptionTextFromCards(`已添加 ${additions.length} 个节点；文本模式保留原始输入，当前共 ${subscriptionNodes.length} 个节点参与检测。`);
+        syncSubscriptionTextFromCards(`已添加 ${additions.length} 个节点；文本模式保留原始输入。`);
         renderSubscriptionChips();
         syncMihomoReplacementAvailability();
       } catch (error) {
@@ -11420,6 +11432,10 @@ function setSubscriptionCardsMode(enabled: boolean) {
   const cardsVisible = enabled && subscriptionNodes.length > 0;
   subscriptionInputStage.hidden = cardsVisible;
   subscriptionChips.hidden = !cardsVisible;
+  // In card mode both parse controls are hidden; hide their wrapper too so its
+  // reserved top margin does not leave an oversized gap above the source tabs.
+  const parseActions = subscriptionParseStatus.closest<HTMLElement>(".subscription-parse-actions");
+  if (parseActions) parseActions.hidden = cardsVisible;
   inspectSubscriptionButton.hidden = cardsVisible;
   subscriptionViewToggle.innerHTML = cardsVisible
     ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 6-6 6 6 6M16 6l6 6-6 6M14 4l-4 16"/></svg>'
@@ -11643,6 +11659,7 @@ async function parseSubscriptionInput(manual = false) {
     subscriptionParsedInput = "";
     renderSubscriptionChips();
     subscriptionParseStatus.textContent = "输入节点会自动转换为卡片；订阅链接解析后显示来源卡片及节点。";
+    subscriptionParseStatus.hidden = false;
     subscriptionOutput.hidden = true;
     setSubscriptionCardsMode(false);
     syncMihomoReplacementAvailability();
@@ -11668,6 +11685,7 @@ async function parseSubscriptionInput(manual = false) {
   }
   inspectSubscriptionButton.disabled = true;
   subscriptionParseStatus.textContent = "正在识别订阅来源和节点参数…";
+  subscriptionParseStatus.hidden = false;
   subscriptionParsePromise = (async () => {
     try {
       const info = await ScanService.InspectSubscription(input) as SubscriptionInfo;
@@ -11688,7 +11706,15 @@ async function parseSubscriptionInput(manual = false) {
       subscriptionParsedInput = input;
       renderSubscriptionChips();
       setSubscriptionCardsMode(subscriptionNodes.length > 0);
-      subscriptionParseStatus.textContent = `识别完成：${subscriptionNodes.length} 个节点，${new Set(subscriptionNodes.map(node => node.source || "本地配置")).size} 个来源。`;
+      if (subscriptionNodes.length) {
+        // The combined result summary above the source tabs is the only
+        // persistent success message; don't repeat it beside the parse button.
+        subscriptionParseStatus.textContent = "";
+        subscriptionParseStatus.hidden = true;
+      } else {
+        subscriptionParseStatus.textContent = "未识别到可用节点。";
+        subscriptionParseStatus.hidden = false;
+      }
       syncMihomoReplacementAvailability();
       scheduleSettingsSave();
       subscriptionOutput.hidden = true;
@@ -11714,6 +11740,7 @@ async function parseSubscriptionInput(manual = false) {
         scheduleSettingsSave();
       }
       subscriptionParseStatus.textContent = manual ? "解析失败，请检查订阅链接或节点格式。" : "检测到输入变化；部分内容尚未构成可解析的订阅。";
+      subscriptionParseStatus.hidden = false;
     } finally {
       if (revision === subscriptionParseRevision) inspectSubscriptionButton.disabled = false;
     }
@@ -11737,6 +11764,7 @@ subscriptionInput.addEventListener("input", () => {
   subscriptionChips.hidden = true;
   inspectSubscriptionButton.disabled = false;
   subscriptionParseStatus.textContent = "输入已变化；粘贴内容会自动识别，手动输入将在离开输入框后识别。";
+  subscriptionParseStatus.hidden = false;
   syncMihomoReplacementAvailability();
   scheduleSettingsSave();
 });
