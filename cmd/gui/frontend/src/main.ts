@@ -11718,14 +11718,14 @@ function renderSubscriptionChips() {
   const sourceCount = currentSourceCounts.size;
   const edgeProfileCount = subscriptionProfiles.filter(profile => profile.isEdgeTunnel).length;
   summary.textContent = `已识别 ${subscriptionNodes.length} 个节点 · ${sourceCount} 个来源${edgeProfileCount ? ` · ${edgeProfileCount} 个 EdgeTunnel 风格来源` : ""}`;
-  const summaryInfoButton = document.createElement("button");
-  summaryInfoButton.type = "button";
-  summaryInfoButton.className = "subscription-chip-summary-info";
-  summaryInfoButton.setAttribute("aria-label", "查看节点来源说明");
-  summaryInfoButton.setAttribute("aria-expanded", "false");
-  summaryInfoButton.setAttribute("aria-controls", "subscriptionSummaryHelp");
-  summaryInfoButton.title = "查看节点来源说明";
-  summaryInfoButton.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.1"/><path d="M8 7.15v4.05"/><path d="M8 4.75h.01"/></svg>';
+  const summaryToggleButton = document.createElement("button");
+  summaryToggleButton.type = "button";
+  summaryToggleButton.className = "subscription-chip-summary-toggle";
+  summaryToggleButton.setAttribute("aria-label", "展开节点来源说明");
+  summaryToggleButton.setAttribute("aria-expanded", "false");
+  summaryToggleButton.setAttribute("aria-controls", "subscriptionSummaryHelp");
+  summaryToggleButton.title = "展开节点来源说明";
+  summaryToggleButton.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="m4.5 6.25 3.5 3.5 3.5-3.5"/></svg>';
   const summaryHelp = document.createElement("div");
   summaryHelp.className = "subscription-chip-summary-help";
   summaryHelp.id = "subscriptionSummaryHelp";
@@ -11737,10 +11737,10 @@ function renderSubscriptionChips() {
     const visibleItems = guidanceItems.filter(item => item.tab === tab);
     summaryHelp.textContent = "";
     summaryHelp.hidden = true;
-    summaryInfoButton.setAttribute("aria-expanded", "false");
-    summaryInfoButton.setAttribute("aria-label", "查看节点来源说明");
-    summaryInfoButton.title = "查看节点来源说明";
-    summaryInfoButton.hidden = visibleItems.length === 0;
+    summaryToggleButton.setAttribute("aria-expanded", "false");
+    summaryToggleButton.setAttribute("aria-label", "展开节点来源说明");
+    summaryToggleButton.title = "展开节点来源说明";
+    summaryToggleButton.hidden = visibleItems.length === 0;
     for (const item of visibleItems) {
       const itemElement = document.createElement("section");
       itemElement.className = "subscription-chip-summary-help-item";
@@ -11752,15 +11752,15 @@ function renderSubscriptionChips() {
       summaryHelp.appendChild(itemElement);
     }
   };
-  summaryInfoButton.addEventListener("click", event => {
+  summaryToggleButton.addEventListener("click", event => {
     event.stopPropagation();
-    const expanded = summaryInfoButton.getAttribute("aria-expanded") !== "true";
-    summaryInfoButton.setAttribute("aria-expanded", String(expanded));
-    summaryInfoButton.setAttribute("aria-label", expanded ? "收起节点来源说明" : "查看节点来源说明");
-    summaryInfoButton.title = expanded ? "收起节点来源说明" : "查看节点来源说明";
+    const expanded = summaryToggleButton.getAttribute("aria-expanded") !== "true";
+    summaryToggleButton.setAttribute("aria-expanded", String(expanded));
+    summaryToggleButton.setAttribute("aria-label", expanded ? "收起节点来源说明" : "展开节点来源说明");
+    summaryToggleButton.title = expanded ? "收起节点来源说明" : "展开节点来源说明";
     summaryHelp.hidden = !expanded;
   });
-  summaryRow.append(summary, summaryInfoButton);
+  summaryRow.append(summary, summaryToggleButton);
 
   const groups = new Map<string, { source: string; nodes: Array<{ node: SubscriptionNode; index: number }> }>();
   subscriptionNodes.forEach((node, index) => {

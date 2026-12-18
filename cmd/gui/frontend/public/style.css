@@ -1549,10 +1549,14 @@ html[data-effective-theme="dark"] .log-line-success { background: rgba(121, 207,
 .subscription-chip-summary-row { display: flex; align-items: center; justify-content: space-between; grid-column: 1 / -1; min-width: 0; margin: 0.0625rem 0 0.125rem; }
 .subscription-chip-summary { display: flex; align-items: center; flex: 1 1 auto; min-width: 0; margin: 0; color: var(--muted); font-size: 0.5625rem; font-weight: 520; line-height: 1.4; }
 .subscription-chip-summary::before { content: ""; display: block; width: 0.3125rem; height: 0.3125rem; flex: 0 0 0.3125rem; margin-right: 0.375rem; border-radius: 50%; background: var(--accent); opacity: 0.78; }
-.subscription-chip-summary-info { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 1.5rem; width: 1.5rem; height: 1.5rem; min-width: 1.5rem; margin: 0 0 0 0.25rem; padding: 0; border: 1px solid transparent; border-radius: 50%; background: transparent; color: var(--muted); opacity: 0.78; cursor: pointer; -webkit-tap-highlight-color: transparent; }
-.subscription-chip-summary-info svg { display: block; width: 0.875rem; height: 0.875rem; fill: none; stroke: currentColor; stroke-width: 1.45; stroke-linecap: round; stroke-linejoin: round; }
-.subscription-chip-summary-info[hidden] { display: none !important; }
-.subscription-chip-summary-info:hover, .subscription-chip-summary-info[aria-expanded="true"] { border-color: color-mix(in srgb, var(--accent) 24%, transparent); background: color-mix(in srgb, var(--accent) 8%, transparent); color: var(--accent); opacity: 1; }
+.subscription-chip-summary-toggle { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 1.5rem; width: 1.5rem; height: 1.5rem; min-width: 1.5rem; margin: 0 0 0 0.25rem; padding: 0; border: 0; border-radius: 0.375rem; background: transparent; color: var(--muted); opacity: 0.82; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: color 0.14s ease, opacity 0.14s ease; }
+.subscription-chip-summary-toggle svg { display: block; width: 0.875rem; height: 0.875rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; transition: transform 0.16s ease; }
+.subscription-chip-summary-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.subscription-chip-summary-toggle[hidden] { display: none !important; }
+.subscription-chip-summary-toggle:hover { color: var(--ink); opacity: 1; background: transparent; }
+.subscription-chip-summary-toggle:focus,
+.subscription-chip-summary-toggle:focus-visible,
+.subscription-chip-summary-toggle:active { outline: none !important; border: 0 !important; box-shadow: none !important; background: transparent !important; }
 .subscription-chip-summary-help { grid-column: 1 / -1; min-width: 0; max-height: 12rem; margin: 0 0 0.125rem; padding: 0.5rem 0.625rem; overflow: auto; border: 1px solid var(--line); border-radius: 0.5rem; background: var(--surface-stage); color: var(--muted); }
 .subscription-chip-summary-help[hidden] { display: none !important; }
 .subscription-chip-summary-help-item { min-width: 0; }
@@ -1601,7 +1605,11 @@ html.subscription-editor-open, html.subscription-editor-open body { overflow: hi
 .subscription-input-stage[hidden] { display: none; }
 .subscription-parse-buttons { display: flex; flex: 0 0 auto; gap: 0.375rem; }
 .subscription-parse-buttons [hidden] { display: none; }
-.subscription-source-card { display: grid; grid-gap: 0.3125rem; gap: 0.3125rem; min-width: 0; padding: 0.375rem; border: 1px solid var(--accent-border, var(--line)); border-radius: 0.5rem; background: var(--accent-soft, var(--surface-card, #fff)); }
+/* Source summary cards use a restrained theme tint over the parent surface.
+   RGBA is supported by older Android WebViews, so old and modern devices
+   keep the same subtle background and border without relying on color-mix(). */
+.subscription-source-card { display: grid; grid-gap: 0.3125rem; gap: 0.3125rem; min-width: 0; padding: 0.375rem; border: 1px solid rgba(var(--accent-rgb), 0.18); border-radius: 0.5rem; background: rgba(var(--accent-rgb), 0.055); }
+html[data-effective-theme="dark"] .subscription-source-card { border-color: rgba(var(--accent-rgb), 0.15); background: rgba(var(--accent-rgb), 0.045); }
 .subscription-source-heading { display: flex; align-items: stretch; justify-content: space-between; gap: 0.625rem; min-width: 0; }
 .subscription-source-info { display: grid; grid-gap: 2px; gap: 2px; flex: 1 1 auto; align-self: center; min-width: 0; overflow: hidden; }
 .subscription-source-info strong { overflow: hidden; color: var(--ink); font-size: 0.625rem; line-height: 1.2; font-weight: 720; text-overflow: ellipsis; white-space: nowrap; }
@@ -2791,7 +2799,7 @@ html.is-mobile .dock-actions > * + * { margin-left: 0.4375rem; }
 .subscription-editor-actions > * + * { margin-left: 0.4375rem; }
 .subscription-parse-buttons > * + * { margin-left: 0.375rem; }
 .no-flex-gap .subscription-source-heading > * + * { margin-left: 0.625rem; }
-.no-flex-gap .subscription-chip-summary-info { margin-left: 0.25rem; }
+.no-flex-gap .subscription-chip-summary-toggle { margin-left: 0.25rem; }
 .no-flex-gap .subscription-chip-summary-help-item + .subscription-chip-summary-help-item { margin-top: 0.4375rem; }
 .subscription-source-nodes > * + * { margin-left: 0.375rem; }
 .subscription-node-title-line > * + * { margin-left: 0.3125rem; }
@@ -3552,7 +3560,7 @@ html.is-mobile .help-nav-item > * + * { margin-left: 0.375rem; }
 .mihomo-mode-options label.is-active {
   /* Use the theme engine's contrast-tested accent surface. */
   border-color: transparent;
-  background: rgba(var(--accent-btn-rgb), 0.75);
+  background: rgba(var(--accent-btn-rgb), 0.8);
   color: var(--accent-contrast);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
 }
@@ -4005,10 +4013,6 @@ input[type="reset"]:focus, input[type="reset"]:focus-visible,
    color-mix() is progressive enhancement only: some older engines accept the
    declaration token stream but invalidate the property at computed-value time. */
 @supports (border-color: color-mix(in srgb, #000 30%, #fff)) {
-  .subscription-source-card {
-    border-color: color-mix(in srgb, var(--accent) 32%, var(--line));
-    background: color-mix(in srgb, var(--accent) 4%, var(--surface-card));
-  }
   .subscription-add-card {
     border-color: color-mix(in srgb, var(--accent) 48%, var(--line));
     background: color-mix(in srgb, var(--accent) 3%, var(--surface-card));
@@ -4019,11 +4023,8 @@ input[type="reset"]:focus, input[type="reset"]:focus-visible,
 }
 
 @media (max-width: 760px) {
-  html.is-mobile .subscription-source-card {
-    border: 1px solid var(--accent-border, var(--line, #dbe1e7));
-    border-style: solid;
-    border-radius: 0.5rem;
-  }
+  /* Only geometry differs on mobile; color and border stay identical across engines. */
+  html.is-mobile .subscription-source-card { border-radius: 0.5rem; }
   html.is-mobile .subscription-add-card {
     box-sizing: border-box;
     border: 1px dashed var(--accent-border, var(--line, #dbe1e7));
