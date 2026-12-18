@@ -103,6 +103,41 @@ func TestApplyMihomoProxyIPLivenessUsesCloudflareTrace(t *testing.T) {
 	}
 }
 
+func TestApplyMihomoSpeedResultRecordsEnabledAndDisabledStates(t *testing.T) {
+	t.Run("successful speed test is recorded", func(t *testing.T) {
+		result := MihomoResult{}
+		applyMihomoSpeedResult(&result, true, 18.75, nil)
+		if !result.SpeedTested || result.SpeedMBps != 18.75 {
+			t.Fatalf("speed result not recorded: %+v", result)
+		}
+		if got := result.Checks["speed"]; got.Status != "available" || got.Value != "18.75 MB/s" {
+			t.Fatalf("unexpected successful speed check: %+v", got)
+		}
+	})
+
+	t.Run("failed speed test remains visible", func(t *testing.T) {
+		result := MihomoResult{}
+		applyMihomoSpeedResult(&result, true, 0, errors.New("download request timed out"))
+		if !result.SpeedTested || result.SpeedMBps != 0 {
+			t.Fatalf("failed attempt was not recorded: %+v", result)
+		}
+		if got := result.Checks["speed"]; got.Status != "failed" || got.Detail != "download request timed out" {
+			t.Fatalf("unexpected failed speed check: %+v", got)
+		}
+	})
+
+	t.Run("disabled speed test remains untested", func(t *testing.T) {
+		result := MihomoResult{}
+		applyMihomoSpeedResult(&result, false, 0, nil)
+		if result.SpeedTested || result.SpeedMBps != 0 {
+			t.Fatalf("disabled speed test marked as run: %+v", result)
+		}
+		if got := result.Checks["speed"]; got.Status != "not_tested" || !strings.Contains(got.Detail, "已关闭") {
+			t.Fatalf("unexpected disabled speed check: %+v", got)
+		}
+	})
+}
+
 func TestFinalizeMihomoResultNameUpdatesYAMLAndURI(t *testing.T) {
 	result := MihomoResult{
 		CFLocation:      "JP",

@@ -29,14 +29,17 @@ func TestNormalizeMihomoServerFallbackCandidates(t *testing.T) {
 
 	tasks := []mihomoTask{{proxyIP: "66.253.43.133:443", proxyIPServerFallbacks: []string{"edge.example:443"}}, {baseline: true}}
 	added, rejected := appendMihomoServerFallbackCandidates(tasks, "104.16.184.241:443\nedge.example:443")
-	if added != 2 || len(rejected) != 0 {
-		t.Fatalf("append candidates = %d, rejected=%v; want 2 and none", added, rejected)
+	if added != 1 || len(rejected) != 0 {
+		t.Fatalf("append candidates = %d, rejected=%v; want one new last-resort candidate and none rejected", added, rejected)
 	}
-	if got := strings.Join(tasks[0].proxyIPServerFallbacks, ","); got != "104.16.184.241:443,edge.example:443" {
-		t.Fatalf("ProxyIP task Server fallbacks = %q", got)
+	if got := strings.Join(tasks[0].proxyIPServerFallbacks, ","); got != "edge.example:443" {
+		t.Fatalf("subscription sibling Server fallback order changed: %q", got)
 	}
-	if len(tasks[1].proxyIPServerFallbacks) != 0 {
-		t.Fatalf("baseline should not receive Server fallback candidates: %v", tasks[1].proxyIPServerFallbacks)
+	if got := strings.Join(tasks[0].proxyIPServerLastResortFallbacks, ","); got != "104.16.184.241:443" {
+		t.Fatalf("previous optimized IPs should be stored as last resort, got %q", got)
+	}
+	if len(tasks[1].proxyIPServerFallbacks) != 0 || len(tasks[1].proxyIPServerLastResortFallbacks) != 0 {
+		t.Fatalf("baseline should not receive Server fallback candidates: %+v", tasks[1])
 	}
 }
 
@@ -440,6 +443,136 @@ func TestBuildMihomoTasksKeepsSourceBoundariesForEdgeTunnelEligibility(t *testin
 	}
 	if baselineCount != 3 || replacementCount != len(candidates) {
 		t.Fatalf("source-level EdgeTunnel eligibility was not preserved: baseline=%d replacements=%d tasks=%#v", baselineCount, replacementCount, tasks)
+	}
+}
+
+func TestSmallSubscriptionProxyIPTriesEachNode(t *testing.T) {
+	mappings := []map[string]any{
+		{
+			"name": "single ordinary VLESS WS", "type": "vless", "uuid": "123e4567-e89b-12d3-a456-426614174000",
+			"server": "origin-one.example.com", "port": 443, "network": "ws",
+			"ws-opts": map[string]any{"path": "/one"},
+		},
+		{
+			"name": "second ordinary VLESS WS", "type": "vless", "uuid": "123e4567-e89b-12d3-a456-426614174001",
+			"server": "origin-two.example.com", "port": 8443, "network": "ws",
+			"ws-opts": map[string]any{"path": "/two"},
+		},
+	}
+	candidates := []string{"66.253.43.133:443"}
+	tasks, notes, err := buildMihomoTasksFromMappingsForSource(mappings, nil, candidates, "proxyip", true)
+	if err != nil {
+		t.Fatalf("build small-subscription ProxyIP tasks: %v", err)
+	}
+	var injected []string
+	for _, item := range tasks {
+		if item.proxyIP != "" {
+			injected = append(injected, item.sourceName)
+		}
+	}
+	if len(injected) != 2 {
+		t.Fatalf("small subscription should inject each path-capable node, got %d candidates (%v); notes=%v", len(injected), injected, notes)
+	}
+	if !strings.Contains(strings.Join(notes, " "), "少于 10 个节点") {
+		t.Fatalf("small-subscription rule should be reported in notes: %v", notes)
+	}
+}
+
+func TestNineNodeSubscriptionTriesProxyIPForEveryPathCapableNode(t *testing.T) {
+	mappings := make([]map[string]any, 9)
+	for index := range mappings {
+		mappings[index] = map[string]any{
+			"name": fmt.Sprintf("small subscription node %d", index+1),
+			"type": "vless", "uuid": fmt.Sprintf("123e4567-e89b-12d3-a456-%012d", index+1),
+			"server": fmt.Sprintf("origin-%d.example.com", index+1), "port": 443,
+			"network": "ws", "ws-opts": map[string]any{"path": fmt.Sprintf("/proxy-%d", index+1)},
+		}
+	}
+	tasks, notes, err := buildMihomoTasksFromMappingsForSource(mappings, nil, []string{"66.253.43.133:443"}, "proxyip", true)
+	if err != nil {
+		t.Fatalf("build 9-node small-subscription ProxyIP tasks: %v", err)
+	}
+	var replacements int
+	for _, item := range tasks {
+		if item.proxyIP != "" {
+			replacements++
+		}
+	}
+	if replacements != 9 {
+		t.Fatalf("9-node subscription should try all 9 path-capable nodes, got %d; notes=%v", replacements, notes)
+	}
+}
+
+func TestSmallSubscriptionProxyIPReportsUnsupportedNodeIndividually(t *testing.T) {
+	mappings := []map[string]any{
+		{
+			"name": "path-capable node", "type": "vless", "uuid": "123e4567-e89b-12d3-a456-426614174000",
+			"server": "ws-origin.example.com", "port": 443, "network": "ws",
+			"ws-opts": map[string]any{"path": "/proxy"},
+		},
+		{
+			"name": "tcp node", "type": "vless", "uuid": "123e4567-e89b-12d3-a456-426614174001",
+			"server": "tcp-origin.example.com", "port": 443, "network": "tcp",
+		},
+	}
+	tasks, notes, err := buildMihomoTasksFromMappingsForSource(mappings, nil, []string{"66.253.43.133:443"}, "proxyip", true)
+	if err != nil {
+		t.Fatalf("build mixed small-subscription ProxyIP tasks: %v", err)
+	}
+	var replacements int
+	for _, item := range tasks {
+		if item.proxyIP != "" {
+			replacements++
+		}
+	}
+	if replacements != 1 {
+		t.Fatalf("only the path-capable node should get a ProxyIP task, got %d; notes=%v", replacements, notes)
+	}
+	if !strings.Contains(strings.Join(notes, " "), "tcp node") {
+		t.Fatalf("unsupported node should be reported individually, notes=%v", notes)
+	}
+}
+
+func TestSmallSubscriptionServerReplacementTriesEveryNode(t *testing.T) {
+	mappings := []map[string]any{
+		{"name": "single ordinary node", "type": "vless", "uuid": "123e4567-e89b-12d3-a456-426614174000", "server": "origin.example.com", "port": 443, "network": "tcp"},
+	}
+	tasks, notes, err := buildMihomoTasksFromMappingsForSource(mappings, nil, []string{"203.0.113.10:8443"}, "server", true)
+	if err != nil {
+		t.Fatalf("build small-subscription Server tasks: %v", err)
+	}
+	var replacements int
+	for _, item := range tasks {
+		if item.serverOverride {
+			replacements++
+		}
+	}
+	if replacements != 1 {
+		t.Fatalf("single-node subscription should still get Server replacement, got %d; notes=%v", replacements, notes)
+	}
+}
+
+func TestTenNodeSubscriptionKeepsLargeSubscriptionEligibilityRules(t *testing.T) {
+	mappings := make([]map[string]any, 10)
+	for index := range mappings {
+		mappings[index] = map[string]any{
+			"name": fmt.Sprintf("ordinary node %d", index+1), "type": "vless",
+			"uuid":   fmt.Sprintf("123e4567-e89b-12d3-a456-%012d", index+1),
+			"server": fmt.Sprintf("origin-%d.example.com", index+1), "port": 443,
+			"network": "ws", "tls": true,
+			"ws-opts": map[string]any{"path": "/proxy"},
+		}
+	}
+	for _, mode := range []string{"proxyip", "server"} {
+		tasks, _, err := buildMihomoTasksFromMappingsForSource(mappings, nil, []string{"66.253.43.133:443"}, mode, true)
+		if err != nil {
+			t.Fatalf("build 10-node %s tasks: %v", mode, err)
+		}
+		for _, item := range tasks {
+			if item.proxyIP != "" || item.serverOverride {
+				t.Fatalf("10-node subscription should keep existing eligibility rules, got unexpected replacement in mode %s: %+v", mode, item)
+			}
+		}
 	}
 }
 

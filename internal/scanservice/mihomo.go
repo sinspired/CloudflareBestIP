@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"go.yaml.in/yaml/v3"
@@ -41,14 +42,15 @@ const (
 	maxMihomoProxyIPCandidates           = 50
 	maxMihomoServerFallbackCandidates    = 12
 	maxMihomoServerFallbackInputBytes    = 16 << 10
-	defaultMihomoSpeedTestURL            = "https://cachefly.cachefly.net/50mb.test"
+	defaultMihomoSpeedTestURL            = "random"
+	defaultMihomoProxyIPSpeedTestURL     = "https://speed.cloudflare.com/__down?bytes=1073741824"
 	defaultMihomoLivenessTimeoutMS       = 6000
 	legacyDefaultMihomoLivenessTimeoutMS = 15000
 	minMihomoLivenessTimeoutMS           = 1000
 	maxMihomoLivenessTimeoutMS           = 15000
 	defaultMihomoSpeedTimeoutMS          = 10000
 	minMihomoSpeedTimeoutMS              = 1000
-	maxMihomoSpeedTimeoutMS              = 60000
+	maxMihomoSpeedTimeoutMS              = 15000
 	defaultMihomoSpeedMaxBytesMB         = 20
 	minMihomoSpeedMaxBytesMB             = 1
 	maxMihomoSpeedMaxBytesMB             = 100
@@ -156,6 +158,7 @@ type MihomoResult struct {
 	TikTok                string                       `json:"tiktok,omitempty"`
 	Muse                  string                       `json:"muse,omitempty"`
 	SpeedMBps             float64                      `json:"speedMBps,omitempty"`
+	SpeedTested           bool                         `json:"speedTested"`
 	LatencyMS             int64                        `json:"latencyMs"`
 	Success               bool                         `json:"success"`
 	Error                 string                       `json:"error,omitempty"`
@@ -185,20 +188,22 @@ type mihomoSubscriptionInputGroup struct {
 }
 
 type mihomoTask struct {
-	mapping                map[string]any
-	originalMapping        map[string]any
-	shareURI               string
-	originalURI            string
-	name                   string
-	sourceName             string
-	sourceID               string
-	proxyIP                string
-	proxyIPServerFallbacks []string
-	serverCandidate        string
-	serverOverride         bool
-	baseline               bool
-	skipCloudflareCheck    bool
-	serverConnectivity     bool
+	mapping                          map[string]any
+	originalMapping                  map[string]any
+	shareURI                         string
+	originalURI                      string
+	name                             string
+	sourceName                       string
+	sourceID                         string
+	proxyIP                          string
+	proxyIPServerFallbacks           []string
+	proxyIPServerLastResortFallbacks []string
+	serverCandidate                  string
+	serverOverride                   bool
+	baseline                         bool
+	skipCloudflareCheck              bool
+	serverConnectivity               bool
+	proxyIPSpeedRepresentative       bool
 }
 
 func isGitHubSubscriptionHost(host string) bool {
@@ -446,6 +451,7 @@ func buildMihomoTasksFromMappingsForSource(mappings []map[string]any, rawURIByMa
 	proxyIPServerFallbacks := make(map[int][]string)
 	sharedEdgeTunnel := len(sharedEdgeGroups) == 1 && len(sharedEdgeGroups[0]) == len(mappings)
 	cloudflareServerTargets := make(map[int]struct{})
+	smallSubscription := subscriptionSource && len(mappings) < 10
 	if !subscriptionSource && mode == "server" {
 		// Server replacement changes the client-side ingress address. Explicitly
 		// supplied nodes may all try it; this does not imply ProxyIP eligibility.
@@ -453,6 +459,36 @@ func buildMihomoTasksFromMappingsForSource(mappings []map[string]any, rawURIByMa
 			candidateRepresentatives[index] = struct{}{}
 		}
 		notes = append(notes, "检测到手动输入节点：Server 替换可逐节点尝试，不要求原 Server 属于 Cloudflare CDN。")
+	} else if smallSubscription {
+		// Small subscription links are commonly curated for direct use, and a
+		// one-node profile may not have enough siblings to prove a shared
+		// EdgeTunnel identity. For fewer than ten parsed nodes, try every node
+		// independently; ProxyIP still has to pass the transport-path rewrite.
+		if mode == "server" {
+			for index := range mappings {
+				candidateRepresentatives[index] = struct{}{}
+			}
+			notes = append(notes, fmt.Sprintf("该订阅仅解析出 %d 个节点（少于 10 个），Server 替换将逐节点尝试，不要求原 Server 属于 Cloudflare CDN。", len(mappings)))
+		} else if mode == "proxyip" {
+			identityGroups := make(map[string][]int)
+			for index, mapping := range mappings {
+				probe := cloneMihomoMapping(mapping)
+				if err := edgetunnel.OverrideProxyIPMapping(probe, "1.1.1.1:443"); err != nil {
+					notes = append(notes, fmt.Sprintf("小型订阅节点「%s」无法注入 ProxyIP：%v", mihomoFirstNonEmpty(mihomoMapString(mapping, "name"), mihomoMapString(mapping, "server"), fmt.Sprintf("节点 %d", index+1)), err))
+					continue
+				}
+				candidateRepresentatives[index] = struct{}{}
+				if identity := mihomoEdgeTunnelIdentity(mapping); identity != "" {
+					identityGroups[identity] = append(identityGroups[identity], index)
+				}
+			}
+			for _, indexes := range identityGroups {
+				for _, index := range indexes {
+					proxyIPServerFallbacks[index] = mihomoCollectServerCandidates(mappings, indexes, index)
+				}
+			}
+			notes = append(notes, fmt.Sprintf("该订阅仅解析出 %d 个节点（少于 10 个），已对所有支持路径注入的节点逐一尝试 ProxyIP；不再要求共享参数组或原 Server 命中 Cloudflare CDN。", len(mappings)))
+		}
 	} else if sharedEdgeTunnel {
 		representative := sharedEdgeGroups[0][0]
 		if mode == "proxyip" {
@@ -639,7 +675,11 @@ func buildMihomoTasksFromMappingsForSource(mappings []map[string]any, rawURIByMa
 			}
 		}
 		if candidateCount == 0 {
-			notes = append(notes, "没有识别到 EdgeTunnel 风格节点、共享参数组或 Cloudflare CDN Server；本次仅检测原节点，不会对普通节点强行注入 ProxyIP。")
+			if smallSubscription {
+				notes = append(notes, "订阅节点少于 10 个，但这些节点均没有可修改的 Path / ServiceName 传输字段；ProxyIP 无法注入，本次仅保留原节点基准。")
+			} else {
+				notes = append(notes, "没有识别到 EdgeTunnel 风格节点、共享参数组或 Cloudflare CDN Server；本次仅检测原节点，不会对普通节点强行注入 ProxyIP。")
+			}
 		}
 	}
 	return limitMihomoTasks(tasks, &notes), notes, nil
@@ -738,30 +778,33 @@ func appendMihomoServerFallbackCandidates(tasks []mihomoTask, input string) (int
 		return 0, rejected
 	}
 	proxyTasks := 0
+	addedCount := 0
 	for index := range tasks {
 		if tasks[index].proxyIP == "" {
 			continue
 		}
-		merged := append([]string(nil), candidates...)
-		seen := make(map[string]struct{}, len(merged)+len(tasks[index].proxyIPServerFallbacks))
-		for _, candidate := range merged {
+		// These candidates are a last resort. Keep subscription sibling Servers
+		// in proxyIPServerFallbacks so they are exhausted first, and only then
+		// try the previous CDN optimized IP list (or the user's explicit pool).
+		seen := make(map[string]struct{}, len(candidates)+len(tasks[index].proxyIPServerLastResortFallbacks))
+		for _, candidate := range tasks[index].proxyIPServerLastResortFallbacks {
 			seen[strings.ToLower(candidate)] = struct{}{}
 		}
-		for _, candidate := range tasks[index].proxyIPServerFallbacks {
+		for _, candidate := range candidates {
 			key := strings.ToLower(candidate)
 			if _, exists := seen[key]; exists {
 				continue
 			}
 			seen[key] = struct{}{}
-			merged = append(merged, candidate)
+			tasks[index].proxyIPServerLastResortFallbacks = append(tasks[index].proxyIPServerLastResortFallbacks, candidate)
+			addedCount++
 		}
-		tasks[index].proxyIPServerFallbacks = merged
 		proxyTasks++
 	}
 	if proxyTasks == 0 {
 		return 0, rejected
 	}
-	return len(candidates), rejected
+	return min(addedCount, len(candidates)), rejected
 }
 
 func mihomoCollectServerCandidates(mappings []map[string]any, indexes []int, representative int) []string {
@@ -1230,7 +1273,7 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 			s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[Server 兜底候选过滤] 跳过 %d 个无效地址：%s", len(rejected), strings.Join(samples, "；"))})
 		}
 		if count > 0 {
-			s.emit("scan:log", ScanLog{Message: fmt.Sprintf("已为 ProxyIP 注入任务加入 %d 个独立 Server 兜底候选；仅在 Trace 通过但当前 Server 的 Google 204 失败时并发实测。", count)})
+			s.emit("scan:log", ScanLog{Message: fmt.Sprintf("已为 ProxyIP 注入任务加入 %d 个最后一层 Server 兜底候选；仅在当前 Server 与订阅同组 Server 均未通过 Google 204 后才会测试。", count)})
 		}
 	}
 	s.emit("scan:progress", ScanProgress{Phase: "mihomo-build", Done: 1, Total: 1, Message: fmt.Sprintf("已生成 %d 个节点检测任务", len(tasks))})
@@ -1251,6 +1294,14 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 			summary.CandidateTotal++
 		}
 	}
+	// EdgeTunnel ProxyIP is shared by nodes that use the same subscription,
+	// protocol, Host and UUID. Only one representative task should download.
+	if mihomoMode == "proxyip" && options.MihomoProxyIPSpeedTest {
+		seenProxyIPSpeedKeys := make(map[string]struct{})
+		for i := range tasks {
+			tasks[i].proxyIPSpeedRepresentative = isMihomoProxyIPSpeedRepresentative(tasks[i], seenProxyIPSpeedKeys)
+		}
+	}
 	speedURLInput := mihomoFirstNonEmpty(options.MihomoSpeedTestURL, options.SpeedTestURL)
 	speedTestURL := configureMihomoRuntime(speedURLInput, options.MihomoSpeedTest)
 	summary.Results = make([]MihomoResult, len(tasks))
@@ -1263,7 +1314,13 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 	}
 	s.emit("scan:log", ScanLog{Message: fmt.Sprintf("Mihomo：%s；解析 %d 个任务（%s %d 个，原节点基准 %d 个）；节点测活并发 %d，解锁目标并发 %d，下载测速并发 %d", modeLabel, len(tasks), candidateLabel, summary.CandidateTotal, summary.BaselineTotal, concurrency, mihomoTargetConcurrency, speedConcurrency)})
 	if options.MihomoSpeedTest && speedTestURL != "" {
-		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("Mihomo 下载测速目标：%s", speedTestURL)})
+		if options.MihomoProxyIPSpeedTest && mihomoMode == "proxyip" {
+			s.emit("scan:log", ScanLog{Message: "Mihomo ProxyIP 测速：使用 Cloudflare 官方测速链接；相同订阅、协议、Host 和 UUID 仅测速一次，流量经过节点 + ProxyIP 整条链路。"})
+		} else if speedURLInputIsRandom(options.MihomoSpeedTestURL) {
+			s.emit("scan:log", ScanLog{Message: "Mihomo 下载测速：每个节点从随机测速库独立选择 URL；实际下载量受单节点流量上限约束。"})
+		} else {
+			s.emit("scan:log", ScanLog{Message: fmt.Sprintf("Mihomo 下载测速目标：%s", speedTestURL)})
+		}
 	}
 	s.emit("scan:progress", ScanProgress{Phase: "mihomo", Done: 0, Total: len(tasks), Message: "节点已就绪，开始测活、平台检测与测速"})
 	if mihomoMode == "proxyip" {
@@ -1289,7 +1346,7 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 					return
 				}
 				task := tasks[index]
-				result := runMihomoTask(ctx, task, options.MihomoMediaCheck, options.MihomoSpeedTest, speedTestURL, runtimeLimits, targetLimit, speedLimit)
+				result := runMihomoTask(ctx, task, options.MihomoMediaCheck, options.MihomoSpeedTest, options.MihomoProxyIPSpeedTest && mihomoMode == "proxyip", speedTestURL, runtimeLimits, targetLimit, speedLimit)
 				// Apply one deterministic, URI/YAML-safe name after all test tags are known.
 				finalizeMihomoResultName(&result, nodeNameCounters, &nodeNameMu)
 				summary.Results[index] = result
@@ -1329,11 +1386,19 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 				if result.TransportStatus == "error" {
 					s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[节点配置错误] %s | %s", label, mihomoFirstNonEmpty(result.Error, "无法创建代理客户端"))})
 				} else if result.TransportStatus == "failed" {
-					s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[节点测活失败] %s | %s；已跳过测速和解锁检测", label, mihomoFirstNonEmpty(result.Checks["transport"].Detail, "未能取得 HTTP 204"))})
+					s.emit("scan:log", ScanLog{Level: "debug", Message: fmt.Sprintf("[节点测活失败] %s | %s；已跳过测速和解锁检测", label, mihomoFirstNonEmpty(result.Checks["transport"].Detail, "未能取得 HTTP 204"))})
 				} else if result.Success {
 					s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[测活通过] %s | OpenAI=%s | Google=%s | YouTube=%s | Netflix=%s | Disney+=%s | Gemini=%s | TikTok=%s | Muse=%s | %d ms", label, mihomoLogStatus(result.Checks["openai_web"]), mihomoLogStatus(result.Checks["google"]), mihomoLogStatus(result.Checks["youtube"]), mihomoLogStatus(result.Checks["netflix"]), mihomoLogStatusWithDetail(result.Checks["disney"]), mihomoLogStatus(result.Checks["gemini"]), mihomoLogStatus(result.Checks["tiktok"]), mihomoLogStatus(result.Checks["muse"]), result.LatencyMS)})
 				} else {
 					s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[测活失败] %s | %s", label, mihomoFirstNonEmpty(result.Error, "代理连接未建立"))})
+				}
+				if result.SpeedTested {
+					speedCheck := result.Checks["speed"]
+					if speedCheck.Status == "available" {
+						s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[下载测速完成] %s | %.2f MB/s", label, result.SpeedMBps)})
+					} else {
+						s.emit("scan:log", ScanLog{Level: "debug", Message: fmt.Sprintf("[下载测速失败] %s | %s", label, mihomoFirstNonEmpty(speedCheck.Detail, speedCheck.Value, "测速未返回有效数据"))})
+					}
 				}
 				s.emit("scan:progress", ScanProgress{Phase: "mihomo", Done: current, Total: len(tasks), Alive: alive, Qualified: alive, Message: fmt.Sprintf("Mihomo 实测 %d/%d", current, len(tasks))})
 			}
@@ -1763,7 +1828,16 @@ func querySuffix(values url.Values) string {
 	return "?" + values.Encode()
 }
 
-func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest bool, speedURL string, limits mihomoRuntimeLimits, targetLimit, speedLimit chan struct{}) (result MihomoResult) {
+func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest, proxyIPSpeedOnly bool, speedURL string, limits mihomoRuntimeLimits, targetLimit, speedLimit chan struct{}) (result MihomoResult) {
+	if proxyIPSpeedOnly {
+		speedTest = mihomoShouldRunSpeedTest(speedTest, proxyIPSpeedOnly, task)
+		if speedTest {
+			speedURL = defaultMihomoProxyIPSpeedTestURL
+		}
+	}
+	if speedURL == "random" {
+		speedURL = randomMihomoSpeedTestURL()
+	}
 	result.Name = task.name
 	result.ProxyIP = task.proxyIP
 	result.ServerCandidate = task.serverCandidate
@@ -1838,9 +1912,19 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 		if googleErr == nil {
 			result.GoogleLatencyMS = googleLatency.Milliseconds()
 		}
-		if googleErr != nil && len(task.proxyIPServerFallbacks) > 0 && ctx.Err() == nil {
-			bestClient, bestMapping, bestCandidate, bestLatency, fallbackErr := findFastestProxyIPServer(ctx, task.mapping, task.proxyIPServerFallbacks, limits.livenessTimeout)
-			if fallbackErr == nil && bestClient != nil {
+		if googleErr != nil && ctx.Err() == nil {
+			tryServerFallback := func(candidates []string, sourceLabel string) bool {
+				if len(candidates) == 0 || ctx.Err() != nil {
+					return false
+				}
+				bestClient, bestMapping, bestCandidate, bestLatency, fallbackErr := findFastestProxyIPServer(ctx, task.mapping, candidates, limits.livenessTimeout)
+				if fallbackErr == nil && bestClient == nil {
+					fallbackErr = errors.New("没有找到 Google 204 通过的 Server")
+				}
+				if fallbackErr != nil {
+					googleErr = fmt.Errorf("%v；%s未通过：%v", googleErr, sourceLabel, fallbackErr)
+					return false
+				}
 				closeClient()
 				activeClientMu.Lock()
 				if ctx.Err() != nil {
@@ -1849,7 +1933,7 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 					result.Success = false
 					result.TransportStatus = "unknown"
 					result.Error = appendError(result.Error, ctx.Err().Error())
-					return result
+					return false
 				}
 				activeClient = bestClient
 				activeClientMu.Unlock()
@@ -1867,9 +1951,18 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 				}
 				result.GoogleLatencyMS = bestLatency
 				googleErr = nil
-				result.Checks["server_fallback"] = MihomoTargetCheck{Status: "available", Value: "已切换至最快可用 Server", Detail: bestCandidate + " · Google 204 " + strconv.FormatInt(bestLatency, 10) + " ms"}
-			} else if fallbackErr != nil {
-				googleErr = fmt.Errorf("原 Server 的 Google 204 失败：%v；同组 Server 回退也未通过：%v", googleErr, fallbackErr)
+				result.Checks["server_fallback"] = MihomoTargetCheck{Status: "available", Value: "已切换至可用 Server", Detail: sourceLabel + " · " + bestCandidate + " · Google 204 " + strconv.FormatInt(bestLatency, 10) + " ms"}
+				return true
+			}
+
+			// First exhaust Servers that belong to the same subscription identity.
+			// Only after those fail do we use the previous CDN optimized IPs (or
+			// the explicit last-resort pool supplied by the user).
+			if googleErr != nil && len(task.proxyIPServerFallbacks) > 0 {
+				tryServerFallback(task.proxyIPServerFallbacks, "订阅同组 Server 回退")
+			}
+			if googleErr != nil && len(task.proxyIPServerLastResortFallbacks) > 0 && ctx.Err() == nil {
+				tryServerFallback(task.proxyIPServerLastResortFallbacks, "上次 CDN 优选 IP 最后兜底")
 			}
 		}
 		if googleErr != nil {
@@ -2025,6 +2118,14 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 	}
 
 	wg.Wait()
+	// A passed liveness gate plus an enabled speed-test option means a speed
+	// check was attempted. Record that state explicitly, including failures;
+	// nodes failing the Google 204 / ProxyIP Trace gate have already returned
+	// above and remain marked as not_tested.
+	if speedTest && speedErr == nil && speedMBps <= 0 && ctx.Err() != nil {
+		speedErr = ctx.Err()
+	}
+	applyMihomoSpeedResult(&result, speedTest, speedMBps, speedErr)
 	if mediaCheck {
 		// Google 政策页属于 YouTube/Gemini 共用的匿名地区信号，只在必要时请求。
 		policyNeeded := youtubeStatus.NeedPolicyLookup || errors.Is(geminiErr, mihomocheck.ErrGeminiBotDetected) ||
@@ -2041,9 +2142,6 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 				targetErrors[5] = policyErr
 			}
 		}
-	}
-	if speedErr == nil && speedMBps > 0 {
-		result.SpeedMBps = speedMBps
 	}
 	result.ChatGPT = chatGPTOK
 	result.ChatGPTSession = chatGPTSessionOK
@@ -2560,6 +2658,38 @@ func formatMihomoTransportError(err error) string {
 	return "代理连接未建立：" + message + "；已跳过其他目标检测"
 }
 
+func applyMihomoSpeedResult(result *MihomoResult, enabled bool, speedMBps float64, err error) {
+	if result.Checks == nil {
+		result.Checks = make(map[string]MihomoTargetCheck)
+	}
+	if !enabled {
+		result.SpeedTested = false
+		result.SpeedMBps = 0
+		result.Checks["speed"] = MihomoTargetCheck{Status: "not_tested", Value: "未测速", Detail: "已关闭下载测速"}
+		return
+	}
+	result.SpeedTested = true
+	if err != nil {
+		result.SpeedMBps = 0
+		value := "下载测速失败"
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			value = "下载测速已取消或超时"
+		}
+		result.Checks["speed"] = MihomoTargetCheck{Status: "failed", Value: value, Detail: err.Error()}
+		return
+	}
+	if speedMBps <= 0 {
+		result.SpeedMBps = 0
+		result.Checks["speed"] = MihomoTargetCheck{Status: "failed", Value: "下载测速失败", Detail: "测速请求未返回有效下载数据"}
+		return
+	}
+	result.SpeedMBps = speedMBps
+	result.Checks["speed"] = MihomoTargetCheck{
+		Status: "available",
+		Value:  fmt.Sprintf("%.2f MB/s", speedMBps),
+	}
+}
+
 func runMihomoTarget(ctx context.Context, limit chan struct{}, check func() string) string {
 	var lastError string
 	for attempt := range 3 {
@@ -2616,13 +2746,76 @@ func mihomoMapString(mapping map[string]any, key string) string {
 	return fmt.Sprint(value)
 }
 
+var mihomoRandomSpeedTestURLs = []string{
+	"https://dl.google.com/chrome/install/ChromeStandaloneSetup64.exe",
+	"https://updates.cdn-apple.com/2025FallFCS/fullrestores/089-12066/4F86CB11-E6FA-47CB-96A8-527A4CBD9273/iPhone18,3_26.1_23B85_Restore.ipsw",
+	"https://artifacts.elastic.co/downloads/elasticsearch/elasticsearch-8.15.0-linux-x86_64.tar.gz",
+	"https://update.code.visualstudio.com/1.102.0/win32-x64-user/stable",
+	"https://developer.download.nvidia.com/compute/cuda/12.5.1/local_installers/cuda-12.5.1_555.85_windows.exe",
+	"https://awscli.amazonaws.com/AWSCLIV2.msi",
+	"https://developer.download.nvidia.com/compute/cuda/12.5.1/local_installers/cuda-12.5.1_555.42.06_linux.run",
+	"https://hnd-jp-ping.vultr.com/vultr.com.1000MB.bin",
+	"https://download.blender.org/release/Blender4.3/blender-4.3.0-windows-x64.zip",
+	"https://tyo.download.datapacket.com/1000mb.bin",
+	"https://cachefly.cachefly.net/300mb.test",
+	"https://sgp.download.datapacket.com/1000mb.bin",
+	"https://nodejs.org/dist/v22.13.1/node-v22.13.1-x64.msi",
+	"https://github.com/mihomo-party-org/clash-party/releases/download/v1.8.8/mihomo-party-windows-1.8.8-x64-portable.7z",
+	"https://proof.ovh.net/files/1Gb.dat",
+	"https://ash-speed.hetzner.com/1GB.bin",
+	"https://speedtest.tele2.net/1GB.zip",
+	"https://download.thinkbroadband.com/512MB.zip",
+	"https://lax.download.datapacket.com/1000mb.bin",
+	"https://speed.cloudflare.com/__down?bytes=1073741824",
+}
+
+func isMihomoProxyIPSpeedRepresentative(task mihomoTask, seen map[string]struct{}) bool {
+	if strings.TrimSpace(task.proxyIP) == "" || task.baseline {
+		return false
+	}
+	group := task.sourceID
+	if index := strings.IndexByte(group, ':'); index >= 0 {
+		group = group[:index]
+	}
+	_, _, _, _, host, _, _, _, _ := mihomoProxyNodeDetails(task.mapping)
+	key := strings.Join([]string{
+		group,
+		strings.ToLower(strings.TrimSpace(mihomoMapString(task.mapping, "type"))),
+		strings.ToLower(strings.TrimSpace(mihomoMapString(task.mapping, "uuid"))),
+		strings.ToLower(strings.TrimSpace(host)),
+	}, "\x00")
+	if _, exists := seen[key]; exists {
+		return false
+	}
+	seen[key] = struct{}{}
+	return true
+}
+
+func mihomoShouldRunSpeedTest(enabled, proxyIPOnly bool, task mihomoTask) bool {
+	return enabled && (!proxyIPOnly || (strings.TrimSpace(task.proxyIP) != "" && task.proxyIPSpeedRepresentative))
+}
+
+func randomMihomoSpeedTestURL() string {
+	if len(mihomoRandomSpeedTestURLs) == 0 {
+		return defaultMihomoSpeedTestURL
+	}
+	return mihomoRandomSpeedTestURLs[rand.IntN(len(mihomoRandomSpeedTestURLs))]
+}
+
+func speedURLInputIsRandom(value string) bool {
+	return strings.EqualFold(strings.TrimSpace(value), "random")
+}
+
 func configureMihomoRuntime(speedURL string, speedEnabled bool) string {
 	if !speedEnabled {
 		return ""
 	}
 	speedURL = strings.TrimSpace(speedURL)
+	if strings.EqualFold(speedURL, "random") {
+		return "random"
+	}
 	if speedURL == "" {
-		speedURL = "https://speed.cloudflare.com/__down?bytes=20000000"
+		speedURL = defaultMihomoSpeedTestURL
 	} else if !strings.HasPrefix(speedURL, "http://") && !strings.HasPrefix(speedURL, "https://") {
 		speedURL = "https://" + speedURL
 	}
@@ -2963,27 +3156,71 @@ func measureMihomoSpeed(ctx context.Context, transport http.RoundTripper, speedU
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	// Timeout covers DNS, connect, TLS, headers and the body sample together.
-	reqCtx, cancel := context.WithTimeout(ctx, timeout)
+
+	// Connection establishment and response headers have their own guard.
+	// The configured speed timeout starts only after the response headers arrive,
+	// so DNS/TCP/TLS/TTFB latency cannot reduce the measured download window.
+	reqCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	var headerTimedOut atomic.Bool
+	headerTimer := time.AfterFunc(5*time.Second, func() {
+		headerTimedOut.Store(true)
+		cancel()
+	})
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, speedURL, nil)
 	if err != nil {
+		headerTimer.Stop()
 		return 0, err
 	}
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36")
 	req.Header.Set("Accept", "*/*")
 	req.Header.Set("Accept-Encoding", "identity")
+	// CacheFly's 100 MB test asset supports byte ranges. Request only the
+	// configured sample window, matching its public speed-test provider, rather
+	// than relying on a full-file GET that may be handled differently by edges.
+	if parsedURL, parseErr := url.Parse(speedURL); parseErr == nil &&
+		strings.EqualFold(parsedURL.Hostname(), "cachefly.cachefly.net") &&
+		strings.EqualFold(strings.TrimRight(parsedURL.EscapedPath(), "/"), "/100mb.test") {
+		req.Header.Set("Range", fmt.Sprintf("bytes=0-%d", maxBytes-1))
+	}
 	speedClient := &http.Client{Transport: transport, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
-	started := time.Now()
 	resp, err := speedClient.Do(req)
+	headerTimer.Stop()
+	if headerTimedOut.Load() && err == nil {
+		if resp != nil && resp.Body != nil {
+			_ = resp.Body.Close()
+		}
+		return 0, errors.New("测速连接或等待响应头超时（5 秒）")
+	}
 	if err != nil {
+		if ctx.Err() != nil {
+			return 0, ctx.Err()
+		}
+		if headerTimedOut.Load() {
+			return 0, errors.New("测速连接或等待响应头超时（5 秒）")
+		}
 		return 0, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return 0, fmt.Errorf("测速地址返回 HTTP %d", resp.StatusCode)
+		location := strings.TrimSpace(resp.Header.Get("Location"))
+		if location != "" {
+			return 0, fmt.Errorf("测速地址返回 HTTP %d（重定向目标：%s）", resp.StatusCode, location)
+		}
+		return 0, fmt.Errorf("测速地址返回 HTTP %d（Content-Type: %q，Content-Length: %q）",
+			resp.StatusCode, resp.Header.Get("Content-Type"), resp.Header.Get("Content-Length"))
 	}
+
+	bodyStarted := time.Now()
+	var bodyTimedOut atomic.Bool
+	bodyTimer := time.AfterFunc(timeout, func() {
+		bodyTimedOut.Store(true)
+		cancel()
+	})
+	defer bodyTimer.Stop()
+
 	buf := make([]byte, 32*1024)
+	bodyPreview := make([]byte, 0, 128)
 	var totalBytes int64
 	for totalBytes < maxBytes {
 		remaining := maxBytes - totalBytes
@@ -2994,20 +3231,54 @@ func measureMihomoSpeed(ctx context.Context, transport http.RoundTripper, speedU
 		n, readErr := resp.Body.Read(readBuf)
 		if n > 0 {
 			totalBytes += int64(n)
+			if len(bodyPreview) < cap(bodyPreview) {
+				remainingPreview := cap(bodyPreview) - len(bodyPreview)
+				if n > remainingPreview {
+					n = remainingPreview
+				}
+				bodyPreview = append(bodyPreview, readBuf[:n]...)
+			}
+		}
+		if ctx.Err() != nil {
+			return 0, ctx.Err()
+		}
+		if bodyTimedOut.Load() {
+			break
 		}
 		if readErr != nil {
 			if errors.Is(readErr, io.EOF) {
 				break
 			}
-			if ctx.Err() == nil && reqCtx.Err() == context.DeadlineExceeded && totalBytes >= 64*1024 && time.Since(started) >= 300*time.Millisecond {
+			if ctx.Err() == nil && bodyTimedOut.Load() {
 				break
+			}
+			if bodyTimedOut.Load() && totalBytes >= 64*1024 && time.Since(bodyStarted) >= 300*time.Millisecond {
+				break
+			}
+			if ctx.Err() != nil {
+				return 0, ctx.Err()
 			}
 			return 0, readErr
 		}
 	}
-	elapsed := time.Since(started)
+	elapsed := time.Since(bodyStarted)
 	if totalBytes < 64*1024 || elapsed <= 0 {
-		return 0, fmt.Errorf("有效测速数据不足（仅读取 %d 字节）", totalBytes)
+		preview := strings.TrimSpace(strings.ToValidUTF8(string(bodyPreview), "�"))
+		if len(preview) > 80 {
+			preview = preview[:80] + "…"
+		}
+		detail := fmt.Sprintf("HTTP %d，Content-Type=%q，Content-Length=%q",
+			resp.StatusCode, resp.Header.Get("Content-Type"), resp.Header.Get("Content-Length"))
+		if rangeHeader := req.Header.Get("Range"); rangeHeader != "" {
+			detail += fmt.Sprintf("，Range=%q，Content-Range=%q", rangeHeader, resp.Header.Get("Content-Range"))
+		}
+		if preview != "" {
+			detail += fmt.Sprintf("，响应片段=%q", preview)
+		}
+		if bodyTimedOut.Load() {
+			return 0, fmt.Errorf("下载阶段超时，仅读取 %d 字节，未达到有效测速数据量（%s）", totalBytes, detail)
+		}
+		return 0, fmt.Errorf("有效测速数据不足（仅读取 %d 字节；%s）", totalBytes, detail)
 	}
 	return float64(totalBytes) / 1_000_000 / elapsed.Seconds(), nil
 }
