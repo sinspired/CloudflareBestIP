@@ -2499,7 +2499,10 @@ function updateProgress(p: ScanProgress) {
 const selectedCountryFilters = new Map<ResultMode, Set<string>>();
 type ProxyIPFilterFacet = "network" | "status" | "stack";
 type CDNFilterFacet = "network" | "proxyip" | "native" | "official" | "speed" | "tls";
-type ResultFilterTab = "country" | ProxyIPFilterFacet | CDNFilterFacet | "unlock";
+type MihomoFilterFacet = "network" | "speed" | "protocol";
+type MihomoUnlockService = "chatgpt" | "youtube" | "netflix" | "disney" | "gemini" | "tiktok" | "muse";
+type MihomoUnlockState = "available" | "partial" | "restricted" | "unknown" | "not_tested";
+type ResultFilterTab = "country" | ProxyIPFilterFacet | CDNFilterFacet | MihomoFilterFacet | "unlock";
 const selectedProxyIPFacetFilters: Record<ProxyIPFilterFacet, Set<string>> = {
   network: new Set<string>(),
   status: new Set<string>(),
@@ -2512,6 +2515,36 @@ const selectedCDNFacetFilters: Record<CDNFilterFacet, Set<string>> = {
   official: new Set<string>(),
   speed: new Set<string>(),
   tls: new Set<string>(),
+};
+const selectedMihomoFacetFilters: Record<MihomoFilterFacet, Set<string>> = {
+  network: new Set<string>(),
+  speed: new Set<string>(),
+  protocol: new Set<string>(),
+};
+const mihomoUnlockServices: Array<{ key: MihomoUnlockService; label: string; checkKey: string }> = [
+  { key: "chatgpt", label: "ChatGPT", checkKey: "openai" },
+  { key: "youtube", label: "YouTube", checkKey: "youtube" },
+  { key: "netflix", label: "Netflix", checkKey: "netflix" },
+  { key: "disney", label: "Disney+", checkKey: "disney" },
+  { key: "gemini", label: "Gemini", checkKey: "gemini" },
+  { key: "tiktok", label: "TikTok", checkKey: "tiktok" },
+  { key: "muse", label: "Muse AI", checkKey: "muse" },
+];
+const mihomoUnlockStateLabels: Record<MihomoUnlockState, string> = {
+  available: "可用",
+  partial: "部分可用",
+  restricted: "受限",
+  unknown: "待确认",
+  not_tested: "未检测",
+};
+const selectedMihomoUnlockFilters: Record<MihomoUnlockService, Set<MihomoUnlockState>> = {
+  chatgpt: new Set<MihomoUnlockState>(),
+  youtube: new Set<MihomoUnlockState>(),
+  netflix: new Set<MihomoUnlockState>(),
+  disney: new Set<MihomoUnlockState>(),
+  gemini: new Set<MihomoUnlockState>(),
+  tiktok: new Set<MihomoUnlockState>(),
+  muse: new Set<MihomoUnlockState>(),
 };
 let activeResultFilterTab: ResultFilterTab = "country";
 function proxyIPFilterStatus(item: ProxyIPWorkerResult): string {
@@ -2542,6 +2575,69 @@ function cdnFilterOfficial(item: ScanResult): string {
 function cdnFilterSpeed(item: ScanResult): string {
   return !item.speedTested ? "untested" : item.qualified ? "qualified" : "unqualified";
 }
+function mihomoFilterNetwork(item: MihomoResult): string {
+  const value = (item.cfExitNetworkType || "").trim().toLocaleLowerCase();
+  return !value || ["unknown", "未获取", "未知", "—", "-"].includes(value) ? "__unknown__" : value;
+}
+function mihomoFilterSpeed(item: MihomoResult): string {
+  const state = mihomoSpeedPresentation(item).status;
+  return state === "测速成功" ? "success" : state === "未测速" ? "untested" : "failed";
+}
+function mihomoUnlockFilterState(item: MihomoResult, service: MihomoUnlockService): MihomoUnlockState {
+  const check = item.checks?.[mihomoUnlockServices.find(entry => entry.key === service)?.checkKey || service];
+  if (service === "chatgpt") {
+    if (item.openAIClient) return "available";
+    if (item.openAIWeb) return "partial";
+    const hasOpenAITests = [item.checks?.openai_cookies, item.checks?.openai_ios].some(value => Boolean(value && value.status !== "not_tested"));
+    if (!hasOpenAITests) return "not_tested";
+    const tag = mihomoOpenAITag(item);
+    if (tag === "GPT⁺") return "available";
+    if (tag === "GPT") return "partial";
+    if (tag === "GPT ×") return "restricted";
+    return "unknown";
+  }
+  if (!check || check.status === "not_tested") return "not_tested";
+  if (service === "youtube") {
+    switch (mihomoYouTubeState(item)) {
+      case "premium": return "available";
+      case "no-premium": return "partial";
+      case "restricted": return "restricted";
+      default: return "unknown";
+    }
+  }
+  if (service === "netflix") {
+    if (item.netflix && check.status === "available") return "available";
+    if (["restricted", "unavailable"].includes(check.status)) return "restricted";
+    return "unknown";
+  }
+  if (service === "disney") {
+    if (item.disney) return "available";
+    if (item.disneySoon) return "partial";
+    if (item.disneyKnown || item.disneyBanned || ["restricted", "unavailable"].includes(check.status)) return "restricted";
+    return "unknown";
+  }
+  if (service === "gemini") {
+    const raw = (item.gemini || "").trim();
+    if (raw.includes("地区不支持")) return "restricted";
+    if (raw.includes("疑似")) return "unknown";
+    if (check.status === "available") return "available";
+    if (check.status === "partial") return "partial";
+    if (["restricted", "unavailable"].includes(check.status)) return "restricted";
+    return "unknown";
+  }
+  if (service === "tiktok") {
+    if (item.tiktok && check.status === "available") return "available";
+    if (item.tiktok && check.status === "partial") return "partial";
+    return "unknown";
+  }
+  if (service === "muse") {
+    if (check.status === "available") return "available";
+    if (check.status === "suspect" || check.status === "partial") return "partial";
+    if (check.status === "restricted" || check.status === "unavailable") return "restricted";
+    return "unknown";
+  }
+  return "unknown";
+}
 function countryValuesForResult(mode: ResultMode, item: ResultItem): string[] {
   const normalize = (val?: string) => (val || "").trim();
   if (mode === "cdn") return [normalize((item as ScanResult).country)].filter(Boolean);
@@ -2559,7 +2655,9 @@ function allCountriesForMode(mode: ResultMode): string[] {
     ? (lastSummary ? lastSummary.results : [])
     : mode === "proxyip"
       ? (lastProxyIPSummary && lastProxyIPSummary.results ? lastProxyIPSummary.results : [])
-      : (lastMihomoSummary ? lastMihomoSummary.results : []);
+      : (lastMihomoSummary
+        ? lastMihomoSummary.results.filter(item => !((lastMihomoSummary?.mode || mihomoMode) === "proxyip" && item.baseline) && mihomoLivenessPassed(item))
+        : []);
   const countries = new Set<string>();
   for (const item of items) {
     const values = countryValuesForResult(mode, item);
@@ -2571,7 +2669,12 @@ function selectedResultFacetCount(mode: ResultMode): number {
   const countryCount = selectedCountryFilters.get(mode)?.size || 0;
   if (mode === "cdn") return countryCount + Object.values(selectedCDNFacetFilters).reduce((sum, values) => sum + values.size, 0);
   if (mode === "proxyip") return countryCount + Object.values(selectedProxyIPFacetFilters).reduce((sum, values) => sum + values.size, 0);
-  return countryCount;
+  const mihomoCount = Object.values(selectedMihomoFacetFilters).reduce((sum, values) => sum + values.size, 0);
+  const unlockCount = Object.values(selectedMihomoUnlockFilters).reduce((sum, values) => sum + values.size, 0);
+  return countryCount + mihomoCount + unlockCount;
+}
+function selectedMihomoUnlockFilterCount(): number {
+  return Object.values(selectedMihomoUnlockFilters).reduce((sum, values) => sum + values.size, 0);
 }
 
 function renderCountryFilterMenu() {
@@ -2584,8 +2687,12 @@ function renderCountryFilterMenu() {
   const selectedCountries = selectedCountryFilters.get(mode) || new Set<string>();
   const cdnResults = mode === "cdn" && lastSummary ? lastSummary.results : [];
   const proxyResults = mode === "proxyip" && lastProxyIPSummary ? (lastProxyIPSummary.results || []) : [];
+  const mihomoSummary = mode === "mihomo" ? lastMihomoSummary : null;
+  const mihomoResults = mihomoSummary
+    ? mihomoSummary.results.filter(item => !((mihomoSummary.mode || mihomoMode) === "proxyip" && item.baseline) && mihomoLivenessPassed(item))
+    : [];
   const totalSelected = selectedResultFacetCount(mode);
-  details.hidden = mode === "proxyip" ? proxyResults.length === 0 : mode === "cdn" ? cdnResults.length === 0 : countries.length === 0;
+  details.hidden = mode === "proxyip" ? proxyResults.length === 0 : mode === "cdn" ? cdnResults.length === 0 : mode === "mihomo" ? mihomoResults.length === 0 : countries.length === 0;
   if (details.hidden && details.open) details.open = false;
   count.hidden = totalSelected === 0;
   count.textContent = totalSelected ? String(totalSelected) : "";
@@ -2596,11 +2703,12 @@ function renderCountryFilterMenu() {
       ? "按地区、网络类型、ProxyIP 状态及 IPv4/IPv6 能力筛选"
       : mode === "cdn"
         ? "按地区、网络类型、ProxyIP 状态、IP 属性、官方网段及测速结果筛选"
-        : "按国家筛选";
+        : "按地区、出口网络类型、媒体解锁、测速结果及协议筛选";
   trigger.setAttribute("aria-label", trigger.title);
   clearChildren(menu);
   menu.classList.toggle("proxyip-filter-menu", mode === "proxyip");
   menu.classList.toggle("cdn-filter-menu", mode === "cdn");
+  menu.classList.toggle("mihomo-filter-menu", mode === "mihomo");
 
   const tabDefinitions: Array<{ key: ResultFilterTab; label: string; size: number }> = mode === "proxyip" ? [
     { key: "country", label: "地区", size: selectedCountries.size },
@@ -2616,10 +2724,16 @@ function renderCountryFilterMenu() {
     { key: "official", label: "网段归属", size: selectedCDNFacetFilters.official.size },
     { key: "speed", label: "测速结果", size: selectedCDNFacetFilters.speed.size },
     { key: "tls", label: "TLS", size: selectedCDNFacetFilters.tls.size },
+  ] : mode === "mihomo" ? [
+    { key: "country", label: "地区", size: selectedCountries.size },
+    { key: "network", label: "网络类型", size: selectedMihomoFacetFilters.network.size },
+    { key: "unlock", label: "媒体解锁", size: selectedMihomoUnlockFilterCount() },
+    { key: "speed", label: "测速", size: selectedMihomoFacetFilters.speed.size },
+    { key: "protocol", label: "协议", size: selectedMihomoFacetFilters.protocol.size },
   ] : [{ key: "country", label: "国家 / 地区", size: selectedCountries.size }];
   if (!tabDefinitions.some(tab => tab.key === activeResultFilterTab)) activeResultFilterTab = "country";
 
-  if (mode === "proxyip" || mode === "cdn") {
+  if (mode === "proxyip" || mode === "cdn" || mode === "mihomo") {
     const tabs = document.createElement("div");
     tabs.className = "proxyip-filter-tabs";
     tabs.style.gridTemplateColumns = mode === "cdn" ? "repeat(4, minmax(0, 1fr))" : `repeat(${tabDefinitions.length}, minmax(0, 1fr))`;
@@ -2644,7 +2758,7 @@ function renderCountryFilterMenu() {
     menu.appendChild(tabs);
   }
 
-  const activeTab = mode === "proxyip" || mode === "cdn" ? activeResultFilterTab : "country";
+  const activeTab = mode === "proxyip" || mode === "cdn" || mode === "mihomo" ? activeResultFilterTab : "country";
   const heading = document.createElement("div");
   heading.className = "country-filter-heading";
   const label = document.createElement("strong");
@@ -2656,12 +2770,16 @@ function renderCountryFilterMenu() {
   if (activeTab === "country") activeSelected = selectedCountries;
   else if (mode === "proxyip" && activeTab !== "unlock") activeSelected = selectedProxyIPFacetFilters[activeTab as ProxyIPFilterFacet];
   else if (mode === "cdn" && activeTab !== "unlock") activeSelected = selectedCDNFacetFilters[activeTab as CDNFilterFacet];
+  else if (mode === "mihomo" && activeTab === "unlock") activeSelected = new Set<string>(Object.values(selectedMihomoUnlockFilters).flatMap(values => Array.from(values)));
+  else if (mode === "mihomo" && activeTab !== "unlock") activeSelected = selectedMihomoFacetFilters[activeTab as MihomoFilterFacet];
   else activeSelected = new Set<string>();
-  clear.disabled = activeSelected.size === 0;
+  clear.disabled = activeTab === "unlock" && mode === "mihomo" ? selectedMihomoUnlockFilterCount() === 0 : activeSelected.size === 0;
   clear.addEventListener("click", () => {
     if (activeTab === "country") selectedCountryFilters.delete(mode);
     else if (mode === "proxyip" && activeTab !== "unlock") selectedProxyIPFacetFilters[activeTab as ProxyIPFilterFacet].clear();
     else if (mode === "cdn" && activeTab !== "unlock") selectedCDNFacetFilters[activeTab as CDNFilterFacet].clear();
+    else if (mode === "mihomo" && activeTab === "unlock") Object.values(selectedMihomoUnlockFilters).forEach(values => values.clear());
+    else if (mode === "mihomo" && activeTab !== "unlock") selectedMihomoFacetFilters[activeTab as MihomoFilterFacet].clear();
     renderCountryFilterMenu();
     rerenderFilteredResults();
   });
@@ -2671,14 +2789,14 @@ function renderCountryFilterMenu() {
   const search = document.createElement("input");
   search.type = "search";
   search.className = "country-filter-search";
-  search.placeholder = activeTab === "country" ? "搜索国家或地区" : activeTab === "network" ? "搜索网络类型" : activeTab === "status" || activeTab === "proxyip" ? "搜索检测状态" : activeTab === "stack" ? "搜索 IPv4 / IPv6 能力" : activeTab === "native" ? "搜索 IP 属性" : activeTab === "official" ? "搜索网段归属" : activeTab === "speed" ? "搜索测速结果" : activeTab === "tls" ? "搜索 TLS 状态" : "搜索选项";
+  search.placeholder = activeTab === "country" ? "搜索国家或地区" : activeTab === "network" ? "搜索网络类型" : activeTab === "status" || activeTab === "proxyip" ? "搜索检测状态" : activeTab === "stack" ? "搜索 IPv4 / IPv6 能力" : activeTab === "native" ? "搜索 IP 属性" : activeTab === "official" ? "搜索网段归属" : activeTab === "speed" ? "搜索测速结果" : activeTab === "tls" ? "搜索 TLS 状态" : activeTab === "protocol" ? "搜索代理协议" : activeTab === "unlock" ? "搜索媒体或解锁状态" : "搜索选项";
   search.setAttribute("aria-label", search.placeholder);
-  search.hidden = activeTab === "unlock";
+  search.hidden = activeTab === "unlock" && mode === "proxyip";
   menu.appendChild(search);
 
   const options = document.createElement("div");
   options.className = "country-filter-options";
-  const addOption = (value: string, textValue: string, selected: Set<string>, update: (checked: boolean) => void) => {
+  const addOption = <T extends string>(value: T, textValue: string, selected: Set<T>, update: (checked: boolean) => void, parent: HTMLElement = options) => {
     const option = document.createElement("label");
     option.className = "country-filter-option";
     option.dataset.filterValue = `${value} ${textValue}`.toLocaleLowerCase();
@@ -2693,7 +2811,7 @@ function renderCountryFilterMenu() {
     const text = document.createElement("span");
     text.textContent = textValue;
     option.append(checkbox, text);
-    options.appendChild(option);
+    parent.appendChild(option);
   };
 
   if (activeTab === "country") {
@@ -2716,7 +2834,7 @@ function renderCountryFilterMenu() {
           if (checked) selectedProxyIPFacetFilters.network.add(value); else selectedProxyIPFacetFilters.network.delete(value);
         });
       }
-    } else {
+    } else if (mode === "cdn") {
       const networkTypes = new Map<string, string>();
       for (const item of cdnResults) {
         const raw = (item.ispType || "").trim();
@@ -2730,6 +2848,67 @@ function renderCountryFilterMenu() {
           if (checked) selectedCDNFacetFilters.network.add(value); else selectedCDNFacetFilters.network.delete(value);
         });
       }
+    } else if (mode === "mihomo") {
+      const networkTypes = new Map<string, string>();
+      for (const item of mihomoResults) {
+        const raw = (item.cfExitNetworkType || "").trim();
+        const key = mihomoFilterNetwork(item);
+        if (!networkTypes.has(key)) networkTypes.set(key, key === "__unknown__" ? "__unknown__" : raw || key);
+      }
+      for (const selected of selectedMihomoFacetFilters.network) {
+        if (!networkTypes.has(selected)) networkTypes.set(selected, selected === "__unknown__" ? "__unknown__" : selected);
+      }
+      const entries = Array.from(networkTypes.entries()).sort((a, b) => naturalCollator.compare(a[1], b[1]));
+      for (const [value, raw] of entries) {
+        const labelText = value === "__unknown__" ? "未获取 / 未分类" : compactISPType(raw) || displayISPType(raw) || raw;
+        addOption(value, labelText, selectedMihomoFacetFilters.network, checked => {
+          if (checked) selectedMihomoFacetFilters.network.add(value); else selectedMihomoFacetFilters.network.delete(value);
+        });
+      }
+    }
+  } else if (mode === "mihomo" && activeTab === "unlock") {
+    const stateOrder: MihomoUnlockState[] = ["available", "partial", "restricted", "unknown", "not_tested"];
+    for (const service of mihomoUnlockServices) {
+      const statesPresent = new Set(mihomoResults.map(item => mihomoUnlockFilterState(item, service.key)));
+      for (const selected of selectedMihomoUnlockFilters[service.key]) statesPresent.add(selected);
+      const section = document.createElement("section");
+      section.className = "mihomo-filter-service-group";
+      const sectionTitle = document.createElement("strong");
+      sectionTitle.textContent = service.label;
+      section.appendChild(sectionTitle);
+      for (const state of stateOrder) {
+        if (!statesPresent.has(state)) continue;
+        const selected = selectedMihomoUnlockFilters[service.key];
+        addOption(state, mihomoUnlockStateLabels[state], selected, checked => {
+          if (checked) selected.add(state); else selected.delete(state);
+        }, section);
+      }
+      if (section.childElementCount > 1) options.appendChild(section);
+    }
+  } else if (mode === "mihomo" && activeTab === "speed") {
+    const speedOptions: Array<[string, string]> = [["success", "测速成功"], ["failed", "测速失败"], ["untested", "未测速"]];
+    for (const [value, labelText] of speedOptions) {
+      if (!mihomoResults.some(item => mihomoFilterSpeed(item) === value) && !selectedMihomoFacetFilters.speed.has(value)) continue;
+      addOption(value, labelText, selectedMihomoFacetFilters.speed, checked => {
+        if (checked) selectedMihomoFacetFilters.speed.add(value); else selectedMihomoFacetFilters.speed.delete(value);
+      });
+    }
+  } else if (mode === "mihomo" && activeTab === "protocol") {
+    const protocols = new Map<string, string>();
+    for (const item of mihomoResults) {
+      const raw = (item.protocol || "").trim();
+      const key = raw.toLocaleLowerCase() || "__unknown__";
+      if (!protocols.has(key)) protocols.set(key, raw || "__unknown__");
+    }
+    for (const selected of selectedMihomoFacetFilters.protocol) {
+      if (!protocols.has(selected)) protocols.set(selected, selected === "__unknown__" ? "__unknown__" : selected);
+    }
+    const entries = Array.from(protocols.entries()).sort((a, b) => naturalCollator.compare(a[1], b[1]));
+    for (const [value, raw] of entries) {
+      const labelText = value === "__unknown__" ? "未知协议" : raw.toUpperCase();
+      addOption(value, labelText, selectedMihomoFacetFilters.protocol, checked => {
+        if (checked) selectedMihomoFacetFilters.protocol.add(value); else selectedMihomoFacetFilters.protocol.delete(value);
+      });
     }
   } else if (mode === "proxyip" && activeTab === "status") {
     const statusOptions: Array<[string, string]> = [
@@ -2791,7 +2970,7 @@ function renderCountryFilterMenu() {
         if (checked) selectedCDNFacetFilters.tls.add(value); else selectedCDNFacetFilters.tls.delete(value);
       });
     }
-  } else if (activeTab === "unlock") {
+  } else if (mode === "proxyip" && activeTab === "unlock") {
     const info = document.createElement("p");
     info.className = "country-filter-empty";
     info.textContent = "当前 ProxyIP 检测只验证经中转访问 Cloudflare 的能力，不执行 Netflix、ChatGPT 等媒体 / AI 解锁测试，因此没有可筛选的解锁结果。媒体解锁需在 Mihomo Tab 中检测。";
@@ -2808,6 +2987,9 @@ function renderCountryFilterMenu() {
     const query = search.value.trim().toLocaleLowerCase();
     options.querySelectorAll<HTMLElement>(".country-filter-option").forEach(option => {
       option.hidden = Boolean(query) && (option.dataset.filterValue || "").indexOf(query) < 0;
+    });
+    options.querySelectorAll<HTMLElement>(".mihomo-filter-service-group").forEach(section => {
+      section.hidden = !section.querySelector(".country-filter-option:not([hidden])");
     });
   });
   if (details.open && menu.classList.contains("is-mobile-portaled")) {
@@ -4129,6 +4311,17 @@ function filteredMihomoResults(): MihomoResult[] {
     if (resultFilter.value === "youtube-premium" && youtubeState !== "premium") return false;
     if (resultFilter.value === "youtube-no-premium" && youtubeState !== "no-premium") return false;
     if (resultFilter.value === "youtube-exclude-no-premium" && youtubeState === "no-premium") return false;
+    const selectedNetwork = selectedMihomoFacetFilters.network;
+    if (selectedNetwork.size && !selectedNetwork.has(mihomoFilterNetwork(item))) return false;
+    const selectedSpeed = selectedMihomoFacetFilters.speed;
+    if (selectedSpeed.size && !selectedSpeed.has(mihomoFilterSpeed(item))) return false;
+    const selectedProtocol = selectedMihomoFacetFilters.protocol;
+    const protocol = (item.protocol || "").trim().toLocaleLowerCase() || "__unknown__";
+    if (selectedProtocol.size && !selectedProtocol.has(protocol)) return false;
+    for (const service of mihomoUnlockServices) {
+      const selectedStates = selectedMihomoUnlockFilters[service.key];
+      if (selectedStates.size && !selectedStates.has(mihomoUnlockFilterState(item, service.key))) return false;
+    }
     return passesCountryFilter("mihomo", item);
   });
 }
@@ -5878,9 +6071,13 @@ async function copyMihomoEndpoints() {
 }
 
 async function copyMihomoURIs(items: MihomoResult[], label = "节点 URI") {
-  const supported = items.map(item => (item.shareURI || "").trim()).filter(Boolean);
+  // Keep URI export aligned with the exact same filtered result set as YAML,
+  // endpoint and CSV export, even if a caller passes a stale selection array.
+  const visibleKeys = new Set(filteredMihomoResults().map(resultKey));
+  const visibleItems = items.filter(item => visibleKeys.has(resultKey(item)));
+  const supported = visibleItems.map(item => (item.shareURI || "").trim()).filter(Boolean);
   if (!supported.length) {
-    const message = `URI 复制失败：收到 ${items.length} 个检测结果，但其中 0 个包含 shareURI。请检查后端任务构建及结果回传；详情见日志。`;
+    const message = `URI 复制失败：当前筛选后的 ${visibleItems.length} 个检测结果中，没有包含 shareURI 的节点。请检查后端任务构建及结果回传；详情见日志。`;
     addLog(message);
     addToast(message, "warning");
     return;
@@ -9972,13 +10169,15 @@ function renderMihomoSummary(summary: MihomoSummary) {
       : "请检查订阅链接、节点地址、UUID、Host、SNI 和本机网络环境后重试。";
     skeleton.setAttribute("aria-label", `${title.textContent}。${hint.textContent}`);
   } else if (!items.length) {
-    const emptyMsg = summary.serviceError || (resultFilter.value === "alive"
-      ? "没有测活通过的节点。"
-      : resultFilter.value === "qualified"
-        ? mode === "proxyip" ? "没有检测到有可用服务的注入节点。" : "没有检测到有可用服务的节点。"
-        : resultFilter.value.startsWith("youtube-")
-          ? "没有符合 YouTube Premium 筛选条件的节点。"
-          : "没有可展示的 Mihomo 检测结果。");
+    const emptyMsg = summary.serviceError || (selectedResultFacetCount("mihomo") > 0
+      ? "没有符合当前多维筛选条件的节点；可以清除部分筛选条件后重试。"
+      : resultFilter.value === "alive"
+        ? "没有测活通过的节点。"
+        : resultFilter.value === "qualified"
+          ? mode === "proxyip" ? "没有检测到有可用服务的注入节点。" : "没有检测到有可用服务的节点。"
+          : resultFilter.value.startsWith("youtube-")
+            ? "没有符合 YouTube Premium 筛选条件的节点。"
+            : "没有可展示的 Mihomo 检测结果。");
     renderEmptyResultState(emptyMsg, "mihomo");
   } else {
     startIncrementalResultRender(
