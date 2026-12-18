@@ -5716,6 +5716,15 @@ function proxyIPStatusPill(item: ProxyIPWorkerResult): HTMLElement {
 function compactProxyIPMessage(message: string): string {
   const full = (message || "").trim();
   if (!full) return "";
+  // Keep the card footer concise for this common upstream verdict. The full
+  // explanation remains available in the footer title tooltip.
+  if (/检测到有效优选/.test(full)) {
+    const summary = ["有效优选"];
+    if (/官方边缘 IP/.test(full)) summary.push("官方边缘 IP");
+    if (/(?:中国\s*)?TCP\s*直连可达/.test(full)) summary.push("TCP 可达");
+    if (/反代未经目标验证|反代未经过目标验证|反代未验证/.test(full)) summary.push("反代未验证");
+    return summary.join(" · ");
+  }
   let compact = full;
   const sanMatch = compact.match(/(证书\s*SAN\/CN\s*[：:]\s*)([^)）;；\r\n]+)/i);
   if (sanMatch) {
