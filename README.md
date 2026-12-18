@@ -4,65 +4,47 @@
 [![Release](https://img.shields.io/github/v/release/sinspired/CloudflareBestIP?display_name=tag&logo=github)](https://github.com/sinspired/CloudflareBestIP/releases/latest)
 [![Build](https://github.com/sinspired/CloudflareBestIP/actions/workflows/create_release.yml/badge.svg)](https://github.com/sinspired/CloudflareBestIP/actions/workflows/create_release.yml)
 
-CloudflareBestIP 是一个使用 Go 编写的 Cloudflare IP 优选与代理检测工具，提供桌面 GUI、CLI，以及 Android 和 iOS 构建包。
+CloudflareBestIP 是一个使用 Go 编写的 Cloudflare IP 优选与代理检测工具，提供桌面 GUI、CLI，以及 Android 和 iOS 应用。
 
-它不只检测 IP 是否能连接，还可以测试延迟、下载速度、Cloudflare CDN 连通性、出口 IP 和网络属性；也可以通过 Worker 筛选 ProxyIP，并使用 Mihomo 对 EdgeTunnel 节点进行真实代理验证。
+不只检测 IP 是否能连接，还可以测试延迟、下载速度、Cloudflare CDN 连通性、出口 IP 和网络属性；也可以通过 Worker 筛选 ProxyIP，并使用 Mihomo 对 EdgeTunnel 节点进行真实代理验证，检测 YouTube、Netflix、Disney+、TikTok、ChatGPT、Gemini、Muse 解锁状态，裂变产生更多优选节点。
 
 > [!TIP]
-> 真实代理检测只提供基本功能，更多需求或目前都搞不定的话请使用 [Subs Free](https://github.com/sinspired/subs-free)
+> 真实代理检测只提供基本功能，更多需求或连现在的逻辑都搞不定的话请使用 [Subs Free](https://github.com/sinspired/subs-free)
 
 ![preview](./docs/img/preview.png)
-
-## CDN 地址库与线路来源
-
-CDN 来源分为官方网段、运营商 CIDR、精品线路 IP:端口、三网优化样本和社区优选。运营商网段从 IPVerse ASN IPv4 / IPv6 聚合文件、RIPEstat 公告前缀和 RouteViews ASN API 并发获取；多源合并去重后再按每前缀样本数和总候选上限抽样。RouteViews 匿名 API 按每秒一次限流，且其采集点只是全球路由视图的一部分；用户提供的 `ip-Batch-Track` 硬编码前缀只作为补充种子，不代表完整 ASN 地址空间。
-
-多来源下载支持并发：同一个上游文件使用共享缓存，不同文件独立缓存；运营商网段综合扫描最多并发检查 4 个上游，每个 ASN 并发请求 IPVerse IPv4 / IPv6、RIPEstat 与 RouteViews（RouteViews 自身执行全局 1 请求/秒节流）。所有下载列表、缓存、结果和临时文件统一进入项目 `data/` 分类目录。
-
-### 线路与 CIDR 参考项目
-
-- [Raymond520888/ip-Batch-Track](https://github.com/Raymond520888/ip-Batch-Track)：参考其运营商线路与 ASN 映射；其中的静态前缀仅作为补充种子，不替代实时 BGP 公告数据。
-- [ipverse/as-ip-blocks](https://github.com/ipverse/as-ip-blocks)：当前运营商 CIDR 的主要聚合前缀来源。
-- [RouteViews ASN API](https://api.routeviews.org/docs/)：独立的路由观测补充来源；匿名请求需限制为每秒 1 次，且只覆盖其参与的部分全球采集视图。
-- [nxtrace/NTrace-core](https://github.com/nxtrace/NTrace-core)：路由跟踪与网络测量工具，可供未来路径分析参考，不作为 CIDR 数据源。
-- [Medium1992/MikroTik_IPlist](https://github.com/Medium1992/MikroTik_IPlist)：RouterOS 地址列表/路由脚本项目，可供未来导入格式扩展参考，当前不直接作为 CIDR 输入。
 
 ## 功能
 
 ### CDN IP 优选
 
-- 使用内置 IP 地址库，也支持导入本地 TXT、ZIP、CIDR 文件或填写自定义下载地址。
-- IP 地址库按官方网段、运营商网段、精品线路、三网优化、社区优选五类组织；分类之间分别记住上次选择，单次任务仍采用单一来源或明确的综合来源。三网优化只代表第三方在电信/联通/移动测试环境中的表现，不等于 CN2 / CMIN2 等 ASN 认证。
-- 精品线路；覆盖 CMIN2、CMI、CN2、联通 9929 / 10099，以及 DMIT、搬瓦工、Aeza、ByteVirt 等上游明确列出的 VPS 扫描附件。线路候选按结构化 CSV 入口 ASN 筛选；对应的机房附件只有上游实际生成时才可下载，没有匹配数据时来源会降级显示。
-- 线路 CIDR 并发从 IPVerse ASN 聚合文件与 RIPEstat 获取公告前缀，按前缀抽样并经过同一 Go 扫描器的 TCP / TLS / HTTP / Cloudflare 特征及下载速度验证。AS4809 只标注 CN2 网络，不凭 ASN 推断 GIA / GIA-E。
+- 使用内置 IP 地址库，支持导入本地 TXT、ZIP、CIDR 文件或填写自定义下载地址。
+- IP 地址库按网段盲扫、精品线路、三网优选、社区优选和自定义分类组织。网段盲扫是 Cloudflare 官方 IPv4 + IPv6 的专用入口；运营商 CIDR 单独列出并单项选择。三网优选只代表第三方在电信/联通/移动测试环境中的表现，不等于 CN2 / CMIN2 等 ASN 认证。
+- 精品线路：覆盖 CMIN2、CMI、CN2、联通 9929 / 10099，以及 DMIT、搬瓦工、Aeza、ByteVirt 等上游明确列出的 VPS 扫描附件。
+- 运营商线路 CIDR 按用户选择的单个 ASN 来源获取公告前缀，按前缀抽样并经过同一 Go 扫描器的 TCP / TLS / HTTP / Cloudflare 特征及下载速度验证。AS4809 只标注 CN2 网络，不凭 ASN 推断 GIA / GIA-E。
 - 支持国家筛选、延迟和速度门槛、并发控制及结果数量限制。
 - 可设置自有域名作为 TLS SNI；默认 HTTP Host 与 SNI 相同，探测路径为 `/`。EdgeTunnel 节点的 `host` 或 `path` 不同时，可在高级选项中分别填写 HTTP Host 和传输路径。
-- 自定义域名探测会直连候选 IP:端口，并检查 Cloudflare 响应。带 `CF-Ray` 的根路径 404 代表请求已到达 Cloudflare 边缘，不代表 EdgeTunnel 应用路径可用；需要验证具体隧道路径时，应填写订阅节点中的 `path`。
+- 自定义域名探测会直连候选 IP:端口，并检查 Cloudflare 响应。带 `CF-Ray` 的根路径 404 代表请求已到达 Cloudflare 边缘；需要验证具体隧道路径时，应填写订阅节点中的 `path`。
 - 可复制或导出 `IP:端口#备注`，也可下载包含完整检测数据的 CSV。
 
-### Worker ProxyIP 筛选
+### ProxyIP 筛选
 
-自动模式使用内置服务，也可填写自定义 API 地址；自定义地址优先。手动模式必须填写 API 地址，程序会自动识别接口协议。
+使用内置 API 服务，也可填写自定义 Worker 根地址；自定义地址优先，留空时使用所选服务。建议自行部署 Worker，减少公共接口占用。
 
-支持本项目 Worker、ToiCF、CMLiu、OTC 分享接口及旧版 OTC / Wasmer API。检测以接口返回的有效性字段为准，HTTP 200 不代表候选可用。域名会由程序解析，无需手动填写 IP。超时、临时错误或响应格式异常会标记为“异常 / 未检测”，不会直接判为无效。
+CDN 结果可单独检测 ProxyIP，并按可用、无效、官方 IP 和异常 / 未检测筛选。
 
-CDN 结果可单独检测 ProxyIP，并按可用、无效、官方 IP 和异常 / 未检测筛选。只有命中 Cloudflare 官方 CDN 网段才会跳过；ASN 显示为 Cloudflare 不代表地址属于官方网段。本机 Cloudflare Trace 最多 48 路并发，只检查可达性，不测速。
-
-ProxyIP 预筛不等于代理端到端验证。客户端访问检测 API 时会依次尝试系统代理、环境代理和直连；远程 Worker 仍独立探测候选地址。自建 Worker 使用真实 TCP/TLS/HTTP 探测，IPv4 或 IPv6 任一探针通过即判为可用；证书只检查主机名，不验证完整 CA 信任链。Worker 需部署为 **Workers Module Worker**，不能部署为 Snippets。部署方法见 [`deploy/proxyip-worker/README.md`](deploy/proxyip-worker/README.md)。
+自建 Worker 使用真实 TCP/TLS/HTTP 探测，IPv4 或 IPv6 任一探针通过即判为可用；证书只检查主机名，不验证完整 CA 信任链。Worker 部署方法见 [`deploy/proxyip-worker/README.md`](deploy/proxyip-worker/README.md)。
 
 ### Mihomo / EdgeTunnel 真实代理检测
 
 支持粘贴 VLESS 等节点 URI、订阅链接、Base64 订阅，以及 Clash / Mihomo YAML。可分别执行：
 
 - **原节点检测**：验证原始节点的代理链路。
-- **ProxyIP 注入**：在 EdgeTunnel 节点 Path 中注入 ProxyIP。每个候选地址分别生成注入任务，独立验证 Cloudflare Trace 与 Google 204；不会因某个候选成功而跳过其余候选。同一 EdgeTunnel 参数组使用一个代表节点，组内其他 Server 可作为兜底入口。
+- **ProxyIP 注入**：在 EdgeTunnel 节点 Path 中注入 ProxyIP。每个候选地址分别生成注入任务，独立验证 Cloudflare Trace 与 Google 204。同一 EdgeTunnel 参数组使用一个代表节点，组内其他 Server 可作为兜底入口。
 - **Server 替换**：替换客户端连接的 Server 地址，验证候选入口是否可用。
-
-CDN 扫描设置提供「下载测速」开关：关闭后仍执行 TCP / TLS / HTTP 连通性检测，但跳过下载采样，保留未测速结果，便于大批量候选先筛选再决定是否测速；「扫描后自动检测 ProxyIP」可独立关闭，关闭后扫描结束不会自动请求远程 API，仍可在结果区手动触发。两个开关默认开启，关闭状态会保存。
 
 结果重点显示代理测活、Cloudflare CDN 和平台可用性；详细状态与失败原因可在卡片详情中查看。支持 ChatGPT / OpenAI、Google、YouTube、Netflix、Disney+、Gemini 和 TikTok，并可选测速。
 
-**ProxyIP 是回退中转地址，Server 是客户端连接入口。** Cloudflare 官方 CDN IP 可作为 Server 候选，不应作为 ProxyIP 候选。
+**ProxyIP 是回退中转地址，Server 是客户端连接入口。** Cloudflare 官方 CDN IP 可作为 Server 候选，不作为 ProxyIP 候选。
 
 ## 本地数据目录
 
@@ -82,7 +64,7 @@ CDN 扫描设置提供「下载测速」开关：关闭后仍执行 TCP / TLS / 
 
 ## CN2 / CMIN2 候选与 ProxyIP 来源
 
-CN2（AS4809）与 CMIN2（AS58807）的 CIDR 网段按当前 BGP 公告更新；扫描这些网段产生的是地址候选，不保证每个地址都提供 Cloudflare 服务。选择 CN2 / CMIN2 时，程序也会复用社区优选列表，对唯一 IP 使用 64 个 Go worker 在本地进行起源 ASN 最长前缀匹配，不逐个发起网络探测；只有 IP 自身起源 ASN 精确命中目标网络时才进入对应补充候选。Cloudflare 官方 Anycast 地址通常属于 AS13335，即使用户访问它的路径经过 CN2 / CMIN2，也不会变成 AS4809 / AS58807 起源地址。要判断访问路径经过哪个 ASN，需要独立 traceroute / Looking Glass / AS_PATH 测量，不能由目标 IP 的归属 ASN 推断。普通 CDN 扫描不自动启动 traceroute。
+CN2（AS4809）与 CMIN2（AS58807）的 CIDR 网段按当前 BGP 公告更新。选择 CN2 / CMIN2 时，程序也会复用社区优选列表，对唯一 IP 使用 64 个 Go worker 在本地进行起源 ASN 最长前缀匹配，不逐个发起网络探测；只有 IP 自身起源 ASN 精确命中目标网络时才进入对应补充候选。
 
 ProxyIP 默认组合会从所有已注册 ProxyIP 来源复用缓存与统一解析器，按来源轮询、去重后最多取 1500 条；单个来源不可用不阻断其他来源。
 
@@ -117,9 +99,9 @@ iOS 默认发布包不能直接安装，需自行签名侧载；也可根据系�
 
 ZIP 文件可以包含多个 TXT / CIDR 文件。单独 IP、`IP:端口`、带 `#备注` 的地址和 CIDR 均可作为候选输入。
 
-### Worker ProxyIP
+### ProxyIP
 
-在 **ProxyIP** 页面选择「自动」或「手动」。自动模式可从内置 Wasmer API 和 OTC 分享的四个服务节点中选择；自定义 API 地址优先于下拉选择，留空才使用所选服务。手动模式必须填写自定义 API 根地址，程序会自动识别本项目 Worker、ToiCF、CMLiu、OTC 新接口或旧版 OTC `?ip=` 协议。OTC 新接口会分别显示反代检测结果与是否同时为有效优选。CDN 测速完成后，也可在结果区单独执行 ProxyIP 检测。需要自建 Worker 时，按照 [`Worker 部署说明`](deploy/proxyip-worker/README.md) 操作，建议自建。
+在 **ProxyIP** 页面选择 API 服务，也可填写自定义 Worker 根地址；自定义地址优先，留空时使用下拉框所选服务。程序会自动识别本项目 Worker、ToiCF、CMLiu、OTC 新接口或旧版 OTC `?ip=` 协议。API 服务右侧的 info 图标可查看接口来源。自建 Worker 时，按照 [`Worker 部署说明`](deploy/proxyip-worker/README.md) 操作。
 
 ### Mihomo / EdgeTunnel
 
@@ -209,6 +191,18 @@ Android 发布包需要配置固定签名文件和 GitHub Actions Secrets，步�
 - [PeeringDB AS58807](https://www.peeringdb.com/asn/58807)、[AS4809](https://www.peeringdb.com/asn/4809)、[AS9929](https://www.peeringdb.com/asn/9929)、[AS10099](https://www.peeringdb.com/asn/10099)：核对 CMIN2、CN2、联通 CUII / CUG 的 ASN 网络名称；ASN 不用于证明 GIA/GIA-E 的实际路由质量。
 - [AS906 / DMIT 的 BGP 概况](https://pikonetwork.com/asn/AS906)：辅助核对 DMIT 网络公告信息。
 - [Cloudflare 官方 IPv4 / IPv6 地址范围](https://www.cloudflare.com/ips/)：官方 Cloudflare CIDR 来源。
+
+## CDN 地址库与线路来源
+
+CDN 来源分为官方网段盲扫、运营商 CIDR、精品线路 IP:端口、三网优选样本、社区优选和自定义来源。官方网段盲扫只包含 Cloudflare 官方 IPv4 + IPv6 CIDR；运营商网段在列表下方按 ASN 独立展示，用户每次单选一个运营商网段，避免一次性展开全部运营商网段。精品线路、三网优选和社区来源均为单项选择，并各提供一个“检测本分类全部”预设；预设只合并当前分类，不跨类合并。自定义分类支持勾选本地文件、HTTP(S) 链接和手动 IP；手动 IP 固定列在列表顶部。HTTP(S) 地址支持批量添加，并允许省略协议、使用 Markdown 链接或尖括号格式。
+
+### 线路与 CIDR 参考项目
+
+- [Raymond520888/ip-Batch-Track](https://github.com/Raymond520888/ip-Batch-Track)：参考其运营商线路与 ASN 映射。
+- [ipverse/as-ip-blocks](https://github.com/ipverse/as-ip-blocks)：当前运营商 CIDR 的主要聚合前缀来源。
+- [RouteViews ASN API](https://api.routeviews.org/docs/)：独立的路由观测补充来源；匿名请求需限制为每秒 1 次，且只覆盖其参与的部分全球采集视图。
+- [nxtrace/NTrace-core](https://github.com/nxtrace/NTrace-core)：路由跟踪与网络测量工具。
+- [Medium1992/MikroTik_IPlist](https://github.com/Medium1992/MikroTik_IPlist)：RouterOS 地址列表/路由脚本项目。
 
 第三方代码和数据仍分别适用其上游许可证及使用条款。Worker 上游代码的许可证说明见 [`deploy/proxyip-worker/THIRD_PARTY_NOTICES.md`](deploy/proxyip-worker/THIRD_PARTY_NOTICES.md)。
 
