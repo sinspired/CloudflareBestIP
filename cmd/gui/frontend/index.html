@@ -1027,23 +1027,43 @@
     </section>
 
     <div class="mobile-update-backdrop" id="mobileUpdateBackdrop" hidden>
-      <section class="mobile-update-dialog" role="dialog" aria-modal="true" aria-labelledby="mobileUpdateTitle">
+      <section class="mobile-update-dialog" id="mobileUpdateDialog" role="dialog" aria-modal="true" aria-labelledby="mobileUpdateTitle">
         <div class="mobile-update-heading">
           <span class="mobile-update-mark" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11m-4-4 4 4 4-4M5 17v3h14v-3"></path></svg>
           </span>
-          <span class="mobile-update-kicker">CLOUDFLARE BEST IP</span>
-          <h2 id="mobileUpdateTitle">发现新版本</h2>
-          <strong id="mobileUpdateVersion" class="mobile-update-version">v0.0.0</strong>
+          <div class="mobile-update-heading-copy">
+            <span class="mobile-update-kicker">CLOUDFLARE BEST IP · UPDATE</span>
+            <h2 id="mobileUpdateTitle">发现新版本</h2>
+            <div class="mobile-update-version-row">
+              <span id="mobileUpdateCurrentVersion" class="mobile-update-current-version">当前版本</span>
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 10h12m-4.5-4.5L15.5 10 11 14.5" /></svg>
+              <strong id="mobileUpdateVersion" class="mobile-update-version">v0.0.0</strong>
+            </div>
+          </div>
         </div>
         <div class="mobile-update-meta" id="mobileUpdateMeta"></div>
         <p class="mobile-update-hint" id="mobileUpdateHint" hidden></p>
-        <div class="mobile-update-notes-label">更新内容</div>
+        <div class="mobile-update-progress" id="mobileUpdateProgress" hidden aria-live="polite">
+          <div class="mobile-update-progress-heading">
+            <strong id="mobileUpdateProgressLabel">正在准备更新</strong>
+            <span id="mobileUpdateProgressValue"></span>
+          </div>
+          <div class="mobile-update-progress-track"><span id="mobileUpdateProgressBar"></span></div>
+          <div class="mobile-update-progress-detail" id="mobileUpdateProgressDetail"></div>
+        </div>
+        <div class="mobile-update-notes-heading">
+          <span class="mobile-update-notes-label">更新内容</span>
+          <span class="mobile-update-notes-caption">RELEASE NOTES</span>
+        </div>
         <div class="mobile-update-notes" id="mobileUpdateNotes">新版本已经发布。</div>
         <div class="mobile-update-actions">
           <button class="mobile-update-later" id="mobileUpdateLater" type="button">稍后</button>
-          <button class="mobile-update-download" id="mobileUpdateDownload" type="button">下载更新</button>
+          <button class="mobile-update-cancel" id="mobileUpdateCancel" type="button" hidden>停止更新</button>
+          <button class="mobile-update-download" id="mobileUpdateDownload" type="button">浏览器下载</button>
+          <button class="mobile-update-install" id="mobileUpdateInstall" type="button" hidden>应用内更新</button>
         </div>
+        <p class="mobile-update-footnote" id="mobileUpdateFootnote">关闭此窗口不会清除版本更新提示。</p>
       </section>
     </div>
 

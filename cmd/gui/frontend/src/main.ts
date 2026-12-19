@@ -5080,6 +5080,183 @@ function setResultView(view: "cards" | "list", manual = false) {
   if (taskMode === "cdn" && lastSummary) renderSummary(lastSummary);
   else if (taskMode === "proxyip" && lastProxyIPSummary) renderProxyIPSummary(lastProxyIPSummary);
   else if (taskMode === "mihomo" && lastMihomoSummary) renderMihomoSummary(lastMihomoSummary);
+  scheduleMobileStickyResultHeader();
+}
+
+/* --------------------------------------------------------------------------
+   Mobile sticky list heading
+   --------------------------------------------------------------------------
+   The page owns vertical scrolling on mobile while .table-wrap owns horizontal
+   scrolling. A native position:sticky thead would therefore stick to the
+   horizontal wrapper instead of the page. Mirror only the single header row in
+   a fixed, horizontally-synchronised strip; keep the original table and its
+   column sizing untouched.
+   -------------------------------------------------------------------------- */
+type MobileStickyHeaderParts = {
+  root: HTMLDivElement;
+  scroller: HTMLDivElement;
+  table: HTMLTableElement;
+};
+let mobileStickyHeaderParts: MobileStickyHeaderParts | null = null;
+let mobileStickyHeaderFrame = 0;
+let mobileStickyHeaderDirty = true;
+let mobileStickyHeaderSyncing = false;
+
+function ensureMobileStickyResultHeader(): MobileStickyHeaderParts | null {
+  if (!isCompactWorkspace()) return null;
+  if (mobileStickyHeaderParts) return mobileStickyHeaderParts;
+
+  const root = document.createElement("div");
+  root.className = "mobile-sticky-result-header";
+  root.hidden = true;
+  root.setAttribute("aria-hidden", "true");
+  const scroller = document.createElement("div");
+  scroller.className = "mobile-sticky-result-scroller";
+  const table = document.createElement("table");
+  table.className = "mobile-sticky-result-table";
+  scroller.appendChild(table);
+  root.appendChild(scroller);
+  document.body.appendChild(root);
+
+  scroller.addEventListener("scroll", () => {
+    if (mobileStickyHeaderSyncing) return;
+    const delta = Math.abs(resultTableWrap.scrollLeft - scroller.scrollLeft);
+    if (delta < 1) return;
+    mobileStickyHeaderSyncing = true;
+    resultTableWrap.scrollLeft = scroller.scrollLeft;
+    window.requestAnimationFrame(() => { mobileStickyHeaderSyncing = false; });
+  });
+  resultTableWrap.addEventListener("scroll", () => {
+    if (mobileStickyHeaderSyncing) return;
+    const delta = Math.abs(scroller.scrollLeft - resultTableWrap.scrollLeft);
+    if (delta < 1) return;
+    mobileStickyHeaderSyncing = true;
+    scroller.scrollLeft = resultTableWrap.scrollLeft;
+    window.requestAnimationFrame(() => { mobileStickyHeaderSyncing = false; });
+  });
+  root.addEventListener("click", event => {
+    const target = event.target as Element | null;
+    const button = target?.closest<HTMLButtonElement>("button[data-sort]");
+    if (!button) return;
+    const key = button.dataset.sort;
+    if (!key) return;
+    const source = Array.from(resultHead.querySelectorAll<HTMLButtonElement>("button[data-sort]"))
+      .find(item => item.dataset.sort === key);
+    if (source) {
+      event.preventDefault();
+      source.click();
+    }
+  });
+
+  mobileStickyHeaderParts = { root, scroller, table };
+  return mobileStickyHeaderParts;
+}
+
+function rebuildMobileStickyResultHeader(parts: MobileStickyHeaderParts) {
+  const sourceTable = resultTableWrap.querySelector<HTMLTableElement>("table");
+  const sourceHeaders = Array.from(resultHead.querySelectorAll<HTMLTableCellElement>("th"));
+  if (!sourceTable || !sourceHeaders.length) {
+    parts.root.hidden = true;
+    return;
+  }
+
+  while (parts.table.firstChild) parts.table.removeChild(parts.table.firstChild);
+  const sourceColgroup = sourceTable.querySelector("colgroup");
+  if (sourceColgroup) parts.table.appendChild(sourceColgroup.cloneNode(true));
+
+  const clonedHead = resultHead.cloneNode(true) as HTMLTableSectionElement;
+  clonedHead.removeAttribute("id");
+  clonedHead.querySelectorAll(".table-column-resize").forEach(handle => handle.parentNode?.removeChild(handle));
+  clonedHead.querySelectorAll("[tabindex]").forEach(element => element.removeAttribute("tabindex"));
+  const clonedHeaders = Array.from(clonedHead.querySelectorAll<HTMLTableCellElement>("th"));
+  sourceHeaders.forEach((source, index) => {
+    const width = source.getBoundingClientRect().width;
+    const clone = clonedHeaders[index];
+    if (clone && width > 0) {
+      clone.style.width = `${width}px`;
+      clone.style.minWidth = `${width}px`;
+      clone.style.maxWidth = `${width}px`;
+    }
+  });
+  parts.table.appendChild(clonedHead);
+
+  const tableWidth = Math.max(sourceTable.scrollWidth, sourceTable.getBoundingClientRect().width, resultTableWrap.clientWidth);
+  parts.table.className = `mobile-sticky-result-table ${sourceTable.className || ""}`.trim();
+  parts.table.style.cssText = sourceTable.style.cssText;
+  parts.table.style.width = `${tableWidth}px`;
+  parts.table.style.minWidth = `${tableWidth}px`;
+  parts.table.style.maxWidth = "none";
+  parts.table.style.tableLayout = "fixed";
+  parts.scroller.scrollLeft = resultTableWrap.scrollLeft;
+  mobileStickyHeaderDirty = false;
+}
+
+function updateMobileStickyResultHeader() {
+  mobileStickyHeaderFrame = 0;
+  if (!isCompactWorkspace() || resultSection.dataset.view !== "list" || resultTableWrap.hidden) {
+    if (mobileStickyHeaderParts) mobileStickyHeaderParts.root.hidden = true;
+    return;
+  }
+  const parts = ensureMobileStickyResultHeader();
+  if (!parts) return;
+  const sourceTable = resultTableWrap.querySelector<HTMLTableElement>("table");
+  const sourceHeadRect = resultHead.getBoundingClientRect();
+  const wrapRect = resultTableWrap.getBoundingClientRect();
+  const tabs = document.getElementById("mobileTabs");
+  const top = tabs ? tabs.getBoundingClientRect().bottom : 118;
+  const headerHeight = Math.max(28, sourceHeadRect.height);
+  const visible = Boolean(sourceTable && resultTableWrap.clientWidth > 0 && sourceHeadRect.height > 0
+    && wrapRect.top < top && wrapRect.bottom > top + headerHeight);
+
+  if (!visible) {
+    parts.root.hidden = true;
+    return;
+  }
+  if (mobileStickyHeaderDirty) rebuildMobileStickyResultHeader(parts);
+  const header = parts.table.querySelector("thead");
+  const cloneHeight = header ? header.getBoundingClientRect().height : headerHeight;
+  // Avoid rewriting layout styles on every document scroll. Geometry changes
+  // only on resize/orientation/table rebuild; regular scrolls toggle visibility.
+  const geometry = {
+    top: `${top}px`,
+    left: `${wrapRect.left}px`,
+    width: `${wrapRect.width}px`,
+    height: `${Math.max(headerHeight, cloneHeight)}px`,
+  };
+  if (parts.root.style.top !== geometry.top) parts.root.style.top = geometry.top;
+  if (parts.root.style.left !== geometry.left) parts.root.style.left = geometry.left;
+  if (parts.root.style.width !== geometry.width) parts.root.style.width = geometry.width;
+  if (parts.root.style.height !== geometry.height) parts.root.style.height = geometry.height;
+  if (parts.root.hidden) parts.root.hidden = false;
+  if (Math.abs(parts.scroller.scrollLeft - resultTableWrap.scrollLeft) > 1 && !mobileStickyHeaderSyncing) {
+    mobileStickyHeaderSyncing = true;
+    parts.scroller.scrollLeft = resultTableWrap.scrollLeft;
+    window.requestAnimationFrame(() => { mobileStickyHeaderSyncing = false; });
+  }
+}
+
+function scheduleMobileStickyResultHeader() {
+  if (!isCompactWorkspace() || mobileStickyHeaderFrame) return;
+  mobileStickyHeaderFrame = window.requestAnimationFrame(updateMobileStickyResultHeader);
+}
+
+if (isMobileRuntime) {
+  if (typeof MutationObserver !== "undefined") {
+    const stickyHeaderObserver = new MutationObserver(() => {
+      mobileStickyHeaderDirty = true;
+      scheduleMobileStickyResultHeader();
+    });
+    stickyHeaderObserver.observe(resultHead, { childList: true, subtree: true, attributes: true, characterData: true });
+  }
+  window.addEventListener("scroll", scheduleMobileStickyResultHeader, { passive: true });
+  window.addEventListener("resize", () => {
+    mobileStickyHeaderDirty = true;
+    scheduleMobileStickyResultHeader();
+  });
+  window.addEventListener("orientationchange", () => {
+    mobileStickyHeaderDirty = true;
+    scheduleMobileStickyResultHeader();
+  });
 }
 
 function scheduleResponsiveResultView() {
@@ -5115,7 +5292,7 @@ const RESULT_DESKTOP_LIST_RENDER_BATCH = 32;
 // Mobile list rows are more layout-heavy than result cards. Render a larger
 // page and start the next page earlier so table reflow happens ahead of the
 // user's finger rather than at the bottom edge of the viewport.
-const RESULT_MOBILE_LIST_RENDER_BATCH = 48;
+const RESULT_MOBILE_LIST_RENDER_BATCH = 72;
 type PendingResultRender = {
   items: ResultItem[];
   rendered: number;
@@ -5163,6 +5340,10 @@ function appendNextResultBatch() {
   if (start < end) {
     state.renderSlice(start, end);
     state.rendered = end;
+    // Appending rows can change auto-layout column widths (ProxyIP/Mihomo).
+    // Rebuild the one-row mirror only after a batch, never on every scroll frame.
+    mobileStickyHeaderDirty = true;
+    scheduleMobileStickyResultHeader();
   }
   if (state.rendered >= state.items.length) {
     pendingResultRender = null;
@@ -5204,7 +5385,7 @@ function appendNextResultBatch() {
           appendNextResultBatch();
         });
       }
-    }, { root: observerRoot, rootMargin: compact && state.view === "list" ? "360px 0px" : compact ? "180px 0px" : "320px 0px" });
+    }, { root: observerRoot, rootMargin: compact && state.view === "list" ? "640px 0px" : compact ? "180px 0px" : "320px 0px" });
     resultLoadObserver.observe(sentinel);
   }
 }
@@ -10927,12 +11108,33 @@ const eventData = <T,>(event: unknown): T => {
 
 let pendingAppUpdate: AppUpdateInfo | null = null;
 let openUpdateOnResume = false;
+// The first desktop update result belongs to this application launch. Prompt once;
+// later six-hour background checks may refresh the badge without reopening a
+// dialog the user has already dismissed.
+let desktopStartupUpdatePrompted = false;
 const updateBackdrop = document.getElementById("mobileUpdateBackdrop");
+const updateDialog = document.getElementById("mobileUpdateDialog");
+const updateCurrentVersion = document.getElementById("mobileUpdateCurrentVersion");
 const updateVersion = document.getElementById("mobileUpdateVersion");
 const updateMeta = document.getElementById("mobileUpdateMeta");
 const updateHint = document.getElementById("mobileUpdateHint");
 const updateNotes = document.getElementById("mobileUpdateNotes");
 const updateDownload = document.getElementById("mobileUpdateDownload") as HTMLButtonElement | null;
+const updateInstall = document.getElementById("mobileUpdateInstall") as HTMLButtonElement | null;
+const updateCancel = document.getElementById("mobileUpdateCancel") as HTMLButtonElement | null;
+const desktopUpdateProgressEl = document.getElementById("mobileUpdateProgress");
+const updateProgressLabel = document.getElementById("mobileUpdateProgressLabel");
+const updateProgressValue = document.getElementById("mobileUpdateProgressValue");
+const updateProgressBar = document.getElementById("mobileUpdateProgressBar") as HTMLElement | null;
+const updateProgressDetail = document.getElementById("mobileUpdateProgressDetail");
+const updateFootnote = document.getElementById("mobileUpdateFootnote");
+let desktopUpdateStatus: "idle" | "preparing" | "downloading" | "verifying" | "installing" | "ready" | "error" | "cancelled" = "idle";
+let desktopUpdateBusy = false;
+let desktopUpdateCancelPending = false;
+let desktopUpdaterAvailable = false;
+let desktopUpdaterUnavailableReason = "";
+let desktopUpdatePercent: number | null = null;
+let desktopUpdateDetail = "";
 updateNotes?.addEventListener("click", event => {
   const target = event.target as Element | null;
   const anchor = target?.closest<HTMLAnchorElement>("a[href]");
@@ -10978,9 +11180,62 @@ const triggerUpdateHaptic = () => {
   try { void Events.Emit("app:haptic", {}).catch(() => undefined); } catch { /* desktop/runtime fallback */ }
 };
 
+function renderDesktopUpdaterProgress() {
+  if (!desktopUpdateProgressEl || isMobileRuntime) return;
+  desktopUpdateProgressEl.hidden = desktopUpdateStatus === "idle";
+  desktopUpdateProgressEl.classList.toggle("is-indeterminate", desktopUpdateStatus === "preparing" || (desktopUpdateStatus === "downloading" && desktopUpdatePercent === null));
+  if (updateProgressLabel) {
+    const labels: Record<typeof desktopUpdateStatus, string> = {
+      idle: "等待更新",
+      preparing: "正在准备下载",
+      downloading: "正在下载更新",
+      verifying: "正在校验更新文件",
+      installing: "正在准备替换程序",
+      ready: "更新已准备就绪",
+      error: "更新未能完成",
+      cancelled: "更新已停止",
+    };
+    updateProgressLabel.textContent = labels[desktopUpdateStatus];
+  }
+  if (updateProgressValue) updateProgressValue.textContent = desktopUpdatePercent === null ? "" : `${Math.round(desktopUpdatePercent)}%`;
+  if (updateProgressBar) updateProgressBar.style.width = desktopUpdatePercent === null ? "34%" : `${Math.max(0, Math.min(100, desktopUpdatePercent))}%`;
+  if (updateProgressDetail) updateProgressDetail.textContent = desktopUpdateDetail;
+  if (updateInstall) {
+    updateInstall.hidden = isMobileRuntime || !desktopUpdaterAvailable || (desktopUpdateBusy && desktopUpdateStatus !== "ready");
+    updateInstall.disabled = desktopUpdateBusy;
+    updateInstall.textContent = desktopUpdateStatus === "ready"
+      ? "重启并应用"
+      : desktopUpdateStatus === "error" || desktopUpdateStatus === "cancelled"
+        ? "重新开始应用内更新"
+        : "应用内更新";
+  }
+  if (updateCancel) {
+    updateCancel.hidden = isMobileRuntime || !desktopUpdaterAvailable || !desktopUpdateBusy;
+    updateCancel.disabled = desktopUpdateCancelPending;
+    updateCancel.textContent = desktopUpdateCancelPending ? "正在停止…" : "停止更新";
+  }
+}
+
+function updateByteLabel(value: number): string {
+  if (!Number.isFinite(value) || value < 0) return "0 B";
+  if (value < 1024) return `${Math.round(value)} B`;
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
+  if (value < 1024 * 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(value / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function setDesktopUpdaterError(message: string) {
+  desktopUpdateBusy = false;
+  desktopUpdateCancelPending = false;
+  desktopUpdateStatus = "error";
+  desktopUpdateDetail = message || "请检查网络连接，或改用浏览器下载。";
+  renderDesktopUpdaterProgress();
+}
+
 const openUpdateModal = () => {
   if (!pendingAppUpdate || !updateBackdrop) return;
   updateBackdrop.hidden = false;
+  renderDesktopUpdaterProgress();
   // Some older Android WebViews can throw when focus is moved into a freshly
   // displayed fixed-position dialog. Showing the dialog must not depend on it.
   try { updateLater?.focus(); } catch { /* Keep the update dialog visible. */ }
@@ -11018,6 +11273,60 @@ if (updateDownload) {
   });
 }
 
+if (updateInstall) {
+  updateInstall.hidden = isMobileRuntime;
+  updateInstall.addEventListener("click", () => {
+    if (isMobileRuntime) return;
+    triggerUpdateHaptic();
+    if (desktopUpdateStatus === "ready") {
+      updateInstall.disabled = true;
+      try {
+        void Events.Emit("app:update-restart-request", {}).catch(error => {
+          updateInstall.disabled = false;
+          setDesktopUpdaterError(`请求重启失败：${String(error)}`);
+        });
+      } catch (error) {
+        updateInstall.disabled = false;
+        setDesktopUpdaterError(`请求重启失败：${String(error)}`);
+      }
+      return;
+    }
+    if (desktopUpdateBusy) return;
+    desktopUpdateBusy = true;
+    desktopUpdateCancelPending = false;
+    desktopUpdateStatus = "preparing";
+    desktopUpdatePercent = null;
+    desktopUpdateDetail = "正在连接更新源，随后下载并校验当前平台的更新文件。";
+    renderDesktopUpdaterProgress();
+    try {
+      void Events.Emit("app:update-install-request", {}).catch(error => {
+        setDesktopUpdaterError(`无法启动应用内更新：${String(error)}`);
+      });
+    } catch (error) {
+      setDesktopUpdaterError(`无法启动应用内更新：${String(error)}`);
+    }
+  });
+}
+
+if (updateCancel) {
+  updateCancel.addEventListener("click", () => {
+    if (!desktopUpdateBusy || desktopUpdateCancelPending) return;
+    triggerUpdateHaptic();
+    desktopUpdateCancelPending = true;
+    updateCancel.disabled = true;
+    updateCancel.textContent = "正在停止…";
+    try {
+      void Events.Emit("app:update-cancel-request", {}).catch(error => {
+        desktopUpdateCancelPending = false;
+        setDesktopUpdaterError(`停止更新失败：${String(error)}`);
+      });
+    } catch (error) {
+      desktopUpdateCancelPending = false;
+      setDesktopUpdaterError(`停止更新失败：${String(error)}`);
+    }
+  });
+}
+
 if (updateBackdrop) {
   updateBackdrop.addEventListener("click", event => {
     if (event.target === updateBackdrop) {
@@ -11052,7 +11361,15 @@ function showAppUpdate(info: AppUpdateInfo) {
   // renderer. Older embedded WebViews may fail while rendering rich release
   // notes even though the native update check has already succeeded.
   if (!info || !info.hasUpdate || !updateBackdrop) return;
+  const isNewRelease = !pendingAppUpdate || pendingAppUpdate.latestVersion !== info.latestVersion;
   pendingAppUpdate = info;
+  if (isNewRelease && !isMobileRuntime && desktopUpdateStatus !== "idle") {
+    desktopUpdateStatus = "idle";
+    desktopUpdateBusy = false;
+    desktopUpdateCancelPending = false;
+    desktopUpdatePercent = null;
+    desktopUpdateDetail = "";
+  }
 
   const latestVersion = info.latestVersion ? `v${info.latestVersion}` : "新版本";
   const isIOSUpdate = info.platform === "ios";
@@ -11061,6 +11378,17 @@ function showAppUpdate(info: AppUpdateInfo) {
   // Apply the version indicator before parsing release notes. This keeps the
   // version badge usable even if a legacy WebView cannot run the Markdown code.
   if (updateVersion) updateVersion.textContent = latestVersion;
+  if (updateCurrentVersion) updateCurrentVersion.textContent = `当前 ${info.currentVersion ? `v${info.currentVersion.replace(/^v/i, "")}` : appVersionLabel}`;
+  updateDialog?.classList.toggle("desktop-update-dialog", !isMobileRuntime);
+  if (updateInstall) updateInstall.hidden = isMobileRuntime || !desktopUpdaterAvailable || desktopUpdateBusy;
+  if (updateCancel) updateCancel.hidden = isMobileRuntime || !desktopUpdaterAvailable || !desktopUpdateBusy;
+  if (updateFootnote) updateFootnote.textContent = isMobileRuntime
+    ? "稍后再更新也没关系，版本号旁的更新提示会保留。"
+    : desktopUpdaterAvailable
+      ? "稍后关闭不会清除更新提示；更新准备完成后，可随时重启并应用。"
+      : desktopUpdaterUnavailableReason
+        ? `${desktopUpdaterUnavailableReason}；仍可使用浏览器下载。`
+        : "稍后关闭不会清除更新提示；仍可使用浏览器下载。";
   updateTriggers.forEach(trigger => {
     trigger.disabled = false;
     trigger.classList.add("has-update");
@@ -11102,6 +11430,7 @@ function showAppUpdate(info: AppUpdateInfo) {
       console.warn("更新说明渲染失败，已回退为纯文本", error);
     }
   }
+  renderDesktopUpdaterProgress();
 }
 
 if (isMobileRuntime && appVersion !== "dev" && appVersion !== "unknown") {
@@ -11116,7 +11445,118 @@ if (isMobileRuntime && appVersion !== "dev" && appVersion !== "unknown") {
 }
 
 try {
-  Events.On("app:update-available", event => showAppUpdate(eventData<AppUpdateInfo>(event)));
+  Events.On("wails:updater:check-started", () => {
+    // The same Wails event is also emitted by silent background polling.
+    // Only reflect it in the dialog after the user explicitly starts an install.
+    if (!desktopUpdateBusy) return;
+    desktopUpdateStatus = "preparing";
+    desktopUpdatePercent = null;
+    desktopUpdateDetail = "正在确认当前可用版本。";
+    renderDesktopUpdaterProgress();
+  });
+  Events.On("wails:updater:no-update", () => {
+    if (!desktopUpdateBusy) return;
+    setDesktopUpdaterError("检查时发现该版本已不再提供，请改用浏览器下载或稍后重试。");
+  });
+  Events.On("wails:updater:download-started", () => {
+    desktopUpdateBusy = true;
+    desktopUpdateStatus = "downloading";
+    desktopUpdatePercent = null;
+    desktopUpdateDetail = "正在下载当前设备对应的更新文件。";
+    renderDesktopUpdaterProgress();
+  });
+  Events.On("wails:updater:download-progress", event => {
+    const progress = eventData<{ written?: number; total?: number; rate?: number }>(event) || {};
+    const written = Number(progress.written || 0);
+    const total = Number(progress.total || 0);
+    const rate = Number(progress.rate || 0);
+    desktopUpdateBusy = true;
+    desktopUpdateStatus = "downloading";
+    desktopUpdatePercent = total > 0 ? Math.min(99, written / total * 100) : null;
+    desktopUpdateDetail = total > 0
+      ? `${updateByteLabel(written)} / ${updateByteLabel(total)}${rate > 0 ? ` · ${updateByteLabel(rate)}/s` : ""}`
+      : `${updateByteLabel(written)} 已下载${rate > 0 ? ` · ${updateByteLabel(rate)}/s` : ""}`;
+    renderDesktopUpdaterProgress();
+  });
+  Events.On("wails:updater:download-complete", () => {
+    desktopUpdateStatus = "verifying";
+    desktopUpdatePercent = 100;
+    desktopUpdateDetail = "下载完成，正在检查文件完整性。";
+    renderDesktopUpdaterProgress();
+  });
+  Events.On("wails:updater:verifying", () => {
+    desktopUpdateStatus = "verifying";
+    desktopUpdatePercent = 100;
+    desktopUpdateDetail = "正在验证更新包及其校验信息。";
+    renderDesktopUpdaterProgress();
+  });
+  Events.On("wails:updater:installing", () => {
+    desktopUpdateStatus = "installing";
+    desktopUpdatePercent = 100;
+    desktopUpdateDetail = "更新文件已验证，正在准备替换程序文件。";
+    renderDesktopUpdaterProgress();
+  });
+  Events.On("wails:updater:update-ready", () => {
+    desktopUpdateBusy = false;
+    desktopUpdateStatus = "ready";
+    desktopUpdatePercent = 100;
+    desktopUpdateDetail = "更新已安全暂存。点击“重启并应用”完成更新。";
+    renderDesktopUpdaterProgress();
+  });
+  Events.On("wails:updater:error", event => {
+    // Ignore errors from silent polling and the expected context-cancel error.
+    if (!desktopUpdateBusy || desktopUpdateCancelPending) return;
+    const error = eventData<{ stage?: string; message?: string }>(event) || {};
+    setDesktopUpdaterError(`${error.stage ? `${error.stage}：` : ""}${error.message || "更新失败，请改用浏览器下载。"}`);
+  });
+  Events.On("app:update-action-error", event => {
+    desktopUpdateCancelPending = false;
+    const message = eventData<string>(event) || "应用内更新操作失败。";
+    // A failed helper launch must not discard the already-staged update.
+    // Keep the restart action available so the user can retry without redownloading.
+    if (desktopUpdateStatus === "ready") {
+      desktopUpdateDetail = `重启操作未能完成：${message}`;
+      renderDesktopUpdaterProgress();
+      return;
+    }
+    setDesktopUpdaterError(message);
+  });
+  Events.On("app:update-cancelled", () => {
+    desktopUpdateBusy = false;
+    desktopUpdateCancelPending = false;
+    desktopUpdateStatus = "cancelled";
+    desktopUpdatePercent = null;
+    desktopUpdateDetail = "更新已停止。版本提示仍会保留，你可以稍后重新尝试。";
+    renderDesktopUpdaterProgress();
+  });
+  Events.On("app:update-capability", event => {
+    const capability = eventData<{ available?: boolean; reason?: string }>(event) || {};
+    desktopUpdaterAvailable = Boolean(capability.available);
+    desktopUpdaterUnavailableReason = capability.reason || "";
+    if (updateInstall) {
+      updateInstall.hidden = isMobileRuntime || !desktopUpdaterAvailable || desktopUpdateBusy;
+      if (!desktopUpdaterAvailable && desktopUpdaterUnavailableReason) updateInstall.title = desktopUpdaterUnavailableReason;
+      else updateInstall.removeAttribute("title");
+    }
+    if (updateCancel) updateCancel.hidden = isMobileRuntime || !desktopUpdaterAvailable || !desktopUpdateBusy;
+    if (!isMobileRuntime && updateFootnote && pendingAppUpdate) {
+      updateFootnote.textContent = desktopUpdaterAvailable
+        ? "稍后关闭不会清除更新提示；更新准备完成后，可随时重启并应用。"
+        : desktopUpdaterUnavailableReason
+          ? `${desktopUpdaterUnavailableReason}；仍可使用浏览器下载。`
+          : "稍后关闭不会清除更新提示；仍可使用浏览器下载。";
+    }
+  });
+  Events.On("app:update-available", event => {
+    const info = eventData<AppUpdateInfo>(event);
+    if (!info || !info.hasUpdate) return;
+    showAppUpdate(info);
+    if (!isMobileRuntime && !desktopStartupUpdatePrompted) {
+      desktopStartupUpdatePrompted = true;
+      if (document.visibilityState === "visible") openUpdateModal();
+      else openUpdateOnResume = true;
+    }
+  });
   void Events.Emit("app:update-ui-ready", {});
   Events.On("scan:state", event => {
     const isRunning = Boolean(eventData<{ running: boolean }>(event).running);

@@ -4,12 +4,14 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/sinspired/CloudflareBestIP/internal/appupdate"
@@ -20,6 +22,15 @@ import (
 )
 
 const updateRepository = "sinspired/CloudflareBestIP"
+
+var desktopUpdateActions struct {
+	sync.Mutex
+	checking        bool
+	installing      bool
+	restarting      bool
+	cancel          context.CancelFunc
+	cancelRequested bool
+}
 
 func canSelfUpdate() (bool, string) {
 	executable, err := os.Executable()
@@ -85,11 +96,105 @@ func initDesktopUpdater(app *application.App) error {
 		return err
 	}
 
-	// Window is intentionally left at the default built-in Wails updater UI.
-	// Checks are driven by our own timer so an up-to-date result stays silent.
-	return app.Updater.Init(updater.Config{
+	// The main window owns the update experience. Background checks are silent;
+	// the custom dialog starts the official Wails download/install flow only
+	// after the user chooses “应用内更新”.
+	if err := app.Updater.Init(updater.Config{
 		CurrentVersion: version,
 		Providers:      []updater.Provider{provider},
+		Window:         updater.WindowNone,
+	}); err != nil {
+		return err
+	}
+	registerDesktopUpdaterActions(app)
+	return nil
+}
+
+func registerDesktopUpdaterActions(app *application.App) {
+	app.Event.On("app:update-install-request", func(_ *application.CustomEvent) {
+		desktopUpdateActions.Lock()
+		if desktopUpdateActions.checking || desktopUpdateActions.installing || desktopUpdateActions.restarting {
+			desktopUpdateActions.Unlock()
+			app.Event.Emit("app:update-action-error", "更新检查或更新任务正在进行，请稍后再试。")
+			return
+		}
+		ctx, cancel := context.WithCancel(app.Context())
+		desktopUpdateActions.installing = true
+		desktopUpdateActions.cancel = cancel
+		desktopUpdateActions.cancelRequested = false
+		desktopUpdateActions.Unlock()
+
+		go func() {
+			defer func() {
+				cancel()
+				desktopUpdateActions.Lock()
+				wasCancelled := desktopUpdateActions.cancelRequested
+				updateIsReady := app.Updater.State() == updater.StateReady
+				desktopUpdateActions.cancelRequested = false
+				desktopUpdateActions.cancel = nil
+				desktopUpdateActions.installing = false
+				desktopUpdateActions.Unlock()
+				if wasCancelled && !updateIsReady {
+					app.Event.Emit("app:update-cancelled", struct{}{})
+				}
+			}()
+			if err := app.Updater.CheckAndInstall(ctx); err != nil {
+				if errors.Is(err, context.Canceled) {
+					log.Printf("用户停止了应用内更新")
+					return
+				}
+				log.Printf("应用内更新失败: %v", err)
+				app.Event.Emit("app:update-action-error", err.Error())
+			}
+		}()
+	})
+
+	app.Event.On("app:update-cancel-request", func(_ *application.CustomEvent) {
+		desktopUpdateActions.Lock()
+		cancel := desktopUpdateActions.cancel
+		if !desktopUpdateActions.installing || cancel == nil {
+			desktopUpdateActions.Unlock()
+			app.Event.Emit("app:update-action-error", "当前没有正在进行的应用内更新。")
+			return
+		}
+		if app.Updater.State() == updater.StateReady {
+			desktopUpdateActions.Unlock()
+			app.Event.Emit("app:update-action-error", "更新已经准备完成，请直接重启并应用。")
+			return
+		}
+		desktopUpdateActions.cancelRequested = true
+		cancel()
+		desktopUpdateActions.Unlock()
+	})
+
+	app.Event.On("app:update-restart-request", func(_ *application.CustomEvent) {
+		desktopUpdateActions.Lock()
+		state := app.Updater.State()
+		// EventUpdateReady can reach the frontend just before the CheckAndInstall
+		// goroutine returns. StateReady is authoritative, so don't reject a valid
+		// restart merely because the wrapper goroutine is finishing its defer.
+		if desktopUpdateActions.restarting || (desktopUpdateActions.installing && state != updater.StateReady) {
+			desktopUpdateActions.Unlock()
+			return
+		}
+		if state != updater.StateReady {
+			desktopUpdateActions.Unlock()
+			app.Event.Emit("app:update-action-error", "更新尚未准备完成，请稍后重试。")
+			return
+		}
+		desktopUpdateActions.installing = false
+		desktopUpdateActions.restarting = true
+		desktopUpdateActions.Unlock()
+
+		go func() {
+			if err := app.Updater.Restart(app.Context()); err != nil {
+				desktopUpdateActions.Lock()
+				desktopUpdateActions.restarting = false
+				desktopUpdateActions.Unlock()
+				log.Printf("重启并应用更新失败: %v", err)
+				app.Event.Emit("app:update-action-error", err.Error())
+			}
+		}()
 	})
 }
 
@@ -129,7 +234,6 @@ func startDesktopUpdateChecks(app *application.App, notify func(title, body stri
 	go func() {
 		timer := time.NewTimer(15 * time.Second)
 		defer timer.Stop()
-		lastAutoOpened := ""
 		lastNotified := ""
 		for {
 			select {
@@ -137,9 +241,21 @@ func startDesktopUpdateChecks(app *application.App, notify func(title, body stri
 				return
 			case <-timer.C:
 			}
+			desktopUpdateActions.Lock()
+			if desktopUpdateActions.checking || desktopUpdateActions.installing || desktopUpdateActions.restarting {
+				desktopUpdateActions.Unlock()
+				timer.Reset(6 * time.Hour)
+				continue
+			}
+			desktopUpdateActions.checking = true
+			desktopUpdateActions.Unlock()
+
 			ctx, cancel := context.WithTimeout(app.Context(), 30*time.Second)
 			release, err := app.Updater.Check(ctx)
 			cancel()
+			desktopUpdateActions.Lock()
+			desktopUpdateActions.checking = false
+			desktopUpdateActions.Unlock()
 			if err != nil {
 				log.Printf("自动检查更新失败: %v", err)
 			} else if release != nil {
@@ -150,13 +266,7 @@ func startDesktopUpdateChecks(app *application.App, notify func(title, body stri
 				} else {
 					app.Event.Emit("app:update-available", info)
 				}
-				if info.LatestVersion != lastAutoOpened {
-					lastAutoOpened = info.LatestVersion
-					log.Printf("发现 CloudflareBestIP 新版本 %s", release.Version)
-					if err := app.Updater.CheckAndInstall(app.Context()); err != nil {
-						log.Printf("启动更新器失败: %v", err)
-					}
-				}
+				log.Printf("发现 CloudflareBestIP 新版本 %s", release.Version)
 			}
 			timer.Reset(6 * time.Hour)
 		}

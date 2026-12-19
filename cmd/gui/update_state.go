@@ -12,6 +12,22 @@ var latestUpdateState struct {
 	info *appupdate.MobileInfo
 }
 
+type UpdateCapability struct {
+	Available bool   `json:"available"`
+	Reason    string `json:"reason,omitempty"`
+}
+
+var updateCapabilityState struct {
+	sync.RWMutex
+	value UpdateCapability
+}
+
+func setUpdateCapability(available bool, reason string) {
+	updateCapabilityState.Lock()
+	updateCapabilityState.value = UpdateCapability{Available: available, Reason: reason}
+	updateCapabilityState.Unlock()
+}
+
 func publishAppUpdate(app *application.App, info appupdate.MobileInfo, notify func(title, body string)) {
 	if !info.HasUpdate {
 		return
@@ -33,6 +49,11 @@ func publishAppUpdate(app *application.App, info appupdate.MobileInfo, notify fu
 
 func registerUpdateFrontendReady(app *application.App) {
 	app.Event.On("app:update-ui-ready", func(_ *application.CustomEvent) {
+		updateCapabilityState.RLock()
+		capability := updateCapabilityState.value
+		updateCapabilityState.RUnlock()
+		app.Event.Emit("app:update-capability", capability)
+
 		latestUpdateState.RLock()
 		info := latestUpdateState.info
 		if info != nil {

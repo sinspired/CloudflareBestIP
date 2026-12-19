@@ -30,6 +30,12 @@ func init() {
 	application.RegisterEvent[scanservice.ProxyIPTaskSummary]("proxyip:complete")
 	application.RegisterEvent[appupdate.MobileInfo]("app:update-available")
 	application.RegisterEvent[struct{}]("app:update-ui-ready")
+	application.RegisterEvent[UpdateCapability]("app:update-capability")
+	application.RegisterEvent[struct{}]("app:update-install-request")
+	application.RegisterEvent[struct{}]("app:update-cancel-request")
+	application.RegisterEvent[struct{}]("app:update-cancelled")
+	application.RegisterEvent[struct{}]("app:update-restart-request")
+	application.RegisterEvent[string]("app:update-action-error")
 	application.RegisterEvent[struct{}]("app:haptic")
 }
 
@@ -95,12 +101,16 @@ func main() {
 
 	if !isMobile {
 		if GuiVersion == "" || GuiVersion == "dev" || GuiVersion == "unknown" {
+			setUpdateCapability(false, "当前开发版本不支持应用内更新")
 			log.Printf("开发版本不启用自动更新")
 		} else if canUpdate, reason := canSelfUpdate(); !canUpdate {
+			setUpdateCapability(false, reason)
 			log.Printf("当前安装方式不支持应用内自更新: %s", reason)
 		} else if err := initDesktopUpdater(app); err != nil {
+			setUpdateCapability(false, err.Error())
 			log.Printf("初始化自动更新失败: %v", err)
 		} else {
+			setUpdateCapability(true, "")
 			app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(_ *application.ApplicationEvent) {
 				startDesktopUpdateChecks(app, sendNotification)
 			})
