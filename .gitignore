@@ -85,3 +85,4 @@ deploy/proxyip-worker/_worker.upstream.js
 
 # Runtime downloads, caches, scan results and exports
 /data/
+*.syso

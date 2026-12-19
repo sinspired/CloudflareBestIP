@@ -7703,3 +7703,34 @@ html.is-mobile.no-flex-gap .result-card > .result-card-footer {
 html.is-mobile.no-flex-gap .mihomo-result-card > .mihomo-diagnostics {
   margin-top: 0.5625rem;
 }
+
+/* v18: idle and active scanning states share one mobile card height.
+   The app shell already reserves clearance above the fixed action dock. */
+.result-skeleton[hidden],
+.table-wrap[hidden] { display: none !important; }
+
+@media (max-width: 760px) {
+  html.is-mobile .result-skeleton.is-idle,
+  html.is-mobile .result-skeleton.is-loading {
+    height: 14rem;
+    height: -webkit-calc(100vh - 22rem);
+    height: calc(100vh - 22rem);
+    height: calc(100dvh - 22rem);
+    min-height: 12rem;
+    max-height: 26rem;
+    box-sizing: border-box;
+  }
+}
+
+/* v17: preserve the native hidden state in mobile list mode. The mobile
+   list layout uses display:block !important, which otherwise overrides the
+   hidden attribute and exposes an empty table header before results exist. */
+#resultSection .table-wrap[hidden] {
+  display: none !important;
+}
+
+@media (max-width: 760px) {
+  html.is-mobile #resultSection[data-view="list"] .table-wrap[hidden] {
+    display: none !important;
+  }
+}
