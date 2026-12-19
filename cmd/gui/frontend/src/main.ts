@@ -4783,7 +4783,8 @@ let responsiveColumnFrame = 0;
 function applyResponsiveColumnVisibility() {
   const width = Math.floor(resultSection.clientWidth || resultTableWrap.clientWidth || window.innerWidth);
   if (!width) return;
-  resultTableWrap.dataset.density = width < 650 ? "compact" : width < 900 ? "balanced" : "comfortable";
+  const density = width < 650 ? "compact" : width < 900 ? "balanced" : "comfortable";
+  if (resultTableWrap.dataset.density !== density) resultTableWrap.dataset.density = density;
   if (taskMode === "cdn" && resultView === "list" && !activeColumnResize) {
     applySavedTableColumnWidths();
   }
@@ -4798,7 +4799,17 @@ function scheduleResponsiveColumnVisibility() {
 }
 
 if (typeof ResizeObserver !== "undefined") {
-  const resultResizeObserver = new ResizeObserver(scheduleResponsiveColumnVisibility);
+  // Locale changes can alter the result section's height without changing its
+  // available width. Column density/width calculations only depend on width,
+  // so ignore height-only ResizeObserver notifications. This also prevents a
+  // descendant table re-layout from feeding back into the observer loop.
+  let lastResponsiveResultWidth = -1;
+  const resultResizeObserver = new ResizeObserver(() => {
+    const width = Math.round(resultSection.clientWidth);
+    if (width === lastResponsiveResultWidth) return;
+    lastResponsiveResultWidth = width;
+    scheduleResponsiveColumnVisibility();
+  });
   resultResizeObserver.observe(resultSection);
 } else {
   window.addEventListener("resize", scheduleResponsiveColumnVisibility);
@@ -5764,29 +5775,54 @@ function appendMihomoHostField(container: HTMLElement, host: string): HTMLElemen
   toggle.setAttribute("aria-label", t("展开 Host"));
   toggle.setAttribute("aria-expanded", "false");
   toggle.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 5.75 4.5 4.5 4.5-4.5"></path></svg>';
+  content.appendChild(toggle);
+
+  let overflowObserver: ResizeObserver | null = null;
+  const updateOverflow = () => {
+    if (!field.isConnected) {
+      overflowObserver?.disconnect();
+      return;
+    }
+    if (field.classList.contains("is-expanded")) return;
+
+    // Measure without temporarily removing .has-overflow. Toggling that class
+    // changes the Host text's available width; add the disclosure control's
+    // width back to get the original, unobstructed text width. This keeps the
+    // ResizeObserver callback read-mostly and avoids a resize feedback loop.
+    const hasOverflow = field.classList.contains("has-overflow");
+    const toggleWidth = hasOverflow ? toggle.getBoundingClientRect().width : 0;
+    const computedGap = Number.parseFloat(window.getComputedStyle(content).columnGap || "4") || 4;
+    const unobstructedWidth = hostText.clientWidth + (hasOverflow ? toggleWidth + computedGap : 0);
+    const needsToggle = hostText.scrollWidth > unobstructedWidth + 1;
+    if (needsToggle !== hasOverflow) field.classList.toggle("has-overflow", needsToggle);
+  };
+
+  // ResizeObserver callbacks must not synchronously mutate the observed layout.
+  // Coalesce measurements into the next animation frame and observe the text
+  // row's available width, not the outer field whose class we update.
+  let overflowMeasureFrame = 0;
+  const scheduleOverflowUpdate = () => {
+    if (overflowMeasureFrame) return;
+    overflowMeasureFrame = window.requestAnimationFrame(() => {
+      overflowMeasureFrame = 0;
+      updateOverflow();
+    });
+  };
+
   toggle.addEventListener("click", event => {
     event.stopPropagation();
     const expanded = field.classList.toggle("is-expanded");
     field.classList.toggle("has-overflow", expanded);
     toggle.setAttribute("aria-expanded", String(expanded));
     toggle.setAttribute("aria-label", t(expanded ? "收起 Host" : "展开 Host"));
-    if (!expanded) updateOverflow();
+    if (!expanded) scheduleOverflowUpdate();
   });
-  content.appendChild(toggle);
-
-  const updateOverflow = () => {
-    if (!field.isConnected || field.classList.contains("is-expanded")) return;
-    // Measure with the disclosure hidden so it only appears when the full Host
-    // value cannot fit in the available column width.
-    field.classList.remove("has-overflow");
-    if (hostText.scrollWidth > hostText.clientWidth + 1) field.classList.add("has-overflow");
-  };
 
   if (typeof ResizeObserver !== "undefined") {
-    const observer = new ResizeObserver(updateOverflow);
-    observer.observe(field);
+    overflowObserver = new ResizeObserver(scheduleOverflowUpdate);
+    overflowObserver.observe(content);
   }
-  requestAnimationFrame(updateOverflow);
+  scheduleOverflowUpdate();
   return field;
 }
 
