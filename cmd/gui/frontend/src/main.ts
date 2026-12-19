@@ -1994,6 +1994,10 @@ function setRunning(next: boolean, preparing = false) {
   syncCDNIPv6OptionUI();
   syncCDNTestOptionsUI();
   if (!next) syncMihomoSpeedTargetUI();
+  const resultsWorkspace = byId<HTMLElement>("resultsWorkspace");
+  resultsWorkspace.classList.toggle("is-preparing", starting);
+  resultsWorkspace.classList.toggle("is-running", next && !starting && !stopping);
+  resultsWorkspace.classList.toggle("is-stopping", stopping);
   const completed = !next && (taskMode === "cdn" ? lastSummary !== null : taskMode === "proxyip" ? lastProxyIPSummary !== null : lastMihomoSummary !== null);
   const stoppedResult = taskMode === "cdn" ? Boolean(lastSummary && lastSummary.stopped) : taskMode === "proxyip" ? Boolean(lastProxyIPSummary && lastProxyIPSummary.stopped) : Boolean(lastMihomoSummary && lastMihomoSummary.stopped);
   const finalStopped = completed && stoppedResult;
@@ -2006,7 +2010,7 @@ function setRunning(next: boolean, preparing = false) {
   byId<HTMLElement>("dockState").textContent = starting ? "正在准备任务" : stopping ? "正在整理结果" : next ? (taskMode === "proxyip" ? "ProxyIP 检测中" : taskMode === "mihomo" ? "Mihomo 真实代理检测中" : "CDN IP 测速中") : completed ? (finalStopped ? "已停止 · 结果已保留" : "检测完成") : "准备就绪";
   const elapsed = taskMode === "cdn" ? (lastSummary ? lastSummary.elapsedSeconds : 0) : taskMode === "proxyip" ? (lastProxyIPSummary ? lastProxyIPSummary.elapsedSeconds : 0) : (lastMihomoSummary ? lastMihomoSummary.elapsedSeconds : 0);
   const count = taskMode === "cdn" ? (lastSummary ? lastSummary.results.length : 0) : taskMode === "proxyip" ? (lastProxyIPSummary && lastProxyIPSummary.results ? lastProxyIPSummary.results.length : 0) : (lastMihomoSummary && lastMihomoSummary.results ? lastMihomoSummary.results.length : 0);
-  byId<HTMLElement>("dockDetail").textContent = starting ? "正在保存配置并连接检测引擎" : stopping ? "停止后保留已完成的检测结果" : next ? (taskMode === "proxyip" ? "正在请求检测服务探测候选" : taskMode === "mihomo" ? "正在通过 Mihomo 节点访问 Cloudflare / OpenAI / 媒体平台" : "正在执行连接检测与测速") : completed ? `${count} 条检测结果 · ${(elapsed || 0).toFixed(1)} 秒` : "配置参数后开始检测";
+  byId<HTMLElement>("dockDetail").textContent = starting ? "正在保存配置并连接检测引擎" : stopping ? "停止后保留已完成的检测结果" : next ? (taskMode === "proxyip" ? "正在请求检测服务探测候选" : taskMode === "mihomo" ? "正在通过 Mihomo 节点访问 Cloudflare / OpenAI / 媒体平台" : "正在执行连接检测与测速") : completed ? `${count} 条检测结果 · ${formatElapsedDuration(elapsed || 0)}` : "配置参数后开始检测";
   byId<HTMLElement>("dockIndicator").classList.toggle("preparing", starting);
   byId<HTMLElement>("dockIndicator").classList.toggle("running", next && !starting && !stopping);
   byId<HTMLElement>("dockIndicator").classList.toggle("stopping", stopping);
@@ -2924,6 +2928,7 @@ function addLog(message: string) {
 }
 
 function updateProgress(p: ScanProgress) {
+  if (p.phase === "prepare") setMetricOutcomeTone("neutral");
   const isIPInfoPhase = p.phase === "ipinfo" || p.phase === "isp" || p.phase === "geoip" || p.phase === "enrich";
   const speedReachedTarget = taskMode === "cdn" && p.phase === "speed" && (
     (p.total > 0 && p.done >= p.total) ||
@@ -3737,6 +3742,36 @@ function numericValue(val: unknown): number | null {
   return null;
 }
 
+/** Format elapsed time compactly while preserving useful precision for short runs. */
+function formatElapsedDuration(seconds: number): string {
+  const safeSeconds = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
+  if (safeSeconds < 60) return `${safeSeconds.toFixed(1)}秒`;
+
+  const totalSeconds = Math.round(safeSeconds);
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const remainder = totalSeconds % 60;
+  const parts: string[] = [];
+  if (hours > 0) parts.push(`${hours}小时`);
+  if (minutes > 0) parts.push(`${minutes}分`);
+  if (remainder > 0) parts.push(`${remainder}秒`);
+  return parts.join("") || "0秒";
+}
+
+function setMetricDuration(seconds: number | null) {
+  const metricTime = byId<HTMLElement>("metricTime");
+  if (seconds === null) {
+    metricTime.textContent = "—";
+    metricTime.removeAttribute("title");
+    metricTime.classList.remove("is-long-duration");
+    return;
+  }
+  const formatted = formatElapsedDuration(seconds);
+  metricTime.textContent = formatted;
+  metricTime.title = formatted;
+  metricTime.classList.toggle("is-long-duration", formatted.length >= 7);
+}
+
 function mihomoCheckText(item: MihomoResult, key: string, fallback = "未检测"): string {
   if (key === "speed") return mihomoSpeedPresentation(item).text;
   const check = item.checks ? item.checks[key] : undefined;
@@ -3983,12 +4018,23 @@ function sortResultValue(item: ResultItem, key: ResultSortKey): string | number 
     case "ispAsn": return "ispAsn" in item ? item.ispAsn || null : "probe_results" in item ? workerExitASNDetails(item) || null : "cfExitASN" in item ? item.cfExitASN || null : null;
     case "tcpLatencyMs":
       if ("tcpLatencyMs" in item) return item.tcpLatencyMs > 0 ? item.tcpLatencyMs : null;
-      if ("probe_results" in item) return numericValue(item.responseTime);
+      if ("probe_results" in item) {
+        if (item.skipped || item.runtime_error) return null;
+        const responseTime = numericValue(item.responseTime);
+        return responseTime !== null && responseTime > 0 ? responseTime : null;
+      }
       return "name" in item && item.latencyMs > 0 ? item.latencyMs : null;
     case "latencyMs":
-      if ("probe_results" in item) return numericValue(item.responseTime);
+      if ("probe_results" in item) {
+        if (item.skipped || item.runtime_error) return null;
+        const responseTime = numericValue(item.responseTime);
+        return responseTime !== null && responseTime > 0 ? responseTime : null;
+      }
       return "name" in item && item.latencyMs > 0 ? item.latencyMs : null;
-    case "downloadSpeed": return "downloadSpeed" in item ? (!item.speedTested || Boolean(item.speedError) || item.downloadSpeed <= 0 ? null : item.downloadSpeed) : "speedMBps" in item && item.speedMBps && item.speedMBps > 0 ? item.speedMBps : null;
+    case "downloadSpeed":
+      if ("downloadSpeed" in item) return !item.speedTested || Boolean(item.speedError) || item.downloadSpeed <= 0 ? null : item.downloadSpeed;
+      if ("speedMBps" in item && typeof item.speedMBps === "number" && item.speedMBps > 0) return item.speedMBps;
+      return null;
     case "ipv4": return "probe_results" in item ? (workerExitByFamily(item, "IPv4") !== "未获取" ? workerExitByFamily(item, "IPv4") : null) : null;
     case "ipv6": return "probe_results" in item ? (workerExitByFamily(item, "IPv6") !== "未获取" ? workerExitByFamily(item, "IPv6") : null) : null;
     case "native": return "ipNativeKnown" in item ? (item.ipNativeKnown ? (item.ipNative ? 1 : 0) : null) : null;
@@ -4036,43 +4082,179 @@ function sortResultValue(item: ResultItem, key: ResultSortKey): string | number 
   }
 }
 
+function compareSortValues(a: string | number | null, b: string | number | null, direction: 1 | -1 = 1): number {
+  // Missing values always stay at the end, regardless of sort direction.
+  if (a === null && b !== null) return 1;
+  if (a !== null && b === null) return -1;
+  if (a === null && b === null) return 0;
+  let compared = 0;
+  if (typeof a === "number" && typeof b === "number") compared = a - b;
+  else compared = naturalCollator.compare(String(a), String(b));
+  return compared * direction;
+}
+
+function resultLivenessRank(item: ResultItem): number {
+  if ("dataCenter" in item) return item.latencyMs > 0 ? 2 : 0;
+  if ("probe_results" in item) {
+    if (item.success && !item.runtime_error && !item.skipped) return 2;
+    // A failed but genuinely measured probe is still more informative than
+    // a skipped/runtime-error/untested candidate. Zero RTT is not a measurement.
+    if (!item.skipped && !item.runtime_error && resultLatencyValue(item) !== null) return 1;
+    return 0;
+  }
+  if (mihomoLivenessPassed(item as MihomoResult)) return 2;
+  return resultLatencyValue(item) !== null ? 1 : 0;
+}
+
+function mihomoUnlockCounts(item: MihomoResult): { available: number; partial: number } {
+  const keys = ["openai_web", "youtube", "netflix", "disney", "gemini", "tiktok", "muse"];
+  let available = 0;
+  let partial = 0;
+  for (const key of keys) {
+    const check = item.checks ? item.checks[key] : undefined;
+    if (check) {
+      if (check.status === "available") available++;
+      else if (check.status === "partial") partial++;
+      continue;
+    }
+
+    // Older cached summaries may not contain the per-service checks map.
+    // Use the already-normalized legacy fields only when that check is absent.
+    if (key === "openai_web") {
+      if (item.openAIClient || item.openAIWeb || item.chatGPT) available++;
+      continue;
+    }
+    if (key === "youtube") {
+      const state = mihomoYouTubeState(item);
+      if (state === "premium") available++;
+      else if (state === "no-premium") partial++;
+      else if ((item.youtube || "").trim() && !/BLOCKED|地区不支持|未知|未检测|待确认|checking/i.test(item.youtube || "")) available++;
+      continue;
+    }
+    if (key === "netflix") { if (item.netflix) available++; continue; }
+    if (key === "disney") { if (item.disney) available++; continue; }
+    if (key === "gemini") {
+      const value = (item.gemini || "").trim();
+      if (value && !/地区不支持|不支持/i.test(value)) {
+        if (/疑似|待确认/i.test(value)) partial++;
+        else available++;
+      }
+      continue;
+    }
+    if (key === "tiktok") {
+      const value = (item.tiktok || "").trim();
+      if (value && !/未知|未检测|待检测|受限|失败/i.test(value)) available++;
+      continue;
+    }
+    if (key === "muse") {
+      const value = (item.muse || "").trim();
+      if (/疑似|部分|待确认|验证中/i.test(value)) partial++;
+      else if (value && !/受限|不可用|失败|未知|未检测|待检测/i.test(value)) available++;
+    }
+  }
+  return { available, partial };
+}
+
+function resultUnlockCounts(item: ResultItem): { available: number; partial: number } {
+  return "openAIWeb" in item ? mihomoUnlockCounts(item as MihomoResult) : { available: 0, partial: 0 };
+}
+
+function resultLatencyValue(item: ResultItem): number | null {
+  const value = numericValue(sortResultValue(item, "latencyMs"));
+  return value !== null && value > 0 ? value : null;
+}
+
+function resultSpeedValue(item: ResultItem): number | null {
+  const value = numericValue(sortResultValue(item, "downloadSpeed"));
+  return value !== null && value > 0 ? value : null;
+}
+
+function resultNetworkType(item: ResultItem): string {
+  if ("ispType" in item) return displayISPType(item.ispType) || item.ispType || "";
+  if ("candidate_network_type" in item) return displayISPType(item.candidate_network_type) || item.candidate_network_type || "";
+  return "cfExitNetworkType" in item ? item.cfExitNetworkType || "" : "";
+}
+
+function networkTypeQualityRank(value: string): number {
+  const normalized = value.trim().toLowerCase();
+  if (/住宅|residential|home/.test(normalized)) return 0;
+  if (/移动|mobile|cellular/.test(normalized)) return 1;
+  if (/商宽|business|政府|政务|government|教育|education|银行|金融|banking/.test(normalized)) return 2;
+  if (/机房|数据中心|datacenter|data center|hosting|vps|云计算|cloud/.test(normalized)) return 3;
+  return 4;
+}
+
+type ResultQualityKey = {
+  liveness: number;
+  qualified: number;
+  unlockAvailable: number;
+  unlockPartial: number;
+  latency: number | null;
+  speed: number | null;
+  network: number;
+};
+
+function resultQualityKey(item: ResultItem): ResultQualityKey {
+  const unlocks = resultUnlockCounts(item);
+  return {
+    liveness: resultLivenessRank(item),
+    qualified: "qualified" in item && item.qualified ? 1 : 0,
+    unlockAvailable: unlocks.available,
+    unlockPartial: unlocks.partial,
+    latency: resultLatencyValue(item),
+    speed: resultSpeedValue(item),
+    network: networkTypeQualityRank(resultNetworkType(item)),
+  };
+}
+
+function compareOptionalNumber(a: number | null, b: number | null, direction: 1 | -1): number {
+  // A missing metric always sorts after a known value, even for descending sort.
+  if (a === null) return b === null ? 0 : 1;
+  if (b === null) return -1;
+  return (a - b) * direction;
+}
+
+/**
+ * Invisible quality ordering: liveness, qualified status where available,
+ * successful/partial unlock count, latency, download speed, then network type.
+ * It only breaks ties in an explicit user-selected column. With no visible
+ * column selected, it is the default ordering. Quality keys are precomputed
+ * once per item so expensive service checks are not repeated by the sorter.
+ */
+function compareResultQuality(a: ResultQualityKey, b: ResultQualityKey): number {
+  const liveness = b.liveness - a.liveness;
+  if (liveness) return liveness;
+  const qualified = b.qualified - a.qualified;
+  if (qualified) return qualified;
+  if (a.unlockAvailable !== b.unlockAvailable) return b.unlockAvailable - a.unlockAvailable;
+  if (a.unlockPartial !== b.unlockPartial) return b.unlockPartial - a.unlockPartial;
+  const latency = compareOptionalNumber(a.latency, b.latency, 1);
+  if (latency) return latency;
+  const speed = compareOptionalNumber(a.speed, b.speed, -1);
+  if (speed) return speed;
+  return a.network - b.network;
+}
+
 function sortResultItems<T extends ResultItem>(items: T[]): T[] {
-  if (!resultSort) return items;
-  const { key, direction } = resultSort;
-  return items.map((item, index) => ({ item, index, value: sortResultValue(item, key) }))
+  return items.map((item, index) => ({
+    item,
+    index,
+    value: resultSort ? sortResultValue(item, resultSort.key) : null,
+    quality: resultQualityKey(item),
+  }))
     .sort((a, b) => {
-      if (a.value === null && b.value !== null) return 1;
-      if (a.value !== null && b.value === null) return -1;
-      if (a.value === null && b.value === null) return a.index - b.index;
-      let compared = 0;
-      if (typeof a.value === "number" && typeof b.value === "number") compared = a.value - b.value;
-      else compared = naturalCollator.compare(String(a.value !== null ? a.value : ""), String(b.value !== null ? b.value : ""));
-      return compared === 0 ? a.index - b.index : compared * direction;
+      if (resultSort) {
+        const primary = compareSortValues(a.value, b.value, resultSort.direction);
+        if (primary) return primary;
+      }
+      const quality = compareResultQuality(a.quality, b.quality);
+      return quality || a.index - b.index;
     })
     .map(entry => entry.item);
 }
 
 function sortedResults(items: ScanResult[]): ScanResult[] { return sortResultItems(items); }
-function proxyIPDefaultRank(item: ProxyIPWorkerResult): number {
-  if (item.success && !item.runtime_error) return 0;
-  return item.runtime_error ? 1 : 2;
-}
-
-function sortedProxyIPResults(items: ProxyIPWorkerResult[]): ProxyIPWorkerResult[] {
-  if (resultSort) return sortResultItems(items);
-  return items.map((item, index) => ({ item, index }))
-    .sort((a, b) => {
-      const rank = proxyIPDefaultRank(a.item) - proxyIPDefaultRank(b.item);
-      if (rank !== 0) return rank;
-      const aLatency = numericValue(a.item.responseTime);
-      const bLatency = numericValue(b.item.responseTime);
-      if (aLatency !== null && bLatency !== null && aLatency !== bLatency) return aLatency - bLatency;
-      if (aLatency !== null && bLatency === null) return -1;
-      if (aLatency === null && bLatency !== null) return 1;
-      return a.index - b.index;
-    })
-    .map(entry => entry.item);
-}
+function sortedProxyIPResults(items: ProxyIPWorkerResult[]): ProxyIPWorkerResult[] { return sortResultItems(items); }
 function sortedMihomoResults(items: MihomoResult[]): MihomoResult[] { return sortResultItems(items); }
 
 function updateSortHeaders() {
@@ -5482,9 +5664,9 @@ function filteredProxyIPResults(): ProxyIPWorkerResult[] {
 
 function workerRTT(val: number | string | undefined): string {
   if (val === undefined || val === null || val === "") return "—";
-  if (typeof val === "number") return `${val.toFixed(1)} ms`;
-  const numeric = Number(val);
-  return Number.isFinite(numeric) ? `${numeric.toFixed(1)} ms` : val;
+  const numeric = typeof val === "number" ? val : Number.parseFloat(val.trim());
+  if (Number.isFinite(numeric)) return numeric > 0 ? `${numeric.toFixed(1)} ms` : "—";
+  return String(val);
 }
 
 function workerExitCompanySummary(item: ProxyIPWorkerResult): string {
@@ -6536,6 +6718,7 @@ function renderProxyIPRow(item: ProxyIPWorkerResult, container: ParentNode) {
 }
 
 function renderProxyIPSummary(summary: ProxyIPTaskSummary) {
+  setMetricOutcomeTone(summary.serviceError || (summary.total > (summary.skipped || 0) && summary.success === 0) ? "error" : summary.stopped || summary.runtimeErrors || summary.resolveErrors ? "warning" : "neutral");
   clearPendingResultRender();
   setResultSkeleton(false);
   lastProxyIPSummary = summary;
@@ -6543,7 +6726,7 @@ function renderProxyIPSummary(summary: ProxyIPTaskSummary) {
   byId<HTMLElement>("metricTotal").textContent = summary.total.toLocaleString();
   byId<HTMLElement>("metricAlive").textContent = summary.success.toLocaleString();
   byId<HTMLElement>("metricQualified").textContent = (summary.results || []).filter(item => item.success && item.dual_stack).length.toLocaleString();
-  byId<HTMLElement>("metricTime").textContent = `${summary.elapsedSeconds.toFixed(1)}s`;
+  setMetricDuration(summary.elapsedSeconds);
   byId<HTMLElement>("metricOutput").textContent = summary.serviceError || ((summary.runtimeErrors || summary.resolveErrors) ? `探测异常 ${summary.runtimeErrors || 0} · 解析失败 ${summary.resolveErrors || 0}` : summary.stopped ? "任务已停止" : "ProxyIP 检测完成");
   clearChildren(resultBody);
   clearChildren(resultCards);
@@ -6641,7 +6824,15 @@ function renderCDNRow(item: ScanResult, columns: CDNColumnSpec[], container: Par
   container.appendChild(row);
 }
 
+function setMetricOutcomeTone(tone: "neutral" | "warning" | "error") {
+  const metricCard = byId<HTMLElement>("metricTime").closest<HTMLElement>(".metric-card");
+  if (!metricCard) return;
+  metricCard.classList.toggle("is-warning", tone === "warning");
+  metricCard.classList.toggle("is-error", tone === "error");
+}
+
 function renderSummary(summary: ScanSummary) {
+  setMetricOutcomeTone(summary.stopped ? "warning" : summary.total > 0 && summary.alive === 0 ? "error" : "neutral");
   clearPendingResultRender();
   setResultSkeleton(false);
   const proxyCheckButton = byId<HTMLButtonElement>("checkCdnProxyIPButton");
@@ -6665,7 +6856,7 @@ function renderSummary(summary: ScanSummary) {
       ? `已达优选上限（${requestLimit}）`
       : "达到速度阈值";
   byId<HTMLElement>("metricQualified").textContent = speedNotRun ? "未测速" : summary.qualified.toLocaleString();
-  byId<HTMLElement>("metricTime").textContent = `${summary.elapsedSeconds.toFixed(1)}s`;
+  setMetricDuration(summary.elapsedSeconds);
   byId<HTMLElement>("metricOutput").textContent = summary.outputFile || "请使用下方下载按钮导出结果";
   clearChildren(resultBody);
   clearChildren(resultCards);
@@ -8640,7 +8831,7 @@ async function startScan() {
   byId<HTMLElement>("metricTotal").textContent = "—";
   byId<HTMLElement>("metricAlive").textContent = "0";
   byId<HTMLElement>("metricQualified").textContent = "0";
-  byId<HTMLElement>("metricTime").textContent = "—";
+  setMetricDuration(null);
   byId<HTMLElement>("metricOutput").textContent = "正在运行";
   byId<HTMLElement>("dockProgress").style.width = "0%";
   startButton.style.setProperty("--scan-progress", "0%");
@@ -8717,7 +8908,7 @@ async function startProxyIPScan() {
   byId<HTMLElement>("metricTotal").textContent = "—";
   byId<HTMLElement>("metricAlive").textContent = "0";
   byId<HTMLElement>("metricQualified").textContent = "0";
-  byId<HTMLElement>("metricTime").textContent = "—";
+  setMetricDuration(null);
   byId<HTMLElement>("metricOutput").textContent = "检测任务准备中";
   byId<HTMLElement>("dockProgress").style.width = "0%";
   startButton.style.setProperty("--scan-progress", "0%");
@@ -9095,7 +9286,7 @@ async function startMihomoScan() {
   byId<HTMLElement>("metricTotal").textContent = "—";
   byId<HTMLElement>("metricAlive").textContent = "0";
   byId<HTMLElement>("metricQualified").textContent = "0";
-  byId<HTMLElement>("metricTime").textContent = "—";
+  setMetricDuration(null);
   byId<HTMLElement>("metricOutput").textContent = "Mihomo 代理任务准备中";
   byId<HTMLElement>("dockProgress").style.width = `${mihomoProgressMax}%`;
   startButton.style.setProperty("--scan-progress", `${mihomoProgressMax}%`);
@@ -11008,6 +11199,7 @@ function renderMihomoRow(item: MihomoResult, container: ParentNode) {
 }
 
 function renderMihomoSummary(summary: MihomoSummary) {
+  setMetricOutcomeTone(summary.serviceError || (summary.total > 0 && summary.success === 0) ? "error" : summary.stopped || summary.transportFailures ? "warning" : "neutral");
   clearPendingResultRender();
   setResultSkeleton(false);
   lastMihomoSummary = summary;
@@ -11028,7 +11220,7 @@ function renderMihomoSummary(summary: MihomoSummary) {
   const mode = summaryMode;
   const servicePassCount = summary.results.filter(item => mihomoHasServicePass(item) && (mode !== "proxyip" || !item.baseline)).length;
   byId<HTMLElement>("metricQualified").textContent = servicePassCount.toLocaleString();
-  byId<HTMLElement>("metricTime").textContent = `${summary.elapsedSeconds.toFixed(1)}s`;
+  setMetricDuration(summary.elapsedSeconds);
   const noAliveNodes = mode === "proxyip"
     ? candidateSuccess === 0
     : summary.results.length > 0 && !summary.results.some(mihomoLivenessPassed);
@@ -11397,8 +11589,32 @@ function showAppUpdate(info: AppUpdateInfo) {
   });
 
   if (updateMeta) {
-    const values = [info.publishDate, info.assetSize, info.arch].filter(Boolean);
-    updateMeta.textContent = values.join(" · ");
+    while (updateMeta.firstChild) updateMeta.removeChild(updateMeta.firstChild);
+    const metadata = [
+      { label: "发布", value: info.publishDate },
+      { label: "大小", value: info.assetSize },
+      { label: "架构", value: info.arch },
+    ].filter(item => Boolean(item.value && item.value.trim()));
+    metadata.forEach((entry, index) => {
+      if (index > 0) {
+        const divider = document.createElement("span");
+        divider.className = "mobile-update-meta-divider";
+        divider.setAttribute("aria-hidden", "true");
+        updateMeta.appendChild(divider);
+      }
+      const item = document.createElement("span");
+      item.className = "mobile-update-meta-item";
+      const label = document.createElement("span");
+      label.className = "mobile-update-meta-label";
+      label.textContent = entry.label;
+      const value = document.createElement("strong");
+      value.className = "mobile-update-meta-value";
+      value.textContent = entry.value;
+      item.appendChild(label);
+      item.appendChild(value);
+      updateMeta.appendChild(item);
+    });
+    updateMeta.hidden = metadata.length === 0;
   }
   if (updateHint) {
     updateHint.hidden = !isUnsignedIPA;
@@ -11605,6 +11821,7 @@ try {
   Events.On("scan:error", event => {
     const message = eventData<{ message: string }>(event).message;
     addLog(`错误：${message}`);
+    setMetricOutcomeTone("error");
     byId<HTMLElement>("metricOutput").textContent = "执行失败";
     const selectedID = selectedLibraryIDs[0] || "";
     const fallback = cidrFallbackForOptimizedSource(selectedID);
@@ -11637,7 +11854,7 @@ try {
         ? `完成：${summary.alive}/${summary.total} 个可用；已关闭下载测速。`
         : `完成：${summary.alive}/${summary.total} 个可用，${summary.qualified} 个达标。`);
     byId<HTMLElement>("dockState").textContent = summary.stopped ? "已停止 · 结果已保留" : speedNotRun ? "连通性检测完成" : "测速完成";
-    byId<HTMLElement>("dockDetail").textContent = `${summary.results.length} 条结果 · ${summary.elapsedSeconds.toFixed(1)} 秒${speedNotRun ? " · 未测速" : ""}`;
+    byId<HTMLElement>("dockDetail").textContent = `${summary.results.length} 条结果 · ${formatElapsedDuration(summary.elapsedSeconds)}${speedNotRun ? " · 未测速" : ""}`;
     byId<HTMLElement>("metricOutput").textContent = summary.outputFile || "尚未生成结果文件";
     if (!summary.stopped) updateProgress({ phase: "complete", done: 1, total: 1, alive: summary.alive, qualified: summary.qualified });
     activateResultsView(true);
@@ -11700,7 +11917,7 @@ try {
       const untested = lastSummary.results.filter(item => item.proxyIPStatus === "untested").length;
       setCDNProxyIPButtonState("recheck");
       byId<HTMLElement>("dockState").textContent = summary.serviceError ? "ProxyIP 检测异常 · 原结果已保留" : "CDN ProxyIP 检测完成";
-      byId<HTMLElement>("dockDetail").textContent = `有效 ${valid} · 无效 ${invalid} · 异常 ${untested} · 跳过 ${skipped} · ${summary.elapsedSeconds.toFixed(1)} 秒`;
+      byId<HTMLElement>("dockDetail").textContent = `有效 ${valid} · 无效 ${invalid} · 异常 ${untested} · 跳过 ${skipped} · ${formatElapsedDuration(summary.elapsedSeconds)}`;
       byId<HTMLElement>("metricOutput").textContent = `ProxyIP：有效 ${valid} / 无效 ${invalid} / 异常 ${untested} / 跳过 ${skipped}`;
       addLog(summary.serviceError
         ? `CDN ProxyIP 检测服务异常：${summary.serviceError}；无法确认的地址保持未检测。`
@@ -11722,7 +11939,7 @@ try {
           ? `ProxyIP 检测已完成：${checkedCount}/${summary.total} 个候选已返回；可用 ${summary.success}、无效 ${summary.invalid || 0}、跳过 ${summary.skipped || 0}、异常 ${summary.runtimeErrors || 0}、解析失败 ${summary.resolveErrors || 0}${cdnInfo}。`
           : `ProxyIP 检测完成：${summary.success}/${summary.total} 个候选可用${cdnInfo}。`);
     byId<HTMLElement>("dockState").textContent = summary.serviceError ? "检测服务异常 · 结果已保留" : summary.stopped ? "已停止 · 结果已保留" : "ProxyIP 检测完成";
-    byId<HTMLElement>("dockDetail").textContent = `${checkedCount}/${summary.total} 个候选${summary.skipped ? ` · 跳过 ${summary.skipped}` : ""}${summary.runtimeErrors ? ` · 探测异常 ${summary.runtimeErrors}` : ""}${summary.resolveErrors ? ` · 解析失败 ${summary.resolveErrors}` : ""}${summary.cdnChecked ? ` · CDN 通过 ${summary.cdnReachable || 0}/${summary.cdnChecked}` : ""} · ${summary.elapsedSeconds.toFixed(1)} 秒`;
+    byId<HTMLElement>("dockDetail").textContent = `${checkedCount}/${summary.total} 个候选${summary.skipped ? ` · 跳过 ${summary.skipped}` : ""}${summary.runtimeErrors ? ` · 探测异常 ${summary.runtimeErrors}` : ""}${summary.resolveErrors ? ` · 解析失败 ${summary.resolveErrors}` : ""}${summary.cdnChecked ? ` · CDN 通过 ${summary.cdnReachable || 0}/${summary.cdnChecked}` : ""} · ${formatElapsedDuration(summary.elapsedSeconds)}`;
     byId<HTMLElement>("metricOutput").textContent = summary.serviceError || ((summary.runtimeErrors || summary.resolveErrors || summary.skipped) ? `可用 ${summary.success} · 无效 ${summary.invalid || 0} · 跳过 ${summary.skipped || 0} · 异常 ${summary.runtimeErrors || 0} · 解析失败 ${summary.resolveErrors || 0}` : "ProxyIP 检测完成");
     byId<HTMLElement>("proxyipStatus").textContent = summary.serviceError || (summary.stopped ? `ProxyIP 检测已停止，已保留已完成结果。${cdnInfo}` : (summary.runtimeErrors || summary.resolveErrors || summary.skipped) ? `检测完成：可用 ${summary.success}、无效 ${summary.invalid || 0}、跳过官方 IP ${summary.skipped || 0}、探测异常 ${summary.runtimeErrors || 0}、解析失败 ${summary.resolveErrors || 0}；异常项未计为无效${cdnInfo}。` : `ProxyIP 检测完成：${summary.success}/${summary.total} 个候选可用${cdnInfo}。`);
     const percent = summary.total > 0 ? Math.round(checkedCount / summary.total * 100) : (summary.stopped ? 0 : 100);
@@ -11745,7 +11962,7 @@ try {
         ? `Mihomo ProxyIP 注入实测完成：测活通过 ${summary.candidateSuccess || 0}/${summary.candidateTotal || 0}；未通过 ${summary.candidateRejected || 0}；未完成 ${summary.candidateUntested || 0}。`
         : `Mihomo 实测完成：测活通过 ${candSuccess}/${candTotal}${summary.baselineTotal ? `；原节点基准 ${summary.baselineSuccess || 0}/${summary.baselineTotal}` : ""}；测活失败 ${summary.transportFailures || 0} 项（已跳过后续检测）。`);
     byId<HTMLElement>("dockState").textContent = summary.stopped ? "已停止 · 结果已保留" : "Mihomo 实测完成";
-    byId<HTMLElement>("dockDetail").textContent = `${summary.results.length} 个节点 · ${summary.elapsedSeconds.toFixed(1)} 秒`;
+    byId<HTMLElement>("dockDetail").textContent = `${summary.results.length} 个节点 · ${formatElapsedDuration(summary.elapsedSeconds)}`;
     byId<HTMLElement>("metricOutput").textContent = summary.serviceError || "Mihomo 实测完成";
     byId<HTMLElement>("dockProgress").style.width = "100%";
     startButton.style.setProperty("--scan-progress", "100%");

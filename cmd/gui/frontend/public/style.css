@@ -5822,6 +5822,59 @@ input[type="hidden"] {
   background: var(--line);
 }
 
+
+/* Desktop result KPI capsules: semantic color belongs to the value, not decoration.
+   No dots, bars, gradients or moving geometry; mobile keeps its independent treatment. */
+@media (min-width: 761px) {
+  html.is-desktop .metric-card {
+    border-color: var(--line);
+    background: var(--surface-card);
+    box-shadow: 0 1px 5px var(--shadow-soft);
+    transition: border-color .18s ease, box-shadow .18s ease;
+    --metric-value-color: var(--ink);
+    --metric-value-glow: rgba(14, 165, 160, 0.12);
+  }
+  html.is-desktop .metric-card.metric-tone-accent {
+    --metric-value-color: var(--primary);
+    --metric-value-glow: rgba(14, 165, 160, 0.13);
+  }
+  html.is-desktop .metric-card.metric-tone-success {
+    --metric-value-color: var(--success);
+    --metric-value-glow: rgba(16, 185, 129, 0.12);
+  }
+  html.is-desktop .metric-card.metric-tone-warning { --metric-value-color: var(--warning); }
+  html.is-desktop .metric-card.metric-tone-result.is-warning {
+    --metric-value-color: var(--warning);
+    border-color: var(--warning-border);
+  }
+  html.is-desktop .metric-card.metric-tone-result.is-error {
+    --metric-value-color: var(--danger);
+    border-color: var(--danger-border);
+  }
+  html.is-desktop .metric-card > span,
+  html.is-desktop .metric-card-head > span:first-child { color: var(--muted); }
+  html.is-desktop .metric-card strong {
+    color: var(--metric-value-color);
+    transition: color .2s ease, opacity .2s ease, text-shadow .2s ease;
+  }
+
+  /* A restrained text-only pulse on changing counters; never resembles a progress bar. */
+  html.is-desktop .activity-workspace.is-running .metric-card:not(.metric-tone-result) strong {
+    animation: metric-value-breathe 2.8s ease-in-out infinite;
+  }
+  html.is-desktop .activity-workspace.is-running .metric-card:nth-child(2) strong { animation-delay: 0.35s; }
+  html.is-desktop .activity-workspace.is-running .metric-card:nth-child(3) strong { animation-delay: 0.7s; }
+  html.is-desktop .activity-workspace.is-stopping .metric-card strong { animation-play-state: paused; }
+}
+
+@keyframes metric-value-breathe {
+  0%, 100% { opacity: 0.9; text-shadow: none; }
+  50% { opacity: 1; text-shadow: 0 0 7px var(--metric-value-glow); }
+}
+@media (prefers-reduced-motion: reduce) {
+  html.is-desktop .activity-workspace.is-running .metric-card strong { animation: none; }
+}
+
 /* Empty states use the same restrained inset treatment in CDN, ProxyIP and Mihomo. */
 #libraryOptionList .custom-source-empty,
 #proxyipLibraryOptions .custom-source-empty {
@@ -6188,6 +6241,261 @@ input[type="hidden"] {
 .no-flex-gap.is-mobile #mobileUpdateDialog .mobile-update-progress-heading > * + * { margin-left: 0.5rem; }
 .no-flex-gap.is-mobile #mobileUpdateDialog .mobile-update-actions > * + * { margin-left: 0.4375rem; }
 
+
+/* Refined mobile update dialog: a clear heading, compact metadata plaque and a separate release-note surface.
+   Uses the existing flex layout and explicit margins so older Android WebViews do not need flex-gap. */
+@media (max-width: 760px) {
+  html.is-mobile .mobile-update-backdrop {
+    padding: 12px;
+    padding-top: calc(12px + env(safe-area-inset-top, 0px));
+    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+  html.is-mobile #mobileUpdateDialog {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: 390px;
+    max-height: calc(100vh - 24px);
+    max-height: calc(100vh - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    padding: 1rem 0.9375rem 0.8125rem;
+    overflow: hidden;
+    border-radius: 1.125rem;
+    background: var(--surface-modal);
+    border: 1px solid var(--line);
+    box-shadow: 0 20px 54px rgba(0,0,0,.28), 0 3px 12px rgba(0,0,0,.10);
+  }
+  html.is-mobile #mobileUpdateDialog::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 1rem;
+    width: 2.75rem;
+    height: 3px;
+    border-radius: 0 0 3px 3px;
+    background: var(--accent);
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-heading {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    justify-content: flex-start;
+    min-width: 0;
+    margin: 0;
+    text-align: left;
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-mark {
+    display: flex;
+    flex: 0 0 2.5rem;
+    width: 2.5rem;
+    height: 2.5rem;
+    margin: 0.125rem 0 0;
+    border-radius: 0.75rem;
+    border: 1px solid var(--accent-border);
+    background: var(--accent-soft);
+    color: var(--accent);
+    box-shadow: none;
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-mark svg { width: 1.1875rem; height: 1.1875rem; }
+  html.is-mobile #mobileUpdateDialog .mobile-update-heading-copy {
+    display: block;
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+    text-align: left;
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-kicker {
+    margin: 0 0 0.1875rem;
+    color: var(--muted);
+    font-size: 0.5rem;
+    font-weight: 750;
+    line-height: 1.35;
+    letter-spacing: 1px;
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-heading h2 {
+    margin: 0 0 0.375rem;
+    color: var(--ink);
+    font-size: 1.0625rem;
+    font-weight: 760;
+    line-height: 1.25;
+    overflow-wrap: break-word;
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-version-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    min-width: 0;
+    line-height: 1.4;
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-current-version {
+    color: var(--muted);
+    font-size: 0.625rem;
+    white-space: normal;
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-version-row > svg {
+    display: block;
+    flex: 0 0 0.875rem;
+    width: 0.875rem;
+    height: 0.875rem;
+    fill: none;
+    stroke: var(--muted);
+    stroke-width: 1.5;
+    margin: 0;
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-version {
+    display: inline-block;
+    max-width: 100%;
+    padding: 0.1875rem 0.5rem;
+    border: 1px solid var(--accent-border);
+    border-radius: 0.4375rem;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 0.6875rem;
+    font-weight: 750;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-meta {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    flex-wrap: wrap;
+    min-width: 0;
+    margin: 0.75rem 0 0;
+    padding: 0.5625rem 0.625rem;
+    border: 1px solid var(--line);
+    border-radius: 0.6875rem;
+    background: var(--surface-stage);
+    color: var(--muted);
+    text-align: left;
+    font-size: 0.625rem;
+    line-height: 1.4;
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-meta-item {
+    display: inline-flex;
+    align-items: baseline;
+    min-width: 0;
+    white-space: nowrap;
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-meta-label {
+    margin-right: 0.25rem;
+    color: var(--muted);
+    font-size: 0.5625rem;
+    font-weight: 600;
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-meta-value {
+    color: var(--ink);
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 0.625rem;
+    font-weight: 650;
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-meta-divider {
+    flex: 0 0 1px;
+    width: 1px;
+    height: 0.75rem;
+    margin: 0 0.5rem;
+    background: var(--line);
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-hint {
+    margin-top: 0.5rem;
+    padding: 0.5rem 0.625rem;
+    border-radius: 0.625rem;
+    font-size: 0.65625rem;
+    line-height: 1.5;
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-progress {
+    margin-top: 0.625rem;
+    padding: 0.625rem 0.6875rem;
+    border: 1px solid var(--accent-border);
+    border-radius: 0.6875rem;
+    background: var(--accent-soft);
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-notes-heading {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    min-width: 0;
+    margin-top: 0.875rem;
+    margin-bottom: 0;
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-notes-label {
+    color: var(--ink);
+    font-size: 0.71875rem;
+    font-weight: 750;
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-notes-caption {
+    color: var(--muted);
+    font-size: 0.5rem;
+    font-weight: 750;
+    letter-spacing: 0.9px;
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-notes {
+    flex: 1 1 auto;
+    min-height: 5rem;
+    max-height: 36vh;
+    margin-top: 0.4375rem;
+    padding: 0.75rem 0.8125rem;
+    border: 1px solid var(--line);
+    border-radius: 0.75rem;
+    background: var(--surface-stage);
+    color: var(--ink);
+    font-size: 0.71875rem;
+    line-height: 1.62;
+    text-align: left;
+    -webkit-overflow-scrolling: touch;
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-notes h1,
+  html.is-mobile #mobileUpdateDialog .mobile-update-notes h2,
+  html.is-mobile #mobileUpdateDialog .mobile-update-notes h3,
+  html.is-mobile #mobileUpdateDialog .mobile-update-notes h4 { margin-top: 0.625rem; margin-bottom: 0.375rem; font-size: 0.78125rem; line-height: 1.4; }
+  html.is-mobile #mobileUpdateDialog .mobile-update-notes p,
+  html.is-mobile #mobileUpdateDialog .mobile-update-notes ul,
+  html.is-mobile #mobileUpdateDialog .mobile-update-notes ol,
+  html.is-mobile #mobileUpdateDialog .mobile-update-notes blockquote,
+  html.is-mobile #mobileUpdateDialog .mobile-update-notes pre,
+  html.is-mobile #mobileUpdateDialog .mobile-update-notes table { margin-bottom: 0.5625rem; }
+  html.is-mobile #mobileUpdateDialog .mobile-update-actions {
+    display: flex;
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    margin-top: 0.8125rem;
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-actions button {
+    min-width: 0;
+    min-height: 2.625rem;
+    padding: 0 0.75rem;
+    border-radius: 0.75rem;
+    font-size: 0.6875rem;
+    font-weight: 700;
+  }
+  html.is-mobile #mobileUpdateDialog #mobileUpdateLater { flex: 0 0 5rem; }
+  html.is-mobile #mobileUpdateDialog #mobileUpdateDownload,
+  html.is-mobile #mobileUpdateDialog #mobileUpdateInstall { flex: 1 1 auto; }
+  html.is-mobile #mobileUpdateDialog .mobile-update-footnote {
+    margin: 0.5625rem 0 0;
+    color: var(--muted);
+    font-size: 0.5625rem;
+    line-height: 1.45;
+  }
+}
+
+.no-flex-gap.is-mobile #mobileUpdateDialog .mobile-update-heading > * + * { margin-left: 0.75rem; }
+.no-flex-gap.is-mobile #mobileUpdateDialog .mobile-update-version-row > * + * { margin-left: 0.3125rem; }
+.no-flex-gap.is-mobile #mobileUpdateDialog .mobile-update-notes-heading > * + * { margin-left: 0.5rem; }
+.no-flex-gap.is-mobile #mobileUpdateDialog .mobile-update-progress-heading > * + * { margin-left: 0.5rem; }
+.no-flex-gap.is-mobile #mobileUpdateDialog .mobile-update-actions > * + * { margin-left: 0.4375rem; }
+.no-flex-gap.is-mobile #mobileUpdateDialog .mobile-update-meta-item + .mobile-update-meta-item { margin-left: 0.5rem; }
+
+@media (max-width: 760px) and (max-height: 620px) {
+  html.is-mobile #mobileUpdateDialog { padding-top: 0.8125rem; padding-bottom: 0.6875rem; }
+  html.is-mobile #mobileUpdateDialog .mobile-update-meta { margin-top: 0.5625rem; padding-top: 0.4375rem; padding-bottom: 0.4375rem; }
+  html.is-mobile #mobileUpdateDialog .mobile-update-notes { min-height: 3.75rem; max-height: 28vh; padding-top: 0.5625rem; padding-bottom: 0.5625rem; }
+  html.is-mobile #mobileUpdateDialog .mobile-update-notes-heading { margin-top: 0.625rem; }
+  html.is-mobile #mobileUpdateDialog .mobile-update-actions { margin-top: 0.625rem; }
+  html.is-mobile #mobileUpdateDialog .mobile-update-actions button { min-height: 2.25rem; }
+}
+
 /* Compact mobile KPI capsules: smaller figures, clear label/value hierarchy. */
 @media (max-width: 760px) {
   html.is-mobile .metrics {
@@ -6232,5 +6540,339 @@ input[type="hidden"] {
   }
   html.is-desktop[data-effective-theme="light"] .custom-select-mihomoSpeedTestPreset > .custom-select-trigger:hover:not(:disabled) {
     border-color: #bdc9d6;
+  }
+}
+
+
+/* Mobile update dialog: adapt the original About-window design language.
+   Keep the header centered and group metadata + release notes into one calm card.
+   This block intentionally uses basic flexbox and margins for older Android WebViews. */
+@media (max-width: 760px) {
+  html.is-mobile #mobileUpdateDialog {
+    width: calc(100% - 1.25rem);
+    max-width: 25rem;
+    max-height: calc(100vh - 1.25rem);
+    max-height: calc(100vh - 1.25rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    padding: 1.125rem 1rem 0.875rem;
+    border-radius: 1.25rem;
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-heading {
+    display: flex;
+    flex: 0 0 auto;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    margin: 0 0 0.875rem;
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-mark {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    margin: 0 0 0.625rem;
+    border: 1px solid var(--accent-border);
+    border-radius: 0.9375rem;
+    background: var(--accent-soft);
+    color: var(--accent);
+    box-shadow: 0 3px 10px var(--shadow-soft);
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-mark svg { display: block; width: 1.375rem; height: 1.375rem; }
+  html.is-mobile #mobileUpdateDialog .mobile-update-heading-copy {
+    display: flex;
+    flex: 0 0 auto;
+    flex-direction: column;
+    align-items: center;
+    width: 100%;
+    min-width: 0;
+    text-align: center;
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-kicker {
+    display: block;
+    margin: 0 0 0.25rem;
+    color: var(--muted);
+    font-size: 0.5rem;
+    font-weight: 750;
+    letter-spacing: 0.105em;
+    line-height: 1.35;
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-heading h2 {
+    margin: 0 0 0.4375rem;
+    color: var(--ink);
+    font-size: 1.0625rem;
+    font-weight: 780;
+    line-height: 1.28;
+    letter-spacing: -0.015em;
+    text-align: center;
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-version-row {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    min-width: 0;
+    line-height: 1.4;
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-current-version {
+    color: var(--muted);
+    font-size: 0.625rem;
+    white-space: normal;
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-version-row > svg {
+    display: block;
+    flex: 0 0 0.8125rem;
+    width: 0.8125rem;
+    height: 0.8125rem;
+    margin: 0 0.3125rem;
+    fill: none;
+    stroke: var(--muted);
+    stroke-width: 1.5;
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-version {
+    display: inline-block;
+    max-width: 100%;
+    padding: 0.1875rem 0.5rem;
+    border: 1px solid var(--accent-border);
+    border-radius: 0.4375rem;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 0.6875rem;
+    font-weight: 760;
+    line-height: 1.35;
+    overflow-wrap: break-word;
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-details-card {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 5.25rem;
+    margin: 0;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 0.875rem;
+    background: var(--surface-stage);
+    text-align: left;
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-meta {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    flex-wrap: nowrap;
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    padding: 0.625rem 0.75rem;
+    overflow-x: auto;
+    overflow-y: hidden;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    background: var(--surface-toolbar);
+    color: var(--muted);
+    text-align: left;
+    font-size: 0.625rem;
+    line-height: 1.4;
+    white-space: nowrap;
+    -webkit-overflow-scrolling: touch;
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-meta-item {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: baseline;
+    min-width: 0;
+    white-space: nowrap;
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-meta-label {
+    margin-right: 0.25rem;
+    color: var(--muted);
+    font-size: 0.5625rem;
+    font-weight: 650;
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-meta-value {
+    color: var(--ink);
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 0.625rem;
+    font-weight: 680;
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-meta-divider {
+    flex: 0 0 1px;
+    width: 1px;
+    height: 0.75rem;
+    margin: 0 0.5rem;
+    background: var(--line);
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-hint {
+    flex: 0 0 auto;
+    margin: 0.5rem 0.625rem 0;
+    padding: 0.5rem 0.625rem;
+    border: 1px solid var(--warning-border);
+    border-radius: 0.5625rem;
+    background: var(--warning-soft);
+    color: var(--warning);
+    font-size: 0.625rem;
+    line-height: 1.5;
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-progress {
+    flex: 0 0 auto;
+    margin: 0.5rem 0.625rem 0;
+    padding: 0.5625rem 0.625rem;
+    border: 1px solid var(--accent-border);
+    border-radius: 0.625rem;
+    background: var(--accent-soft);
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-notes-heading {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: baseline;
+    justify-content: space-between;
+    min-width: 0;
+    margin: 0;
+    padding: 0.6875rem 0.75rem 0.375rem;
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-notes-label {
+    margin: 0;
+    color: var(--ink);
+    font-size: 0.6875rem;
+    font-weight: 760;
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-notes-caption {
+    color: var(--muted);
+    font-size: 0.5rem;
+    font-weight: 750;
+    letter-spacing: 0.09em;
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-notes {
+    display: block;
+    flex: 1 1 auto;
+    min-height: 4.25rem;
+    max-height: 34vh;
+    margin: 0;
+    padding: 0.6875rem 0.75rem;
+    overflow: auto;
+    border: 0;
+    border-top: 1px solid var(--line);
+    border-radius: 0;
+    background: var(--surface-card);
+    color: var(--ink);
+    font-size: 0.6875rem;
+    line-height: 1.62;
+    text-align: left;
+    overflow-wrap: break-word;
+    -webkit-overflow-scrolling: touch;
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-notes > :first-child { margin-top: 0; }
+  html.is-mobile #mobileUpdateDialog .mobile-update-notes > :last-child { margin-bottom: 0; }
+  html.is-mobile #mobileUpdateDialog .mobile-update-notes h1,
+  html.is-mobile #mobileUpdateDialog .mobile-update-notes h2,
+  html.is-mobile #mobileUpdateDialog .mobile-update-notes h3,
+  html.is-mobile #mobileUpdateDialog .mobile-update-notes h4 { margin: 0.625rem 0 0.375rem; color: var(--ink); font-size: 0.78125rem; line-height: 1.4; }
+  html.is-mobile #mobileUpdateDialog .mobile-update-notes p,
+  html.is-mobile #mobileUpdateDialog .mobile-update-notes ul,
+  html.is-mobile #mobileUpdateDialog .mobile-update-notes ol,
+  html.is-mobile #mobileUpdateDialog .mobile-update-notes blockquote,
+  html.is-mobile #mobileUpdateDialog .mobile-update-notes pre,
+  html.is-mobile #mobileUpdateDialog .mobile-update-notes table { margin: 0 0 0.5rem; }
+  html.is-mobile #mobileUpdateDialog .mobile-update-actions {
+    display: flex;
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    margin-top: 0.75rem;
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-actions button {
+    min-width: 0;
+    min-height: 2.625rem;
+    padding: 0 0.75rem;
+    border-radius: 0.75rem;
+    font-size: 0.6875rem;
+    font-weight: 720;
+  }
+  html.is-mobile #mobileUpdateDialog #mobileUpdateLater { flex: 0 0 5rem; }
+  html.is-mobile #mobileUpdateDialog #mobileUpdateDownload,
+  html.is-mobile #mobileUpdateDialog #mobileUpdateInstall { flex: 1 1 auto; }
+  html.is-mobile #mobileUpdateDialog .mobile-update-footnote {
+    flex: 0 0 auto;
+    margin: 0.5rem 0 0;
+    color: var(--muted);
+    font-size: 0.5625rem;
+    line-height: 1.45;
+    text-align: center;
+  }
+}
+
+/* Older Android WebViews without Flex Gap receive explicit sibling margins. */
+.no-flex-gap.is-mobile #mobileUpdateDialog .mobile-update-heading > * + * { margin-left: 0; }
+.no-flex-gap.is-mobile #mobileUpdateDialog .mobile-update-version-row > * + * { margin-left: 0; }
+.no-flex-gap.is-mobile #mobileUpdateDialog .mobile-update-actions > * + * { margin-left: 0.4375rem; }
+.no-flex-gap.is-mobile #mobileUpdateDialog .mobile-update-meta-item + .mobile-update-meta-item { margin-left: 0.5rem; }
+
+@media (max-width: 760px) and (max-height: 620px) {
+  html.is-mobile #mobileUpdateDialog { padding-top: 0.75rem; padding-bottom: 0.625rem; }
+  html.is-mobile #mobileUpdateDialog .mobile-update-heading { margin-bottom: 0.5625rem; }
+  html.is-mobile #mobileUpdateDialog .mobile-update-mark { width: 2.25rem; height: 2.25rem; margin-bottom: 0.4375rem; border-radius: 0.75rem; }
+  html.is-mobile #mobileUpdateDialog .mobile-update-details-card { min-height: 4.25rem; }
+  html.is-mobile #mobileUpdateDialog .mobile-update-notes { min-height: 3.25rem; max-height: 27vh; padding-top: 0.5rem; padding-bottom: 0.5rem; }
+  html.is-mobile #mobileUpdateDialog .mobile-update-actions { margin-top: 0.5625rem; }
+  html.is-mobile #mobileUpdateDialog .mobile-update-actions button { min-height: 2.25rem; }
+}
+
+/* Shared metadata row styling for the desktop updater as well as mobile. */
+#mobileUpdateDialog .mobile-update-meta-item {
+  display: inline-flex;
+  align-items: baseline;
+  white-space: nowrap;
+}
+#mobileUpdateDialog .mobile-update-meta-label {
+  margin-right: 0.25rem;
+  color: var(--muted);
+  font-size: 0.5625rem;
+  font-weight: 650;
+}
+#mobileUpdateDialog .mobile-update-meta-value {
+  color: var(--ink);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.625rem;
+  font-weight: 680;
+}
+#mobileUpdateDialog .mobile-update-meta-divider {
+  display: inline-block;
+  width: 1px;
+  height: 0.75rem;
+  margin: 0 0.5rem;
+  vertical-align: middle;
+  background: var(--line);
+}
+
+/* Keep the desktop updater's former flex-fill release-notes layout after
+   grouping the mobile metadata and notes into a wrapper. */
+@media (min-width: 761px) {
+  html.is-desktop #mobileUpdateDialog .mobile-update-details-card {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+  html.is-desktop #mobileUpdateDialog .mobile-update-meta { flex: 0 0 auto; }
+  html.is-desktop #mobileUpdateDialog .mobile-update-notes-heading { flex: 0 0 auto; }
+  html.is-desktop #mobileUpdateDialog .mobile-update-notes {
+    flex: 1 1 auto;
+    min-height: 5rem;
+  }
+}
+
+/* Long elapsed values stay readable inside the fixed four-column KPI row. */
+html.is-desktop .metric-card strong.is-long-duration {
+  font-size: 0.875rem;
+  letter-spacing: -0.025em;
+  white-space: nowrap;
+}
+@media (max-width: 760px) {
+  html.is-mobile .metric-card strong.is-long-duration {
+    font-size: 0.75rem;
+    letter-spacing: -0.035em;
+    white-space: nowrap;
   }
 }

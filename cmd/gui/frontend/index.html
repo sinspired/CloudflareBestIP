@@ -652,13 +652,13 @@
             <div class="activity-workspace" id="resultsWorkspace" role="tabpanel" tabindex="0"
               aria-labelledby="mobileTabResults" aria-hidden="true">
               <section class="metrics" aria-label="测速统计">
-                <article class="metric-card"><span id="metricTotalLabel">检测目标</span><strong
+                <article class="metric-card metric-tone-accent"><span id="metricTotalLabel">检测目标</span><strong
                     id="metricTotal">—</strong><small id="metricTotalHint">IP × 端口</small></article>
-                <article class="metric-card"><span id="metricAliveLabel">可用</span><strong
+                <article class="metric-card metric-tone-success"><span id="metricAliveLabel">可用</span><strong
                     id="metricAlive">—</strong><small id="metricAliveHint">通过连接检测</small></article>
-                <article class="metric-card"><div class="metric-card-head"><span id="metricQualifiedLabel">达标</span><span class="metric-limit-pill" id="metricQualifiedLimit" hidden>达上限</span></div><strong
+                <article class="metric-card metric-tone-success"><div class="metric-card-head"><span id="metricQualifiedLabel">达标</span><span class="metric-limit-pill" id="metricQualifiedLimit" hidden>达上限</span></div><strong
                     id="metricQualified">—</strong><small id="metricQualifiedHint">达到速度阈值</small></article>
-                <article class="metric-card"><span>本次耗时</span><strong id="metricTime">—</strong><small
+                <article class="metric-card metric-tone-result"><span>本次耗时</span><strong id="metricTime">—</strong><small
                     id="metricOutput">等待运行</small></article>
               </section>
               <section class="panel activity-panel" id="activityPanel">
@@ -1042,21 +1042,23 @@
             </div>
           </div>
         </div>
-        <div class="mobile-update-meta" id="mobileUpdateMeta"></div>
-        <p class="mobile-update-hint" id="mobileUpdateHint" hidden></p>
-        <div class="mobile-update-progress" id="mobileUpdateProgress" hidden aria-live="polite">
-          <div class="mobile-update-progress-heading">
-            <strong id="mobileUpdateProgressLabel">正在准备更新</strong>
-            <span id="mobileUpdateProgressValue"></span>
+        <div class="mobile-update-details-card">
+          <div class="mobile-update-meta" id="mobileUpdateMeta"></div>
+          <p class="mobile-update-hint" id="mobileUpdateHint" hidden></p>
+          <div class="mobile-update-progress" id="mobileUpdateProgress" hidden aria-live="polite">
+            <div class="mobile-update-progress-heading">
+              <strong id="mobileUpdateProgressLabel">正在准备更新</strong>
+              <span id="mobileUpdateProgressValue"></span>
+            </div>
+            <div class="mobile-update-progress-track"><span id="mobileUpdateProgressBar"></span></div>
+            <div class="mobile-update-progress-detail" id="mobileUpdateProgressDetail"></div>
           </div>
-          <div class="mobile-update-progress-track"><span id="mobileUpdateProgressBar"></span></div>
-          <div class="mobile-update-progress-detail" id="mobileUpdateProgressDetail"></div>
+          <div class="mobile-update-notes-heading">
+            <span class="mobile-update-notes-label">更新内容</span>
+            <span class="mobile-update-notes-caption">RELEASE NOTES</span>
+          </div>
+          <div class="mobile-update-notes" id="mobileUpdateNotes">新版本已经发布。</div>
         </div>
-        <div class="mobile-update-notes-heading">
-          <span class="mobile-update-notes-label">更新内容</span>
-          <span class="mobile-update-notes-caption">RELEASE NOTES</span>
-        </div>
-        <div class="mobile-update-notes" id="mobileUpdateNotes">新版本已经发布。</div>
         <div class="mobile-update-actions">
           <button class="mobile-update-later" id="mobileUpdateLater" type="button">稍后</button>
           <button class="mobile-update-cancel" id="mobileUpdateCancel" type="button" hidden>停止更新</button>

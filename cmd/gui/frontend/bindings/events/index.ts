@@ -14,39 +14,9 @@ import "../github.com/wailsapp/wails/v3/internal/eventcreate.js";
 export const AppHaptic = "app:haptic";
 
 /**
- * Name of the custom event "app:update-action-error".
- */
-export const AppUpdateActionError = "app:update-action-error";
-
-/**
  * Name of the custom event "app:update-available".
  */
 export const AppUpdateAvailable = "app:update-available";
-
-/**
- * Name of the custom event "app:update-cancel-request".
- */
-export const AppUpdateCancelRequest = "app:update-cancel-request";
-
-/**
- * Name of the custom event "app:update-cancelled".
- */
-export const AppUpdateCancelled = "app:update-cancelled";
-
-/**
- * Name of the custom event "app:update-capability".
- */
-export const AppUpdateCapability = "app:update-capability";
-
-/**
- * Name of the custom event "app:update-install-request".
- */
-export const AppUpdateInstallRequest = "app:update-install-request";
-
-/**
- * Name of the custom event "app:update-restart-request".
- */
-export const AppUpdateRestartRequest = "app:update-restart-request";
 
 /**
  * Name of the custom event "app:update-ui-ready".
