@@ -54,6 +54,8 @@
   --accent-rgb: 49, 108, 157;
   --accent-glow: rgba(49, 108, 157, 0.075);
   --ambient-glow: rgba(49, 108, 157, 0.045);
+  --mihomo-route-normal-bg: rgba(var(--accent-rgb), 0.065);
+  --mihomo-route-cf-bg: rgba(var(--accent-rgb), 0.035);
 
   --success: #24724e;
   --success-soft: rgba(36, 114, 78, 0.10);
@@ -133,6 +135,8 @@ html[data-effective-theme="dark"] {
   --accent-rgb: 110, 168, 220;
   --accent-glow: rgba(110, 168, 220, 0.09);
   --ambient-glow: rgba(110, 168, 220, 0.05);
+  --mihomo-route-normal-bg: rgba(var(--accent-rgb), 0.125);
+  --mihomo-route-cf-bg: rgba(var(--accent-rgb), 0.075);
 
   --success: #79cfa0;
   --success-soft: rgba(121, 207, 160, 0.15);
@@ -750,8 +754,39 @@ html.is-column-resizing, html.is-column-resizing * { cursor: col-resize !importa
 .result-service-tag.failed { color: var(--danger); background: var(--danger-soft); border-color: var(--danger-border); }
 .result-service-tag.unknown { color: var(--warning); background: var(--warning-soft); border-color: var(--warning-border); }
 .mihomo-result-card .mihomo-cloudflare-unverified { flex: 0 0 auto; width: max-content; max-width: 100%; line-height: 1.3; }
-.mihomo-identity-grid { display: grid; grid-template-columns: auto auto; align-items: center; min-width: 0; width: 100%; box-sizing: border-box; grid-gap: 0.375rem 0.5rem; gap: 0.375rem 0.5rem; padding: 0.375rem 0.5rem; border: 1px solid var(--line); border-radius: 0.625rem; background: var(--surface-stage); }
+.mihomo-identity-grid { display: grid; grid-template-columns: auto auto; align-items: center; min-width: 0; width: 100%; box-sizing: border-box; grid-gap: 0.375rem 0.5rem; padding: 0.375rem 0.5rem; border: 1px solid var(--line); border-radius: 0.625rem; background: var(--surface-stage); }
 .mihomo-identity-grid.has-host { grid-template-columns: minmax(0, 1fr); }
+.mihomo-identity-status {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.32rem;
+  min-width: 0;
+  margin: -0.06rem 0 0.02rem;
+}
+.mihomo-identity-status-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.42rem;
+  height: 1.42rem;
+  flex: 0 0 1.42rem;
+  border: 1px solid var(--success-border);
+  border-radius: 0.44rem;
+  background: var(--success-soft);
+  color: var(--success);
+}
+.mihomo-identity-status-icon svg {
+  display: block;
+  width: 0.82rem;
+  height: 0.82rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 .mihomo-identity-field strong { color: var(--accent); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.625rem; }
 .mihomo-identity-field { min-width: 0; }
 .mihomo-identity-host strong { display: flex; align-items: center; gap: 0.25rem; width: 100%; min-width: 0; }
@@ -2718,14 +2753,16 @@ html[data-effective-theme="dark"] .mihomo-result-brand-tags .mihomo-brand-chip.y
   html.is-mobile .quick-settings-speed { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
-/* Successful Mihomo platform logos sit above the Host and compact node/network status strip. */
+/* Place platform-unlock logos just beneath the title/copy row and above the route summary. */
 .mihomo-result-card > .mihomo-result-brand-tags {
   margin: 0 0 0.55rem;
   padding: 0 0 0.45rem;
   border-bottom: 1px solid var(--line);
 }
 .mihomo-result-card > .mihomo-diagnostics {
-  margin-top: 0.5rem;
+  /* The card's flex gap already provides the desktop spacing. Avoid stacking
+     an additional margin here; no-gap WebViews use the legacy sibling-margin fallback. */
+  margin-top: 0;
 }
 
 
@@ -6930,7 +6967,6 @@ html.is-mobile .mihomo-speed-option { padding: 0.32rem 0.44rem; }
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-gap: 0.375rem 0.5rem;
-  gap: 0.375rem 0.5rem;
   width: 100%;
   min-width: 0;
 }
@@ -7099,8 +7135,6 @@ html.is-mobile .mihomo-speed-option { padding: 0.32rem 0.44rem; }
 .mihomo-route-detail-grid .result-card-field strong { font-size: 0.6rem; }
 
 .no-flex-gap .mihomo-identity-header > * + * { margin-left: 0.6rem; }
-.no-flex-gap .mihomo-route-summary-heading > * + * { margin-left: 0.35rem; }
-.no-flex-gap .mihomo-route-summary-item > * + * { margin-top: 0.12rem; }
 .no-flex-gap .mihomo-connection-config-grid { margin-top: -0.42rem; }
 .no-flex-gap .mihomo-connection-config-grid .result-card-field { margin-top: 0.42rem; }
 .no-flex-gap .mihomo-route-detail-group > * + * { margin-top: 0.5rem; }
@@ -7124,4 +7158,523 @@ html.is-mobile .mihomo-speed-option { padding: 0.32rem 0.44rem; }
   html.is-mobile .mihomo-route-summary-company { font-size: 0.49rem; }
   html.is-mobile .mihomo-route-summary-ip { font-size: 0.49rem; }
   html.is-mobile .mihomo-protocol-chip { font-size: 0.5rem; }
+}
+
+/* Mihomo summary hierarchy: neutral parent surface, softly tinted route cards. */
+.mihomo-identity-grid {
+  padding: 0.45rem 0.5rem;
+  background: var(--surface-inset);
+}
+.mihomo-route-summary {
+  grid-gap: 0.4rem 0.45rem;
+}
+.mihomo-route-summary-item {
+  min-height: 0;
+  padding: 0.52rem 0.58rem;
+  border: 0;
+  border-radius: 0.55rem;
+  background: var(--mihomo-route-normal-bg, rgba(49, 108, 157, 0.065));
+}
+.mihomo-route-summary-item.is-cf {
+  background: var(--mihomo-route-cf-bg, rgba(49, 108, 157, 0.035));
+}
+.mihomo-route-summary-heading {
+  margin-bottom: 0.12rem;
+}
+.mihomo-route-summary-item small {
+  color: var(--muted);
+  font-size: 0.56rem;
+  font-weight: 700;
+}
+.mihomo-route-summary-meta {
+  margin-left: 0.3rem;
+  padding: 0.06rem 0.3rem;
+  border-radius: 999px;
+  background: rgba(var(--accent-rgb), 0.075);
+  color: var(--accent);
+  font-size: 0.49rem;
+  font-weight: 700;
+}
+.mihomo-route-summary-ip {
+  margin-top: 0;
+  color: var(--ink);
+  font-size: 0.68rem;
+  font-weight: 740;
+  line-height: 1.32;
+}
+.mihomo-route-summary-main {
+  margin-top: 0.12rem;
+  color: var(--muted);
+  font-size: 0.55rem;
+  font-weight: 650;
+  line-height: 1.3;
+}
+.mihomo-route-summary-main.is-residential { color: var(--success); }
+.mihomo-route-summary-main.is-mobile { color: var(--network-mobile); }
+.mihomo-route-summary-company {
+  display: block;
+  min-width: 0;
+  margin-top: 0.14rem;
+  color: var(--muted);
+  font-size: 0.51rem;
+  line-height: 1.32;
+  overflow: hidden;
+}
+.mihomo-route-summary-company-line {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mihomo-route-summary-company-line.is-org {
+  color: var(--ink);
+  font-size: 0.53rem;
+  font-weight: 660;
+}
+.mihomo-route-summary-company-line.is-asn {
+  margin-top: 0.04rem;
+  color: var(--muted);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.49rem;
+  font-weight: 680;
+}
+.mihomo-route-summary-item.is-unknown .mihomo-route-summary-main,
+.mihomo-route-summary-item.is-unknown-ip .mihomo-route-summary-ip {
+  color: var(--muted);
+  font-weight: 560;
+}
+.mihomo-identity-header {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+.mihomo-identity-header .mihomo-identity-host {
+  flex: 1 1 8rem;
+  min-width: 0;
+}
+
+@media (max-width: 760px) {
+  html.is-mobile .mihomo-result-card > .mihomo-result-brand-tags {
+    margin-top: 0.08rem;
+    padding-top: 0;
+    padding-bottom: 0.45rem;
+  }
+  html.is-mobile .mihomo-identity-status-icon {
+    width: 1.34rem;
+    height: 1.34rem;
+    flex-basis: 1.34rem;
+  }
+  html.is-mobile .mihomo-identity-status-icon svg {
+    width: 0.78rem;
+    height: 0.78rem;
+  }
+  html.is-mobile .mihomo-route-summary-item {
+    padding: 0.44rem 0.46rem;
+  }
+  html.is-mobile .mihomo-route-summary-item small { font-size: 0.52rem; }
+  html.is-mobile .mihomo-route-summary-meta { font-size: 0.45rem; }
+  html.is-mobile .mihomo-route-summary-ip {
+    font-size: 0.59rem;
+    font-weight: 740;
+  }
+  html.is-mobile .mihomo-route-summary-main { font-size: 0.51rem; }
+  html.is-mobile .mihomo-route-summary-company-line.is-org { font-size: 0.49rem; }
+  html.is-mobile .mihomo-route-summary-company-line.is-asn { font-size: 0.46rem; }
+  html.is-mobile .mihomo-brand-state {
+    border: 0;
+    box-shadow: none;
+  }
+  html.is-mobile .mihomo-identity-header .mihomo-identity-host { flex: 1 1 7rem; }
+
+  /* Prefer filled, borderless status chips over colored outlines. */
+  html.is-mobile .mihomo-exit-network-type strong,
+  html.is-mobile .mihomo-network-type-cell-value,
+  html.is-mobile .mihomo-measurement-row .metric-speed.has-numeric strong,
+  html.is-mobile .mihomo-route-network-badge,
+  html.is-mobile .mihomo-field-network-badge,
+  html.is-mobile .premium-route-segment,
+  html.is-mobile .mihomo-result-card .result-card-badge {
+    border: 0;
+    box-shadow: none;
+  }
+  html.is-mobile .mihomo-exit-network-type strong,
+  html.is-mobile .mihomo-network-type-cell-value,
+  html.is-mobile .mihomo-route-network-badge,
+  html.is-mobile .mihomo-field-network-badge {
+    border-radius: 999px;
+  }
+  html.is-mobile .mihomo-measurement-row .metric-speed.has-numeric strong {
+    padding: 0.14rem 0.48rem;
+    border-radius: 999px;
+    background: var(--success-soft);
+    color: var(--success);
+  }
+}
+
+.no-flex-gap .mihomo-identity-header > * + * { margin-left: 0.42rem; }
+.no-flex-gap .mihomo-identity-header .mihomo-identity-host + .mihomo-identity-host { margin-left: 0.42rem; }
+.no-flex-gap .mihomo-connection-config-grid { margin-top: -0.42rem; }
+.no-flex-gap .mihomo-connection-config-grid .result-card-field { margin-top: 0.42rem; }
+.no-flex-gap .mihomo-route-detail-group > * + * { margin-top: 0.5rem; }
+.no-flex-gap .mihomo-field-network-badge { margin-left: 0.3rem; }
+.no-flex-gap .mihomo-replaced-icon { margin-left: 0.2rem; }
+
+
+/* Mihomo card hierarchy: node title, paired exit locations, then node details. */
+.mihomo-route-overview {
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 0.68rem;
+  background: var(--surface-inset);
+}
+.mihomo-route-overview .mihomo-route-summary {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-gap: 0;
+  gap: 0;
+}
+.mihomo-route-overview .mihomo-route-summary-item,
+.mihomo-route-overview .mihomo-route-summary-item.is-cf {
+  min-height: 4.25rem;
+  padding: 0.58rem 0.68rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.mihomo-route-overview .mihomo-route-summary-item.is-cf {
+  border-left: 1px solid var(--line);
+}
+.mihomo-route-overview .mihomo-route-summary-heading {
+  margin-bottom: 0.28rem;
+}
+.mihomo-route-overview .mihomo-route-summary-heading small {
+  font-size: 0.58rem;
+  font-weight: 720;
+}
+.mihomo-route-overview .mihomo-route-summary-meta {
+  font-size: 0.52rem;
+}
+.mihomo-route-overview .mihomo-route-summary-main {
+  margin-top: 0;
+  color: var(--ink);
+  font-size: 0.88rem;
+  font-weight: 820;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+}
+.mihomo-route-overview .mihomo-route-summary-main.is-residential { color: var(--success); }
+.mihomo-route-overview .mihomo-route-summary-main.is-mobile { color: var(--network-mobile); }
+.mihomo-route-overview .mihomo-route-summary-ip {
+  margin-top: 0.2rem;
+  color: var(--muted);
+  font-size: 0.55rem;
+}
+.mihomo-route-overview .mihomo-route-summary-company {
+  margin-top: 0.22rem;
+}
+.mihomo-route-overview .mihomo-route-summary-company-line.is-org {
+  font-size: 0.55rem;
+}
+.mihomo-route-overview .mihomo-route-summary-company-line.is-asn {
+  font-size: 0.49rem;
+}
+
+.mihomo-measurement-row .mihomo-measurement-liveness.is-success strong { color: var(--success); }
+.mihomo-measurement-row .mihomo-measurement-liveness.is-failed strong { color: var(--danger); }
+.mihomo-measurement-row .metric-speed.has-numeric strong {
+  display: block;
+  width: 100%;
+  max-width: none;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--success);
+  font-size: 0.76rem;
+  font-weight: 780;
+}
+@media (max-width: 760px) {
+  html.is-mobile .mihomo-route-overview .mihomo-route-summary-item,
+  html.is-mobile .mihomo-route-overview .mihomo-route-summary-item.is-cf {
+    min-height: 3.75rem;
+    padding: 0.46rem 0.5rem;
+  }
+  html.is-mobile .mihomo-route-overview .mihomo-route-summary-heading {
+    margin-bottom: 0.22rem;
+  }
+  html.is-mobile .mihomo-route-overview .mihomo-route-summary-heading small {
+    font-size: 0.51rem;
+  }
+  html.is-mobile .mihomo-route-overview .mihomo-route-summary-meta {
+    font-size: 0.46rem;
+  }
+  html.is-mobile .mihomo-route-overview .mihomo-route-summary-main {
+    font-size: 0.72rem;
+  }
+  html.is-mobile .mihomo-route-overview .mihomo-route-summary-ip {
+    font-size: 0.48rem;
+  }
+  html.is-mobile .mihomo-route-overview .mihomo-route-summary-company-line.is-org {
+    font-size: 0.47rem;
+  }
+  html.is-mobile .mihomo-route-overview .mihomo-route-summary-company-line.is-asn {
+    font-size: 0.44rem;
+  }
+  html.is-mobile .mihomo-measurement-row .metric-speed.has-numeric strong {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+}
+@supports not (gap: 1px) {
+}
+
+/* Refined Host identity row: compact state marks and protocol aligned to the
+   full Host/SNI label + value height, without oversized status capsules. */
+.mihomo-identity-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: stretch;
+  column-gap: 0.5rem;
+  min-width: 0;
+}
+.mihomo-identity-values {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  align-content: center;
+  gap: 0.34rem 0.62rem;
+  min-width: 0;
+}
+.mihomo-identity-values .mihomo-identity-host {
+  flex: 1 1 8rem;
+  min-width: 0;
+}
+.mihomo-identity-meta {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  align-self: stretch;
+  gap: 0.1rem;
+  min-width: 0;
+  padding: 0.02rem 0;
+}
+.mihomo-identity-status {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.14rem;
+  min-width: 0;
+  min-height: 0.76rem;
+  margin: 0;
+}
+.mihomo-identity-status-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 0.76rem;
+  height: 0.76rem;
+  flex: 0 0 0.76rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--success);
+  opacity: 0.9;
+}
+.mihomo-identity-status-icon svg {
+  display: block;
+  width: 0.7rem;
+  height: 0.7rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.mihomo-protocol-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0.82rem;
+  padding: 0.025rem 0.3rem;
+  border: 1px solid var(--accent-border);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.47rem;
+  font-weight: 720;
+  line-height: 1.05;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+@media (max-width: 760px) {
+  html.is-mobile .mihomo-identity-values .mihomo-identity-host {
+    flex: 1 1 7rem;
+  }
+  html.is-mobile .mihomo-identity-status-icon {
+    width: 0.72rem;
+    height: 0.72rem;
+    flex-basis: 0.72rem;
+  }
+  html.is-mobile .mihomo-identity-status-icon svg {
+    width: 0.66rem;
+    height: 0.66rem;
+  }
+  html.is-mobile .mihomo-protocol-chip {
+    min-height: 0.78rem;
+    padding: 0.02rem 0.27rem;
+    font-size: 0.45rem;
+  }
+}
+.no-flex-gap .mihomo-identity-header > .mihomo-identity-meta {
+  margin-left: 0.5rem;
+}
+.no-flex-gap .mihomo-identity-values > * + * {
+  margin-left: 0.62rem;
+}
+
+/* v8 polish: quieter test marks, a more legible protocol chip, and better
+   breathing room between the title row and unlock tags on narrow screens. */
+.mihomo-identity-status-icon {
+  width: 0.66rem;
+  height: 0.66rem;
+  flex-basis: 0.66rem;
+}
+.mihomo-identity-status-icon svg {
+  width: 0.58rem;
+  height: 0.58rem;
+}
+.mihomo-protocol-chip {
+  min-height: 1rem;
+  padding: 0.06rem 0.4rem;
+  font-size: 0.53rem;
+  line-height: 1.1;
+}
+@media (max-width: 760px) {
+  html.is-mobile .mihomo-result-card > .result-card-header {
+    padding-bottom: 0.18rem;
+  }
+  html.is-mobile .mihomo-result-card > .mihomo-result-brand-tags {
+    margin-top: 0.04rem;
+  }
+  html.is-mobile .mihomo-identity-status-icon {
+    width: 0.62rem;
+    height: 0.62rem;
+    flex-basis: 0.62rem;
+  }
+  html.is-mobile .mihomo-identity-status-icon svg {
+    width: 0.54rem;
+    height: 0.54rem;
+  }
+  html.is-mobile .mihomo-protocol-chip {
+    min-height: 0.94rem;
+    padding: 0.055rem 0.36rem;
+    font-size: 0.51rem;
+    line-height: 1.1;
+  }
+}
+
+/* v9: move successful test marks to the right side of the connection heading. */
+.mihomo-connection-config-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.mihomo-connection-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.28rem;
+  flex: 0 0 auto;
+  margin-left: auto;
+  line-height: 1;
+}
+.mihomo-connection-status-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 0.66rem;
+  height: 0.66rem;
+  flex: 0 0 0.66rem;
+  color: var(--success);
+  opacity: 0.9;
+}
+.mihomo-connection-status-icon svg {
+  display: block;
+  width: 0.58rem;
+  height: 0.58rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Keep the Host card protocol chip at the larger v8 size. */
+.mihomo-identity-meta .mihomo-protocol-chip {
+  min-height: 1rem;
+  padding: 0.06rem 0.4rem;
+  font-size: 0.53rem;
+  line-height: 1.1;
+}
+@media (max-width: 760px) {
+  html.is-mobile .mihomo-connection-status-icon {
+    width: 0.64rem;
+    height: 0.64rem;
+    flex-basis: 0.64rem;
+  }
+  html.is-mobile .mihomo-connection-status-icon svg {
+    width: 0.56rem;
+    height: 0.56rem;
+  }
+  html.is-mobile .mihomo-identity-meta .mihomo-protocol-chip {
+    min-height: 0.94rem;
+    padding: 0.055rem 0.36rem;
+    font-size: 0.51rem;
+    line-height: 1.1;
+  }
+}
+
+/* v10 final mobile/WebView polish: predictable vertical rhythm and icon spacing. */
+@media (max-width: 760px) {
+  /* Add exactly 2px more separation between the title row and unlock brands. */
+  html.is-mobile .mihomo-result-card > .result-card-header {
+    padding-bottom: calc(0.18rem + 2px);
+  }
+
+  /* Keep measurement results visually separated from the collapsible route details. */
+  html.is-mobile .mihomo-result-card .mihomo-measurement-row {
+    margin-bottom: 0.38rem;
+  }
+  html.is-mobile .mihomo-result-card .mihomo-route-details {
+    margin-top: 0.12rem;
+  }
+
+  /* A slightly clearer, consistent gap between the two small success marks. */
+  html.is-mobile .mihomo-connection-status {
+    gap: 0.34rem;
+  }
+  html.is-mobile .mihomo-connection-status-icon + .mihomo-connection-status-icon {
+    margin-left: 0.34rem;
+  }
+}
+
+/* Older WebViews may not implement flex/grid gap; retain the same spacing. */
+.no-flex-gap .mihomo-connection-status > * + * {
+  margin-left: 0.34rem;
+}
+.no-flex-gap .mihomo-result-card .mihomo-measurement-row {
+  margin-bottom: 0.38rem;
+}
+
+/* v12: add footer separation only on mobile WebViews without flex-gap support.
+   Modern mobile browsers retain the card gap; desktop keeps its auto-aligned footer. */
+html.is-mobile.no-flex-gap .result-card > .result-card-footer {
+  margin-top: 0.5rem;
 }

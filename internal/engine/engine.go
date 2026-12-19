@@ -207,13 +207,14 @@ type Result struct {
 }
 
 type Summary struct {
-	Stopped        bool     `json:"stopped"`
-	Total          int      `json:"total"`
-	Alive          int      `json:"alive"`
-	Qualified      int      `json:"qualified"`
-	OutputFile     string   `json:"outputFile"`
-	ElapsedSeconds float64  `json:"elapsedSeconds"`
-	Results        []Result `json:"results"`
+	Stopped          bool     `json:"stopped"`
+	Total            int      `json:"total"`
+	Alive            int      `json:"alive"`
+	Qualified        int      `json:"qualified"`
+	SpeedTestEnabled bool     `json:"speedTestEnabled"`
+	OutputFile       string   `json:"outputFile"`
+	ElapsedSeconds   float64  `json:"elapsedSeconds"`
+	Results          []Result `json:"results"`
 }
 
 var (
@@ -304,7 +305,7 @@ func Run(ctx context.Context, opts Options, writer io.Writer, onProgress func(Pr
 	} else if unqualifiedOutputCreated {
 		outputFile = dataPath("result_Unqualified.csv")
 	}
-	summary := Summary{Stopped: stopped, Total: totalCandidates, Alive: countAlive, Qualified: len(completedQualified), OutputFile: outputFile, ElapsedSeconds: time.Since(startTime).Seconds()}
+	summary := Summary{Stopped: stopped, Total: totalCandidates, Alive: countAlive, Qualified: len(completedQualified), SpeedTestEnabled: config.SpeedTestThreads > 0, OutputFile: outputFile, ElapsedSeconds: time.Since(startTime).Seconds()}
 	measured := make(map[string]speedTestResult, len(completedSpeedResults))
 	for _, item := range completedSpeedResults {
 		measured[item.ip+":"+strconv.Itoa(item.port)] = item
@@ -324,7 +325,7 @@ func Run(ctx context.Context, opts Options, writer io.Writer, onProgress func(Pr
 			IP: r.ip, Port: r.port, TLS: r.tls, DataCenter: r.dataCenter,
 			Region: r.region, Country: r.country, City: r.city,
 			LatencyMS: r.latency.Milliseconds(), TCPLatencyMS: r.tcpDuration.Milliseconds(),
-			SpeedTested: tested, RouteTraceStatus: r.routeTraceStatus, RouteTraceError: r.routeTraceError,
+			SpeedTested: config.SpeedTestThreads > 0 && tested, RouteTraceStatus: r.routeTraceStatus, RouteTraceError: r.routeTraceError,
 			RoutePathASNs:    append([]string(nil), r.routePathASNs...),
 			RouteMatchedASNs: append([]string(nil), r.routeMatchedASNs...),
 			RouteTraceHops:   r.routeTraceHops, RouteTraceReached: r.routeTraceReached,

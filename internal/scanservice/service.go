@@ -159,13 +159,14 @@ type ScanResult struct {
 }
 
 type ScanSummary struct {
-	Stopped        bool         `json:"stopped"`
-	Total          int          `json:"total"`
-	Alive          int          `json:"alive"`
-	Qualified      int          `json:"qualified"`
-	OutputFile     string       `json:"outputFile"`
-	ElapsedSeconds float64      `json:"elapsedSeconds"`
-	Results        []ScanResult `json:"results"`
+	Stopped          bool         `json:"stopped"`
+	Total            int          `json:"total"`
+	Alive            int          `json:"alive"`
+	Qualified        int          `json:"qualified"`
+	SpeedTestEnabled bool         `json:"speedTestEnabled"`
+	OutputFile       string       `json:"outputFile"`
+	ElapsedSeconds   float64      `json:"elapsedSeconds"`
+	Results          []ScanResult `json:"results"`
 }
 
 type ScanState struct {
@@ -1264,7 +1265,7 @@ func (w *scanOutputWriter) Flush() {
 }
 
 func toScanSummary(summary engine.Summary) ScanSummary {
-	result := ScanSummary{Stopped: summary.Stopped, Total: summary.Total, Alive: summary.Alive, Qualified: summary.Qualified, OutputFile: summary.OutputFile, ElapsedSeconds: summary.ElapsedSeconds, Results: make([]ScanResult, 0, len(summary.Results))}
+	result := ScanSummary{Stopped: summary.Stopped, Total: summary.Total, Alive: summary.Alive, Qualified: summary.Qualified, SpeedTestEnabled: summary.SpeedTestEnabled, OutputFile: summary.OutputFile, ElapsedSeconds: summary.ElapsedSeconds, Results: make([]ScanResult, 0, len(summary.Results))}
 	for _, item := range summary.Results {
 		result.Results = append(result.Results, ScanResult{IP: item.IP, Port: item.Port, TLS: item.TLS, DataCenter: item.DataCenter, Region: item.Region, Country: item.Country, City: item.City, LatencyMS: item.LatencyMS, TCPLatencyMS: item.TCPLatencyMS, DownloadSpeed: item.DownloadSpeed, ISPType: item.ISPType, ISPOrg: item.ISPOrg, ISPASN: item.ISPASN, ISPLine: item.ISPLine, ISPSource: item.ISPSource, IPNative: item.IPNative, IPNativeKnown: item.IPNativeKnown, CloudflareIPKnown: item.CloudflareIPKnown, CloudflareOfficial: item.CloudflareOfficial, SpeedTested: item.SpeedTested, SpeedPartial: item.SpeedPartial, SpeedError: item.SpeedError, Qualified: item.Qualified, PremiumRouteStatus: item.RouteTraceStatus, PremiumRouteError: item.RouteTraceError, PremiumRouteASNDataReady: item.PremiumRouteASNDataReady, PremiumRouteSegments: append([]routeinfo.PremiumRouteSegment(nil), item.PremiumRouteSegments...)})
 	}

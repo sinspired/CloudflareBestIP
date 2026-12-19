@@ -7,7 +7,6 @@ export {
 };
 
 export type {
-    CustomInputSource,
     IPLibraryInfo,
     ProxyIPCheckItem,
     ProxyIPProbeInfo,

@@ -190,7 +190,7 @@ type ProxyIPStatus = "valid" | "invalid" | "untested" | "skipped";
 type ScanResult = { ip: string; port: number; tls: boolean; dataCenter: string; region: string; country: string; city: string; latencyMs: number; tcpLatencyMs: number; downloadSpeed: number; ispType?: string; ispOrg?: string; ispAsn?: string; ispLine?: string; ispSource?: string; ipNative: boolean; ipNativeKnown: boolean; cloudflareIPKnown: boolean; cloudflareOfficial: boolean; speedTested: boolean; speedPartial: boolean; speedError?: string; qualified: boolean; premiumRouteStatus?: string; premiumRouteError?: string; premiumRouteASNDataReady?: boolean; premiumRouteSegments?: PremiumRouteSegment[]; proxyIPStatus?: ProxyIPStatus; proxyIPProvider?: string; proxyIPMessage?: string };
 type PremiumRouteSegment = { asn: string; provider: string; line: string; color: "mobile" | "unicom" | "telecom"; hopStart: number; hopEnd: number };
 type ScanSummary = {
-  stopped: boolean; total: number; alive: number; qualified: number; outputFile: string; elapsedSeconds: number;
+  stopped: boolean; total: number; alive: number; qualified: number; speedTestEnabled?: boolean; outputFile: string; elapsedSeconds: number;
   results: ScanResult[];
 };
 type CDNLibraryCategory = "cidr" | "optimized" | "tri-network" | "community" | "custom";
@@ -3966,12 +3966,6 @@ function mihomoExitNetworkText(item: MihomoResult): string {
   return [asn, org].filter(Boolean).join(" · ") || "未获取";
 }
 
-function mihomoASNCompany(asn?: string, org?: string): string {
-  const rawASN = (asn || "").trim();
-  const formattedASN = rawASN ? (/^AS/i.test(rawASN) ? rawASN.toUpperCase() : `AS${rawASN}`) : "";
-  return [formattedASN, (org || "").trim()].filter(Boolean).join(" · ");
-}
-
 function mihomoCFExitCountryText(item: MihomoResult): string {
   const country = (item.cfExitCountry || "").trim();
   const code = (item.cfExitCountryCode || item.cfLocation || "").trim().toUpperCase();
@@ -5774,6 +5768,7 @@ function appendMihomoRouteSummary(container: HTMLElement, item: MihomoResult): v
   row.className = "mihomo-route-summary";
 
   const appendItem = (
+    variant: "normal" | "cf",
     label: string,
     countryCode: string,
     networkType: string,
@@ -5784,7 +5779,7 @@ function appendMihomoRouteSummary(container: HTMLElement, item: MihomoResult): v
     detail: string,
   ) => {
     const entry = document.createElement("div");
-    entry.className = "mihomo-route-summary-item";
+    entry.className = `mihomo-route-summary-item ${variant === "normal" ? "is-normal" : "is-cf"}`;
 
     const heading = document.createElement("div");
     heading.className = "mihomo-route-summary-heading";
@@ -5809,21 +5804,41 @@ function appendMihomoRouteSummary(container: HTMLElement, item: MihomoResult): v
     if (compact === "住宅") value.classList.add("is-residential");
     else if (compact === "移动") value.classList.add("is-mobile");
 
-    const company = document.createElement("span");
-    company.className = "mihomo-route-summary-company";
-    const asnOrg = mihomoASNCompany(asn, org);
-    company.textContent = asnOrg || "运营商信息未获取";
-    company.title = asnOrg || "运营商信息未获取";
+    const rawASN = (asn || "").trim();
+    const formattedASN = rawASN
+      ? (/^AS/i.test(rawASN) ? rawASN.toUpperCase() : `AS${rawASN}`)
+      : "";
+    const ispName = (org || "").trim();
+    let company: HTMLDivElement | null = null;
+    if (ispName || formattedASN) {
+      company = document.createElement("div");
+      company.className = "mihomo-route-summary-company";
+      const appendCompanyLine = (text: string, kind: "org" | "asn") => {
+        const line = document.createElement("span");
+        line.className = `mihomo-route-summary-company-line is-${kind}`;
+        line.textContent = text;
+        company!.appendChild(line);
+      };
+      // Keep the organization and ASN as two compact, label-free lines.
+      if (ispName) appendCompanyLine(ispName, "org");
+      if (formattedASN) appendCompanyLine(formattedASN, "asn");
+      company.title = [ispName, formattedASN].filter(Boolean).join(" · ");
+    }
 
     const address = document.createElement("span");
     address.className = "mihomo-route-summary-ip";
     address.textContent = ip || "IP 未获取";
+    if (!ip) entry.classList.add("is-unknown-ip");
     entry.title = detail || `${label}信息尚未获取`;
-    entry.append(heading, value, company, address);
+    // The country + network class is the primary route identifier. Keep the
+    // observed IP directly below it, with organization and ASN as supporting data.
+    entry.append(heading, value, address);
+    if (company) entry.appendChild(company);
     row.appendChild(entry);
   };
 
   appendItem(
+    "normal",
     "普通出口",
     item.nonCFExitCountryCode || "",
     item.nonCFExitNetworkType || "",
@@ -5839,6 +5854,7 @@ function appendMihomoRouteSummary(container: HTMLElement, item: MihomoResult): v
   // The country code is the GeoIP location of the IP observed by Trace;
   // the POP is shown as its short code (e.g. SIN), not "POP SIN".
   appendItem(
+    "cf",
     "CF 侧出口",
     item.cfLocation || item.cfExitCountryCode || "",
     item.cfExitNetworkType || "",
@@ -5899,19 +5915,19 @@ function networkTypeTableValue(value?: string, fallback = "未获取"): string |
   return chip;
 }
 
-function appendMihomoHostField(container: HTMLElement, host: string): HTMLElement {
+function appendMihomoHostField(container: HTMLElement, host: string, label = "Host"): HTMLElement {
   const hostText = document.createElement("span");
   hostText.className = "mihomo-identity-host-text";
   hostText.textContent = host;
   hostText.title = host;
-  const field = appendCardField(container, "Host", hostText, "mihomo-identity-field mihomo-identity-host");
+  const field = appendCardField(container, label, hostText, "mihomo-identity-field mihomo-identity-host");
   const content = field.querySelector("strong");
   if (!content) return field;
 
   const toggle = document.createElement("button");
   toggle.type = "button";
   toggle.className = "mihomo-identity-host-toggle";
-  toggle.setAttribute("aria-label", t("展开 Host"));
+  toggle.setAttribute("aria-label", t(`展开 ${label}`));
   toggle.setAttribute("aria-expanded", "false");
   toggle.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 5.75 4.5 4.5 4.5-4.5"></path></svg>';
   content.appendChild(toggle);
@@ -5953,7 +5969,7 @@ function appendMihomoHostField(container: HTMLElement, host: string): HTMLElemen
     const expanded = field.classList.toggle("is-expanded");
     field.classList.toggle("has-overflow", expanded);
     toggle.setAttribute("aria-expanded", String(expanded));
-    toggle.setAttribute("aria-label", t(expanded ? "收起 Host" : "展开 Host"));
+    toggle.setAttribute("aria-label", t(expanded ? `收起 ${label}` : `展开 ${label}`));
     if (!expanded) scheduleOverflowUpdate();
   });
 
@@ -6576,36 +6592,93 @@ function renderMihomoCard(item: MihomoResult, container: ParentNode = resultCard
   const title = item.name || `${item.server}:${item.port}`;
   const subtitle = "";
   const passed = mihomoLivenessPassed(item);
+  const speedState = mihomoSpeedPresentation(item);
+  const speedPassed = speedState.status === "测速成功";
+  // Successful states are represented by compact indicators inside the Host card;
+  // keep the text badge only for liveness/configuration exceptions.
   const status = passed ? ""
     : item.transportStatus === "failed" ? "测活失败"
       : item.transportStatus === "error" ? "配置错误" : "未完成";
-  const tone = passed ? "success" : item.transportStatus === "failed" || item.transportStatus === "error" ? "failed" : "unknown";
+  const tone = !passed && (item.transportStatus === "failed" || item.transportStatus === "error") ? "failed" : !passed ? "unknown" : "";
   const card = createResultCard(key, title, subtitle, status, tone);
   card.card.classList.add("mihomo-result-card");
+
+  // Place successful platform-unlock marks directly below the node title and
+  // copy control, before the route and Host information.
   const brandStrip = appendMihomoTagStrip(item);
   if (brandStrip) card.card.insertBefore(brandStrip, card.fields);
 
+  // Make the two observed exits the first information block below the node
+  // title. The paired cells share one outer frame, like a two-column table.
+  const routeOverview = document.createElement("section");
+  routeOverview.className = "mihomo-route-overview";
+  appendMihomoRouteSummary(routeOverview, item);
+  card.card.insertBefore(routeOverview, card.fields);
+
   const identifiers = document.createElement("div");
   identifiers.className = "mihomo-identity-grid";
-  const unifiedHost = (item.host || item.sni || "").trim();
-  if (unifiedHost || item.protocol) {
+  const host = (item.host || "").trim();
+  const sni = (item.sni || "").trim();
+  const hasIdentityFields = Boolean(host || sni || item.protocol);
+
+  if (hasIdentityFields) {
     identifiers.classList.add("has-host");
     const identityHeader = document.createElement("div");
     identityHeader.className = "mihomo-identity-header";
-    if (unifiedHost) appendMihomoHostField(identityHeader, unifiedHost);
+
+    // Keep Host/SNI values on the left and place the compact status marks plus
+    // protocol on the right. The two columns stretch to the same row height.
+    const identityValues = document.createElement("div");
+    identityValues.className = "mihomo-identity-values";
+    if (host) appendMihomoHostField(identityValues, host, "Host");
+    if (sni && sni !== host) appendMihomoHostField(identityValues, sni, "SNI");
+    identityHeader.appendChild(identityValues);
+
+    const identityMeta = document.createElement("div");
+    identityMeta.className = "mihomo-identity-meta";
     if (item.protocol) {
       const protocol = document.createElement("span");
       protocol.className = "mihomo-protocol-chip";
       protocol.textContent = item.protocol.toUpperCase();
       protocol.title = "代理协议";
-      identityHeader.appendChild(protocol);
+      identityMeta.appendChild(protocol);
     }
+    if (identityMeta.childElementCount) identityHeader.appendChild(identityMeta);
     identifiers.appendChild(identityHeader);
   }
-  appendMihomoRouteSummary(identifiers, item);
   if (identifiers.childElementCount) card.card.insertBefore(identifiers, card.fields);
 
-  appendCardGroup(card.fields, "连接配置");
+  const connectionHeading = document.createElement("div");
+  connectionHeading.className = "result-card-group-title mihomo-connection-config-heading";
+  const connectionHeadingLabel = document.createElement("span");
+  connectionHeadingLabel.textContent = "连接配置";
+  connectionHeading.appendChild(connectionHeadingLabel);
+  if (passed || speedPassed) {
+    const statusRow = document.createElement("div");
+    statusRow.className = "mihomo-connection-status";
+    statusRow.setAttribute("role", "group");
+    statusRow.setAttribute("aria-label", "节点检测状态");
+    if (passed) {
+      const heartbeat = document.createElement("span");
+      heartbeat.className = "mihomo-connection-status-icon";
+      heartbeat.setAttribute("role", "img");
+      heartbeat.setAttribute("aria-label", "测活通过");
+      heartbeat.title = "测活通过";
+      heartbeat.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"></path></svg>';
+      statusRow.appendChild(heartbeat);
+    }
+    if (speedPassed) {
+      const speed = document.createElement("span");
+      speed.className = "mihomo-connection-status-icon";
+      speed.setAttribute("role", "img");
+      speed.setAttribute("aria-label", "下载测速成功");
+      speed.title = "下载测速成功";
+      speed.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="20" height="8" rx="2"></rect><rect x="2" y="14" width="20" height="8" rx="2"></rect><line x1="6" y1="6" x2="6.01" y2="6"></line><line x1="6" y1="18" x2="6.01" y2="18"></line></svg>';
+      statusRow.appendChild(speed);
+    }
+    connectionHeading.appendChild(statusRow);
+  }
+  card.fields.appendChild(connectionHeading);
   const connectionConfig = document.createElement("div");
   connectionConfig.className = "mihomo-connection-config-grid";
 
@@ -6635,19 +6708,20 @@ function renderMihomoCard(item: MihomoResult, container: ParentNode = resultCard
     connectionConfig.classList.add("without-proxyip");
   }
 
-  appendCardField(connectionConfig, "传输方式", item.network?.toUpperCase() || "—", "mihomo-config-transport");
+  const transportSummary = [item.network?.toUpperCase(), item.reality ? "REALITY" : item.tls ? "TLS" : ""]
+    .filter(Boolean).join(" · ") || "—";
+  appendCardField(connectionConfig, "传输方式", transportSummary, "mihomo-config-transport");
   appendCardField(connectionConfig, "传输参数", createMihomoTransportDetails(item), "mihomo-config-parameters wide");
   card.fields.appendChild(connectionConfig);
 
   appendCardGroup(card.fields, "测活与测速");
   const latency = mihomoLivenessPassed(item) && item.latencyMs > 0 ? `${item.latencyMs} ms` : "—";
-  const speedState = mihomoSpeedPresentation(item);
   const numericSpeed = numericValue(item.speedMBps);
   const hasNumericSpeed = numericSpeed !== null && numericSpeed > 0;
   const measurementRow = document.createElement("div");
   measurementRow.className = "mihomo-measurement-row";
-  appendCardField(measurementRow, "测活耗时", latency, "metric");
-  appendCardField(measurementRow, "Server 速度", speedState.text, `metric metric-speed ${speedState.tone}${hasNumericSpeed ? " has-numeric" : ""}`);
+  appendCardField(measurementRow, "测活", latency, `metric mihomo-measurement-liveness ${passed ? "is-success" : tone === "failed" ? "is-failed" : "is-unknown"}`);
+  appendCardField(measurementRow, "下载测速", speedState.text, `metric metric-speed mihomo-measurement-speed ${speedState.tone}${hasNumericSpeed ? " has-numeric" : ""}`);
   const cloudflareText = item.cloudflare ? "可达"
     : item.cloudflareChecked ? `未通过${item.cloudflareStatusCode ? ` · HTTP ${item.cloudflareStatusCode}` : ""}`
       : "未验证";
@@ -8117,6 +8191,7 @@ function setProxyIPCustomPickerOpen(open: boolean): void {
 function updateProxyIPCandidatePresetButtons(): void {
   const optimized = byId<HTMLButtonElement>("useOptimizedProxyCandidates");
   const previous = byId<HTMLButtonElement>("usePreviousProxyCandidates");
+  const cdnSummary = reusableCDNSummary();
   const optimizedCount = qualifiedCDNCandidateEndpoints().length;
   const previousCount = previousProxyIPCandidateEndpoints().length;
   const optimizedPreference = taskMode === "proxyip" ? proxyIPUseOptimizedCandidates : mihomoUseOptimizedCandidates;
@@ -8143,8 +8218,10 @@ function updateProxyIPCandidatePresetButtons(): void {
     hint.textContent = locked
       ? "快捷来源已启用；关闭后可选择下方来源。"
       : optimizedCount === 0
-        ? "当前没有优选 IP；可选择其他来源。"
-        : "按标签选择内置来源，或在自定义中多选。";
+        ? "当前没有可复用的 CDN 候选；可选择其他来源。"
+        : cdnSummary && !cdnDownloadTestEnabled(cdnSummary)
+          ? "CDN 未开启下载测速，自动复用全部可用 IP；开启测速后仅复用达标结果。"
+          : "按标签选择内置来源，或在自定义中多选。";
   }
   if (locked || running) setProxyIPCustomPickerOpen(false);
 }
@@ -9350,10 +9427,23 @@ function buildMihomoSubscriptionInputGroups(nodes: SubscriptionNode[]): MihomoSu
   return groups;
 }
 
+function cdnDownloadTestEnabled(summary: ScanSummary): boolean {
+  if (typeof summary.speedTestEnabled === "boolean") return summary.speedTestEnabled;
+  // Older cached summaries did not expose this setting. A real sample or a
+  // recorded speed error means a speed test ran; all-zero, error-free samples
+  // are the legacy representation of a disabled download test.
+  return summary.results.some(item => item.speedTested && (item.downloadSpeed > 0 || Boolean(item.speedError)));
+}
+
+function reusableCDNCandidateResults(summary: ScanSummary): ScanResult[] {
+  const results = summary.results || [];
+  return cdnDownloadTestEnabled(summary) ? results.filter(item => item.qualified) : results;
+}
+
 function qualifiedCDNCandidateEndpoints(): string[] {
   const summary = reusableCDNSummary();
   if (!summary?.results?.length) return [];
-  return sortedResults(summary.results.filter(item => item.qualified))
+  return sortedResults(reusableCDNCandidateResults(summary))
     .map(item => {
       const host = item.ip.includes(":") ? `[${item.ip}]` : item.ip;
       return item.port ? `${host}:${item.port}` : host;
@@ -9361,11 +9451,11 @@ function qualifiedCDNCandidateEndpoints(): string[] {
 }
 
 function defaultMihomoServerFallbackCandidates(): string[] {
-  // Last resort only: reuse the first qualified endpoints from the previous
-  // CDN optimization result list, preserving its current ranking order.
+  // Last resort only: reuse the first CDN candidates that match the current
+  // test mode (qualified when tested, otherwise all connectivity-available).
   const summary = reusableCDNSummary();
   if (!summary?.results?.length) return [];
-  const ranked = sortedResults(summary.results.filter(item => item.qualified));
+  const ranked = sortedResults(reusableCDNCandidateResults(summary));
   return Array.from(new Set(ranked.map(item => {
     const host = item.ip.includes(":") ? `[${item.ip}]` : item.ip;
     return item.port ? `${host}:${item.port}` : host;
