@@ -230,7 +230,7 @@ type MihomoSubscriptionInputGroup = { source: string; data: string };
 type SubscriptionInfo = { nodeCount: number; nodes: SubscriptionNode[]; profiles?: SubscriptionProfile[] };
 type MihomoMode = "original" | "proxyip" | "server";
 type MihomoTargetCheck = { status: string; value?: string; detail?: string };
-type MihomoResult = { name: string; protocol: string; uuid?: string; network?: string; path?: string; mode?: string; serviceName?: string; tls?: boolean; reality?: boolean; sni?: string; host?: string; flow?: string; cipher?: string; fingerprint?: string; alpn?: string; server: string; port: number; proxyIP?: string; serverCandidate?: string; serverOverride?: boolean; baseline?: boolean; sourceID?: string; proxyIPExitComparison?: string; transportStatus?: string; checks?: Record<string, MihomoTargetCheck>; cloudflare: boolean; cloudflareChecked?: boolean; cloudflareStatusCode?: number; cfExitIPKnown?: boolean; cfExitIPOfficial?: boolean; google?: boolean; googleLatencyMs?: number; cfLocation?: string; cfColo?: string; cfExitIP?: string; cfExitCountry?: string; cfExitCountryCode?: string; cfExitOrg?: string; cfExitASN?: string; cfExitNetworkType?: string; cfExitIPInfoSource?: string; chatGPT: boolean; chatGPTSession?: boolean; openAIWeb: boolean; openAIAPI?: boolean; openAIClient: boolean; youtube?: string; youtubeFallback?: boolean; googleCountry?: string; netflix: boolean; netflixRegion?: string; netflixStatus?: number; disney: boolean; disneyKnown?: boolean; disneySoon?: boolean; disneyBanned?: boolean; disneyRegion?: string; disneyStage?: string; disneyReason?: string; proxyConfigYAML?: string; shareURI?: string; gemini?: string; geminiFallback?: boolean; tiktok?: string; muse?: string; speedMBps?: number; speedTested?: boolean; latencyMs: number; success: boolean; error?: string };
+type MihomoResult = { name: string; protocol: string; uuid?: string; network?: string; path?: string; mode?: string; serviceName?: string; tls?: boolean; reality?: boolean; sni?: string; host?: string; flow?: string; cipher?: string; fingerprint?: string; alpn?: string; server: string; port: number; proxyIP?: string; proxyIPOverride?: boolean; serverNetworkType?: string; proxyIPNetworkType?: string; proxyIPCountry?: string; proxyIPCountryCode?: string; serverIPInfoSource?: string; proxyIPInfoSource?: string; serverCandidate?: string; serverOverride?: boolean; baseline?: boolean; sourceID?: string; proxyIPExitComparison?: string; transportStatus?: string; checks?: Record<string, MihomoTargetCheck>; cloudflare: boolean; cloudflareChecked?: boolean; cloudflareStatusCode?: number; cfExitIPKnown?: boolean; cfExitIPOfficial?: boolean; google?: boolean; googleLatencyMs?: number; cfLocation?: string; cfColo?: string; cfExitIP?: string; cfExitCountry?: string; cfExitCountryCode?: string; cfExitOrg?: string; cfExitASN?: string; cfExitNetworkType?: string; cfExitIPInfoSource?: string; nonCFExitIP?: string; nonCFExitIPCloudflareKnown?: boolean; nonCFExitIPCloudflareOfficial?: boolean; nonCFExitCountry?: string; nonCFExitCountryCode?: string; nonCFExitOrg?: string; nonCFExitASN?: string; nonCFExitNetworkType?: string; nonCFExitIPInfoSource?: string; nonCFExitProbeSource?: string; chatGPT: boolean; chatGPTSession?: boolean; openAIWeb: boolean; openAIAPI?: boolean; openAIClient: boolean; youtube?: string; youtubeFallback?: boolean; googleCountry?: string; netflix: boolean; netflixRegion?: string; netflixStatus?: number; disney: boolean; disneyKnown?: boolean; disneySoon?: boolean; disneyBanned?: boolean; disneyRegion?: string; disneyStage?: string; disneyReason?: string; proxyConfigYAML?: string; shareURI?: string; gemini?: string; geminiFallback?: boolean; tiktok?: string; muse?: string; speedMBps?: number; speedTested?: boolean; latencyMs: number; success: boolean; error?: string };
 type MihomoSummary = { mode?: MihomoMode; stopped: boolean; total: number; success: number; candidateTotal?: number; candidateSuccess?: number; candidateRejected?: number; candidateUntested?: number; candidateTransportFailures?: number; baselineTotal?: number; baselineSuccess?: number; transportFailures?: number; elapsedSeconds: number; results: MihomoResult[]; serviceError?: string };
 
 const form = document.querySelector<HTMLFormElement>("#scanForm")!;
@@ -3154,7 +3154,7 @@ function mihomoFilterHost(item: MihomoResult): string {
   return value || "__unknown__";
 }
 function mihomoFilterNetwork(item: MihomoResult): string {
-  const value = (item.cfExitNetworkType || "").trim().toLocaleLowerCase();
+  const value = (item.nonCFExitNetworkType || "").trim().toLocaleLowerCase();
   return !value || ["unknown", "未获取", "未知", "—", "-"].includes(value) ? "__unknown__" : value;
 }
 function mihomoFilterSpeed(item: MihomoResult): string {
@@ -3447,7 +3447,7 @@ function renderCountryFilterMenu() {
     } else if (mode === "mihomo") {
       const networkTypes = new Map<string, string>();
       for (const item of mihomoResults) {
-        const raw = (item.cfExitNetworkType || "").trim();
+        const raw = (item.nonCFExitNetworkType || "").trim();
         const key = mihomoFilterNetwork(item);
         if (!networkTypes.has(key)) networkTypes.set(key, key === "__unknown__" ? "__unknown__" : raw || key);
       }
@@ -3950,23 +3950,33 @@ function mihomoPlatforms(item: MihomoResult): string {
 }
 
 function mihomoExitCountryText(item: MihomoResult): string {
-  const country = (item.cfExitCountry || "").trim();
-  const code = (item.cfExitCountryCode || item.cfLocation || "").trim().toUpperCase();
+  const country = (item.nonCFExitCountry || "").trim();
+  const code = (item.nonCFExitCountryCode || "").trim().toUpperCase();
   if (country && code && country.toUpperCase() !== code) return `${country} (${code})`;
   return country || code || "未获取";
 }
 
 function mihomoExitLocationText(item: MihomoResult): string {
-  const country = mihomoExitCountryText(item);
-  const pop = (item.cfColo || "").trim();
-  if (country === "未获取" && !pop) return "未获取";
-  return [country === "未获取" ? "" : country, pop ? `${pop} POP` : ""].filter(Boolean).join(" · ");
+  return mihomoExitCountryText(item);
 }
 
 function mihomoExitNetworkText(item: MihomoResult): string {
-  const asn = (item.cfExitASN || "").trim();
-  const org = (item.cfExitOrg || "").trim();
+  const asn = (item.nonCFExitASN || "").trim();
+  const org = (item.nonCFExitOrg || "").trim();
   return [asn, org].filter(Boolean).join(" · ") || "未获取";
+}
+
+function mihomoASNCompany(asn?: string, org?: string): string {
+  const rawASN = (asn || "").trim();
+  const formattedASN = rawASN ? (/^AS/i.test(rawASN) ? rawASN.toUpperCase() : `AS${rawASN}`) : "";
+  return [formattedASN, (org || "").trim()].filter(Boolean).join(" · ");
+}
+
+function mihomoCFExitCountryText(item: MihomoResult): string {
+  const country = (item.cfExitCountry || "").trim();
+  const code = (item.cfExitCountryCode || item.cfLocation || "").trim().toUpperCase();
+  if (country && code && country.toUpperCase() !== code) return `${country} (${code})`;
+  return country || code || "未获取";
 }
 
 function mihomoExitNetworkSourceText(item: MihomoResult): string {
@@ -3979,11 +3989,14 @@ function mihomoShareSummaryText(item: MihomoResult): string {
   lines.push(`协议/入口: ${item.protocol} | ${mihomoServerEndpoint(item)}${item.proxyIP ? ` | ProxyIP: ${item.proxyIP}` : ""}`);
   lines.push(`节点测活: ${mihomoTransportText(item)}${item.latencyMs > 0 ? ` (${item.latencyMs} ms)` : ""}`);
   if (item.transportStatus !== "connected") lines.push(`测活原因: ${mihomoTransportReason(item)}`);
-  if (item.cfExitIP || item.cfLocation || item.cfColo) {
-    lines.push(`出口信息: ${[item.cfExitIP, mihomoExitLocationText(item)].filter(Boolean).join(" / ")}`);
+  if (item.nonCFExitIP || item.nonCFExitCountryCode || item.nonCFExitNetworkType) {
+    lines.push(`普通出口: ${[item.nonCFExitIP, mihomoExitCountryText(item), item.nonCFExitNetworkType, mihomoExitNetworkText(item), item.nonCFExitProbeSource ? `回显源 ${item.nonCFExitProbeSource}` : ""].filter(Boolean).join(" / ")}`);
   }
-  if (item.cfExitNetworkType || item.cfExitASN || item.cfExitOrg) {
-    lines.push(`出口网络: ${[item.cfExitNetworkType, mihomoExitNetworkText(item)].filter(Boolean).join(" / ")}`);
+  if (item.proxyIP) {
+    lines.push(`配置 ProxyIP: ${[item.proxyIP, item.proxyIPCountryCode, item.proxyIPNetworkType].filter(Boolean).join(" / ")}`);
+  }
+  if (item.cfExitIP || item.cfLocation || item.cfColo) {
+    lines.push(`CF 侧出口: ${[item.cfExitIP, mihomoCFExitCountryText(item), item.cfExitNetworkType, item.cfColo ? `${item.cfColo} POP` : ""].filter(Boolean).join(" / ")}`);
   }
   const tags = mihomoServiceTags(item).map(t => t.text).filter(Boolean);
   if (tags.length) lines.push(`解锁状态: ${tags.join(" · ")}`);
@@ -4011,7 +4024,7 @@ function sortResultValue(item: ResultItem, key: ResultSortKey): string | number 
         return exits.map(exit => [exit.country, exit.region, exit.city, exit.colo].filter(Boolean).join(" / ")).filter(Boolean).join("; ") || item.colo || null;
       }
       return "cfLocation" in item ? [item.cfExitCountry || item.cfExitCountryCode || item.cfLocation, item.cfColo, item.cfExitIP].filter(Boolean).join(" / ") || null : null;
-    case "ispType": return "ispType" in item ? displayISPType(item.ispType) || null : "cfExitNetworkType" in item ? item.cfExitNetworkType || null : null;
+    case "ispType": return "ispType" in item ? displayISPType(item.ispType) || null : "nonCFExitNetworkType" in item ? item.nonCFExitNetworkType || null : null;
     case "proxyIPNetwork": return "candidate_network_type" in item ? (displayISPType(item.candidate_network_type) || item.candidate_network_type || null) : null;
     case "ispOrg": return "ispOrg" in item ? item.ispOrg || null : "probe_results" in item ? workerExitCompanySummary(item) || null : "cfExitOrg" in item ? item.cfExitOrg || null : null;
     case "ispAsn": return "ispAsn" in item ? item.ispAsn || null : "probe_results" in item ? workerExitASNDetails(item) || null : "cfExitASN" in item ? item.cfExitASN || null : null;
@@ -4171,7 +4184,7 @@ function resultSpeedValue(item: ResultItem): number | null {
 function resultNetworkType(item: ResultItem): string {
   if ("ispType" in item) return displayISPType(item.ispType) || item.ispType || "";
   if ("candidate_network_type" in item) return displayISPType(item.candidate_network_type) || item.candidate_network_type || "";
-  return "cfExitNetworkType" in item ? item.cfExitNetworkType || "" : "";
+  return "nonCFExitNetworkType" in item ? item.nonCFExitNetworkType || "" : "";
 }
 
 function networkTypeQualityRank(value: string): number {
@@ -5729,6 +5742,133 @@ function appendCardField(container: HTMLElement, label: string, fieldValue: stri
   return field;
 }
 
+function createMihomoEndpointValue(value: string): HTMLElement {
+  const wrapper = document.createElement("span");
+  wrapper.className = "mihomo-endpoint-value";
+  const address = document.createElement("span");
+  address.className = "mihomo-endpoint-address";
+  address.textContent = value || "—";
+  wrapper.appendChild(address);
+  return wrapper;
+}
+
+function appendMihomoFieldNetworkBadge(field: HTMLElement, networkType?: string, infoSource?: string): void {
+  const type = networkTypeDisplayValue(networkType, "");
+  if (!type) return;
+  const caption = field.querySelector<HTMLElement>("small");
+  if (!caption) return;
+  caption.classList.add("mihomo-field-caption");
+  const badge = document.createElement("span");
+  const compact = compactISPType(type);
+  badge.className = "mihomo-field-network-badge";
+  if (compact === "住宅") badge.classList.add("is-residential");
+  else if (compact === "移动") badge.classList.add("is-mobile");
+  else if (compact === "机房") badge.classList.add("is-data-center");
+  badge.textContent = type;
+  badge.title = infoSource ? `网络类型 · ${infoSource}` : "网络类型";
+  caption.appendChild(badge);
+}
+
+function appendMihomoRouteSummary(container: HTMLElement, item: MihomoResult): void {
+  const row = document.createElement("div");
+  row.className = "mihomo-route-summary";
+
+  const appendItem = (
+    label: string,
+    countryCode: string,
+    networkType: string,
+    ip: string,
+    asn: string,
+    org: string,
+    auxiliary: string,
+    detail: string,
+  ) => {
+    const entry = document.createElement("div");
+    entry.className = "mihomo-route-summary-item";
+
+    const heading = document.createElement("div");
+    heading.className = "mihomo-route-summary-heading";
+    const caption = document.createElement("small");
+    caption.textContent = t(label);
+    heading.appendChild(caption);
+    if (auxiliary) {
+      const meta = document.createElement("span");
+      meta.className = "mihomo-route-summary-meta";
+      meta.textContent = auxiliary;
+      meta.title = label === "CF 侧出口" ? `Cloudflare POP ${auxiliary}` : auxiliary;
+      heading.appendChild(meta);
+    }
+
+    const value = document.createElement("strong");
+    const code = (countryCode || "").trim().toUpperCase();
+    const type = networkTypeDisplayValue(networkType, "");
+    value.textContent = code && type ? `${code} · ${type}` : code || type || "未获取";
+    value.className = "mihomo-route-summary-main";
+    if (!code && !type) entry.classList.add("is-unknown");
+    const compact = compactISPType(type);
+    if (compact === "住宅") value.classList.add("is-residential");
+    else if (compact === "移动") value.classList.add("is-mobile");
+
+    const company = document.createElement("span");
+    company.className = "mihomo-route-summary-company";
+    const asnOrg = mihomoASNCompany(asn, org);
+    company.textContent = asnOrg || "运营商信息未获取";
+    company.title = asnOrg || "运营商信息未获取";
+
+    const address = document.createElement("span");
+    address.className = "mihomo-route-summary-ip";
+    address.textContent = ip || "IP 未获取";
+    entry.title = detail || `${label}信息尚未获取`;
+    entry.append(heading, value, company, address);
+    row.appendChild(entry);
+  };
+
+  appendItem(
+    "普通出口",
+    item.nonCFExitCountryCode || "",
+    item.nonCFExitNetworkType || "",
+    item.nonCFExitIP || "",
+    item.nonCFExitASN || "",
+    item.nonCFExitOrg || "",
+    "",
+    ["由非 CF IP 回显服务观测；目标分流不同，实际出口可能不同", item.nonCFExitIP, mihomoExitCountryText(item), item.nonCFExitOrg, item.nonCFExitASN, item.nonCFExitNetworkType,
+      item.nonCFExitProbeSource ? `回显源 ${item.nonCFExitProbeSource}` : "",
+      item.nonCFExitIPInfoSource ? `情报源 ${item.nonCFExitIPInfoSource}` : ""].filter(Boolean).join(" · ") || "通过非 Cloudflare IP 回显服务获取",
+  );
+
+  // The country code is the GeoIP location of the IP observed by Trace;
+  // the POP is shown as its short code (e.g. SIN), not "POP SIN".
+  appendItem(
+    "CF 侧出口",
+    item.cfLocation || item.cfExitCountryCode || "",
+    item.cfExitNetworkType || "",
+    item.cfExitIP || "",
+    item.cfExitASN || "",
+    item.cfExitOrg || "",
+    item.cfColo || "",
+    ["Cloudflare Trace 实际观察的来源 IP；多层反代时不一定等于配置 ProxyIP", item.cfExitIP, mihomoCFExitCountryText(item), item.cfExitOrg, item.cfExitASN, item.cfExitNetworkType,
+      item.cfLocation ? `Trace loc ${item.cfLocation}` : "", item.cfColo ? `Cloudflare POP ${item.cfColo}` : "", item.cfExitIPInfoSource].filter(Boolean).join(" · ") || "尚未取得 Cloudflare Trace 观察信息",
+  );
+  container.appendChild(row);
+}
+
+function markMihomoFieldReplaced(field: HTMLElement, label: string): void {
+  const caption = field.querySelector<HTMLElement>("small");
+  if (!caption) return;
+  caption.textContent = label;
+  caption.classList.add("mihomo-replaced-field-label");
+  const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  icon.setAttribute("viewBox", "0 0 16 16");
+  icon.setAttribute("class", "mihomo-replaced-icon");
+  icon.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", "M2.25 5.25h9.5l-2-2m2 2-2 2M13.75 10.75h-9.5l2 2m-2-2 2-2");
+  icon.appendChild(path);
+  icon.setAttribute("focusable", "false");
+  caption.appendChild(icon);
+  caption.title = `${label}已替换`;
+}
+
 function networkTypePresentationClass(value?: string): "is-residential" | "is-mobile" | "" {
   const compact = compactISPType(value);
   if (compact === "住宅") return "is-residential";
@@ -6314,13 +6454,6 @@ function appendMihomoDiagnostics(container: HTMLElement, item: MihomoResult) {
   container.appendChild(disclosure);
 }
 
-function mihomoCardNodeKind(item: MihomoResult): string {
-  if (item.baseline) return "原节点";
-  if (item.proxyIP) return "替换 ProxyIP";
-  if (item.serverOverride) return "替换 Server";
-  return "原节点";
-}
-
 type MihomoTransportDetail = { label: string; value: string };
 
 function mihomoExtractProxyIP(path?: string): { path: string; proxyIP: string } {
@@ -6438,27 +6571,9 @@ function createMihomoTransportDetails(item: MihomoResult): HTMLElement {
   return container;
 }
 
-function appendMihomoIdentityChip(container: HTMLElement, value: string, classes: string, description: string): HTMLElement {
-  const chip = document.createElement("span");
-  chip.className = `mihomo-identity-chip ${classes}`;
-  chip.title = description;
-  chip.setAttribute("aria-label", description);
-
-  const dot = document.createElement("span");
-  dot.className = "mihomo-identity-chip-dot";
-  dot.setAttribute("aria-hidden", "true");
-  const text = document.createElement("span");
-  text.textContent = value;
-  chip.append(dot, text);
-  container.appendChild(chip);
-  return chip;
-}
-
 function renderMihomoCard(item: MihomoResult, container: ParentNode = resultCards) {
   const key = resultKey(item);
   const title = item.name || `${item.server}:${item.port}`;
-  const nodeType = mihomoCardNodeKind(item);
-  // Server and port are shown once in the connection-entry section below.
   const subtitle = "";
   const passed = mihomoLivenessPassed(item);
   const status = passed ? ""
@@ -6473,48 +6588,56 @@ function renderMihomoCard(item: MihomoResult, container: ParentNode = resultCard
   const identifiers = document.createElement("div");
   identifiers.className = "mihomo-identity-grid";
   const unifiedHost = (item.host || item.sni || "").trim();
-  if (unifiedHost) {
+  if (unifiedHost || item.protocol) {
     identifiers.classList.add("has-host");
-    appendMihomoHostField(identifiers, unifiedHost);
+    const identityHeader = document.createElement("div");
+    identityHeader.className = "mihomo-identity-header";
+    if (unifiedHost) appendMihomoHostField(identityHeader, unifiedHost);
+    if (item.protocol) {
+      const protocol = document.createElement("span");
+      protocol.className = "mihomo-protocol-chip";
+      protocol.textContent = item.protocol.toUpperCase();
+      protocol.title = "代理协议";
+      identityHeader.appendChild(protocol);
+    }
+    identifiers.appendChild(identityHeader);
   }
-
-  // Node kind and exit-network type are compact, content-sized status chips;
-  // the Host column takes the remaining width instead of sharing it equally.
-  const nodeKindClass = nodeType === "原节点" ? "is-original"
-    : nodeType === "替换 ProxyIP" ? "is-proxyip" : "is-server-override";
-  appendMihomoIdentityChip(identifiers, nodeType, `mihomo-identity-node-chip ${nodeKindClass}`, `节点类型：${nodeType}`);
-
-  const identityNetworkType = compactISPType(item.cfExitNetworkType);
-  const networkTypeClasses: Record<string, string> = {
-    "机房": "is-data-center",
-    "住宅": "is-residential",
-    "移动": "is-mobile",
-  };
-  const identityNetworkClass = networkTypeClasses[identityNetworkType];
-  if (identityNetworkClass) {
-    identifiers.classList.add("has-network-type");
-    appendMihomoIdentityChip(identifiers, identityNetworkType, `mihomo-identity-network-chip ${identityNetworkClass}`, `出口网络类型：${identityNetworkType}`);
-  }
+  appendMihomoRouteSummary(identifiers, item);
   if (identifiers.childElementCount) card.card.insertBefore(identifiers, card.fields);
 
-  appendCardGroup(card.fields, "连接入口");
-  appendCardField(card.fields, "协议", item.protocol?.toUpperCase() || "—");
-  appendCardField(card.fields, "Server", item.server || "—");
-  appendCardField(card.fields, "端口", String(item.port || "—"));
+  appendCardGroup(card.fields, "连接配置");
+  const connectionConfig = document.createElement("div");
+  connectionConfig.className = "mihomo-connection-config-grid";
 
-  appendCardGroup(card.fields, "传输配置");
-  // Keep the transport summary as a dedicated three-column row so ProxyIP,
-  // when present, always occupies column three instead of flowing into the
-  // transport-parameter field below.
-  const transportSummary = document.createElement("div");
-  transportSummary.className = "mihomo-transport-summary-grid";
-  appendCardField(transportSummary, "传输方式", item.network?.toUpperCase() || "—");
-  const securityLayer = item.reality ? "REALITY" : item.tls ? "TLS" : "无";
-  appendCardField(transportSummary, "安全层", securityLayer);
+  const serverField = appendCardField(
+    connectionConfig,
+    "Server",
+    createMihomoEndpointValue(item.server || "—"),
+    "mihomo-config-server",
+  );
+  if (item.serverOverride) markMihomoFieldReplaced(serverField, "Server");
+  appendMihomoFieldNetworkBadge(serverField, item.serverNetworkType, item.serverIPInfoSource);
+  appendCardField(connectionConfig, "端口", String(item.port || "—"), "mihomo-config-port");
+
   const pathProxyIP = mihomoExtractProxyIP(item.path).proxyIP;
-  if (pathProxyIP) appendCardField(transportSummary, "ProxyIP", pathProxyIP);
-  card.fields.appendChild(transportSummary);
-  appendCardField(card.fields, "传输参数", createMihomoTransportDetails(item), "mihomo-transport-parameters-field wide");
+  const proxyIPValue = pathProxyIP || item.proxyIP || "";
+  if (proxyIPValue) {
+    connectionConfig.classList.add("has-proxyip");
+    const proxyIPField = appendCardField(
+      connectionConfig,
+      "ProxyIP",
+      createMihomoEndpointValue(proxyIPValue),
+      "mihomo-config-proxyip",
+    );
+    if (item.proxyIPOverride) markMihomoFieldReplaced(proxyIPField, "ProxyIP");
+    appendMihomoFieldNetworkBadge(proxyIPField, item.proxyIPNetworkType, item.proxyIPInfoSource);
+  } else {
+    connectionConfig.classList.add("without-proxyip");
+  }
+
+  appendCardField(connectionConfig, "传输方式", item.network?.toUpperCase() || "—", "mihomo-config-transport");
+  appendCardField(connectionConfig, "传输参数", createMihomoTransportDetails(item), "mihomo-config-parameters wide");
+  card.fields.appendChild(connectionConfig);
 
   appendCardGroup(card.fields, "测活与测速");
   const latency = mihomoLivenessPassed(item) && item.latencyMs > 0 ? `${item.latencyMs} ms` : "—";
@@ -6524,29 +6647,57 @@ function renderMihomoCard(item: MihomoResult, container: ParentNode = resultCard
   const measurementRow = document.createElement("div");
   measurementRow.className = "mihomo-measurement-row";
   appendCardField(measurementRow, "测活耗时", latency, "metric");
-  appendCardField(measurementRow, "Server", speedState.text, `metric metric-speed ${speedState.tone}${hasNumericSpeed ? " has-numeric" : ""}`);
+  appendCardField(measurementRow, "Server 速度", speedState.text, `metric metric-speed ${speedState.tone}${hasNumericSpeed ? " has-numeric" : ""}`);
   const cloudflareText = item.cloudflare ? "可达"
     : item.cloudflareChecked ? `未通过${item.cloudflareStatusCode ? ` · HTTP ${item.cloudflareStatusCode}` : ""}`
       : "未验证";
   appendCardField(measurementRow, "Cloudflare 可达", cloudflareText, `metric metric-cloudflare ${item.cloudflare ? "is-success" : item.cloudflareChecked ? "is-failed" : "is-unknown"}`);
   card.fields.appendChild(measurementRow);
-  if (item.proxyIP) appendCardField(card.fields, "ProxyIP", item.proxyIP);
-  if (item.serverCandidate) appendCardField(card.fields, "Server 兜底", item.serverCandidate);
 
-  appendCardGroup(card.fields, "出口 IP 情报");
-  appendCardField(card.fields, "出口 IP", item.cfExitIP || "未获取");
-  appendCardField(card.fields, "地区", mihomoExitCountryText(item));
-  appendCardField(card.fields, "Cloudflare POP", item.cfColo || "—");
-  const networkTypeLabel = compactISPType(item.cfExitNetworkType) || displayISPType(item.cfExitNetworkType) || item.cfExitNetworkType || "—";
-  const networkTypeField = appendCardField(card.fields, "网络类型", networkTypeLabel, "mihomo-exit-network-type");
-  const compactNetworkType = compactISPType(item.cfExitNetworkType);
-  if (compactNetworkType === "住宅") networkTypeField.classList.add("is-residential");
-  else if (compactNetworkType === "移动") networkTypeField.classList.add("is-mobile");
-  appendCardField(card.fields, "ASN", item.cfExitASN ? (/^as/i.test(item.cfExitASN) ? item.cfExitASN.toUpperCase() : `AS${item.cfExitASN}`) : "—");
-  appendCardField(card.fields, "网络组织", item.cfExitOrg || "—", "wide");
-  if (item.cfExitIPInfoSource) appendCardField(card.fields, "情报来源", mihomoExitNetworkSourceText(item), "wide");
+  const ipDetails = document.createElement("details");
+  ipDetails.className = "mihomo-route-details";
+  const ipDetailsSummary = document.createElement("summary");
+  ipDetailsSummary.textContent = "IP 路径详情";
+  const ipDetailsBody = document.createElement("div");
+  ipDetailsBody.className = "mihomo-route-details-body";
+  const normalRoute = document.createElement("section");
+  normalRoute.className = "mihomo-route-detail-group";
+  const normalTitle = document.createElement("strong");
+  normalTitle.textContent = t("普通出口（非 CF 回显）");
+  normalTitle.title = "当前连接访问非 CF 回显服务时，对端观察到的公网 IP；目标网站分流不同时，实际出口可能不同。";
+  normalRoute.appendChild(normalTitle);
+  const normalGrid = document.createElement("div");
+  normalGrid.className = "mihomo-route-detail-grid";
+  appendCardField(normalGrid, "出口 IP", item.nonCFExitIP || "未获取");
+  appendCardField(normalGrid, t("IP 回显服务"), item.nonCFExitProbeSource || "未获取");
+  appendCardField(normalGrid, "国家 / 地区", mihomoExitCountryText(item));
+  appendCardField(normalGrid, "网络类型", item.nonCFExitNetworkType || "未获取");
+  appendCardField(normalGrid, t("IP 情报来源"), item.nonCFExitIPInfoSource || "未获取");
+  appendCardField(normalGrid, "ASN", item.nonCFExitASN || "未获取");
+  appendCardField(normalGrid, "网络组织", item.nonCFExitOrg || "未获取", "wide");
+  normalRoute.appendChild(normalGrid);
+  ipDetailsBody.appendChild(normalRoute);
 
-  // Diagnostic details stay at the bottom; successful platform logos are shown at the top.
+  const cfRoute = document.createElement("section");
+  cfRoute.className = "mihomo-route-detail-group";
+  const cfTitle = document.createElement("strong");
+  cfTitle.textContent = t("CF 侧出口（Trace 实际观察）");
+  cfTitle.title = "Cloudflare Trace 看到的最终来源 IP；经过多层反代时，不一定等于配置中的 ProxyIP。";
+  cfRoute.appendChild(cfTitle);
+  const cfGrid = document.createElement("div");
+  cfGrid.className = "mihomo-route-detail-grid";
+  appendCardField(cfGrid, "Trace 观察 IP", item.cfExitIP || "未获取");
+  appendCardField(cfGrid, "国家 / 地区", mihomoCFExitCountryText(item));
+  appendCardField(cfGrid, "网络类型", item.cfExitNetworkType || "未获取");
+  appendCardField(cfGrid, "Cloudflare POP", item.cfColo || "—");
+  appendCardField(cfGrid, "ASN", item.cfExitASN || "未获取");
+  appendCardField(cfGrid, "网络组织", item.cfExitOrg || "未获取", "wide");
+  appendCardField(cfGrid, t("IP 情报来源"), mihomoExitNetworkSourceText(item), "wide");
+  cfRoute.appendChild(cfGrid);
+  ipDetailsBody.appendChild(cfRoute);
+  ipDetails.append(ipDetailsSummary, ipDetailsBody);
+  card.fields.appendChild(ipDetails);
+
   appendMihomoDiagnostics(card.card, item);
 
   const footer = document.createElement("footer");
@@ -6991,13 +7142,23 @@ function handleResultCopyClick(event: MouseEvent): boolean {
 }
 
 function mihomoCSV(items: MihomoResult[]): string {
-  const rows: (string | number | boolean)[][] = [["节点", "检测模式", "协议", "当前 Server", "端口", "Server 候选", "ProxyIP", "节点测活", "Cloudflare CDN", "CF出口IP网段", "ProxyIP出口对照", "测活结果", "Google 策略地区", "出口IP", "出口国家", "出口国家代码", "Cloudflare POP", "出口网络类型", "出口 ASN", "出口网络组织", "IP 情报来源", "ChatGPT首页", "OpenAI Web地区检测", "OpenAI Cookie地区标记", "OpenAI 客户端地区信号", "OpenAI客户端综合判断", "ChatGPT登录态", "OpenAI API端点", "YouTube地区 / Premium", "Netflix", "Netflix地区", "Disney+支持地区", "Disney+地区", "Disney+检测阶段", "Disney+服务端判定依据", "Gemini地区 / 功能", "TikTok地区", "Muse AI", "Server 下载测速状态", "Server 速度MB/s", "测活延迟ms", "当前模式检测目标通过", "错误 / 说明"]];
+  const rows: (string | number | boolean)[][] = [[
+    "节点", "检测模式", "协议", "当前 Server", "端口", "Server 候选", "Server 网络类型", "ProxyIP", "ProxyIP 国家代码", "ProxyIP 网络类型",
+    "节点测活", "Cloudflare CDN", "CF出口IP网段", "ProxyIP出口对照", "测活结果", "Google 策略地区",
+    "非Cloudflare出口IP", "非Cloudflare出口国家", "非Cloudflare出口国家代码", "非Cloudflare出口网络类型", "非Cloudflare出口ASN", "非Cloudflare出口网络组织", "非Cloudflare出口情报来源", "非CF IP回显服务",
+    "Cloudflare观察IP", "Cloudflare国家", "Cloudflare国家代码", "Cloudflare POP", "Cloudflare网络类型", "Cloudflare ASN", "Cloudflare网络组织", "Cloudflare情报来源",
+    "ChatGPT首页", "OpenAI Web地区检测", "OpenAI Cookie地区标记", "OpenAI 客户端地区信号", "OpenAI客户端综合判断", "ChatGPT登录态", "OpenAI API端点", "YouTube地区 / Premium", "Netflix", "Netflix地区", "Disney+支持地区", "Disney+地区", "Disney+检测阶段", "Disney+服务端判定依据", "Gemini地区 / 功能", "TikTok地区", "Muse AI", "Server 下载测速状态", "Server 速度MB/s", "测活延迟ms", "当前模式检测目标通过", "错误 / 说明"
+  ]];
   for (const item of items) rows.push([
-    item.name, item.baseline ? "原节点基准" : item.proxyIP && item.serverOverride ? "ProxyIP 注入 · Server 兜底" : item.serverOverride ? "Server 替换" : item.proxyIP ? "ProxyIP 注入" : "原订阅节点", item.protocol, item.server, item.port, item.serverCandidate || "", item.proxyIP || "",
+    item.name,
+    item.baseline ? "原节点基准" : item.proxyIP && item.serverOverride ? "ProxyIP 注入 · Server 兜底" : item.serverOverride ? "Server 替换" : item.proxyIP ? "ProxyIP 注入" : "原订阅节点",
+    item.protocol, item.server, item.port, item.serverCandidate || "", item.serverNetworkType || "", item.proxyIP || "", item.proxyIPCountryCode || "", item.proxyIPNetworkType || "",
     mihomoTransportTitle(item), mihomoCheckText(item, "cloudflare", item.cloudflare ? "Trace 成功" : "未通过"),
     !item.cfExitIPKnown ? "未知" : item.cfExitIPOfficial ? "Cloudflare 官方 CDN 网段" : "非 Cloudflare 官方网段",
     item.proxyIPExitComparison === "changed" ? "与原节点出口不同" : item.proxyIPExitComparison === "same" ? "与原节点出口相同（仅作对照）" : "无基准",
-    mihomoCheckText(item, "google", item.google ? "测活通过" : "未检测"), mihomoCheckText(item, "google_country", item.googleCountry || "无法判定"), item.cfExitIP || "", item.cfExitCountry || item.cfLocation || "", item.cfExitCountryCode || "", item.cfColo || "", item.cfExitNetworkType || "", item.cfExitASN || "", item.cfExitOrg || "", item.cfExitIPInfoSource || "",
+    mihomoCheckText(item, "google", item.google ? "测活通过" : "未检测"), mihomoCheckText(item, "google_country", item.googleCountry || "无法判定"),
+    item.nonCFExitIP || "", item.nonCFExitCountry || "", item.nonCFExitCountryCode || "", item.nonCFExitNetworkType || "", item.nonCFExitASN || "", item.nonCFExitOrg || "", item.nonCFExitIPInfoSource || "", item.nonCFExitProbeSource || "",
+    item.cfExitIP || "", item.cfExitCountry || item.cfLocation || "", item.cfExitCountryCode || "", item.cfColo || "", item.cfExitNetworkType || "", item.cfExitASN || "", item.cfExitOrg || "", item.cfExitIPInfoSource || "",
     mihomoCheckText(item, "chatgpt", item.chatGPT ? "首页 HTTP 可访问" : "未通过"),
     mihomoCheckText(item, "openai_web", item.openAIWeb ? "至少一项地区检测通过" : "未检测"),
     mihomoCheckText(item, "openai_cookies"),
@@ -11221,10 +11382,10 @@ function renderMihomoRow(item: MihomoResult, container: ParentNode) {
     platformContainer.appendChild(chip);
   }
   appendModeCell(row, "platforms", platformContainer.childElementCount ? platformContainer : "未检测", mihomoPlatforms(item));
-  const exitSummary = [item.cfExitIP, mihomoExitLocationText(item)].filter(Boolean).join(" / ") || "未获取";
+  const exitSummary = [item.nonCFExitIP, mihomoExitLocationText(item)].filter(Boolean).join(" / ") || "未获取";
   appendModeCell(row, "exit", exitSummary, exitSummary);
-  appendModeCell(row, "exitType", item.cfExitNetworkType || "未获取", item.cfExitIPInfoSource ? `出口 IP 情报来源：${item.cfExitIPInfoSource}` : "出口网络类型尚未获取；不根据 ASN 名称推断网络类型");
-  appendModeCell(row, "exitNetwork", mihomoExitNetworkText(item), [item.cfExitASN, item.cfExitOrg, item.cfExitIPInfoSource].filter(Boolean).join(" · ") || "ASN / 网络组织信息尚未获取");
+  appendModeCell(row, "exitType", item.nonCFExitNetworkType || "未获取", item.nonCFExitIPInfoSource ? `非 Cloudflare 出口 IP 情报来源：${item.nonCFExitIPInfoSource}` : "非 Cloudflare 出口网络类型尚未获取");
+  appendModeCell(row, "exitNetwork", [item.nonCFExitASN, item.nonCFExitOrg].filter(Boolean).join(" · ") || "未获取", [item.nonCFExitASN, item.nonCFExitOrg, item.nonCFExitIPInfoSource].filter(Boolean).join(" · ") || "ASN / 网络组织信息尚未获取");
   appendModeCell(row, "latency", mihomoLivenessPassed(item) && item.latencyMs > 0 ? `${item.latencyMs} ms` : "—");
   const speedState = mihomoSpeedPresentation(item);
   const serverSpeedChip = mihomoResultChip(speedState.text, speedState.tone, speedState.detail);

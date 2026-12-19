@@ -91,79 +91,97 @@ type MihomoTargetCheck struct {
 }
 
 type MihomoResult struct {
-	Name                  string                       `json:"name"`
-	Protocol              string                       `json:"protocol"`
-	UUID                  string                       `json:"uuid,omitempty"`
-	Network               string                       `json:"network,omitempty"`
-	Path                  string                       `json:"path,omitempty"`
-	Mode                  string                       `json:"mode,omitempty"`
-	ServiceName           string                       `json:"serviceName,omitempty"`
-	TLS                   bool                         `json:"tls,omitempty"`
-	Reality               bool                         `json:"reality,omitempty"`
-	SNI                   string                       `json:"sni,omitempty"`
-	Host                  string                       `json:"host,omitempty"`
-	Flow                  string                       `json:"flow,omitempty"`
-	Cipher                string                       `json:"cipher,omitempty"`
-	Fingerprint           string                       `json:"fingerprint,omitempty"`
-	ALPN                  string                       `json:"alpn,omitempty"`
-	Server                string                       `json:"server"`
-	Port                  int                          `json:"port"`
-	ProxyIP               string                       `json:"proxyIP,omitempty"`
-	ServerCandidate       string                       `json:"serverCandidate,omitempty"`
-	ServerOverride        bool                         `json:"serverOverride,omitempty"`
-	Baseline              bool                         `json:"baseline,omitempty"`
-	SourceID              string                       `json:"sourceID,omitempty"`
-	ProxyIPExitComparison string                       `json:"proxyIPExitComparison,omitempty"`
-	TransportStatus       string                       `json:"transportStatus,omitempty"`
-	Checks                map[string]MihomoTargetCheck `json:"checks,omitempty"`
-	Cloudflare            bool                         `json:"cloudflare"`
-	CloudflareChecked     bool                         `json:"cloudflareChecked"`
-	CloudflareStatusCode  int                          `json:"cloudflareStatusCode,omitempty"`
-	Google                bool                         `json:"google"`
-	GoogleLatencyMS       int64                        `json:"googleLatencyMs,omitempty"`
-	CFLocation            string                       `json:"cfLocation,omitempty"`
-	CFColo                string                       `json:"cfColo,omitempty"`
-	CFExitIP              string                       `json:"cfExitIP,omitempty"`
-	CFExitIPKnown         bool                         `json:"cfExitIPKnown"`
-	CFExitIPOfficial      bool                         `json:"cfExitIPOfficial"`
-	CFExitCountry         string                       `json:"cfExitCountry,omitempty"`
-	CFExitCountryCode     string                       `json:"cfExitCountryCode,omitempty"`
-	CFExitOrg             string                       `json:"cfExitOrg,omitempty"`
-	CFExitASN             string                       `json:"cfExitASN,omitempty"`
-	CFExitNetworkType     string                       `json:"cfExitNetworkType,omitempty"`
-	CFExitIPInfoSource    string                       `json:"cfExitIPInfoSource,omitempty"`
-	ChatGPT               bool                         `json:"chatGPT"`
-	ChatGPTSession        bool                         `json:"chatGPTSession"`
-	OpenAIWeb             bool                         `json:"openAIWeb"`
-	OpenAIAPI             bool                         `json:"openAIAPI"`
-	OpenAIClient          bool                         `json:"openAIClient"`
-	YouTube               string                       `json:"youtube,omitempty"`
-	YouTubeFallback       bool                         `json:"youtubeFallback,omitempty"`
-	GoogleCountry         string                       `json:"googleCountry,omitempty"`
-	Netflix               bool                         `json:"netflix"`
-	NetflixRegion         string                       `json:"netflixRegion,omitempty"`
-	NetflixStatus         int                          `json:"netflixStatus,omitempty"`
-	Disney                bool                         `json:"disney"`
-	DisneyKnown           bool                         `json:"disneyKnown"`
-	DisneySoon            bool                         `json:"disneySoon,omitempty"`
-	DisneyBanned          bool                         `json:"disneyBanned,omitempty"`
-	DisneyRegion          string                       `json:"disneyRegion,omitempty"`
-	DisneyStage           string                       `json:"disneyStage,omitempty"`
-	DisneyReason          string                       `json:"disneyReason,omitempty"`
-	ProxyConfigYAML       string                       `json:"proxyConfigYAML,omitempty"`
-	ShareURI              string                       `json:"shareURI,omitempty"`
-	Gemini                string                       `json:"gemini,omitempty"`
-	GeminiFallback        bool                         `json:"geminiFallback,omitempty"`
-	TikTok                string                       `json:"tiktok,omitempty"`
-	Muse                  string                       `json:"muse,omitempty"`
-	SpeedMBps             float64                      `json:"speedMBps,omitempty"`
-	SpeedTested           bool                         `json:"speedTested"`
-	LatencyMS             int64                        `json:"latencyMs"`
-	Success               bool                         `json:"success"`
-	Error                 string                       `json:"error,omitempty"`
+	Name                          string                       `json:"name"`
+	Protocol                      string                       `json:"protocol"`
+	UUID                          string                       `json:"uuid,omitempty"`
+	Network                       string                       `json:"network,omitempty"`
+	Path                          string                       `json:"path,omitempty"`
+	Mode                          string                       `json:"mode,omitempty"`
+	ServiceName                   string                       `json:"serviceName,omitempty"`
+	TLS                           bool                         `json:"tls,omitempty"`
+	Reality                       bool                         `json:"reality,omitempty"`
+	SNI                           string                       `json:"sni,omitempty"`
+	Host                          string                       `json:"host,omitempty"`
+	Flow                          string                       `json:"flow,omitempty"`
+	Cipher                        string                       `json:"cipher,omitempty"`
+	Fingerprint                   string                       `json:"fingerprint,omitempty"`
+	ALPN                          string                       `json:"alpn,omitempty"`
+	Server                        string                       `json:"server"`
+	Port                          int                          `json:"port"`
+	ProxyIP                       string                       `json:"proxyIP,omitempty"`
+	ProxyIPOverride               bool                         `json:"proxyIPOverride,omitempty"`
+	ServerNetworkType             string                       `json:"serverNetworkType,omitempty"`
+	ProxyIPNetworkType            string                       `json:"proxyIPNetworkType,omitempty"`
+	ProxyIPCountry                string                       `json:"proxyIPCountry,omitempty"`
+	ProxyIPCountryCode            string                       `json:"proxyIPCountryCode,omitempty"`
+	ServerIPInfoSource            string                       `json:"serverIPInfoSource,omitempty"`
+	ProxyIPInfoSource             string                       `json:"proxyIPInfoSource,omitempty"`
+	ServerCandidate               string                       `json:"serverCandidate,omitempty"`
+	ServerOverride                bool                         `json:"serverOverride,omitempty"`
+	Baseline                      bool                         `json:"baseline,omitempty"`
+	SourceID                      string                       `json:"sourceID,omitempty"`
+	ProxyIPExitComparison         string                       `json:"proxyIPExitComparison,omitempty"`
+	TransportStatus               string                       `json:"transportStatus,omitempty"`
+	Checks                        map[string]MihomoTargetCheck `json:"checks,omitempty"`
+	Cloudflare                    bool                         `json:"cloudflare"`
+	CloudflareChecked             bool                         `json:"cloudflareChecked"`
+	CloudflareStatusCode          int                          `json:"cloudflareStatusCode,omitempty"`
+	Google                        bool                         `json:"google"`
+	GoogleLatencyMS               int64                        `json:"googleLatencyMs,omitempty"`
+	CFLocation                    string                       `json:"cfLocation,omitempty"`
+	CFColo                        string                       `json:"cfColo,omitempty"`
+	CFExitIP                      string                       `json:"cfExitIP,omitempty"`
+	CFExitIPKnown                 bool                         `json:"cfExitIPKnown"`
+	CFExitIPOfficial              bool                         `json:"cfExitIPOfficial"`
+	CFExitCountry                 string                       `json:"cfExitCountry,omitempty"`
+	CFExitCountryCode             string                       `json:"cfExitCountryCode,omitempty"`
+	CFExitOrg                     string                       `json:"cfExitOrg,omitempty"`
+	CFExitASN                     string                       `json:"cfExitASN,omitempty"`
+	CFExitNetworkType             string                       `json:"cfExitNetworkType,omitempty"`
+	CFExitIPInfoSource            string                       `json:"cfExitIPInfoSource,omitempty"`
+	NonCFExitIP                   string                       `json:"nonCFExitIP,omitempty"`
+	NonCFExitIPCloudflareKnown    bool                         `json:"nonCFExitIPCloudflareKnown"`
+	NonCFExitIPCloudflareOfficial bool                         `json:"nonCFExitIPCloudflareOfficial"`
+	NonCFExitCountry              string                       `json:"nonCFExitCountry,omitempty"`
+	NonCFExitCountryCode          string                       `json:"nonCFExitCountryCode,omitempty"`
+	NonCFExitOrg                  string                       `json:"nonCFExitOrg,omitempty"`
+	NonCFExitASN                  string                       `json:"nonCFExitASN,omitempty"`
+	NonCFExitNetworkType          string                       `json:"nonCFExitNetworkType,omitempty"`
+	NonCFExitIPInfoSource         string                       `json:"nonCFExitIPInfoSource,omitempty"`
+	NonCFExitProbeSource          string                       `json:"nonCFExitProbeSource,omitempty"`
+	ChatGPT                       bool                         `json:"chatGPT"`
+	ChatGPTSession                bool                         `json:"chatGPTSession"`
+	OpenAIWeb                     bool                         `json:"openAIWeb"`
+	OpenAIAPI                     bool                         `json:"openAIAPI"`
+	OpenAIClient                  bool                         `json:"openAIClient"`
+	YouTube                       string                       `json:"youtube,omitempty"`
+	YouTubeFallback               bool                         `json:"youtubeFallback,omitempty"`
+	GoogleCountry                 string                       `json:"googleCountry,omitempty"`
+	Netflix                       bool                         `json:"netflix"`
+	NetflixRegion                 string                       `json:"netflixRegion,omitempty"`
+	NetflixStatus                 int                          `json:"netflixStatus,omitempty"`
+	Disney                        bool                         `json:"disney"`
+	DisneyKnown                   bool                         `json:"disneyKnown"`
+	DisneySoon                    bool                         `json:"disneySoon,omitempty"`
+	DisneyBanned                  bool                         `json:"disneyBanned,omitempty"`
+	DisneyRegion                  string                       `json:"disneyRegion,omitempty"`
+	DisneyStage                   string                       `json:"disneyStage,omitempty"`
+	DisneyReason                  string                       `json:"disneyReason,omitempty"`
+	ProxyConfigYAML               string                       `json:"proxyConfigYAML,omitempty"`
+	ShareURI                      string                       `json:"shareURI,omitempty"`
+	Gemini                        string                       `json:"gemini,omitempty"`
+	GeminiFallback                bool                         `json:"geminiFallback,omitempty"`
+	TikTok                        string                       `json:"tiktok,omitempty"`
+	Muse                          string                       `json:"muse,omitempty"`
+	SpeedMBps                     float64                      `json:"speedMBps,omitempty"`
+	SpeedTested                   bool                         `json:"speedTested"`
+	LatencyMS                     int64                        `json:"latencyMs"`
+	Success                       bool                         `json:"success"`
+	Error                         string                       `json:"error,omitempty"`
 
 	// Internal references used to fan out shared measurements after all tasks finish.
 	sharedServerSpeedMeasurement *mihomoSharedSpeedMeasurement
+	sharedNonCFExitIPMeasurement *mihomoSharedNonCFExitIPMeasurement
 }
 
 type MihomoSummary struct {
@@ -465,6 +483,7 @@ type mihomoTask struct {
 	sourceName                       string
 	sourceID                         string
 	proxyIP                          string
+	proxyIPOverride                  bool
 	proxyIPServerFallbacks           []string
 	proxyIPServerLastResortFallbacks []string
 	serverCandidate                  string
@@ -473,6 +492,7 @@ type mihomoTask struct {
 	skipCloudflareCheck              bool
 	serverConnectivity               bool
 	sharedSpeedRegistry              *mihomoSpeedMeasurementRegistry
+	sharedNonCFExitIPRegistry        *mihomoNonCFExitIPRegistry
 	speedSampleOrder                 int
 }
 
@@ -901,7 +921,7 @@ func buildMihomoTasksFromMappingsForSource(mappings []map[string]any, rawURIByMa
 				tasks = append(tasks, mihomoTask{
 					mapping: variant, originalMapping: cloneMihomoMapping(original),
 					name: variantName, sourceID: sourceID, shareURI: shareURI, originalURI: rawURI,
-					sourceName: name, proxyIP: candidate,
+					sourceName: name, proxyIP: candidate, proxyIPOverride: true,
 					proxyIPServerFallbacks: append([]string(nil), proxyIPServerFallbacks[index]...),
 					skipCloudflareCheck:    true,
 				})
@@ -1524,6 +1544,7 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 	speedConcurrency := normalizeMihomoSpeedConcurrency(options.MihomoSpeedConcurrency)
 	runtimeLimits := normalizeMihomoRuntimeLimits(options)
 	speedLimit := make(chan struct{}, speedConcurrency)
+	exitIPLimit := make(chan struct{}, mihomoIPInfoConcurrency)
 	s.emit("scan:progress", ScanProgress{Phase: "mihomo-parse", Done: 0, Total: len(inputGroups), Message: fmt.Sprintf("正在解析 %d 个订阅来源", len(inputGroups))})
 	tasks, notes, err := buildMihomoTasksForGroupsWithProgress(inputGroups, candidates, mihomoMode, func(done, total int, source string) {
 		message := fmt.Sprintf("正在解析并识别节点 %d/%d", done, total)
@@ -1578,6 +1599,10 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 			_, tasks[i].speedSampleOrder = registry.registerServerTask(mihomoServerSpeedIdentityKey(tasks[i]))
 		}
 	}
+	exitIPRegistry := newMihomoNonCFExitIPRegistry()
+	for i := range tasks {
+		tasks[i].sharedNonCFExitIPRegistry = exitIPRegistry
+	}
 	speedURLInput := mihomoFirstNonEmpty(options.MihomoSpeedTestURL, options.SpeedTestURL)
 	speedTestURLs, replacedLegacyCloudflareURL := buildMihomoSpeedTestURLs(speedURLInput, options.MihomoSpeedTest)
 	if replacedLegacyCloudflareURL {
@@ -1625,7 +1650,7 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 				}
 				task := tasks[index]
 				downloadSpeedTest := mihomoTaskSpeedTestEnabled(mihomoMode, options, task)
-				result := runMihomoTask(ctx, task, options.MihomoMediaCheck, downloadSpeedTest, speedTestURLs, runtimeLimits, targetLimit, speedLimit)
+				result := runMihomoTask(ctx, task, options.MihomoMediaCheck, downloadSpeedTest, speedTestURLs, runtimeLimits, targetLimit, speedLimit, exitIPLimit)
 				// Apply one deterministic, URI/YAML-safe name after all test tags are known.
 				finalizeMihomoResultName(&result, nodeNameCounters, &nodeNameMu)
 				summary.Results[index] = result
@@ -1714,14 +1739,14 @@ feedLoop:
 		}
 	}
 	if ctx.Err() == nil {
-		s.emit("scan:progress", ScanProgress{Phase: "mihomo-enrich", Done: 0, Total: 1, Alive: summary.Success, Qualified: summary.Success, Message: "节点检测结束，正在补充出口 IP 情报"})
+		s.emit("scan:progress", ScanProgress{Phase: "mihomo-enrich", Done: 0, Total: 1, Alive: summary.Success, Qualified: summary.Success, Message: "节点检测结束，正在补充 Server / ProxyIP / 出口 IP 情报"})
 		s.enrichMihomoExitMetadataWithProgress(ctx, summary.Results, task.ISPAPIKeys{
 			IPAPI: options.IPInfoAPIKey, ProxyCheck: options.IPInfoAPIKeyProxyCheck,
 			IPLocate: options.IPInfoAPIKeyIPLocate, IPData: options.IPInfoAPIKeyIPData,
 		}, func(done, total int) {
-			s.emit("scan:progress", ScanProgress{Phase: "mihomo-enrich", Done: done, Total: max(1, total), Alive: summary.Success, Qualified: summary.Success, Message: fmt.Sprintf("正在补充出口 IP 情报 %d/%d", done, total)})
+			s.emit("scan:progress", ScanProgress{Phase: "mihomo-enrich", Done: done, Total: max(1, total), Alive: summary.Success, Qualified: summary.Success, Message: fmt.Sprintf("正在补充 Server / ProxyIP / 出口 IP 情报 %d/%d", done, total)})
 		})
-		s.emit("scan:progress", ScanProgress{Phase: "mihomo-enrich", Done: 1, Total: 1, Alive: summary.Success, Qualified: summary.Success, Message: "出口 IP 情报处理完成"})
+		s.emit("scan:progress", ScanProgress{Phase: "mihomo-enrich", Done: 1, Total: 1, Alive: summary.Success, Qualified: summary.Success, Message: "IP 情报处理完成"})
 	}
 	if ctx.Err() == nil {
 		s.emit("scan:progress", ScanProgress{Phase: "mihomo-finalize", Done: 0, Total: 1, Alive: summary.Success, Qualified: summary.Success, Message: "正在整理检测结果"})
@@ -2127,9 +2152,10 @@ func querySuffix(values url.Values) string {
 	return "?" + values.Encode()
 }
 
-func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest bool, speedURLs []string, limits mihomoRuntimeLimits, targetLimit, speedLimit chan struct{}) (result MihomoResult) {
+func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest bool, speedURLs []string, limits mihomoRuntimeLimits, targetLimit, speedLimit, exitIPLimit chan struct{}) (result MihomoResult) {
 	result.Name = task.name
 	result.ProxyIP = task.proxyIP
+	result.ProxyIPOverride = task.proxyIPOverride
 	result.ServerCandidate = task.serverCandidate
 	result.ServerOverride = task.serverOverride
 	result.Baseline = task.baseline
@@ -2321,6 +2347,22 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 	}
 	launch := func(index int, check func() string) { launchWithLimit(index, targetLimit, check) }
 
+	var nonCFExitIP string
+	var nonCFExitIPProbeSource string
+	var nonCFExitIPErr error
+	if task.sharedNonCFExitIPRegistry != nil {
+		measurement := task.sharedNonCFExitIPRegistry.measurement(mihomoServerSpeedIdentityKey(task))
+		result.sharedNonCFExitIPMeasurement = measurement
+		if measurement != nil {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				nonCFExitIP, nonCFExitIPErr = measurement.lookup(ctx, client.Client, exitIPLimit)
+				nonCFExitIPProbeSource = measurement.probeSource()
+			}()
+		}
+	}
+
 	if !task.skipCloudflareCheck {
 		launch(13, func() string {
 			cloudflareOK, cloudflareReceived, cloudflareStatus, cloudflareLocation, cloudflareIP, cloudflareErr = mihomocheck.CheckCloudflareDetailed(client.Client)
@@ -2453,6 +2495,30 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 	}
 
 	wg.Wait()
+	if nonCFExitIP != "" {
+		result.NonCFExitIP = nonCFExitIP
+		applyMihomoNonCFExitCloudflareClassification(&result)
+		result.NonCFExitProbeSource = nonCFExitIPProbeSource
+		if probe := result.sharedNonCFExitIPMeasurement.probeMetadata(); sameMihomoIP(nonCFExitIP, probe.IP) {
+			if result.NonCFExitCountry == "" {
+				result.NonCFExitCountry = probe.Country
+			}
+			if result.NonCFExitCountryCode == "" {
+				result.NonCFExitCountryCode = probe.CountryCode
+			}
+			if result.NonCFExitASN == "" {
+				result.NonCFExitASN = probe.ASN
+			}
+			if result.NonCFExitOrg == "" {
+				result.NonCFExitOrg = probe.Org
+			}
+		}
+		result.Checks["non_cf_exit_ip"] = MihomoTargetCheck{Status: "available", Value: "非 Cloudflare 出口 IP 已获取", Detail: strings.TrimSpace(nonCFExitIPProbeSource + " · " + nonCFExitIP)}
+	} else if nonCFExitIPErr != nil {
+		result.Checks["non_cf_exit_ip"] = MihomoTargetCheck{Status: "unknown", Value: "非 Cloudflare 出口 IP 未获取", Detail: nonCFExitIPErr.Error()}
+	} else {
+		result.Checks["non_cf_exit_ip"] = MihomoTargetCheck{Status: "not_tested", Value: "非 Cloudflare 出口 IP 未检测"}
+	}
 	// A passed liveness gate plus an enabled speed-test option means a speed
 	// check was attempted. Record that state explicitly, including failures;
 	// nodes failing the Google 204 / ProxyIP Trace gate have already returned

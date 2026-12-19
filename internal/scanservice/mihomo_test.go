@@ -118,6 +118,12 @@ func TestMihomoRealityXHTTPUsesSharedSNIWhenHostIsOmitted(t *testing.T) {
 	if len(tasks) != 3 || tasks[2].proxyIP == "" {
 		t.Fatalf("want 2 original baselines plus 1 shared ProxyIP variant, got %d tasks; notes=%v", len(tasks), notes)
 	}
+	if !tasks[2].proxyIPOverride {
+		t.Fatal("injected ProxyIP task should be marked as a ProxyIP replacement")
+	}
+	if tasks[0].proxyIPOverride || tasks[1].proxyIPOverride {
+		t.Fatal("original baseline tasks must not be marked as ProxyIP replacements")
+	}
 	xhttp := mihomoNestedMap(tasks[2].mapping, "xhttp-opts")
 	if !strings.Contains(mihomoMapString(xhttp, "path"), "proxyip=66.253.43.133:443") {
 		t.Fatalf("ProxyIP marker should be added to xhttp-opts.path: %#v", tasks[2].mapping)

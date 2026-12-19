@@ -391,21 +391,21 @@
                     <div class="mihomo-media-option">
                       <label class="toggle"><input id="mihomoMediaCheck" type="checkbox" checked /><span></span><b>媒体平台解锁检测</b></label>
                     </div>
-                    <div class="mihomo-speed-option">
-                      <label class="toggle"><input id="mihomoSpeedTest" type="checkbox" aria-controls="mihomoSpeedSettings" aria-expanded="false" /><span></span><b id="mihomoSpeedTestLabel">Server 下载测速</b></label>
-                      <div class="mihomo-speed-settings" id="mihomoSpeedSettings" hidden>
-                        <div class="field-group">
-                          <select id="mihomoSpeedTestPreset" aria-label="测速源">
-                            <option value="random" selected>自动测速库</option>
-                            <option value="https://cachefly.cachefly.net/300mb.test">CacheFly</option>
-                            <option value="https://dl.google.com/chrome/install/ChromeStandaloneSetup64.exe">Google CDN</option>
-                            <option value="https://sgp.download.datapacket.com/1000mb.bin">DataPacket · SG</option>
-                            <option value="custom">自定义地址</option>
-                          </select>
-                        </div>
-                        <div class="field-group mihomo-speed-custom-field" id="mihomoSpeedCustomField" hidden>
-                          <input id="mihomoSpeedTestURL" type="url" aria-label="自定义测速地址" spellcheck="false" placeholder="https://example.com/test.bin" />
-                        </div>
+                  </div>
+                  <div class="mihomo-speed-option">
+                    <label class="toggle"><input id="mihomoSpeedTest" type="checkbox" aria-controls="mihomoSpeedSettings" aria-expanded="false" /><span></span><b id="mihomoSpeedTestLabel">Server 下载测速</b></label>
+                    <div class="mihomo-speed-settings" id="mihomoSpeedSettings" hidden>
+                      <div class="field-group">
+                        <select id="mihomoSpeedTestPreset" aria-label="测速源">
+                          <option value="random" selected>自动测速库</option>
+                          <option value="https://cachefly.cachefly.net/300mb.test">CacheFly</option>
+                          <option value="https://dl.google.com/chrome/install/ChromeStandaloneSetup64.exe">Google CDN</option>
+                          <option value="https://sgp.download.datapacket.com/1000mb.bin">DataPacket · SG</option>
+                          <option value="custom">自定义地址</option>
+                        </select>
+                      </div>
+                      <div class="field-group mihomo-speed-custom-field" id="mihomoSpeedCustomField" hidden>
+                        <input id="mihomoSpeedTestURL" type="url" aria-label="自定义测速地址" spellcheck="false" placeholder="https://example.com/test.bin" />
                       </div>
                     </div>
                   </div>

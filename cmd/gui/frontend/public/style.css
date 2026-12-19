@@ -58,6 +58,9 @@
   --success: #24724e;
   --success-soft: rgba(36, 114, 78, 0.10);
   --success-border: rgba(36, 114, 78, 0.24);
+  --network-mobile: #2f6fae;
+  --network-mobile-soft: rgba(47, 111, 174, 0.09);
+  --network-mobile-border: rgba(47, 111, 174, 0.22);
   --warning: #9a6318;
   --warning-soft: rgba(154, 99, 24, 0.10);
   --warning-border: rgba(154, 99, 24, 0.24);
@@ -134,6 +137,9 @@ html[data-effective-theme="dark"] {
   --success: #79cfa0;
   --success-soft: rgba(121, 207, 160, 0.15);
   --success-border: rgba(121, 207, 160, 0.30);
+  --network-mobile: #86bdf0;
+  --network-mobile-soft: rgba(110, 168, 220, 0.15);
+  --network-mobile-border: rgba(110, 168, 220, 0.30);
   --warning: #e8be74;
   --warning-soft: rgba(232, 190, 116, 0.15);
   --warning-border: rgba(232, 190, 116, 0.30);
@@ -453,12 +459,14 @@ html.is-keyboard-navigation [tabindex]:focus { outline: 2px solid var(--accent);
 /* Desktop inactive switch rails: keep them distinct from the muted parameter cards.
    Mobile uses its own glass-card treatment and intentionally keeps the native theme surface. */
 html.is-desktop[data-effective-theme="light"] .cdn-scan-toggles .toggle input:not(:checked) + span,
-html.is-desktop[data-effective-theme="light"] .mihomo-options .toggle input:not(:checked) + span {
+html.is-desktop[data-effective-theme="light"] .mihomo-options .toggle input:not(:checked) + span,
+html.is-desktop[data-effective-theme="light"] #mihomoSettings > .mihomo-speed-option .toggle input:not(:checked) + span {
   background: #ffffff;
   border-color: #cfd7df;
 }
 html.is-desktop[data-effective-theme="dark"] .cdn-scan-toggles .toggle input:not(:checked) + span,
-html.is-desktop[data-effective-theme="dark"] .mihomo-options .toggle input:not(:checked) + span {
+html.is-desktop[data-effective-theme="dark"] .mihomo-options .toggle input:not(:checked) + span,
+html.is-desktop[data-effective-theme="dark"] #mihomoSettings > .mihomo-speed-option .toggle input:not(:checked) + span {
   background: #101318;
   border-color: #3b424c;
 }
@@ -743,8 +751,7 @@ html.is-column-resizing, html.is-column-resizing * { cursor: col-resize !importa
 .result-service-tag.unknown { color: var(--warning); background: var(--warning-soft); border-color: var(--warning-border); }
 .mihomo-result-card .mihomo-cloudflare-unverified { flex: 0 0 auto; width: max-content; max-width: 100%; line-height: 1.3; }
 .mihomo-identity-grid { display: grid; grid-template-columns: auto auto; align-items: center; min-width: 0; width: 100%; box-sizing: border-box; grid-gap: 0.375rem 0.5rem; gap: 0.375rem 0.5rem; padding: 0.375rem 0.5rem; border: 1px solid var(--line); border-radius: 0.625rem; background: var(--surface-stage); }
-.mihomo-identity-grid.has-host { grid-template-columns: minmax(0, 1fr) max-content; }
-.mihomo-identity-grid.has-host.has-network-type { grid-template-columns: minmax(0, 1fr) max-content max-content; }
+.mihomo-identity-grid.has-host { grid-template-columns: minmax(0, 1fr); }
 .mihomo-identity-field strong { color: var(--accent); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.625rem; }
 .mihomo-identity-field { min-width: 0; }
 .mihomo-identity-host strong { display: flex; align-items: center; gap: 0.25rem; width: 100%; min-width: 0; }
@@ -756,17 +763,6 @@ html.is-column-resizing, html.is-column-resizing * { cursor: col-resize !importa
 .mihomo-identity-host-toggle:focus-visible { outline: 2px solid var(--accent-border); outline-offset: 2px; }
 .mihomo-identity-host-toggle svg { display: block; width: 0.75rem; height: 0.75rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transition: transform 0.16s ease; }
 .mihomo-identity-host.is-expanded .mihomo-identity-host-toggle svg { transform: rotate(180deg); }
-.mihomo-identity-chip { display: inline-flex; align-items: center; justify-self: start; flex: 0 0 auto; min-width: max-content; gap: 0.3rem; min-height: 1.45rem; padding: 0.2rem 0.48rem; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-toolbar); color: var(--muted); font-size: 0.5625rem; font-weight: 700; line-height: 1.15; white-space: nowrap; }
-.mihomo-identity-chip-dot { display: inline-block; flex: 0 0 0.36rem; width: 0.36rem; height: 0.36rem; border-radius: 50%; background: var(--muted); }
-.mihomo-identity-node-chip.is-server-override .mihomo-identity-chip-dot { background: var(--accent); }
-.mihomo-identity-node-chip.is-proxyip { color: var(--success); border-color: var(--success-border); background: var(--success-soft); }
-.mihomo-identity-node-chip.is-proxyip .mihomo-identity-chip-dot { background: var(--success); }
-.mihomo-identity-network-chip.is-residential { color: var(--success); border-color: var(--success-border); background: var(--success-soft); }
-.mihomo-identity-network-chip.is-residential .mihomo-identity-chip-dot { background: var(--success); }
-.mihomo-identity-network-chip.is-mobile { color: #397fcb; border-color: rgba(57, 127, 203, 0.24); background: rgba(57, 127, 203, 0.09); }
-.mihomo-identity-network-chip.is-mobile .mihomo-identity-chip-dot { background: #397fcb; }
-.mihomo-identity-network-chip.is-data-center { color: var(--muted); border-color: var(--line); background: var(--surface-toolbar); }
-.mihomo-identity-network-chip.is-data-center .mihomo-identity-chip-dot { background: #8994a3; }
 .mihomo-result-card .result-card-subtitle:empty { display: none; }
 
 .result-card-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-gap: 0.5rem 0.75rem; gap: 0.5rem 0.75rem; }
@@ -1183,6 +1179,7 @@ html[data-effective-theme="dark"] .log-line-success { background: rgba(121, 207,
   html.is-mobile #proxyipConfig > .worker-advanced,
   html.is-mobile #mihomoSettings > .field-group,
   html.is-mobile #mihomoSettings > .mihomo-options,
+  html.is-mobile #mihomoSettings > .mihomo-speed-option,
   html.is-mobile #mihomoSettings > .mihomo-tuning-card {
     padding: var(--mobile-card-padding-y) var(--mobile-card-padding-x);
     border: 1px solid var(--mobile-glass-border);
@@ -1200,8 +1197,9 @@ html[data-effective-theme="dark"] .log-line-success { background: rgba(121, 207,
     background: transparent; box-shadow: none;
   }
   html.is-mobile .mihomo-speed-option {
-    min-height: 0; padding: 0.38rem 0.5rem; border: 1px solid var(--mobile-glass-border);
-    border-radius: 0.68rem; background: var(--mobile-glass-bg); box-shadow: var(--mobile-glass-shadow);
+    min-height: 0; padding: var(--mobile-card-padding-y) var(--mobile-card-padding-x);
+    border: 1px solid var(--mobile-glass-border); border-radius: var(--mobile-card-radius);
+    background: var(--mobile-glass-bg); box-shadow: var(--mobile-glass-shadow);
   }
   html.is-mobile .mihomo-speed-option + .mihomo-speed-option { margin-top: 0.1rem; }
   html.is-mobile .mihomo-tuning-card { padding: var(--mobile-card-padding-y) var(--mobile-card-padding-x); }
@@ -1269,6 +1267,7 @@ html[data-effective-theme="dark"] .log-line-success { background: rgba(121, 207,
   html.is-mobile[data-effective-theme="light"] #proxyipConfig > .worker-advanced,
   html.is-mobile[data-effective-theme="light"] #mihomoSettings > .field-group,
   html.is-mobile[data-effective-theme="light"] #mihomoSettings > .mihomo-options,
+  html.is-mobile[data-effective-theme="light"] #mihomoSettings > .mihomo-speed-option,
   html.is-mobile[data-effective-theme="light"] #mihomoSettings > .mihomo-tuning-card,
   html.is-mobile[data-effective-theme="light"] .metric-card,
   html.is-mobile[data-effective-theme="light"] .activity-panel,
@@ -1346,6 +1345,7 @@ html[data-effective-theme="dark"] .log-line-success { background: rgba(121, 207,
     html.is-mobile #proxyipConfig > .field-group,
     html.is-mobile #mihomoSettings > .field-group,
     html.is-mobile #mihomoSettings > .mihomo-options,
+    html.is-mobile #mihomoSettings > .mihomo-speed-option,
     html.is-mobile #mihomoSettings > .mihomo-tuning-card,
     html.is-mobile .metric-card,
     html.is-mobile .activity-panel,
@@ -1384,6 +1384,7 @@ html[data-effective-theme="dark"] .log-line-success { background: rgba(121, 207,
     html.is-mobile[data-effective-theme="dark"] #proxyipConfig > .field-group,
     html.is-mobile[data-effective-theme="dark"] #mihomoSettings > .field-group,
     html.is-mobile[data-effective-theme="dark"] #mihomoSettings > .mihomo-options,
+    html.is-mobile[data-effective-theme="dark"] #mihomoSettings > .mihomo-speed-option,
     html.is-mobile[data-effective-theme="dark"] #mihomoSettings > .mihomo-tuning-card,
     html.is-mobile[data-effective-theme="dark"] .metric-card,
     html.is-mobile[data-effective-theme="dark"] .activity-panel,
@@ -2445,9 +2446,17 @@ html.no-flex-gap .help-page-footer > * + * { margin-left: 0.75rem; }
 .mihomo-measurement-row .metric-cloudflare.is-failed strong { color: var(--danger); }
 .mihomo-measurement-row .metric-cloudflare.is-unknown strong { color: var(--muted); }
 
-.mihomo-transport-summary-grid { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-gap: 0.5rem 0.75rem; gap: 0.5rem 0.75rem; min-width: 0; }
-.mihomo-transport-parameters-field { grid-column: 1 / -1; min-width: 0; }
-.mihomo-transport-parameters-field > strong { display: block; min-width: 0; }
+
+.mihomo-endpoint-value { display: flex; align-items: center; min-width: 0; max-width: 100%; }
+.mihomo-endpoint-address { display: block; flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.mihomo-route-network-badge { display: inline-flex; flex: 0 0 auto; align-items: center; padding: 0.08rem 0.32rem; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-stage); color: var(--muted); font-size: 0.5rem; line-height: 1.35; white-space: nowrap; }
+.mihomo-route-network-badge.is-residential { border-color: var(--success-border); background: var(--success-soft); color: var(--success); }
+.mihomo-route-network-badge.is-mobile { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent); }
+.mihomo-route-network-badge.is-data-center { border-color: var(--line); background: var(--surface-toolbar); color: var(--muted); }
+.mihomo-replaced-field-label { display: inline-flex; align-items: center; }
+.mihomo-replaced-icon { display: inline-block; margin-left: 0.2rem; width: 0.72rem; height: 0.72rem; flex: 0 0 0.72rem; fill: none; stroke: var(--accent); stroke-width: 1.55; stroke-linecap: round; stroke-linejoin: round; vertical-align: -0.1rem; }
+.no-flex-gap .mihomo-endpoint-value > .mihomo-route-network-badge { margin-left: 0.35rem; }
+
 .mihomo-transport-params { display: grid; gap: 0.25rem; min-width: 0; width: 100%; }
 .mihomo-transport-param { display: grid; grid-template-columns: 3.25rem minmax(0, 1fr); align-items: start; gap: 0.4rem; min-width: 0; }
 .mihomo-transport-param-label { color: var(--muted); font-size: 0.625rem; font-weight: 650; line-height: 1.45; }
@@ -2465,7 +2474,7 @@ html.no-flex-gap .help-page-footer > * + * { margin-left: 0.75rem; }
 .mihomo-exit-network-type.is-residential strong,
 .mihomo-network-type-cell-value.is-residential { border-color: var(--success-border); background: var(--success-soft); color: var(--success); }
 .mihomo-exit-network-type.is-mobile strong,
-.mihomo-network-type-cell-value.is-mobile { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent); }
+.mihomo-network-type-cell-value.is-mobile { border-color: var(--network-mobile-border); background: var(--network-mobile-soft); color: var(--network-mobile); }
 .mihomo-measurement-row .metric-speed.has-numeric strong { display: inline-flex; width: fit-content; max-width: 100%; padding: 0.12rem 0.42rem; border: 1px solid var(--success-border); border-radius: 999px; background: var(--success-soft); color: var(--success); }
 .mihomo-measurement-row .metric-speed { min-width: 0; overflow: hidden; }
 .mihomo-measurement-row .metric-speed small { display: block; min-width: 0; white-space: nowrap; font-size: 0.5rem; overflow: hidden; text-overflow: ellipsis; }
@@ -4254,6 +4263,7 @@ html.no-flex-gap .custom-source-dialog-pane > * + * {
   html.is-mobile #scanForm > .advanced-settings,
   html.is-mobile #proxyipConfig > .field-group,
   html.is-mobile #mihomoSettings > .mihomo-options,
+  html.is-mobile #mihomoSettings > .mihomo-speed-option,
   html.is-mobile #mihomoSettings > .mihomo-tuning-card,
   html.is-mobile .metric-card,
   html.is-mobile .activity-panel,
@@ -6888,3 +6898,230 @@ html.is-desktop .metric-card strong.is-long-duration {
 .mihomo-speed-chip { display: inline-flex; align-items: center; max-width: 100%; white-space: nowrap; font-variant-numeric: tabular-nums; font-size: 0.5625rem; line-height: 1.2; padding: 0.1rem 0.34rem; }
 .mihomo-measurement-row .metric-speed strong { font-variant-numeric: tabular-nums; letter-spacing: -0.015em; }
 html.is-mobile .mihomo-speed-option { padding: 0.32rem 0.44rem; }
+
+/* Dual route summary: label + country/network class + observed public IP. */
+.mihomo-identity-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.mihomo-identity-header .mihomo-identity-host { flex: 1 1 auto; min-width: 0; }
+.mihomo-protocol-chip {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  min-height: 1.15rem;
+  padding: 0.12rem 0.42rem;
+  border: 1px solid var(--accent-border);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.54rem;
+  font-weight: 750;
+  line-height: 1.2;
+  letter-spacing: 0.025em;
+}
+.mihomo-route-summary {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-gap: 0.375rem 0.5rem;
+  gap: 0.375rem 0.5rem;
+  width: 100%;
+  min-width: 0;
+}
+.mihomo-route-summary-item {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  min-width: 0;
+  padding: 0.48rem 0.58rem;
+  border: 1px solid var(--line);
+  border-radius: 0.58rem;
+  background: var(--surface);
+}
+.mihomo-route-summary-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  margin-bottom: 0.14rem;
+}
+.mihomo-route-summary-item small {
+  display: block;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 0.56rem;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.mihomo-route-summary-meta {
+  flex: 0 0 auto;
+  margin-left: 0.35rem;
+  color: var(--accent);
+  font-size: 0.55rem;
+  font-weight: 750;
+  line-height: 1.2;
+  letter-spacing: 0.035em;
+  white-space: nowrap;
+}
+.mihomo-route-summary-main {
+  display: block;
+  min-width: 0;
+  color: var(--ink);
+  font-size: 0.72rem;
+  font-weight: 760;
+  line-height: 1.28;
+  text-align: left;
+  white-space: nowrap;
+}
+.mihomo-route-summary-main.is-residential { color: var(--success); }
+.mihomo-route-summary-main.is-mobile { color: var(--network-mobile); }
+.mihomo-route-summary-company {
+  display: block;
+  min-width: 0;
+  margin-top: 0.12rem;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.53rem;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mihomo-route-summary-ip {
+  display: block;
+  min-width: 0;
+  margin-top: 0.1rem;
+  overflow: hidden;
+  color: var(--muted);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.52rem;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.mihomo-route-summary-item.is-unknown .mihomo-route-summary-main { color: var(--muted); font-weight: 560; }
+
+.mihomo-connection-config-grid {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: minmax(0, 2fr) minmax(3.5rem, 0.72fr) minmax(0, 1.55fr);
+  grid-gap: 0.48rem 0.72rem;
+  gap: 0.48rem 0.72rem;
+  min-width: 0;
+  align-items: start;
+}
+.mihomo-connection-config-grid .result-card-field { min-width: 0; }
+.mihomo-config-server { grid-column: 1 / span 2; }
+.mihomo-config-port { grid-column: 3; }
+.mihomo-config-proxyip { grid-column: 1 / span 2; }
+.mihomo-config-transport { grid-column: 3; }
+.mihomo-connection-config-grid.without-proxyip .mihomo-config-transport { grid-column: 1 / -1; }
+.mihomo-config-parameters { grid-column: 1 / -1; min-width: 0; }
+.mihomo-config-server .mihomo-endpoint-value,
+.mihomo-config-proxyip .mihomo-endpoint-value { width: 100%; }
+.mihomo-config-server .mihomo-endpoint-address,
+.mihomo-config-proxyip .mihomo-endpoint-address { min-width: 0; }
+.mihomo-config-port strong { white-space: nowrap; }
+
+.result-card-field small.mihomo-field-caption {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.mihomo-field-network-badge {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  margin-left: 0.3rem;
+  padding: 0.04rem 0.28rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-stage);
+  color: var(--muted);
+  font-size: 0.5rem;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+.mihomo-field-network-badge.is-residential { border-color: var(--success-border); background: var(--success-soft); color: var(--success); }
+.mihomo-field-network-badge.is-mobile { border-color: var(--network-mobile-border); background: var(--network-mobile-soft); color: var(--network-mobile); }
+.mihomo-field-network-badge.is-data-center { background: var(--surface-toolbar); color: var(--muted); }
+
+.mihomo-route-details {
+  grid-column: 1 / -1;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 0.55rem;
+  background: var(--surface-stage);
+}
+.mihomo-route-details > summary {
+  padding: 0.4rem 0.55rem;
+  color: var(--muted);
+  font-size: 0.58rem;
+  font-weight: 650;
+  cursor: pointer;
+  user-select: none;
+}
+.mihomo-route-details[open] > summary {
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+}
+.mihomo-route-details-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-gap: 0.55rem;
+  gap: 0.55rem;
+  padding: 0.55rem;
+}
+.mihomo-route-detail-group { min-width: 0; }
+.mihomo-route-detail-group > strong {
+  display: block;
+  margin-bottom: 0.35rem;
+  color: var(--muted);
+  font-size: 0.55rem;
+  font-weight: 700;
+}
+.mihomo-route-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-gap: 0.375rem 0.55rem;
+  gap: 0.375rem 0.55rem;
+  min-width: 0;
+}
+.mihomo-route-detail-grid .result-card-field strong { font-size: 0.6rem; }
+
+.no-flex-gap .mihomo-identity-header > * + * { margin-left: 0.6rem; }
+.no-flex-gap .mihomo-route-summary-heading > * + * { margin-left: 0.35rem; }
+.no-flex-gap .mihomo-route-summary-item > * + * { margin-top: 0.12rem; }
+.no-flex-gap .mihomo-connection-config-grid { margin-top: -0.42rem; }
+.no-flex-gap .mihomo-connection-config-grid .result-card-field { margin-top: 0.42rem; }
+.no-flex-gap .mihomo-route-detail-group > * + * { margin-top: 0.5rem; }
+.no-flex-gap .mihomo-field-network-badge { margin-left: 0.3rem; }
+.no-flex-gap .mihomo-replaced-icon { margin-left: 0.2rem; }
+
+@media (max-width: 760px) {
+  html.is-mobile .mihomo-route-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  html.is-mobile .mihomo-connection-config-grid { grid-template-columns: minmax(0, 1fr) minmax(3.25rem, 0.48fr); grid-gap: 0.42rem 0.5rem; gap: 0.42rem 0.5rem; }
+  html.is-mobile .mihomo-config-server { grid-column: 1; }
+  html.is-mobile .mihomo-config-port { grid-column: 2; }
+  html.is-mobile .mihomo-config-proxyip { grid-column: 1; }
+  html.is-mobile .mihomo-config-transport { grid-column: 2; }
+  html.is-mobile .mihomo-connection-config-grid.without-proxyip .mihomo-config-transport { grid-column: 1 / -1; }
+  html.is-mobile .mihomo-config-parameters { grid-column: 1 / -1; }
+  html.is-mobile .mihomo-route-detail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  html.is-mobile .mihomo-route-summary-item { padding: 0.4rem 0.45rem; }
+  html.is-mobile .mihomo-route-summary-item small { font-size: 0.52rem; }
+  html.is-mobile .mihomo-route-summary-meta { font-size: 0.46rem; }
+  html.is-mobile .mihomo-route-summary-main { font-size: 0.64rem; }
+  html.is-mobile .mihomo-route-summary-company { font-size: 0.49rem; }
+  html.is-mobile .mihomo-route-summary-ip { font-size: 0.49rem; }
+  html.is-mobile .mihomo-protocol-chip { font-size: 0.5rem; }
+}
