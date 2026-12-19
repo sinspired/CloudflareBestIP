@@ -463,11 +463,12 @@ html.is-desktop[data-effective-theme="dark"] .mihomo-options .toggle input:not(:
   border-color: #3b424c;
 }
 .mihomo-option-hint { margin: 0.2rem 0 0 1.65rem; color: var(--muted); font-size: 0.5625rem; line-height: 1.45; }
-.mihomo-speed-option { flex-direction: column; align-items: stretch; gap: 0.28rem; }
-.mihomo-speed-option > .toggle { min-height: 1.42rem; align-self: stretch; align-items: center; white-space: normal; }
+.mihomo-speed-option { flex-direction: column; align-items: stretch; gap: 0.12rem; min-height: 1.75rem; padding: 0.26rem 0.42rem; border-radius: 0.54rem; }
+.mihomo-speed-option > .toggle { min-height: 1.3rem; align-self: stretch; align-items: center; white-space: normal; }
 .mihomo-speed-settings { width: 100%; max-width: none; margin-top: 0.08rem; }
 .mihomo-speed-settings .field-group { min-width: 0; }
 .mihomo-speed-settings .field-group + .field-group { margin-top: 0.375rem; }
+
 .mihomo-speed-custom-field:not([hidden]) { display: flex; flex-direction: column; gap: 0.3125rem; margin-top: 0.4375rem; }
 .configuration-panel[data-task-mode="mihomo"] #proxyipStatus { display: none; }
 .configuration-panel[data-task-mode="mihomo"] #proxyipLibraryStatus:empty { display: none; }
@@ -1194,12 +1195,15 @@ html[data-effective-theme="dark"] .log-line-success { background: rgba(121, 207,
   html.is-mobile #scanForm > .advanced-settings,
   html.is-mobile #proxyipConfig > .worker-advanced { background: var(--mobile-glass-bg); }
   html.is-mobile .mihomo-options { grid-template-columns: minmax(0, 1fr); gap: 0.5rem; }
-  html.is-mobile .mihomo-media-option,
-  html.is-mobile .mihomo-speed-option {
+  html.is-mobile .mihomo-media-option {
     min-height: 0; padding: 0; border: 0; border-radius: 0;
     background: transparent; box-shadow: none;
   }
-  html.is-mobile .mihomo-speed-option { padding-top: 0.5rem; border-top: 1px solid var(--line); }
+  html.is-mobile .mihomo-speed-option {
+    min-height: 0; padding: 0.38rem 0.5rem; border: 1px solid var(--mobile-glass-border);
+    border-radius: 0.68rem; background: var(--mobile-glass-bg); box-shadow: var(--mobile-glass-shadow);
+  }
+  html.is-mobile .mihomo-speed-option + .mihomo-speed-option { margin-top: 0.1rem; }
   html.is-mobile .mihomo-tuning-card { padding: var(--mobile-card-padding-y) var(--mobile-card-padding-x); }
   html.is-mobile .mihomo-tuning-card-heading { min-height: 1.375rem; margin-bottom: 0.5rem; font-size: 0.71875rem; }
   html.is-mobile .mihomo-option-hint { margin-left: 1.65rem; font-size: 0.625rem; }
@@ -2463,6 +2467,9 @@ html.no-flex-gap .help-page-footer > * + * { margin-left: 0.75rem; }
 .mihomo-exit-network-type.is-mobile strong,
 .mihomo-network-type-cell-value.is-mobile { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent); }
 .mihomo-measurement-row .metric-speed.has-numeric strong { display: inline-flex; width: fit-content; max-width: 100%; padding: 0.12rem 0.42rem; border: 1px solid var(--success-border); border-radius: 999px; background: var(--success-soft); color: var(--success); }
+.mihomo-measurement-row .metric-speed { min-width: 0; overflow: hidden; }
+.mihomo-measurement-row .metric-speed small { display: block; min-width: 0; white-space: nowrap; font-size: 0.5rem; overflow: hidden; text-overflow: ellipsis; }
+.mihomo-measurement-row .metric-speed strong { display: block; width: 100%; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 0.65625rem; }
 
 
 /* Final layout refinements: CDN controls, brand-only platform marks and source tabs. */
@@ -6876,3 +6883,8 @@ html.is-desktop .metric-card strong.is-long-duration {
     white-space: nowrap;
   }
 }
+
+/* Compact, single-line speed result chips. The table may scroll horizontally; values never wrap. */
+.mihomo-speed-chip { display: inline-flex; align-items: center; max-width: 100%; white-space: nowrap; font-variant-numeric: tabular-nums; font-size: 0.5625rem; line-height: 1.2; padding: 0.1rem 0.34rem; }
+.mihomo-measurement-row .metric-speed strong { font-variant-numeric: tabular-nums; letter-spacing: -0.015em; }
+html.is-mobile .mihomo-speed-option { padding: 0.32rem 0.44rem; }

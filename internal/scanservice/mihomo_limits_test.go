@@ -3,6 +3,7 @@ package scanservice
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -218,21 +219,6 @@ func TestMeasureMihomoSpeedDoesNotRejectByContentTypeAlone(t *testing.T) {
 	}
 }
 
-func TestMeasureMihomoSpeedReportsRedirectTarget(t *testing.T) {
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		return &http.Response{
-			StatusCode: http.StatusFound,
-			Header:     http.Header{"Location": []string{"https://other.example.test/file"}},
-			Body:       &countingReadCloser{reader: strings.NewReader("redirect")},
-			Request:    req,
-		}, nil
-	})
-	_, err := measureMihomoSpeed(context.Background(), transport, "https://cachefly.example.test/100mb.test", 1<<20, time.Second)
-	if err == nil || !strings.Contains(err.Error(), "https://other.example.test/file") {
-		t.Fatalf("expected redirect target in error, got %v", err)
-	}
-}
-
 func TestConfigureMihomoRuntimeUsesRandomLibraryByDefault(t *testing.T) {
 	got := configureMihomoRuntime("", true)
 	if got != "random" {
@@ -309,41 +295,328 @@ func TestManualNodesCanTryReplacementsAlongsideOrdinarySubscription(t *testing.T
 }
 
 func TestMihomoRandomSpeedTestURLUsesCuratedLibrary(t *testing.T) {
-	if len(mihomoRandomSpeedTestURLs) == 0 {
-		t.Fatal("random speed test URL library must not be empty")
+	if len(mihomoRandomSpeedTestURLs) < 5 {
+		t.Fatalf("random speed test URL library has only %d sources; want multiple fallbacks", len(mihomoRandomSpeedTestURLs))
+	}
+	for _, source := range mihomoSpeedTestSourceHistoryList {
+		if source.attempts < 15 || source.successes*100 < source.attempts*75 {
+			t.Fatalf("unqualified source entered the pool: %s (%d/%d)", source.url, source.successes, source.attempts)
+		}
 	}
 	for i := 0; i < 50; i++ {
-		got := randomMihomoSpeedTestURL()
-		found := false
+		got := shuffledMihomoSpeedTestURLs()
+		if len(got) != len(mihomoRandomSpeedTestURLs) {
+			t.Fatalf("shuffled URL count = %d, want %d", len(got), len(mihomoRandomSpeedTestURLs))
+		}
+		seen := make(map[string]bool, len(got))
+		for _, candidate := range got {
+			if seen[candidate] {
+				t.Fatalf("shuffled library contains duplicate URL %q", candidate)
+			}
+			seen[candidate] = true
+		}
 		for _, candidate := range mihomoRandomSpeedTestURLs {
-			if got == candidate {
-				found = true
-				break
+			if !seen[candidate] {
+				t.Fatalf("shuffled library is missing curated URL %q", candidate)
 			}
 		}
-		if !found {
-			t.Fatalf("random URL %q is not in the curated library", got)
+	}
+}
+
+func mihomoSpeedTestTask(server, proxyIP string) mihomoTask {
+	mapping := map[string]any{
+		"type": "vless", "uuid": "same-uuid", "server": server, "port": 443,
+		"servername": "edge.example.com",
+		"ws-opts":    map[string]any{"headers": map[string]any{"Host": "shared.example.com"}},
+	}
+	return mihomoTask{sourceID: "0:node-a", mapping: mapping, proxyIP: proxyIP}
+}
+
+func TestMihomoServerSpeedIdentityGroupsOnlyTheSameConcreteServerRoute(t *testing.T) {
+	base := mihomoSpeedTestTask("edge.example.com", "198.51.100.10:443")
+	differentProxy := mihomoSpeedTestTask("edge.example.com", "198.51.100.11:443")
+	differentServer := mihomoSpeedTestTask("edge-2.example.com", "198.51.100.10:443")
+	if mihomoServerSpeedIdentityKey(base) != mihomoServerSpeedIdentityKey(differentProxy) {
+		t.Fatal("same subscription/protocol/Host/UUID/Server with different ProxyIP must share the Server speed group")
+	}
+	if mihomoServerSpeedIdentityKey(base) == mihomoServerSpeedIdentityKey(differentServer) {
+		t.Fatal("different Server replacements must be measured independently")
+	}
+	differentPort := mihomoSpeedTestTask("edge.example.com", "198.51.100.10:443")
+	differentPort.mapping["port"] = 8443
+	if mihomoServerSpeedIdentityKey(differentPort) == mihomoServerSpeedIdentityKey(base) {
+		t.Fatal("different Server ports must be measured independently")
+	}
+	differentGroup := base
+	differentGroup.sourceID = "1:node-a"
+	if mihomoServerSpeedIdentityKey(differentGroup) == mihomoServerSpeedIdentityKey(base) {
+		t.Fatal("different subscription groups must not share Server speed measurements")
+	}
+	differentHost := base
+	differentHost.mapping = cloneMihomoMapping(base.mapping)
+	differentHost.mapping["ws-opts"] = map[string]any{"headers": map[string]any{"Host": "different.example.com"}}
+	if mihomoServerSpeedIdentityKey(differentHost) == mihomoServerSpeedIdentityKey(base) {
+		t.Fatal("different Host values must create independent Server speed groups")
+	}
+	differentProtocol := base
+	differentProtocol.mapping = cloneMihomoMapping(base.mapping)
+	differentProtocol.mapping["type"] = "vmess"
+	if mihomoServerSpeedIdentityKey(differentProtocol) == mihomoServerSpeedIdentityKey(base) {
+		t.Fatal("different protocols must create independent Server speed groups")
+	}
+	differentUUID := base
+	differentUUID.mapping = cloneMihomoMapping(base.mapping)
+	differentUUID.mapping["uuid"] = "another-uuid"
+	if mihomoServerSpeedIdentityKey(differentUUID) == mihomoServerSpeedIdentityKey(base) {
+		t.Fatal("different UUID values must create independent Server speed groups")
+	}
+}
+
+func TestMihomoSharedSpeedMeasurementPreservesOriginalTaskOrder(t *testing.T) {
+	measurement := &mihomoSharedSpeedMeasurement{}
+	order0 := measurement.registerOrder()
+	order1 := measurement.registerOrder()
+	order2 := measurement.registerOrder()
+
+	if err := measurement.waitTurn(context.Background(), order0); err != nil {
+		t.Fatalf("first source-order task should run immediately: %v", err)
+	}
+	result := make(chan error, 1)
+	go func() { result <- measurement.waitTurn(context.Background(), order2) }()
+	select {
+	case err := <-result:
+		t.Fatalf("third task must wait for earlier tasks, got %v", err)
+	case <-time.After(25 * time.Millisecond):
+	}
+
+	// The first route is skipped after liveness failure; the second route can
+	// then run, while the third still waits for the second route to finish.
+	measurement.completeOrder(order0)
+	if err := measurement.waitTurn(context.Background(), order1); err != nil {
+		t.Fatalf("second task should proceed after first task is resolved: %v", err)
+	}
+	select {
+	case err := <-result:
+		t.Fatalf("third task must still wait for second task, got %v", err)
+	case <-time.After(25 * time.Millisecond):
+	}
+	measurement.completeOrder(order1)
+	select {
+	case err := <-result:
+		if err != nil {
+			t.Fatalf("third task wait failed: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("third task was not released after the second task completed")
+	}
+	measurement.completeOrder(order2)
+}
+
+func TestMihomoSharedServerSpeedMeasurementAveragesUpToThreeSamples(t *testing.T) {
+	measurement := &mihomoSharedSpeedMeasurement{}
+	for _, speed := range []float64{3, 6, 9} {
+		if !measurement.reserveSample() {
+			t.Fatal("each of the first three paths should reserve a sample")
+		}
+		measurement.recordSample("https://speed-a.example.test/file", speed, nil)
+	}
+	if measurement.reserveSample() {
+		t.Fatal("fourth and later paths must not be sampled")
+	}
+	average, err, attempted, samples, successes := measurement.snapshot()
+	if err != nil || !attempted || samples != 3 || successes != 3 || average != 6 {
+		t.Fatalf("average=%v err=%v attempted=%v samples=%d successes=%d; want 6, attempted, 3/3", average, err, attempted, samples, successes)
+	}
+}
+
+func TestMihomoSharedServerSpeedMeasurementAveragesSuccessfulSamplesOnly(t *testing.T) {
+	measurement := &mihomoSharedSpeedMeasurement{}
+	measurement.reserveSample()
+	measurement.recordSample("https://speed-a.example.test/file", 4, nil)
+	measurement.reserveSample()
+	measurement.recordSample("", 0, errors.New("TLS handshake failure"))
+	measurement.reserveSample()
+	measurement.recordSample("https://speed-a.example.test/file", 8, nil)
+
+	average, err, attempted, samples, successes := measurement.snapshot()
+	if err != nil || !attempted || samples != 3 || successes != 2 || average != 6 {
+		t.Fatalf("average=%v err=%v attempted=%v samples=%d successes=%d; want average 6 from 2 successful samples", average, err, attempted, samples, successes)
+	}
+}
+
+func TestMihomoSharedServerSpeedMeasurementAllFailuresRemainFailures(t *testing.T) {
+	measurement := &mihomoSharedSpeedMeasurement{}
+	for i := 0; i < mihomoMaxSpeedSamplesPerServer; i++ {
+		if !measurement.reserveSample() {
+			t.Fatalf("sample %d should be reserved", i+1)
+		}
+		measurement.recordSample("", 0, errors.New("connection failed"))
+	}
+	average, err, attempted, samples, successes := measurement.snapshot()
+	if average != 0 || err == nil || !attempted || samples != 3 || successes != 0 {
+		t.Fatalf("average=%v err=%v attempted=%v samples=%d successes=%d; all failed samples must remain failed", average, err, attempted, samples, successes)
+	}
+}
+
+func TestMihomoServerSpeedMeasurementRegistryDeduplicatesServerGroups(t *testing.T) {
+	registry := newMihomoSpeedMeasurementRegistry()
+	sameServer := registry.serverMeasurement("same-server")
+	if sameServer == nil || registry.serverMeasurement("same-server") != sameServer {
+		t.Fatal("same concrete Server route must retrieve the shared measurement group")
+	}
+	if registry.serverMeasurement("different-server") == sameServer {
+		t.Fatal("different Server routes must receive different measurement groups")
+	}
+}
+
+func TestMihomoTaskProxyIPExtractsExistingTransportPath(t *testing.T) {
+	mapping := map[string]any{
+		"type": "vless", "uuid": "same-uuid", "server": "edge.example.com", "port": 443,
+		"network": "ws", "ws-opts": map[string]any{"path": "/ws?ed=2560&proxyip=proxy.example.net:443"},
+	}
+	if got := mihomoTaskProxyIP("", mapping); got != "proxy.example.net:443" {
+		t.Fatalf("ProxyIP extracted from YAML transport path = %q", got)
+	}
+	if got := mihomoTaskProxyIP("vless://uuid@edge.example.com:443?type=ws&path=%2Fws%3Fproxyip%3Duri-proxy.example.net%3A443", mapping); got != "uri-proxy.example.net:443" {
+		t.Fatalf("ProxyIP extracted from original URI = %q", got)
+	}
+}
+
+func TestMihomoSpeedSourceHistoryRequiresEnoughSuccessfulSamples(t *testing.T) {
+	for _, source := range mihomoSpeedTestSourceHistoryList {
+		if source.attempts < 15 {
+			t.Errorf("source %s has only %d historical samples; want at least 15", source.url, source.attempts)
+		}
+		if source.successes <= 0 || source.successes*100 < source.attempts*75 {
+			t.Errorf("source %s historical reliability is %d/%d; want at least 75%%", source.url, source.successes, source.attempts)
 		}
 	}
 }
 
-func TestMihomoProxyIPSpeedTestOnlyMeasuresInjectedCandidates(t *testing.T) {
-	baseline := mihomoTask{}
-	candidate := mihomoTask{proxyIP: "198.51.100.10:443", proxyIPSpeedRepresentative: true}
-	if mihomoShouldRunSpeedTest(true, true, baseline) {
-		t.Fatal("ProxyIP-only speed test must skip the original-node baseline")
+func TestMihomoRandomSpeedLibraryUsesCuratedHTTPSFiles(t *testing.T) {
+	if len(mihomoRandomSpeedTestURLs) < 5 {
+		t.Fatal("ordinary speed-test library must contain multiple fallback sources")
 	}
-	if !mihomoShouldRunSpeedTest(true, true, candidate) {
-		t.Fatal("ProxyIP-only speed test must measure injected candidates")
-	}
-	if mihomoShouldRunSpeedTest(false, true, candidate) {
-		t.Fatal("disabled speed test must remain disabled")
-	}
-	if !mihomoShouldRunSpeedTest(true, false, baseline) {
-		t.Fatal("normal speed test must continue measuring baseline nodes")
+	for _, candidate := range mihomoRandomSpeedTestURLs {
+		lower := strings.ToLower(candidate)
+		if !strings.HasPrefix(lower, "https://") {
+			t.Fatalf("speed-test source must use HTTPS: %s", candidate)
+		}
+		for _, deprecated := range []string{"speed.cloudflare.com", "proof.ovh.net/files/10mb.dat", "thinkbroadband.com", "speedtest.tele2.net", "fsn1-speed.hetzner.com"} {
+			if strings.Contains(lower, deprecated) {
+				t.Fatalf("deprecated or historically unreliable source remains in random library: %s", candidate)
+			}
+		}
 	}
 }
 
+func TestMihomoSpeedSourceWeightFavorsHigherHistoricalReliability(t *testing.T) {
+	high := mihomoSpeedTestSourceHistory{url: "https://high.example.test/file", successes: 20, attempts: 20}
+	low := mihomoSpeedTestSourceHistory{url: "https://low.example.test/file", successes: 15, attempts: 20}
+	if mihomoSpeedSourceWeight(high) <= mihomoSpeedSourceWeight(low) {
+		t.Fatalf("high reliability weight=%d, low reliability weight=%d; high must be more likely to appear earlier", mihomoSpeedSourceWeight(high), mihomoSpeedSourceWeight(low))
+	}
+}
+
+func TestPrioritizeMihomoSpeedTestURLsUsesPreviouslySuccessfulSource(t *testing.T) {
+	urls := []string{
+		"https://broken.example.test/file",
+		"https://working.example.test/file",
+		"https://backup.example.test/file",
+	}
+	got := prioritizeMihomoSpeedTestURLs(urls, "https://working.example.test/file")
+	want := []string{
+		"https://working.example.test/file",
+		"https://broken.example.test/file",
+		"https://backup.example.test/file",
+	}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("ordered speed sources = %#v; want %#v", got, want)
+	}
+	if got := prioritizeMihomoSpeedTestURLs(urls, "https://missing.example.test/file"); strings.Join(got, "|") != strings.Join(urls, "|") {
+		t.Fatalf("unknown preferred source changed order: %#v", got)
+	}
+}
+
+func TestMihomoSpeedFallbackUsesNextSourceAfterFailure(t *testing.T) {
+	var requests []string
+	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		requests = append(requests, req.URL.String())
+		if req.URL.Host == "broken.example.test" {
+			return &http.Response{
+				StatusCode: http.StatusNotFound,
+				Header:     http.Header{"Content-Length": []string{"0"}},
+				Body:       &countingReadCloser{reader: strings.NewReader("")},
+				Request:    req,
+			}, nil
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Length": []string{"131072"}},
+			Body:       &countingReadCloser{reader: strings.NewReader(strings.Repeat("x", 128*1024))},
+			Request:    req,
+		}, nil
+	})
+	speed, usedURL, err := measureMihomoSpeedWithFallback(context.Background(), transport, []string{
+		"https://broken.example.test/file",
+		"https://working.example.test/file",
+	}, 64*1024, time.Second)
+	if err != nil || speed <= 0 {
+		t.Fatalf("fallback speed=%f url=%q err=%v; want successful fallback", speed, usedURL, err)
+	}
+	if usedURL != "https://working.example.test/file" {
+		t.Fatalf("used URL = %q; want working fallback URL", usedURL)
+	}
+	if len(requests) != 2 {
+		t.Fatalf("requests = %v; want first failure and one fallback", requests)
+	}
+}
+
+func TestMihomoSharedSpeedMeasurementAveragesOnlyMostReliableSource(t *testing.T) {
+	measurement := &mihomoSharedSpeedMeasurement{}
+	measurement.reserveSample()
+	measurement.recordSample("https://a.example.test/file", 10, nil)
+	measurement.reserveSample()
+	measurement.recordSample("https://b.example.test/file", 100, nil)
+	measurement.reserveSample()
+	measurement.recordSample("https://a.example.test/file", 20, nil)
+	average, err, attempted, samples, successes := measurement.snapshot()
+	if err != nil || !attempted || samples != 3 || successes != 2 || average != 15 {
+		t.Fatalf("average=%v err=%v attempted=%v samples=%d successes=%d; want source A average=15 from 2/3 attempts", average, err, attempted, samples, successes)
+	}
+	if got := measurement.selectedSource(); got != "https://a.example.test/file" {
+		t.Fatalf("selected source = %q; want source with most successful samples", got)
+	}
+}
+
+func TestBuildMihomoSpeedTestURLsPutsCustomURLFirstAndKeepsFallbacks(t *testing.T) {
+	custom := "https://custom.example.test/speed.bin"
+	urls, replaced := buildMihomoSpeedTestURLs(custom, true)
+	if replaced || len(urls) < 2 || urls[0] != custom {
+		t.Fatalf("custom fallback URLs = %#v, replaced=%v; custom URL must be first with built-in backups", urls, replaced)
+	}
+	urls, replaced = buildMihomoSpeedTestURLs("random", true)
+	if replaced || len(urls) != len(mihomoRandomSpeedTestURLs) {
+		t.Fatalf("random URL pool = %d, replaced=%v; want full curated pool", len(urls), replaced)
+	}
+}
+
+func TestLegacySpeedURLsAreMigratedToOrdinaryPool(t *testing.T) {
+	legacyURLs := []string{
+		"https://speed.cloudflare.com/__down?bytes=1073741824",
+		"https://proof.ovh.net/files/10Mb.dat",
+		"https://download.thinkbroadband.com/10MB.zip",
+	}
+	for _, legacyURL := range legacyURLs {
+		got, replaced := configureMihomoOrdinarySpeedURL(legacyURL, true)
+		if got != defaultMihomoSpeedTestURL || !replaced {
+			t.Errorf("legacy URL %q = (%q, replaced=%v), want random ordinary pool", legacyURL, got, replaced)
+		}
+	}
+	if got, replaced := configureMihomoOrdinarySpeedURL(legacyURLs[0], false); got != "" || replaced {
+		t.Fatalf("disabled ordinary speed test must remain disabled: (%q, replaced=%v)", got, replaced)
+	}
+}
 func TestConfigureMihomoRuntimePreservesRandomSpeedLibrarySelection(t *testing.T) {
 	if got := configureMihomoRuntime("random", true); got != "random" {
 		t.Fatalf("random speed URL = %q, want random sentinel", got)
@@ -353,37 +626,29 @@ func TestConfigureMihomoRuntimePreservesRandomSpeedLibrarySelection(t *testing.T
 	}
 }
 
-func TestMihomoProxyIPSpeedTestDeduplicatesSharedEdgeTunnelIdentity(t *testing.T) {
-	seen := make(map[string]struct{})
-	base := mihomoTask{sourceID: "0:node-a", proxyIP: "198.51.100.10:443", mapping: map[string]any{
-		"type": "vless", "uuid": "same-uuid", "servername": "edge.example.com",
-	}}
-	base.mapping["ws-opts"] = map[string]any{"headers": map[string]any{"Host": "shared.example.com"}}
-	other := base
-	other.sourceID = "0:node-b"
-	if !isMihomoProxyIPSpeedRepresentative(base, seen) {
-		t.Fatal("first shared identity should be selected")
+func TestMeasureMihomoSpeedFollowsSafeHTTPSRedirect(t *testing.T) {
+	var requests []string
+	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		requests = append(requests, req.URL.String())
+		if req.URL.Host == "first.example.test" {
+			return &http.Response{StatusCode: http.StatusFound, Header: http.Header{"Location": []string{"https://second.example.test/file"}}, Body: &countingReadCloser{reader: strings.NewReader("redirect")}, Request: req}, nil
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: &countingReadCloser{reader: strings.NewReader(strings.Repeat("x", 128*1024))}, Request: req}, nil
+	})
+	if _, err := measureMihomoSpeed(context.Background(), transport, "https://first.example.test/file", 64*1024, time.Second); err != nil {
+		t.Fatalf("safe HTTPS redirect should succeed: %v", err)
 	}
-	if isMihomoProxyIPSpeedRepresentative(other, seen) {
-		t.Fatal("same subscription, type, UUID and Host should only be measured once")
+	if len(requests) != 2 || requests[1] != "https://second.example.test/file" {
+		t.Fatalf("redirect sequence = %#v; want original and HTTPS destination", requests)
 	}
-	differentGroup := other
-	differentGroup.sourceID = "1:node-c"
-	if !isMihomoProxyIPSpeedRepresentative(differentGroup, seen) {
-		t.Fatal("same node identity in a different subscription should be measured independently")
-	}
+}
 
-	differentHost := other
-	differentHost.mapping = cloneMihomoMapping(other.mapping)
-	differentHost.mapping["ws-opts"] = map[string]any{"headers": map[string]any{"Host": "different.example.com"}}
-	if !isMihomoProxyIPSpeedRepresentative(differentHost, seen) {
-		t.Fatal("a different Host in the same subscription should be measured independently")
-	}
-
-	differentProtocol := other
-	differentProtocol.mapping = cloneMihomoMapping(other.mapping)
-	differentProtocol.mapping["type"] = "vmess"
-	if !isMihomoProxyIPSpeedRepresentative(differentProtocol, seen) {
-		t.Fatal("a different protocol in the same subscription should be measured independently")
+func TestMeasureMihomoSpeedBlocksHTTPSDowngradeRedirect(t *testing.T) {
+	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusFound, Header: http.Header{"Location": []string{"http://insecure.example.test/file"}}, Body: &countingReadCloser{reader: strings.NewReader("redirect")}, Request: req}, nil
+	})
+	_, err := measureMihomoSpeed(context.Background(), transport, "https://first.example.test/file", 64*1024, time.Second)
+	if err == nil || !strings.Contains(err.Error(), "非 HTTPS") {
+		t.Fatalf("HTTP downgrade should be rejected, got %v", err)
 	}
 }

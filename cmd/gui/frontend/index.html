@@ -392,29 +392,23 @@
                       <label class="toggle"><input id="mihomoMediaCheck" type="checkbox" checked /><span></span><b>媒体平台解锁检测</b></label>
                     </div>
                     <div class="mihomo-speed-option">
-                      <label class="toggle"><input id="mihomoSpeedTest" type="checkbox" aria-controls="mihomoSpeedSettings" aria-expanded="false" /><span></span><b>下载测速（流量消耗较大）</b></label>
+                      <label class="toggle"><input id="mihomoSpeedTest" type="checkbox" aria-controls="mihomoSpeedSettings" aria-expanded="false" /><span></span><b id="mihomoSpeedTestLabel">Server 下载测速</b></label>
                       <div class="mihomo-speed-settings" id="mihomoSpeedSettings" hidden>
-                          <div class="field-group">
-                            <label for="mihomoSpeedTestPreset">测速文件</label>
-                            <select id="mihomoSpeedTestPreset">
-                              <option value="random" selected>随机测速库（默认）</option>
-                              <option value="https://cachefly.cachefly.net/100mb.test">CacheFly · 100 MB</option>
-                              <option value="https://proof.ovh.net/files/10Mb.dat">OVH · 10 MB</option>
-
-                              <option value="custom">自定义地址</option>
-                            </select>
-                          </div>
-                          <div class="field-group">
-                            <label class="toggle"><input id="mihomoProxyIPSpeedTest" type="checkbox" /><span></span><b>ProxyIP 测速</b></label>
-                            <p class="field-hint">相同订阅、协议、Host 和 UUID 仅测速一次。</p>
-                          </div>
-                          <div class="field-group mihomo-speed-custom-field" id="mihomoSpeedCustomField" hidden>
-                            <label for="mihomoSpeedTestURL">测速 URL</label>
-                            <input id="mihomoSpeedTestURL" type="url" spellcheck="false" placeholder="https://example.com/test.bin" />
-                          </div>
+                        <div class="field-group">
+                          <select id="mihomoSpeedTestPreset" aria-label="测速源">
+                            <option value="random" selected>自动测速库</option>
+                            <option value="https://cachefly.cachefly.net/300mb.test">CacheFly</option>
+                            <option value="https://dl.google.com/chrome/install/ChromeStandaloneSetup64.exe">Google CDN</option>
+                            <option value="https://sgp.download.datapacket.com/1000mb.bin">DataPacket · SG</option>
+                            <option value="custom">自定义地址</option>
+                          </select>
+                        </div>
+                        <div class="field-group mihomo-speed-custom-field" id="mihomoSpeedCustomField" hidden>
+                          <input id="mihomoSpeedTestURL" type="url" aria-label="自定义测速地址" spellcheck="false" placeholder="https://example.com/test.bin" />
                         </div>
                       </div>
                     </div>
+                  </div>
                   <div class="mihomo-tuning-card" id="mihomoTuningCard">
                     <div class="mihomo-tuning-card-heading"><strong>检测参数</strong></div>
                     <div class="field-grid two mihomo-concurrency-grid">
@@ -423,7 +417,7 @@
                         <input id="mihomoConcurrency" type="number" min="1" max="1000" step="1" value="100" />
                       </div>
                       <div class="field-group mihomo-speed-concurrency-field">
-                        <label for="mihomoSpeedConcurrency">下载测速并发数 <em>1–1000</em></label>
+                        <label for="mihomoSpeedConcurrency">测速并发数 <em>1–1000</em></label>
                         <input id="mihomoSpeedConcurrency" type="number" min="1" max="1000" step="1" value="2" />
                       </div>
                     </div>

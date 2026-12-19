@@ -100,7 +100,6 @@ type ScanOptions struct {
 	TaskMode                           string              `json:"taskMode"`
 	MihomoMediaCheck                   bool                `json:"mihomoMediaCheck"`
 	MihomoSpeedTest                    bool                `json:"mihomoSpeedTest"`
-	MihomoProxyIPSpeedTest             bool                `json:"mihomoProxyIPSpeedTest"`
 	MihomoSpeedTestURL                 string              `json:"mihomoSpeedTestURL"`
 	MihomoSpeedConcurrency             int                 `json:"mihomoSpeedConcurrency"`
 	MihomoLivenessTimeoutMS            int                 `json:"mihomoLivenessTimeoutMs"`

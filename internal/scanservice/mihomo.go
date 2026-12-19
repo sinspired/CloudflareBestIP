@@ -43,7 +43,6 @@ const (
 	maxMihomoServerFallbackCandidates    = 12
 	maxMihomoServerFallbackInputBytes    = 16 << 10
 	defaultMihomoSpeedTestURL            = "random"
-	defaultMihomoProxyIPSpeedTestURL     = "https://speed.cloudflare.com/__down?bytes=1073741824"
 	defaultMihomoLivenessTimeoutMS       = 6000
 	legacyDefaultMihomoLivenessTimeoutMS = 15000
 	minMihomoLivenessTimeoutMS           = 1000
@@ -162,6 +161,9 @@ type MihomoResult struct {
 	LatencyMS             int64                        `json:"latencyMs"`
 	Success               bool                         `json:"success"`
 	Error                 string                       `json:"error,omitempty"`
+
+	// Internal references used to fan out shared measurements after all tasks finish.
+	sharedServerSpeedMeasurement *mihomoSharedSpeedMeasurement
 }
 
 type MihomoSummary struct {
@@ -187,6 +189,273 @@ type mihomoSubscriptionInputGroup struct {
 	Data   string `json:"data"`
 }
 
+// A Server route is sampled through up to three distinct, liveness-passing
+// Mihomo task transports. Successful samples are averaged; failed samples do
+// not drag the average down or masquerade as zero-speed results.
+const mihomoMaxSpeedSamplesPerServer = 3
+
+type mihomoSpeedSourceAggregate struct {
+	samples  int
+	speedSum float64
+}
+
+type mihomoSharedSpeedMeasurement struct {
+	mu        sync.Mutex
+	reserved  int
+	attempted int
+	sources   map[string]*mihomoSpeedSourceAggregate
+	failures  []error
+
+	// Task-order gate: liveness checks run concurrently, but the first three
+	// eligible routes are sampled in the original result order, not whichever
+	// goroutine happens to finish first.
+	orderMu         sync.Mutex
+	orderRegistered int
+	nextOrder       int
+	completedOrders map[int]struct{}
+	orderChanged    chan struct{}
+}
+
+func (m *mihomoSharedSpeedMeasurement) registerOrder() int {
+	if m == nil {
+		return -1
+	}
+	m.orderMu.Lock()
+	defer m.orderMu.Unlock()
+	order := m.orderRegistered
+	m.orderRegistered++
+	if m.orderChanged == nil {
+		m.orderChanged = make(chan struct{})
+	}
+	return order
+}
+
+func (m *mihomoSharedSpeedMeasurement) waitTurn(ctx context.Context, order int) error {
+	if m == nil || order < 0 {
+		return nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	for {
+		m.orderMu.Lock()
+		if order <= m.nextOrder {
+			m.orderMu.Unlock()
+			return nil
+		}
+		if m.orderChanged == nil {
+			m.orderChanged = make(chan struct{})
+		}
+		changed := m.orderChanged
+		m.orderMu.Unlock()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-changed:
+		}
+	}
+}
+
+func (m *mihomoSharedSpeedMeasurement) completeOrder(order int) {
+	if m == nil || order < 0 {
+		return
+	}
+	m.orderMu.Lock()
+	defer m.orderMu.Unlock()
+	if order < m.nextOrder {
+		return
+	}
+	if m.completedOrders == nil {
+		m.completedOrders = make(map[int]struct{})
+	}
+	m.completedOrders[order] = struct{}{}
+	for {
+		if _, ok := m.completedOrders[m.nextOrder]; !ok {
+			break
+		}
+		delete(m.completedOrders, m.nextOrder)
+		m.nextOrder++
+	}
+	if m.orderChanged == nil {
+		m.orderChanged = make(chan struct{})
+	} else {
+		close(m.orderChanged)
+	}
+	m.orderChanged = make(chan struct{})
+}
+
+func (m *mihomoSharedSpeedMeasurement) reserveSample() bool {
+	if m == nil {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.reserved >= mihomoMaxSpeedSamplesPerServer {
+		return false
+	}
+	m.reserved++
+	return true
+}
+
+func (m *mihomoSharedSpeedMeasurement) releaseSample() {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	if m.reserved > m.attempted {
+		m.reserved--
+	}
+	m.mu.Unlock()
+}
+
+func (m *mihomoSharedSpeedMeasurement) recordSample(speedURL string, speedMBps float64, err error) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.attempted++
+	if err == nil && speedMBps > 0 && strings.TrimSpace(speedURL) != "" {
+		if m.sources == nil {
+			m.sources = make(map[string]*mihomoSpeedSourceAggregate)
+		}
+		aggregate := m.sources[speedURL]
+		if aggregate == nil {
+			aggregate = &mihomoSpeedSourceAggregate{}
+			m.sources[speedURL] = aggregate
+		}
+		aggregate.samples++
+		aggregate.speedSum += speedMBps
+		return
+	}
+	if err == nil {
+		err = errors.New("测速未返回有效下载数据")
+	}
+	m.failures = append(m.failures, err)
+}
+
+// snapshot selects the source that produced the most successful samples and
+// averages only samples from that same source. This avoids mixing throughput
+// measurements from unrelated CDNs when different proxy routes need fallback.
+func (m *mihomoSharedSpeedMeasurement) snapshot() (speedMBps float64, err error, attempted bool, sampleCount int, successCount int) {
+	if m == nil {
+		return 0, nil, false, 0, 0
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	bestURL := ""
+	var best *mihomoSpeedSourceAggregate
+	for candidateURL, aggregate := range m.sources {
+		if aggregate == nil || aggregate.samples == 0 {
+			continue
+		}
+		if best == nil || aggregate.samples > best.samples ||
+			(aggregate.samples == best.samples && candidateURL < bestURL) {
+			bestURL = candidateURL
+			best = aggregate
+		}
+	}
+	if best != nil {
+		return best.speedSum / float64(best.samples), nil, m.attempted > 0, m.attempted, best.samples
+	}
+	if m.attempted > 0 {
+		parts := make([]string, 0, len(m.failures))
+		for _, failure := range m.failures {
+			if failure != nil {
+				parts = append(parts, failure.Error())
+			}
+		}
+		return 0, fmt.Errorf("%d 个测速样本均失败：%s", m.attempted, strings.Join(parts, "；")), true, m.attempted, 0
+	}
+	return 0, nil, false, m.reserved, 0
+}
+
+func (m *mihomoSharedSpeedMeasurement) selectedSource() string {
+	if m == nil {
+		return ""
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	bestURL := ""
+	bestSamples := 0
+	for candidateURL, aggregate := range m.sources {
+		if aggregate == nil || aggregate.samples == 0 {
+			continue
+		}
+		if aggregate.samples > bestSamples || (aggregate.samples == bestSamples && (bestURL == "" || candidateURL < bestURL)) {
+			bestURL = candidateURL
+			bestSamples = aggregate.samples
+		}
+	}
+	return bestURL
+}
+
+func (m *mihomoSharedSpeedMeasurement) measure(ctx context.Context, transport http.RoundTripper, speedURLs []string, limits mihomoRuntimeLimits, speedLimit chan struct{}) (float64, error, bool) {
+	if m == nil {
+		return 0, nil, false
+	}
+	if !m.reserveSample() {
+		speed, err, attempted, _, _ := m.snapshot()
+		return speed, err, attempted
+	}
+	if speedLimit != nil {
+		select {
+		case speedLimit <- struct{}{}:
+			defer func() { <-speedLimit }()
+		case <-ctx.Done():
+			m.releaseSample()
+			return m.snapshotShort()
+		}
+	}
+	// Once a source succeeds for this Server identity, prefer it for the
+	// remaining samples in the same group. This avoids repeatedly hitting a
+	// source already known to fail on this route while keeping all successful
+	// samples comparable whenever possible.
+	preferredURL := m.selectedSource()
+	orderedURLs := prioritizeMihomoSpeedTestURLs(speedURLs, preferredURL)
+	speed, usedURL, err := measureMihomoSpeedWithFallback(ctx, transport, orderedURLs, limits.speedMaxBytes, limits.speedTimeout)
+	m.recordSample(usedURL, speed, err)
+	speed, err, attempted, _, _ := m.snapshot()
+	return speed, err, attempted
+}
+
+func (m *mihomoSharedSpeedMeasurement) snapshotShort() (float64, error, bool) {
+	speed, err, attempted, _, _ := m.snapshot()
+	return speed, err, attempted
+}
+
+// Server downloads are grouped by (source, protocol, Host, UUID, Server, port).
+type mihomoSpeedMeasurementRegistry struct {
+	mu     sync.Mutex
+	server map[string]*mihomoSharedSpeedMeasurement
+}
+
+func newMihomoSpeedMeasurementRegistry() *mihomoSpeedMeasurementRegistry {
+	return &mihomoSpeedMeasurementRegistry{server: make(map[string]*mihomoSharedSpeedMeasurement)}
+}
+
+func (r *mihomoSpeedMeasurementRegistry) serverMeasurement(key string) *mihomoSharedSpeedMeasurement {
+	if r == nil || key == "" {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	m := r.server[key]
+	if m == nil {
+		m = &mihomoSharedSpeedMeasurement{}
+		r.server[key] = m
+	}
+	return m
+}
+
+func (r *mihomoSpeedMeasurementRegistry) registerServerTask(key string) (*mihomoSharedSpeedMeasurement, int) {
+	m := r.serverMeasurement(key)
+	if m == nil {
+		return nil, -1
+	}
+	return m, m.registerOrder()
+}
+
 type mihomoTask struct {
 	mapping                          map[string]any
 	originalMapping                  map[string]any
@@ -203,7 +472,8 @@ type mihomoTask struct {
 	baseline                         bool
 	skipCloudflareCheck              bool
 	serverConnectivity               bool
-	proxyIPSpeedRepresentative       bool
+	sharedSpeedRegistry              *mihomoSpeedMeasurementRegistry
+	speedSampleOrder                 int
 }
 
 func isGitHubSubscriptionHost(host string) bool {
@@ -576,9 +846,10 @@ func buildMihomoTasksFromMappingsForSource(mappings []map[string]any, rawURIByMa
 			baselineName := name + " | 原节点基准"
 			baseline := cloneMihomoMapping(original)
 			baseline["name"] = baselineName
+			rawURI := rawURIByMapping[mihomoMappingKey(mapping)]
 			tasks = append(tasks, mihomoTask{
 				mapping: baseline, originalMapping: cloneMihomoMapping(original), name: baselineName,
-				sourceID: strconv.Itoa(index), baseline: true,
+				sourceID: strconv.Itoa(index), proxyIP: mihomoTaskProxyIP(rawURI, original), baseline: true,
 				skipCloudflareCheck: mode == "proxyip", serverConnectivity: mode == "server",
 			})
 		}
@@ -590,7 +861,10 @@ func buildMihomoTasksFromMappingsForSource(mappings []map[string]any, rawURIByMa
 		rawURI := rawURIByMapping[mihomoMappingKey(mapping)]
 		original := cloneMihomoMapping(mapping)
 		if mode == "original" {
-			tasks = append(tasks, mihomoTask{mapping: original, originalMapping: cloneMihomoMapping(original), name: name, shareURI: rawURI})
+			tasks = append(tasks, mihomoTask{
+				mapping: original, originalMapping: cloneMihomoMapping(original), name: name,
+				sourceID: sourceID, shareURI: rawURI, proxyIP: mihomoTaskProxyIP(rawURI, original),
+			})
 			continue
 		}
 
@@ -654,7 +928,7 @@ func buildMihomoTasksFromMappingsForSource(mappings []map[string]any, rawURIByMa
 				}
 				tasks = append(tasks, mihomoTask{
 					mapping: variant, originalMapping: cloneMihomoMapping(original), name: variantName,
-					sourceID: sourceID, shareURI: shareURI, serverCandidate: candidate,
+					sourceID: sourceID, shareURI: shareURI, proxyIP: mihomoTaskProxyIP(rawURI, original), serverCandidate: candidate,
 					serverOverride: true, serverConnectivity: true,
 				})
 			}
@@ -1294,16 +1568,21 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 			summary.CandidateTotal++
 		}
 	}
-	// EdgeTunnel ProxyIP is shared by nodes that use the same subscription,
-	// protocol, Host and UUID. Only one representative task should download.
-	if mihomoMode == "proxyip" && options.MihomoProxyIPSpeedTest {
-		seenProxyIPSpeedKeys := make(map[string]struct{})
+	// Share by the concrete measurement route, not merely by the node's
+	// protocol/Host/UUID. Different ProxyIP candidates must each be measured;
+	// different Server replacements must each be measured as well.
+	if options.MihomoSpeedTest {
+		registry := newMihomoSpeedMeasurementRegistry()
 		for i := range tasks {
-			tasks[i].proxyIPSpeedRepresentative = isMihomoProxyIPSpeedRepresentative(tasks[i], seenProxyIPSpeedKeys)
+			tasks[i].sharedSpeedRegistry = registry
+			_, tasks[i].speedSampleOrder = registry.registerServerTask(mihomoServerSpeedIdentityKey(tasks[i]))
 		}
 	}
 	speedURLInput := mihomoFirstNonEmpty(options.MihomoSpeedTestURL, options.SpeedTestURL)
-	speedTestURL := configureMihomoRuntime(speedURLInput, options.MihomoSpeedTest)
+	speedTestURLs, replacedLegacyCloudflareURL := buildMihomoSpeedTestURLs(speedURLInput, options.MihomoSpeedTest)
+	if replacedLegacyCloudflareURL {
+		s.emit("scan:log", ScanLog{Level: "warning", Message: "检测到旧版或不适合自动测速的测速地址，已自动切换到内置多源测速库。"})
+	}
 	summary.Results = make([]MihomoResult, len(tasks))
 	modeLabel := "原订阅节点"
 	candidateLabel := "候选替换"
@@ -1312,14 +1591,13 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 	} else if mihomoMode == "server" {
 		modeLabel, candidateLabel = "Server 替换组合 + 原节点基准", "Server 候选"
 	}
-	s.emit("scan:log", ScanLog{Message: fmt.Sprintf("Mihomo：%s；解析 %d 个任务（%s %d 个，原节点基准 %d 个）；节点测活并发 %d，解锁目标并发 %d，下载测速并发 %d", modeLabel, len(tasks), candidateLabel, summary.CandidateTotal, summary.BaselineTotal, concurrency, mihomoTargetConcurrency, speedConcurrency)})
-	if options.MihomoSpeedTest && speedTestURL != "" {
-		if options.MihomoProxyIPSpeedTest && mihomoMode == "proxyip" {
-			s.emit("scan:log", ScanLog{Message: "Mihomo ProxyIP 测速：使用 Cloudflare 官方测速链接；相同订阅、协议、Host 和 UUID 仅测速一次，流量经过节点 + ProxyIP 整条链路。"})
-		} else if speedURLInputIsRandom(options.MihomoSpeedTestURL) {
-			s.emit("scan:log", ScanLog{Message: "Mihomo 下载测速：每个节点从随机测速库独立选择 URL；实际下载量受单节点流量上限约束。"})
+	s.emit("scan:log", ScanLog{Message: fmt.Sprintf("Mihomo：%s；解析 %d 个任务（%s %d 个，原节点基准 %d 个）；节点测活并发 %d，解锁目标并发 %d，测速并发 %d", modeLabel, len(tasks), candidateLabel, summary.CandidateTotal, summary.BaselineTotal, concurrency, mihomoTargetConcurrency, speedConcurrency)})
+	if options.MihomoSpeedTest && len(speedTestURLs) > 0 {
+		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("Mihomo Server 下载测速：按订阅来源、协议、Host、UUID、Server + 端口分组；每组最多选取 3 条通过测活的路径测速，取同一测速源的有效样本平均值。")})
+		if speedURLInputIsRandom(speedURLInput) {
+			s.emit("scan:log", ScanLog{Message: fmt.Sprintf("本轮测速库包含 %d 个备用源；单次测速失败后最多尝试 %d 个地址。", len(speedTestURLs), min(mihomoMaxSpeedSourceAttempts, len(speedTestURLs)))})
 		} else {
-			s.emit("scan:log", ScanLog{Message: fmt.Sprintf("Mihomo 下载测速目标：%s", speedTestURL)})
+			s.emit("scan:log", ScanLog{Message: fmt.Sprintf("优先使用自定义测速源；失败时从内置测速库最多回退尝试 %d 个地址。", min(mihomoMaxSpeedSourceAttempts, len(speedTestURLs)))})
 		}
 	}
 	s.emit("scan:progress", ScanProgress{Phase: "mihomo", Done: 0, Total: len(tasks), Message: "节点已就绪，开始测活、平台检测与测速"})
@@ -1346,7 +1624,8 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 					return
 				}
 				task := tasks[index]
-				result := runMihomoTask(ctx, task, options.MihomoMediaCheck, options.MihomoSpeedTest, options.MihomoProxyIPSpeedTest && mihomoMode == "proxyip", speedTestURL, runtimeLimits, targetLimit, speedLimit)
+				downloadSpeedTest := mihomoTaskSpeedTestEnabled(mihomoMode, options, task)
+				result := runMihomoTask(ctx, task, options.MihomoMediaCheck, downloadSpeedTest, speedTestURLs, runtimeLimits, targetLimit, speedLimit)
 				// Apply one deterministic, URI/YAML-safe name after all test tags are known.
 				finalizeMihomoResultName(&result, nodeNameCounters, &nodeNameMu)
 				summary.Results[index] = result
@@ -1392,14 +1671,6 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 				} else {
 					s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[测活失败] %s | %s", label, mihomoFirstNonEmpty(result.Error, "代理连接未建立"))})
 				}
-				if result.SpeedTested {
-					speedCheck := result.Checks["speed"]
-					if speedCheck.Status == "available" {
-						s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[下载测速完成] %s | %.2f MB/s", label, result.SpeedMBps)})
-					} else {
-						s.emit("scan:log", ScanLog{Level: "debug", Message: fmt.Sprintf("[下载测速失败] %s | %s", label, mihomoFirstNonEmpty(speedCheck.Detail, speedCheck.Value, "测速未返回有效数据"))})
-					}
-				}
 				s.emit("scan:progress", ScanProgress{Phase: "mihomo", Done: current, Total: len(tasks), Alive: alive, Qualified: alive, Message: fmt.Sprintf("Mihomo 实测 %d/%d", current, len(tasks))})
 			}
 		}()
@@ -1414,6 +1685,34 @@ feedLoop:
 	}
 	close(jobs)
 	wg.Wait()
+	applyMihomoSharedSpeedResults(summary.Results, options.MihomoSpeedTest)
+	if options.MihomoSpeedTest {
+		seen := make(map[*mihomoSharedSpeedMeasurement]struct{})
+		for i := range summary.Results {
+			measurement := summary.Results[i].sharedServerSpeedMeasurement
+			if measurement == nil {
+				continue
+			}
+			if _, exists := seen[measurement]; exists {
+				continue
+			}
+			seen[measurement] = struct{}{}
+			result := summary.Results[i]
+			label := result.Name
+			if label == "" {
+				label = result.Server
+			}
+			speed, err, attempted, sampleCount, successCount := measurement.snapshot()
+			switch {
+			case !attempted:
+				s.emit("scan:log", ScanLog{Level: "warning", Message: fmt.Sprintf("[Server 下载测速未执行] %s | 没有测活通过的 Server 路径", label)})
+			case err != nil:
+				s.emit("scan:log", ScanLog{Level: "warning", Message: fmt.Sprintf("[Server 下载测速失败] %s | %s", label, err.Error())})
+			default:
+				s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[Server 下载测速完成] %s | 平均 %.2f MB/s（%d 个样本，%d 个有效）", label, speed, sampleCount, successCount)})
+			}
+		}
+	}
 	if ctx.Err() == nil {
 		s.emit("scan:progress", ScanProgress{Phase: "mihomo-enrich", Done: 0, Total: 1, Alive: summary.Success, Qualified: summary.Success, Message: "节点检测结束，正在补充出口 IP 情报"})
 		s.enrichMihomoExitMetadataWithProgress(ctx, summary.Results, task.ISPAPIKeys{
@@ -1828,16 +2127,7 @@ func querySuffix(values url.Values) string {
 	return "?" + values.Encode()
 }
 
-func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest, proxyIPSpeedOnly bool, speedURL string, limits mihomoRuntimeLimits, targetLimit, speedLimit chan struct{}) (result MihomoResult) {
-	if proxyIPSpeedOnly {
-		speedTest = mihomoShouldRunSpeedTest(speedTest, proxyIPSpeedOnly, task)
-		if speedTest {
-			speedURL = defaultMihomoProxyIPSpeedTestURL
-		}
-	}
-	if speedURL == "random" {
-		speedURL = randomMihomoSpeedTestURL()
-	}
+func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest bool, speedURLs []string, limits mihomoRuntimeLimits, targetLimit, speedLimit chan struct{}) (result MihomoResult) {
 	result.Name = task.name
 	result.ProxyIP = task.proxyIP
 	result.ServerCandidate = task.serverCandidate
@@ -1851,6 +2141,17 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest, 
 	result.Server = mihomoMapString(task.mapping, "server")
 	result.Port = mihomoMapPort(task.mapping["port"])
 	result.Checks = make(map[string]MihomoTargetCheck)
+	if task.sharedSpeedRegistry != nil {
+		result.sharedServerSpeedMeasurement = task.sharedSpeedRegistry.serverMeasurement(mihomoServerSpeedIdentityKey(task))
+	}
+	speedOrderMeasurement := result.sharedServerSpeedMeasurement
+	speedOrder := task.speedSampleOrder
+	speedOrderResolved := false
+	defer func() {
+		if speedOrderMeasurement != nil && speedOrder >= 0 && !speedOrderResolved {
+			speedOrderMeasurement.completeOrder(speedOrder)
+		}
+	}()
 	result.ProxyConfigYAML = marshalMihomoProxyConfig(task.mapping)
 	result.ShareURI = task.shareURI
 	if result.ShareURI == "" {
@@ -1939,6 +2240,15 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest, 
 				activeClientMu.Unlock()
 				client = bestClient
 				task.mapping = bestMapping
+				if task.sharedSpeedRegistry != nil {
+					if speedOrderMeasurement != nil && speedOrder >= 0 && !speedOrderResolved {
+						speedOrderMeasurement.completeOrder(speedOrder)
+						speedOrderResolved = true
+					}
+					result.sharedServerSpeedMeasurement, speedOrder = task.sharedSpeedRegistry.registerServerTask(mihomoServerSpeedIdentityKey(task))
+					speedOrderMeasurement = result.sharedServerSpeedMeasurement
+					speedOrderResolved = false
+				}
 				result.Server = mihomoMapString(bestMapping, "server")
 				result.Port = mihomoMapPort(bestMapping["port"])
 				result.ServerCandidate = bestCandidate
@@ -2106,15 +2416,40 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest, 
 		})
 	}
 	if speedTest {
-		launchWithLimit(12, speedLimit, func() string {
-			speedMBpsVal, err := measureMihomoSpeed(ctx, client.Client.Transport, speedURL, limits.speedMaxBytes, limits.speedTimeout)
-			speedErr = err
-			if err != nil {
-				return "测速: " + err.Error()
+		if result.sharedServerSpeedMeasurement != nil && speedOrder >= 0 {
+			if waitErr := result.sharedServerSpeedMeasurement.waitTurn(ctx, speedOrder); waitErr != nil {
+				speedErr = waitErr
+			} else {
+				speedOrderResolved = true
+				measurement := result.sharedServerSpeedMeasurement
+				measurementOrder := speedOrder
+				launchWithLimit(12, speedLimit, func() string {
+					defer measurement.completeOrder(measurementOrder)
+					var attempted bool
+					speedMBps, speedErr, attempted = measurement.measure(ctx, client.Client.Transport, speedURLs, limits, nil)
+					if speedErr != nil {
+						return "下载测速: " + speedErr.Error()
+					}
+					if !attempted {
+						return ""
+					}
+					return ""
+				})
 			}
-			speedMBps = speedMBpsVal
-			return ""
-		})
+		} else {
+			launchWithLimit(12, speedLimit, func() string {
+				var attempted bool
+				speedMBps, _, speedErr = measureMihomoSpeedWithFallback(ctx, client.Client.Transport, speedURLs, limits.speedMaxBytes, limits.speedTimeout)
+				attempted = true
+				if speedErr != nil {
+					return "下载测速: " + speedErr.Error()
+				}
+				if attempted {
+					return ""
+				}
+				return ""
+			})
+		}
 	}
 
 	wg.Wait()
@@ -2746,64 +3081,259 @@ func mihomoMapString(mapping map[string]any, key string) string {
 	return fmt.Sprint(value)
 }
 
-var mihomoRandomSpeedTestURLs = []string{
-	"https://dl.google.com/chrome/install/ChromeStandaloneSetup64.exe",
-	"https://updates.cdn-apple.com/2025FallFCS/fullrestores/089-12066/4F86CB11-E6FA-47CB-96A8-527A4CBD9273/iPhone18,3_26.1_23B85_Restore.ipsw",
-	"https://artifacts.elastic.co/downloads/elasticsearch/elasticsearch-8.15.0-linux-x86_64.tar.gz",
-	"https://update.code.visualstudio.com/1.102.0/win32-x64-user/stable",
-	"https://developer.download.nvidia.com/compute/cuda/12.5.1/local_installers/cuda-12.5.1_555.85_windows.exe",
-	"https://awscli.amazonaws.com/AWSCLIV2.msi",
-	"https://developer.download.nvidia.com/compute/cuda/12.5.1/local_installers/cuda-12.5.1_555.42.06_linux.run",
-	"https://hnd-jp-ping.vultr.com/vultr.com.1000MB.bin",
-	"https://download.blender.org/release/Blender4.3/blender-4.3.0-windows-x64.zip",
-	"https://tyo.download.datapacket.com/1000mb.bin",
-	"https://cachefly.cachefly.net/300mb.test",
-	"https://sgp.download.datapacket.com/1000mb.bin",
-	"https://nodejs.org/dist/v22.13.1/node-v22.13.1-x64.msi",
-	"https://github.com/mihomo-party-org/clash-party/releases/download/v1.8.8/mihomo-party-windows-1.8.8-x64-portable.7z",
-	"https://proof.ovh.net/files/1Gb.dat",
-	"https://ash-speed.hetzner.com/1GB.bin",
-	"https://speedtest.tele2.net/1GB.zip",
-	"https://download.thinkbroadband.com/512MB.zip",
-	"https://lax.download.datapacket.com/1000mb.bin",
-	"https://speed.cloudflare.com/__down?bytes=1073741824",
+func speedSourceHost(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Hostname() == "" {
+		return strings.TrimSpace(raw)
+	}
+	return strings.ToLower(u.Hostname())
 }
 
-func isMihomoProxyIPSpeedRepresentative(task mihomoTask, seen map[string]struct{}) bool {
-	if strings.TrimSpace(task.proxyIP) == "" || task.baseline {
+// Historical results from the supplied project's 20 CSV rounds. These are
+// confidence hints from one environment, not global availability guarantees.
+// Prefer the consistently successful cross-provider sources for the first
+// attempt; keep lower-ranked sources as deterministic fallbacks.
+type mihomoSpeedTestSourceHistory struct {
+	url       string
+	successes int
+	attempts  int
+}
+
+var mihomoSpeedTestSourceHistoryList = []mihomoSpeedTestSourceHistory{
+	{"https://sgp.download.datapacket.com/1000mb.bin", 20, 20},
+	{"https://dl.google.com/chrome/install/ChromeStandaloneSetup64.exe", 19, 20},
+	{"https://updates.cdn-apple.com/2025FallFCS/fullrestores/089-12066/4F86CB11-E6FA-47CB-96A8-527A4CBD9273/iPhone18,3_26.1_23B85_Restore.ipsw", 19, 20},
+	{"https://ash.download.datapacket.com/1000mb.bin", 18, 20},
+	{"https://builds.coreos.fedoraproject.org/prod/streams/stable/builds/43.20251024.3.0/x86_64/fedora-coreos-43.20251024.3.0-live-iso.x86_64.iso", 18, 20},
+	{"https://nodejs.org/dist/v22.13.1/node-v22.13.1-x64.msi", 17, 20},
+	{"https://cachefly.cachefly.net/300mb.test", 15, 18},
+	{"https://artifacts.elastic.co/downloads/elasticsearch/elasticsearch-8.15.0-linux-x86_64.tar.gz", 16, 20},
+	{"https://awscli.amazonaws.com/AWSCLIV2.msi", 15, 20},
+}
+
+var mihomoRandomSpeedTestURLs = func() []string {
+	urls := make([]string, 0, len(mihomoSpeedTestSourceHistoryList))
+	for _, source := range mihomoSpeedTestSourceHistoryList {
+		urls = append(urls, source.url)
+	}
+	return urls
+}()
+
+const mihomoMaxSpeedSourceAttempts = 3
+
+// Reliability weights are based on success rates from the supplied 20-round
+// benchmark. Sampling is weighted without replacement: dependable sources are
+// more likely to be tried first, while every accepted source can still appear
+// in the fallback positions over repeated scans.
+func mihomoSpeedSourceWeight(source mihomoSpeedTestSourceHistory) int {
+	if source.attempts <= 0 || source.successes <= 0 {
+		return 1
+	}
+	ratePermille := source.successes * 1000 / source.attempts
+	return ratePermille * ratePermille
+}
+
+// Randomize once per scan, not once per node. The weighted order is shared by
+// all Server groups; each group can then prefer a source that already worked
+// for one of its earlier samples.
+func shuffledMihomoSpeedTestURLs() []string {
+	remaining := append([]mihomoSpeedTestSourceHistory(nil), mihomoSpeedTestSourceHistoryList...)
+	urls := make([]string, 0, len(remaining))
+	for len(remaining) > 0 {
+		totalWeight := 0
+		for _, source := range remaining {
+			totalWeight += mihomoSpeedSourceWeight(source)
+		}
+		ticket := rand.IntN(totalWeight)
+		selected := 0
+		for i, source := range remaining {
+			weight := mihomoSpeedSourceWeight(source)
+			if ticket < weight {
+				selected = i
+				break
+			}
+			ticket -= weight
+		}
+		urls = append(urls, remaining[selected].url)
+		remaining = append(remaining[:selected], remaining[selected+1:]...)
+	}
+	return urls
+}
+
+func buildMihomoSpeedTestURLs(raw string, enabled bool) ([]string, bool) {
+	primary, replacedLegacy := configureMihomoOrdinarySpeedURL(raw, enabled)
+	if primary == "" {
+		return nil, replacedLegacy
+	}
+	fallbacks := shuffledMihomoSpeedTestURLs()
+	if primary == "random" {
+		return fallbacks, replacedLegacy
+	}
+	urls := []string{primary}
+	for _, fallback := range fallbacks {
+		if !strings.EqualFold(strings.TrimSpace(fallback), strings.TrimSpace(primary)) {
+			urls = append(urls, fallback)
+		}
+	}
+	return urls, replacedLegacy
+}
+
+func prioritizeMihomoSpeedTestURLs(speedURLs []string, preferredURL string) []string {
+	preferredURL = strings.TrimSpace(preferredURL)
+	if preferredURL == "" || len(speedURLs) < 2 || strings.TrimSpace(speedURLs[0]) == preferredURL {
+		return speedURLs
+	}
+	for i, candidate := range speedURLs {
+		if strings.TrimSpace(candidate) != preferredURL {
+			continue
+		}
+		ordered := make([]string, 0, len(speedURLs))
+		ordered = append(ordered, speedURLs[i])
+		ordered = append(ordered, speedURLs[:i]...)
+		ordered = append(ordered, speedURLs[i+1:]...)
+		return ordered
+	}
+	return speedURLs
+}
+
+func measureMihomoSpeedWithFallback(ctx context.Context, transport http.RoundTripper, speedURLs []string, maxBytes int64, timeout time.Duration) (speedMBps float64, usedURL string, err error) {
+	if len(speedURLs) == 0 {
+		return 0, "", errors.New("测速库没有可用地址")
+	}
+	limit := min(mihomoMaxSpeedSourceAttempts, len(speedURLs))
+	failures := make([]string, 0, limit)
+	for _, speedURL := range speedURLs[:limit] {
+		if ctx != nil && ctx.Err() != nil {
+			return 0, "", ctx.Err()
+		}
+		speed, measureErr := measureMihomoSpeed(ctx, transport, speedURL, maxBytes, timeout)
+		if measureErr == nil && speed > 0 {
+			return speed, speedURL, nil
+		}
+		if measureErr == nil {
+			measureErr = errors.New("测速未返回有效下载数据")
+		}
+		failures = append(failures, fmt.Sprintf("%s：%v", speedURL, measureErr))
+	}
+	return 0, "", fmt.Errorf("已尝试 %d 个测速源，均失败：%s", limit, strings.Join(failures, "；"))
+}
+
+func mihomoTaskSpeedTestEnabled(mode string, options ScanOptions, task mihomoTask) bool {
+	if !options.MihomoSpeedTest {
 		return false
 	}
-	group := task.sourceID
-	if index := strings.IndexByte(group, ':'); index >= 0 {
-		group = group[:index]
+	if mode == "proxyip" {
+		// The original Server baseline and liveness-passing ProxyIP routes share
+		// a Server measurement group. Up to three distinct task transports sample it.
+		return task.baseline || strings.TrimSpace(task.proxyIP) != ""
 	}
-	_, _, _, _, host, _, _, _, _ := mihomoProxyNodeDetails(task.mapping)
-	key := strings.Join([]string{
-		group,
-		strings.ToLower(strings.TrimSpace(mihomoMapString(task.mapping, "type"))),
-		strings.ToLower(strings.TrimSpace(mihomoMapString(task.mapping, "uuid"))),
-		strings.ToLower(strings.TrimSpace(host)),
-	}, "\x00")
-	if _, exists := seen[key]; exists {
-		return false
-	}
-	seen[key] = struct{}{}
+	// Original and Server-replacement modes sample each distinct Server route.
 	return true
 }
 
-func mihomoShouldRunSpeedTest(enabled, proxyIPOnly bool, task mihomoTask) bool {
-	return enabled && (!proxyIPOnly || (strings.TrimSpace(task.proxyIP) != "" && task.proxyIPSpeedRepresentative))
+func mihomoTaskProxyIP(rawURI string, mapping map[string]any) string {
+	if proxyIP := strings.TrimSpace(edgetunnel.ExtractProxyIP(rawURI)); proxyIP != "" {
+		return proxyIP
+	}
+	// YAML input may not retain its source URI. Re-serialize the mapping so the
+	// same Path / gRPC Service ProxyIP marker can still be recovered.
+	return strings.TrimSpace(edgetunnel.ExtractProxyIP(mihomoShareURI(mapping)))
 }
 
-func randomMihomoSpeedTestURL() string {
-	if len(mihomoRandomSpeedTestURLs) == 0 {
-		return defaultMihomoSpeedTestURL
+func mihomoSpeedIdentityPrefix(task mihomoTask) string {
+	sourceGroup, sourceNode := "default", strings.TrimSpace(task.sourceID)
+	if index := strings.IndexByte(sourceNode, ':'); index >= 0 {
+		sourceGroup, sourceNode = sourceNode[:index], sourceNode[index+1:]
 	}
-	return mihomoRandomSpeedTestURLs[rand.IntN(len(mihomoRandomSpeedTestURLs))]
+	protocol := strings.ToLower(strings.TrimSpace(mihomoMapString(task.mapping, "type")))
+	uuid := strings.ToLower(strings.TrimSpace(mihomoMapString(task.mapping, "uuid")))
+	_, _, _, _, host, _, _, _, _ := mihomoProxyNodeDetails(task.mapping)
+	host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+	// If a base identity field is absent, scope the measurement to this source
+	// node. Never merge unrelated rows based on incomplete credentials.
+	if sourceGroup == "" || protocol == "" || host == "" || uuid == "" {
+		return strings.Join([]string{sourceGroup, "node", sourceNode, protocol, host, uuid}, "\x00")
+	}
+	return strings.Join([]string{sourceGroup, protocol, host, uuid}, "\x00")
+}
+
+func mihomoServerSpeedIdentityKey(task mihomoTask) string {
+	server := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(mihomoMapString(task.mapping, "server")), "."))
+	port := mihomoMapPort(task.mapping["port"])
+	if server == "" {
+		return ""
+	}
+	return mihomoSpeedIdentityPrefix(task) + "\x00server\x00" + server + ":" + strconv.Itoa(port)
+}
+
+func applyMihomoSharedSpeedResults(results []MihomoResult, downloadEnabled bool) {
+	for i := range results {
+		if !downloadEnabled {
+			applyMihomoSpeedResult(&results[i], false, 0, nil)
+			continue
+		}
+		measurement := results[i].sharedServerSpeedMeasurement
+		if measurement == nil {
+			applyMihomoSpeedResult(&results[i], false, 0, nil)
+			results[i].Checks["speed"] = MihomoTargetCheck{Status: "not_tested", Value: "未测速", Detail: "对应 Server 没有通过测活的测速路径，未执行下载测速"}
+			continue
+		}
+		speed, err, attempted, sampleCount, successCount := measurement.snapshot()
+		if !attempted {
+			applyMihomoSpeedResult(&results[i], false, 0, nil)
+			results[i].Checks["speed"] = MihomoTargetCheck{Status: "not_tested", Value: "未测速", Detail: "对应 Server 没有通过测活的测速路径，未执行下载测速"}
+			continue
+		}
+		applyMihomoSpeedResult(&results[i], true, speed, err)
+		if err == nil && successCount > 0 {
+			results[i].Checks["speed"] = MihomoTargetCheck{
+				Status: "available",
+				Value:  fmt.Sprintf("%.2f MB/s", speed),
+				Detail: fmt.Sprintf("%d/%d 个同测速源有效样本；测速源：%s", successCount, sampleCount, speedSourceHost(measurement.selectedSource())),
+			}
+		}
+	}
 }
 
 func speedURLInputIsRandom(value string) bool {
 	return strings.EqualFold(strings.TrimSpace(value), "random")
+}
+
+func isMihomoDeprecatedSpeedTestURL(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+	path := strings.ToLower(strings.TrimRight(u.EscapedPath(), "/"))
+	if host == "speed.cloudflare.com" && strings.HasPrefix(path, "/__down") {
+		// Cloudflare Network Quality is not a public unauthenticated test file.
+		return true
+	}
+	if host == "proof.ovh.net" && path == "/files/10mb.dat" {
+		// This old generic endpoint returned 404 in the supplied scan logs.
+		return true
+	}
+	if (host == "cachefly.cachefly.net" && (path == "/50mb.test" || path == "/100mb.test")) ||
+		(host == "fsn1-speed.hetzner.com" && path == "/100mb.bin") ||
+		(host == "speedtest.tele2.net" && path == "/100mb.zip") ||
+		(host == "hnd-jp-ping.vultr.com" && path == "/vultr.com.100mb.bin") {
+		// Previous single-source presets are now migrated to the maintained fallback pool.
+		return true
+	}
+	if host == "thinkbroadband.com" || strings.HasSuffix(host, ".thinkbroadband.com") {
+		// thinkbroadband explicitly disallows scripted / automated downloads.
+		return true
+	}
+	return false
+}
+
+func configureMihomoOrdinarySpeedURL(raw string, enabled bool) (string, bool) {
+	speedURL := configureMihomoRuntime(raw, enabled)
+	if enabled && isMihomoDeprecatedSpeedTestURL(speedURL) {
+		return defaultMihomoSpeedTestURL, true
+	}
+	return speedURL, false
 }
 
 func configureMihomoRuntime(speedURL string, speedEnabled bool) string {
@@ -3183,7 +3713,15 @@ func measureMihomoSpeed(ctx context.Context, transport http.RoundTripper, speedU
 		strings.EqualFold(strings.TrimRight(parsedURL.EscapedPath(), "/"), "/100mb.test") {
 		req.Header.Set("Range", fmt.Sprintf("bytes=0-%d", maxBytes-1))
 	}
-	speedClient := &http.Client{Transport: transport, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
+	speedClient := &http.Client{Transport: transport, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 5 {
+			return errors.New("测速地址重定向次数过多（最多 5 次）")
+		}
+		if !strings.EqualFold(req.URL.Scheme, "https") {
+			return errors.New("测速地址重定向到非 HTTPS 地址，已阻止")
+		}
+		return nil
+	}}
 	resp, err := speedClient.Do(req)
 	headerTimer.Stop()
 	if headerTimedOut.Load() && err == nil {

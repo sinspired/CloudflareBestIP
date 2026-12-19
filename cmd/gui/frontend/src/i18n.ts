@@ -366,7 +366,12 @@ const EN: Record<string, string> = {
   "ProxyIP 仅允许 EdgeTunnel 共享参数组或 Server 命中 Cloudflare 官方 CDN 网段的节点；Server 替换对手动输入节点开放。": "ProxyIP is available for shared EdgeTunnel profiles or nodes whose Server is in Cloudflare's official CDN ranges. Server replacement is also available for manually entered nodes.",
   "媒体解锁检测": "Media availability checks",
   "下载测速（流量消耗较大）": "Download speed test (uses significant bandwidth)",
-  "CacheFly · 50 MB（推荐）": "CacheFly · 50 MB (recommended)",
+  "测速并发数": "Speed-test concurrency",
+  "下载速度（Server）": "Download speed (Server)",
+  "Server 下载速度": "Server download speed",
+  "Server 下载测速": "Server download test",
+  "检测到旧版或不适合自动测速的测速地址，已自动切换到内置多源测速库。": "An outdated or unsuitable speed-test URL was detected. The built-in multi-source speed-test pool is now selected.",
+  "CacheFly · 300 MB": "CacheFly · 300 MB",
   "自定义地址": "Custom URL",
   "测速 URL": "Speed test URL",
   "测活并发数": "Liveness concurrency",
@@ -380,8 +385,10 @@ const EN: Record<string, string> = {
   "· 自定义地址优先；留空使用所选服务。": "· The custom URL takes priority; leave empty to use the selected service.",
   "媒体平台解锁检测": "Media platform availability checks",
   "随机测速库（默认）": "Random speed-test pool (default)",
-  "ProxyIP 测速": "ProxyIP speed test",
-  "相同订阅、协议、Host 和 UUID 仅测速一次。": "The same subscription, protocol, Host and UUID are tested only once.",
+  "CacheFly · 100 MB": "CacheFly · 100 MB",
+  "Hetzner · 100 MB": "Hetzner · 100 MB",
+  "Tele2 · 100 MB": "Tele2 · 100 MB",
+  "Vultr · 100 MB": "Vultr · 100 MB",
   "使用优选 IP（0）": "Use optimized IPs (0)",
   "使用上次 ProxyIP 结果（0）": "Use previous ProxyIP results (0)",
   "自定义手动 IP、本地文件和链接均通过「添加自定义来源」管理。": "Manage custom manual IPs, local files and URLs through “Add custom source”.",
@@ -1738,8 +1745,13 @@ function translateDynamic(source: string): string | undefined {
   if (match) return `[ProxyIP IP information] Enriching ${match[1]} relay / exit IPs with network type, ASN, organization and location. Reusing the CDN tab's API configuration where possible; free APIs are used without a key.`;
   match = source.match(/^\[ProxyIP IP 信息\] 已取得 ([\d,]+)\/([\d,]+) 个 IP 的网络信息；补充了中转网络类型、ASN、组织和国家字段（仅用于展示，不改变检测结论）。$/);
   if (match) return `[ProxyIP IP information] Retrieved network information for ${match[1]} / ${match[2]} IPs, including relay network type, ASN, organization and country. Display only; check results are unchanged.`;
-  match = source.match(/^Mihomo：(.+)；解析 ([\d,]+) 个任务（(.+) ([\d,]+) 个，原节点基准 ([\d,]+) 个）；节点测活并发 ([\d,]+)，解锁目标并发 ([\d,]+)，下载测速并发 ([\d,]+)$/);
-  if (match) return `Mihomo: ${match[1]}; parsed ${match[2]} tasks (${match[3]} ${match[4]}, ${match[5]} original-node baselines); liveness concurrency ${match[6]}, service-check concurrency ${match[7]}, download concurrency ${match[8]}.`;
+  match = source.match(/^Mihomo：(.+)；解析 ([\d,]+) 个任务（(.+) ([\d,]+) 个，原节点基准 ([\d,]+) 个）；节点测活并发 ([\d,]+)，解锁目标并发 ([\d,]+)，测速并发 ([\d,]+)$/);
+  if (match) return `Mihomo: ${match[1]}; parsed ${match[2]} tasks (${match[3]} ${match[4]}, ${match[5]} original-node baselines); liveness concurrency ${match[6]}, service-check concurrency ${match[7]}, speed-test concurrency ${match[8]}.`;
+  if (source === "Mihomo Server 下载测速：按订阅来源、协议、Host、UUID、Server + 端口分组；每组最多选取 3 条通过测活的路径测速，取同一测速源的有效样本平均值。") return "Mihomo Server download test: grouped by subscription, protocol, Host, UUID and Server + port. Up to 3 liveness-passing routes per group; valid samples from the same source are averaged.";
+  match = source.match(/^本轮测速库包含 ([\d,]+) 个备用源；单次测速失败后最多尝试 ([\d,]+) 个地址。$/);
+  if (match) return `The speed-test pool contains ${match[1]} fallback sources; up to ${match[2]} URLs are tried per sample.`;
+  match = source.match(/^优先使用自定义测速源；失败时从内置测速库最多回退尝试 ([\d,]+) 个地址。$/);
+  if (match) return `The custom speed-test URL is tried first, followed by up to ${match[1]} built-in fallback URLs.`;
   match = source.match(/^Mihomo ProxyIP 实测完成：注入候选测活通过 ([\d,]+)\/([\d,]+)；原节点基准测活通过 ([\d,]+)\/([\d,]+)；测活失败 ([\d,]+)；出口 IP 相同 ([\d,]+)、不同 ([\d,]+)（仅作辅助对照）。$/);
   if (match) return `Mihomo ProxyIP test complete: ${match[1]} / ${match[2]} injected candidates passed; ${match[3]} / ${match[4]} original-node baselines passed; ${match[5]} liveness failures; exit IPs: ${match[6]} unchanged, ${match[7]} changed (comparison only).`;
   match = source.match(/^Mihomo 检测完成：(.+)测活通过 ([\d,]+)\/([\d,]+)；原节点基准测活通过 ([\d,]+)\/([\d,]+)；测活失败 ([\d,]+) 个$/);
@@ -1965,6 +1977,8 @@ function translateDynamic(source: string): string | undefined {
     ["[跳过 Server 候选]", "[Skipping Server candidate]"],
     ["[Server 兜底候选过滤]", "[Server fallback candidate filtering]"],
     ["[下载测速已关闭]", "[Download test disabled]"],
+    ["[下载测速完成]", "[Server download test complete]"],
+    ["[下载测速失败]", "[Server download test failed]"],
     ["双栈", "Dual-stack"],
     ["仅 IPv4", "IPv4 only"],
     ["仅 IPv6", "IPv6 only"],

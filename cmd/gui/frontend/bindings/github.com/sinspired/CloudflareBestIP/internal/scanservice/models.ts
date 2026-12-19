@@ -8,6 +8,17 @@ import * as edgetunnel$0 from "../edgetunnel/models.js";
 // @ts-ignore: Unused imports
 import * as routeinfo$0 from "../routeinfo/models.js";
 
+/**
+ * CustomInputSource is a persisted user-managed scan source. InputSources
+ * remains the effective list for the current scan; CustomSources stores the
+ * complete library so unchecked entries are not lost between launches.
+ */
+export interface CustomInputSource {
+    "id": string;
+    "source": string;
+    "kind": string;
+}
+
 export interface IPLibraryInfo {
     "id": string;
     "label": string;
@@ -71,15 +82,20 @@ export interface ScanError {
 
 export interface ScanLog {
     "message": string;
+    "level"?: string;
 }
 
 export interface ScanOptions {
     "inputFile": string;
     "inputFiles"?: string[] | null;
     "inputSources"?: string[] | null;
-    "customSources"?: { "id": string; "source": string; "kind": string }[] | null;
+    "customSources"?: CustomInputSource[] | null;
+
+    /**
+     * Runtime-only file availability, omitted when persisting settings.
+     */
     "customSourceFileStatus"?: { [_ in string]?: boolean } | null;
-    "selectedCustomSourceIDs"?: string[] | null;
+    "selectedCustomSourceIDs": string[] | null;
     "libraryCategory"?: string;
     "directIP": string;
     "manualIPSelected": boolean;
@@ -128,6 +144,8 @@ export interface ScanOptions {
     "mihomoSubscriptionState"?: string;
     "mihomoSubscriptionGroups"?: string;
     "proxyIPLibrary": string;
+    "proxyIPLibraryIDs"?: string[] | null;
+    "proxyIPCustomSourceIDs"?: string[] | null;
     "proxyIPLibraryTag"?: string;
     "proxyIPUseOptimizedCandidates": boolean;
     "mihomoUseOptimizedCandidates": boolean;
@@ -135,7 +153,6 @@ export interface ScanOptions {
     "taskMode": string;
     "mihomoMediaCheck": boolean;
     "mihomoSpeedTest": boolean;
-    "mihomoProxyIPSpeedTest": boolean;
     "mihomoSpeedTestURL": string;
     "mihomoSpeedConcurrency": number;
     "mihomoLivenessTimeoutMs": number;

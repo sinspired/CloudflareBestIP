@@ -202,7 +202,7 @@ type ScanOptions = {
   multipleNum: number; countries: string; excludedCountries: string; cidrSamples: number; maxCandidates: number;
   downloadTestAll: boolean; downloadTestEnabled: boolean; premiumRouteTraceEnabled: boolean; autoProxyIPCheck: boolean; useIPv6: boolean;
   ipInfoAPIKey: string; ipInfoAPIKeyProxyCheck: string; ipInfoAPIKeyIPLocate: string; ipInfoAPIKeyIPData: string;
-  workerEndpoint?: string; workerToken?: string; workerProvider?: "auto" | "manual"; workerAPIChoice?: "wasmer" | "otc-loc" | "otc-xyz" | "otc-kz" | "otc-pvf" | "otc-cfproxy"; proxyIPCandidates?: string; mihomoServerFallbackCandidates?: string; subscriptionInput?: string; mihomoSubscriptionState?: string; mihomoSubscriptionGroups?: string; proxyIPLibrary?: string; proxyIPLibraryIDs?: string[]; proxyIPCustomSourceIDs?: string[]; proxyIPLibraryTag?: string; proxyIPUseOptimizedCandidates?: boolean; mihomoUseOptimizedCandidates?: boolean; mihomoUsePreviousProxyIPCandidates?: boolean; taskMode?: "cdn" | "proxyip" | "mihomo"; mihomoMediaCheck?: boolean; mihomoSpeedTest?: boolean; mihomoProxyIPSpeedTest?: boolean; mihomoSpeedTestURL?: string; mihomoSpeedConcurrency?: number; mihomoLivenessTimeoutMs?: number; mihomoSpeedTimeoutMs?: number; mihomoSpeedMaxBytesMB?: number; mihomoMode: "original" | "proxyip" | "server"; mihomoConcurrency: number; statusBarTheme?: "light" | "dark";
+  workerEndpoint?: string; workerToken?: string; workerProvider?: "auto" | "manual"; workerAPIChoice?: "wasmer" | "otc-loc" | "otc-xyz" | "otc-kz" | "otc-pvf" | "otc-cfproxy"; proxyIPCandidates?: string; mihomoServerFallbackCandidates?: string; subscriptionInput?: string; mihomoSubscriptionState?: string; mihomoSubscriptionGroups?: string; proxyIPLibrary?: string; proxyIPLibraryIDs?: string[]; proxyIPCustomSourceIDs?: string[]; proxyIPLibraryTag?: string; proxyIPUseOptimizedCandidates?: boolean; mihomoUseOptimizedCandidates?: boolean; mihomoUsePreviousProxyIPCandidates?: boolean; taskMode?: "cdn" | "proxyip" | "mihomo"; mihomoMediaCheck?: boolean; mihomoSpeedTest?: boolean; mihomoSpeedTestURL?: string; mihomoSpeedConcurrency?: number; mihomoLivenessTimeoutMs?: number; mihomoSpeedTimeoutMs?: number; mihomoSpeedMaxBytesMB?: number; mihomoMode: "original" | "proxyip" | "server"; mihomoConcurrency: number; statusBarTheme?: "light" | "dark";
 };
 type IPLibraryInfo = { id: string; label: string; description: string; format: string; category: string; tags: string[]; modes: string[]; provider?: string; region?: string; sourceUrl?: string; maxAgeMinutes: number };
 type AppUpdateInfo = {
@@ -385,7 +385,6 @@ let taskMode: "cdn" | "proxyip" | "mihomo" = "cdn";
 let mihomoMode: MihomoMode = "original";
 // Keep the ProxyIP-only speed-test preference while showing the control as off
 // whenever the selected mode cannot use it.
-let mihomoProxyIPSpeedTestPreference = false;
 let mihomoProgressMax = 0;
 let lastProxyIPSummary: ProxyIPTaskSummary | null = null;
 let lastMihomoSummary: MihomoSummary | null = null;
@@ -516,13 +515,13 @@ const mihomoColumnSpecs: SharedColumnSpec[] = [
   { key: "exitType", label: "网络类型", visibleByDefault: true, sortKey: "ispType" },
   { key: "exitNetwork", label: "ASN / 组织", visibleByDefault: true, sortKey: "ispAsn" },
   { key: "latency", label: "测活延迟", visibleByDefault: true, sortKey: "latencyMs" },
-  { key: "speed", label: "下载速度", visibleByDefault: true, locked: true, sortKey: "downloadSpeed" },
+  { key: "speed", label: "Server 速度", visibleByDefault: true, locked: true, sortKey: "downloadSpeed" },
 ];
 const proxyIPColumnStorageKey = "cloudflare-best-ip.proxyip-result-columns.v14";
-const mihomoColumnStorageKey = "cloudflare-best-ip.mihomo-result-columns.v10";
-const mihomoCardColumnStorageKey = "cloudflare-best-ip.mihomo-result-columns.v10.cards.v6";
+const mihomoColumnStorageKey = "cloudflare-best-ip.mihomo-result-columns.v11";
+const mihomoCardColumnStorageKey = "cloudflare-best-ip.mihomo-result-columns.v11.cards.v7";
 const legacyProxyIPColumnStorageKeys = ["cloudflare-best-ip.proxyip-result-columns.v13", "cloudflare-best-ip.proxyip-result-columns.v12", "cloudflare-best-ip.proxyip-result-columns.v11", "cloudflare-best-ip.proxyip-result-columns.v10", "cloudflare-best-ip.proxyip-result-columns.v9", "cloudflare-best-ip.proxyip-result-columns.v8", "cloudflare-best-ip.proxyip-result-columns.v7", "cloudflare-best-ip.proxyip-result-columns.v6", "cloudflare-best-ip.proxyip-result-columns.v5", "cloudflare-best-ip.proxyip-result-columns.v4", "cloudflare-best-ip.proxyip-result-columns.v3", "cloudflare-best-ip.proxyip-result-columns.v2", "cloudflare-best-ip.proxyip-result-columns.v1"];
-const legacyMihomoColumnStorageKeys = ["cloudflare-best-ip.mihomo-result-columns.v9", "cloudflare-best-ip.mihomo-result-columns.v8", "cloudflare-best-ip.mihomo-result-columns.v7", "cloudflare-best-ip.mihomo-result-columns.v6", "cloudflare-best-ip.mihomo-result-columns.v3", "cloudflare-best-ip.mihomo-result-columns.v2", "cloudflare-best-ip.mihomo-result-columns.v1"];
+const legacyMihomoColumnStorageKeys = ["cloudflare-best-ip.mihomo-result-columns.v10", "cloudflare-best-ip.mihomo-result-columns.v9", "cloudflare-best-ip.mihomo-result-columns.v8", "cloudflare-best-ip.mihomo-result-columns.v7", "cloudflare-best-ip.mihomo-result-columns.v6", "cloudflare-best-ip.mihomo-result-columns.v3", "cloudflare-best-ip.mihomo-result-columns.v2", "cloudflare-best-ip.mihomo-result-columns.v1"];
 
 function loadSharedColumns(specs: SharedColumnSpec[], storageKey: string, legacyStorageKeys: string[], legacyDefaults: string[][], migrationAppend: string[] = []): string[] {
   const defaults = specs.filter(item => item.visibleByDefault).map(item => item.key);
@@ -611,7 +610,7 @@ function loadCardColumns(mode: ResultMode, specs: SharedColumnSpec[], storageKey
 const cardResultColumns: Record<ResultMode, string[]> = {
   cdn: loadCardColumns("cdn", cdnColumnSpecs, `${cdnColumnStorageKey}.cards.v3`),
   proxyip: loadCardColumns("proxyip", proxyIPColumnSpecs, `${proxyIPColumnStorageKey}.cards.v4`, "cloudflare-best-ip.proxyip-result-columns.v13.cards.v3", ["candidateNetworkType"]),
-  mihomo: loadCardColumns("mihomo", mihomoColumnSpecs, mihomoCardColumnStorageKey, "cloudflare-best-ip.mihomo-result-columns.v9.cards.v5", ["exitType", "exitNetwork"]),
+  mihomo: loadCardColumns("mihomo", mihomoColumnSpecs, mihomoCardColumnStorageKey, "cloudflare-best-ip.mihomo-result-columns.v10.cards.v6", ["exitType", "exitNetwork"]),
 };
 function visibleResultColumnKeys(mode: ResultMode = taskMode, view: ResultView = resultView): string[] {
   return view === "cards" ? cardResultColumns[mode] : baseResultColumns[mode];
@@ -651,9 +650,19 @@ const otcSharedAPIHosts = new Set([
 ]);
 
 const defaultMihomoSpeedTestURL = "random";
+const mihomoSpeedPresetValues = [
+  "https://cachefly.cachefly.net/300mb.test",
+  "https://dl.google.com/chrome/install/ChromeStandaloneSetup64.exe",
+  "https://sgp.download.datapacket.com/1000mb.bin",
+  "random",
+];
 const legacyMihomoSpeedTestURLs = new Set([
   "https://speed.cloudflare.com/__down?bytes=20000000",
   "https://cachefly.cachefly.net/50mb.test",
+  "https://cachefly.cachefly.net/100mb.test",
+  "https://fsn1-speed.hetzner.com/100mb.bin",
+  "https://speedtest.tele2.net/100mb.zip",
+  "https://hnd-jp-ping.vultr.com/vultr.com.100mb.bin",
 ]);
 
 const fallbackOptions: ScanOptions = {
@@ -1780,13 +1789,6 @@ byId<HTMLInputElement>("useIPv6").addEventListener("change", () => {
 function syncMihomoSpeedTargetUI() {
   const speedEnabled = checked("mihomoSpeedTest");
   const customURL = mihomoSpeedPreset.value === "custom";
-  const proxyIPSpeedToggle = byId<HTMLInputElement>("mihomoProxyIPSpeedTest");
-  const proxyIPSpeedAvailable = speedEnabled && mihomoMode === "proxyip";
-  // A mode-specific option must not look enabled in Original / Server mode.
-  // Keep its preference separately so returning to ProxyIP restores the choice.
-  proxyIPSpeedToggle.checked = proxyIPSpeedAvailable && mihomoProxyIPSpeedTestPreference;
-  proxyIPSpeedToggle.disabled = running || !proxyIPSpeedAvailable;
-  proxyIPSpeedToggle.closest(".field-group")?.classList.toggle("is-disabled", proxyIPSpeedToggle.disabled);
   const speedToggle = byId<HTMLInputElement>("mihomoSpeedTest");
   speedToggle.setAttribute("aria-expanded", String(speedEnabled));
   byId<HTMLElement>("mihomoSpeedSettings").hidden = !speedEnabled;
@@ -1800,13 +1802,20 @@ function syncMihomoSpeedTargetUI() {
 }
 
 function syncMihomoSpeedPresetFromURL(raw: string) {
-  const u = raw.trim() || defaultMihomoSpeedTestURL;
-  const presets = [
-    "https://cachefly.cachefly.net/100mb.test",
-    "https://proof.ovh.net/files/10Mb.dat",
-    "random",
-  ];
-  mihomoSpeedPreset.value = presets.indexOf(u) >= 0 ? u : "custom";
+  let u = raw.trim() || defaultMihomoSpeedTestURL;
+  try {
+    const parsed = new URL(u);
+    const host = parsed.hostname.toLowerCase();
+    const path = parsed.pathname.toLowerCase().replace(/\/$/, "");
+    if (legacyMihomoSpeedTestURLs.has(u) ||
+        (host === "speed.cloudflare.com" && path.startsWith("/__down")) ||
+        (host === "proof.ovh.net" && path === "/files/10mb.dat") ||
+        host === "thinkbroadband.com" || host.endsWith(".thinkbroadband.com")) {
+      // Migrate old built-in entries that are no longer suitable for automated tests.
+      u = "random";
+    }
+  } catch { /* retain a custom value for backend validation */ }
+  mihomoSpeedPreset.value = mihomoSpeedPresetValues.indexOf(u) >= 0 ? u : "custom";
   mihomoSpeedURLInput.value = u === "random" ? "" : u;
   syncMihomoSpeedTargetUI();
 }
@@ -1829,12 +1838,7 @@ mihomoSpeedPreset.addEventListener("change", () => {
   if (mihomoSpeedPreset.value !== "custom") {
     mihomoSpeedURLInput.value = mihomoSpeedPreset.value;
   } else {
-    const presets = [
-      "https://cachefly.cachefly.net/100mb.test",
-      "https://proof.ovh.net/files/10Mb.dat",
-      "random",
-    ];
-    if (presets.indexOf(mihomoSpeedURLInput.value) >= 0) mihomoSpeedURLInput.value = "";
+    if (mihomoSpeedPresetValues.indexOf(mihomoSpeedURLInput.value) >= 0) mihomoSpeedURLInput.value = "";
   }
   syncMihomoSpeedTargetUI();
   scheduleSettingsSave();
@@ -1846,11 +1850,6 @@ mihomoSpeedURLInput.addEventListener("input", () => {
   scheduleSettingsSave();
 });
 byId<HTMLInputElement>("mihomoSpeedTest").addEventListener("change", () => {
-  syncMihomoSpeedTargetUI();
-  scheduleSettingsSave();
-});
-byId<HTMLInputElement>("mihomoProxyIPSpeedTest").addEventListener("change", () => {
-  mihomoProxyIPSpeedTestPreference = checked("mihomoProxyIPSpeedTest");
   syncMihomoSpeedTargetUI();
   scheduleSettingsSave();
 });
@@ -3988,9 +3987,9 @@ function mihomoShareSummaryText(item: MihomoResult): string {
   }
   const tags = mihomoServiceTags(item).map(t => t.text).filter(Boolean);
   if (tags.length) lines.push(`解锁状态: ${tags.join(" · ")}`);
-  if ((item.speedMBps || 0) > 0) lines.push(`下载速度: ${(item.speedMBps || 0).toFixed(2)} MB/s`);
+  if ((item.speedMBps || 0) > 0) lines.push(`Server 下载速度: ${(item.speedMBps || 0).toFixed(2)} MB/s`);
   else if (item.checks && item.checks.speed && item.checks.speed.status !== "not_tested") {
-    lines.push(`下载速度: ${mihomoCheckText(item, "speed")}`);
+    lines.push(`Server 下载速度: ${mihomoCheckText(item, "speed")}`);
   }
   return lines.join("\n");
 }
@@ -6274,7 +6273,7 @@ function appendMihomoDiagnostics(container: HTMLElement, item: MihomoResult) {
     rows.push({ label, value, detail: detail && detail !== value ? detail : undefined });
   }
 
-  for (const [key, label] of [["transport", "代理传输"], ["cloudflare", "Cloudflare Trace"], ["speed", "下载测速"]] as const) {
+  for (const [key, label] of [["transport", "代理传输"], ["cloudflare", "Cloudflare Trace"], ["speed", "Server 下载测速"]] as const) {
     const check = item.checks?.[key];
     if (!check || check.status === "available" || check.status === "reachable" || check.status === "not_tested") continue;
     const value = (check.value || mihomoDiagnosticStatus(check.status)).trim();
@@ -6525,7 +6524,7 @@ function renderMihomoCard(item: MihomoResult, container: ParentNode = resultCard
   const measurementRow = document.createElement("div");
   measurementRow.className = "mihomo-measurement-row";
   appendCardField(measurementRow, "测活耗时", latency, "metric");
-  appendCardField(measurementRow, "下载速度", speedState.text, `metric metric-speed ${speedState.tone}${hasNumericSpeed ? " has-numeric" : ""}`);
+  appendCardField(measurementRow, "Server", speedState.text, `metric metric-speed ${speedState.tone}${hasNumericSpeed ? " has-numeric" : ""}`);
   const cloudflareText = item.cloudflare ? "可达"
     : item.cloudflareChecked ? `未通过${item.cloudflareStatusCode ? ` · HTTP ${item.cloudflareStatusCode}` : ""}`
       : "未验证";
@@ -6992,7 +6991,7 @@ function handleResultCopyClick(event: MouseEvent): boolean {
 }
 
 function mihomoCSV(items: MihomoResult[]): string {
-  const rows: (string | number | boolean)[][] = [["节点", "检测模式", "协议", "当前 Server", "端口", "Server 候选", "ProxyIP", "节点测活", "Cloudflare CDN", "CF出口IP网段", "ProxyIP出口对照", "测活结果", "Google 策略地区", "出口IP", "出口国家", "出口国家代码", "Cloudflare POP", "出口网络类型", "出口 ASN", "出口网络组织", "IP 情报来源", "ChatGPT首页", "OpenAI Web地区检测", "OpenAI Cookie地区标记", "OpenAI 客户端地区信号", "OpenAI客户端综合判断", "ChatGPT登录态", "OpenAI API端点", "YouTube地区 / Premium", "Netflix", "Netflix地区", "Disney+支持地区", "Disney+地区", "Disney+检测阶段", "Disney+服务端判定依据", "Gemini地区 / 功能", "TikTok地区", "Muse AI", "下载测速状态", "速度MB/s", "测活延迟ms", "当前模式检测目标通过", "错误 / 说明"]];
+  const rows: (string | number | boolean)[][] = [["节点", "检测模式", "协议", "当前 Server", "端口", "Server 候选", "ProxyIP", "节点测活", "Cloudflare CDN", "CF出口IP网段", "ProxyIP出口对照", "测活结果", "Google 策略地区", "出口IP", "出口国家", "出口国家代码", "Cloudflare POP", "出口网络类型", "出口 ASN", "出口网络组织", "IP 情报来源", "ChatGPT首页", "OpenAI Web地区检测", "OpenAI Cookie地区标记", "OpenAI 客户端地区信号", "OpenAI客户端综合判断", "ChatGPT登录态", "OpenAI API端点", "YouTube地区 / Premium", "Netflix", "Netflix地区", "Disney+支持地区", "Disney+地区", "Disney+检测阶段", "Disney+服务端判定依据", "Gemini地区 / 功能", "TikTok地区", "Muse AI", "Server 下载测速状态", "Server 速度MB/s", "测活延迟ms", "当前模式检测目标通过", "错误 / 说明"]];
   for (const item of items) rows.push([
     item.name, item.baseline ? "原节点基准" : item.proxyIP && item.serverOverride ? "ProxyIP 注入 · Server 兜底" : item.serverOverride ? "Server 替换" : item.proxyIP ? "ProxyIP 注入" : "原订阅节点", item.protocol, item.server, item.port, item.serverCandidate || "", item.proxyIP || "",
     mihomoTransportTitle(item), mihomoCheckText(item, "cloudflare", item.cloudflare ? "Trace 成功" : "未通过"),
@@ -7192,7 +7191,7 @@ function readOptions(): ScanOptions {
     ipInfoAPIKeyProxyCheck: value("ipInfoAPIKeyProxyCheck").trim(),
     ipInfoAPIKeyIPLocate: value("ipInfoAPIKeyIPLocate").trim(),
     ipInfoAPIKeyIPData: value("ipInfoAPIKeyIPData").trim(),
-    mihomoMediaCheck: checked("mihomoMediaCheck"), mihomoSpeedTest: checked("mihomoSpeedTest"), mihomoProxyIPSpeedTest: mihomoMode === "proxyip" && checked("mihomoSpeedTest") && mihomoProxyIPSpeedTestPreference,
+    mihomoMediaCheck: checked("mihomoMediaCheck"), mihomoSpeedTest: checked("mihomoSpeedTest"),
     mihomoSpeedTestURL: mihomoSpeedPreset.value === "random" ? "random" : (mihomoSpeedURLInput.value.trim() || defaultMihomoSpeedTestURL),
     mihomoSpeedConcurrency: Math.min(1000, Math.max(1, Math.trunc(Number(value("mihomoSpeedConcurrency")) || 2))),
     mihomoLivenessTimeoutMs: Math.min(15000, Math.max(1000, Math.trunc(Number(value("mihomoLivenessTimeoutMs")) || 6000))),
@@ -8723,8 +8722,6 @@ async function loadAppSettings() {
     const subscriptionStateRestored = restoreMihomoSubscriptionState(settings.mihomoSubscriptionState);
     byId<HTMLInputElement>("mihomoMediaCheck").checked = settings.mihomoMediaCheck !== undefined ? settings.mihomoMediaCheck : true;
     byId<HTMLInputElement>("mihomoSpeedTest").checked = settings.mihomoSpeedTest !== undefined ? settings.mihomoSpeedTest : false;
-    mihomoProxyIPSpeedTestPreference = settings.mihomoProxyIPSpeedTest === true;
-    byId<HTMLInputElement>("mihomoProxyIPSpeedTest").checked = mihomoProxyIPSpeedTestPreference;
     byId<HTMLInputElement>("mihomoSpeedConcurrency").value = String(Math.min(1000, Math.max(1, settings.mihomoSpeedConcurrency || 2)));
     byId<HTMLInputElement>("mihomoConcurrency").value = String(Math.min(1000, Math.max(1, settings.mihomoConcurrency || 100)));
     byId<HTMLInputElement>("mihomoLivenessTimeoutMs").value = String(Math.min(15000, Math.max(1000, settings.mihomoLivenessTimeoutMs || 6000)));
@@ -8784,7 +8781,6 @@ async function loadAppSettings() {
     }
   } catch (error) {
     applyDefaults(fallbackOptions);
-    mihomoProxyIPSpeedTestPreference = fallbackOptions.mihomoProxyIPSpeedTest === true;
     hydrateManualScanPresetOverrides();
     byId<HTMLSelectElement>("workerAPIChoice").value = "wasmer";
     setValue("workerEndpoint", "");
@@ -8806,8 +8802,6 @@ function collectAppSettings(): ScanOptions {
     mihomoServerFallbackCandidates: byId<HTMLTextAreaElement>("mihomoServerFallbackCandidates").value,
     subscriptionInput: byId<HTMLTextAreaElement>("subscriptionInput").value,
     mihomoSubscriptionState: serializeMihomoSubscriptionState(),
-    // Persist the remembered preference even while another Mihomo mode is active.
-    mihomoProxyIPSpeedTest: mihomoProxyIPSpeedTestPreference,
     proxyIPLibrary: selectedProxyIPLibraryIDs[0] || savedProxyIPLibrary || "__custom_only__",
     proxyIPLibraryIDs: [...selectedProxyIPLibraryIDs],
     proxyIPCustomSourceIDs: [...selectedProxyIPCustomSourceIDs],
@@ -9291,8 +9285,9 @@ async function startMihomoScan() {
     focusMobileControl("mihomoConcurrency");
     return;
   }
+  const mihomoSpeedEnabled = checked("mihomoSpeedTest");
   const mihomoSpeedConcurrency = Number(value("mihomoSpeedConcurrency"));
-  if (!Number.isSafeInteger(mihomoSpeedConcurrency) || mihomoSpeedConcurrency < 1 || mihomoSpeedConcurrency > 1000) {
+  if (mihomoSpeedEnabled && (!Number.isSafeInteger(mihomoSpeedConcurrency) || mihomoSpeedConcurrency < 1 || mihomoSpeedConcurrency > 1000)) {
     if (starting) setRunning(false);
     addLog("下载测速并发数无效：请输入 1–1000 之间的整数。");
     focusMobileControl("mihomoSpeedConcurrency");
@@ -9304,7 +9299,7 @@ async function startMihomoScan() {
     ["mihomoSpeedMaxBytesMB", 1, 100, "单节点下载上限"],
   ] as const;
   for (const [id, minValue, maxValue, label] of numericLimits) {
-    if (!checked("mihomoSpeedTest") && id !== "mihomoLivenessTimeoutMs") continue;
+    if (!mihomoSpeedEnabled && id !== "mihomoLivenessTimeoutMs") continue;
     const parsed = Number(value(id));
     if (!Number.isSafeInteger(parsed) || parsed < minValue || parsed > maxValue) {
       if (starting) setRunning(false);
@@ -9414,6 +9409,8 @@ function setMihomoMode(mode: MihomoMode, save = true) {
     updateModeToolbar();
   }
   syncMihomoReplacementAvailability();
+  const speedLabel = byId<HTMLElement>("mihomoSpeedTestLabel");
+  speedLabel.textContent = t("Server 下载测速");
   syncMihomoSpeedTargetUI();
   updateProxyIPCandidatePresetButtons();
   renderProxyIPLibraryFilters();
@@ -11169,6 +11166,7 @@ function mihomoSpeedPresentation(item: MihomoResult): { text: string; tone: stri
   return { text: "未测速", tone: "unknown", detail: detail || "未执行下载测速（测速关闭或节点未通过测活门槛）", status: "未测速" };
 }
 
+
 function renderMihomoRow(item: MihomoResult, container: ParentNode) {
   const row = document.createElement("tr");
   attachResultRow(row, item);
@@ -11229,7 +11227,9 @@ function renderMihomoRow(item: MihomoResult, container: ParentNode) {
   appendModeCell(row, "exitNetwork", mihomoExitNetworkText(item), [item.cfExitASN, item.cfExitOrg, item.cfExitIPInfoSource].filter(Boolean).join(" · ") || "ASN / 网络组织信息尚未获取");
   appendModeCell(row, "latency", mihomoLivenessPassed(item) && item.latencyMs > 0 ? `${item.latencyMs} ms` : "—");
   const speedState = mihomoSpeedPresentation(item);
-  appendModeCell(row, "speed", mihomoResultChip(speedState.text, speedState.tone, speedState.detail), speedState.detail);
+  const serverSpeedChip = mihomoResultChip(speedState.text, speedState.tone, speedState.detail);
+  serverSpeedChip.classList.add("mihomo-speed-chip");
+  appendModeCell(row, "speed", serverSpeedChip, speedState.detail);
   appendRowCopyButton(row, resultKey(item));
   container.appendChild(row);
 }
@@ -11288,7 +11288,7 @@ function renderMihomoSummary(summary: MihomoSummary) {
   byId<HTMLElement>("resultHint").textContent = mode === "proxyip"
     ? sourceOnlyRun
       ? "当前来源没有符合条件的 ProxyIP 替换任务；原节点只保留统计数据，不显示在结果列表。"
-      : "这里只显示 ProxyIP 注入后的存活节点；原节点基准只用于统计对照，不进入结果列表。每个候选地址都会单独注入同一 EdgeTunnel 代表节点并执行 Trace + Google 204 测活，成功与失败互不影响。"
+      : "这里只显示测活通过的 ProxyIP 注入节点。Server 下载按订阅来源、协议、Host、UUID、Server 和端口分组；每组最多抽测 3 条通过测活的路径，并对有效样本取平均。每个候选仍独立执行 Trace + Google 204 测活。"
     : "测活通过后继续测速和平台检测；出口 IP 信息仅供参考。";
   if (noAliveNodes) {
     // Failed-only batches do not add noise as individual cards/rows. Reuse the
