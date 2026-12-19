@@ -7678,3 +7678,28 @@ html.is-mobile .mihomo-speed-option { padding: 0.32rem 0.44rem; }
 html.is-mobile.no-flex-gap .result-card > .result-card-footer {
   margin-top: 0.5rem;
 }
+
+/* v14: refined mobile KPI cards — neutral surfaces, tiny inline status dots,
+   and semantic value colors. Desktop KPI styling remains unchanged. */
+@media (max-width: 760px) {
+  html.is-mobile .metric-card:nth-child(2),
+  html.is-mobile .metric-card:nth-child(3),
+  html.is-mobile .metric-card:nth-child(4) {
+    border-top: 1px solid var(--line);
+  }
+
+  html.is-mobile #metricAlive {
+    color: var(--success);
+  }
+  html.is-mobile #metricQualified {
+    color: var(--accent);
+  }
+}
+
+
+/* v15: legacy mobile WebViews need explicit separation because flex gap is absent.
+   The base diagnostics rule intentionally resets margin on modern layouts; restore
+   only the missing sibling spacing here for the no-gap mobile fallback. */
+html.is-mobile.no-flex-gap .mihomo-result-card > .mihomo-diagnostics {
+  margin-top: 0.5625rem;
+}
