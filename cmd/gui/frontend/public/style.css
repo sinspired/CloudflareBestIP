@@ -30,10 +30,9 @@
   --surface-stage-glass: rgba(239, 244, 248, 0.96);
   --surface-floating: #ffffff;
   --surface-modal: #ffffff;
-  /* Opaque controls inside muted port-setting cards. */
-  --surface-port-control: #ffffff;
-  /* A softer theme surface for controls nested one level deeper in port cards. */
-  --surface-port-control-soft: #ffffff;
+  /* White controls stand out against the muted HTTP/HTTPS port sub-cards. */
+  --surface-port-control: var(--surface-floating);
+  --surface-port-control-soft: var(--surface-floating);
 
   --line: #dbe1e7;
   --ink: #222830;
@@ -108,10 +107,9 @@ html[data-effective-theme="dark"] {
   --surface-stage-glass: #21252c;
   --surface-floating: #252a32;
   --surface-modal: #22272f;
-  /* Near-black controls remain distinct from the dark gray port cards. */
-  --surface-port-control: #101318;
-  /* Slight transparency lifts port controls from pure black while preserving separation. */
-  --surface-port-control-soft: rgba(22, 25, 31, 0.78);
+  /* Keep nested controls aligned with ordinary dark-theme input backgrounds. */
+  --surface-port-control: var(--surface-inset);
+  --surface-port-control-soft: var(--surface-inset);
 
   --line: #323842;
   --ink: #ecf0f4;
@@ -816,11 +814,6 @@ html.is-column-resizing, html.is-column-resizing * { cursor: col-resize !importa
   font-size: 0.625rem; text-align: left; transition: border-color 0.14s ease, box-shadow 0.14s ease;
 }
 .custom-select-trigger:disabled { opacity: 0.55; cursor: not-allowed; }
-/* The closed Mihomo speed-library control sits on a muted card; give the
-   selected value its own solid white / near-black surface. The popup is styled separately. */
-.custom-select-mihomoSpeedTestPreset .custom-select-trigger {
-  background: var(--surface-port-control);
-}
 .custom-select-trigger.is-open { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
 .custom-select-value { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .custom-select-arrow { flex: 0 0 6px; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg) translateY(-2px); opacity: 0.7; }
@@ -1736,11 +1729,11 @@ html[data-effective-theme="dark"] .subscription-source-card { border-color: rgba
 }
 
 @media (max-width: 760px) {
-  /* A single contained horizontal scroller for every mobile list mode. */
+  /* Contain horizontal overscroll only; vertical gestures must chain to the page. */
   html.is-mobile #resultSection[data-view="cards"] .table-wrap { display: none !important; }
   html.is-mobile #resultSection[data-view="list"] .table-wrap {
     display: block !important; width: 100%; max-width: 100%; min-width: 0; height: auto; max-height: none;
-    overflow-x: auto; overflow-y: visible; overscroll-behavior-x: contain;
+    overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; overscroll-behavior-y: auto;
     -webkit-overflow-scrolling: touch; contain: inline-size; scrollbar-gutter: stable;
   }
   html.is-mobile #workspaceGrid[data-task-mode="cdn"] #resultSection[data-view="list"] .table-wrap table {
@@ -1763,8 +1756,23 @@ html[data-effective-theme="dark"] .subscription-source-card { border-color: rgba
     min-width: 13rem; max-width: 18rem;
   }
   html.is-mobile #workspaceGrid[data-task-mode="mihomo"] #resultSection[data-view="list"] .table-wrap td[data-column-key="name"] > span { max-width: 16rem; }
+  /* Mode-specific desktop rules have higher specificity. Keep one horizontal
+     scroll surface on mobile, but let vertical overscroll chain to the page. */
+  html.is-mobile #workspaceGrid[data-task-mode="cdn"] #resultSection[data-view="list"] .table-wrap,
+  html.is-mobile #workspaceGrid[data-task-mode="proxyip"] #resultSection[data-view="list"] .table-wrap,
+  html.is-mobile #workspaceGrid[data-task-mode="mihomo"] #resultSection[data-view="list"] .table-wrap {
+    overflow-x: auto !important; overflow-y: hidden !important;
+    overscroll-behavior-x: contain; overscroll-behavior-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
   html.is-mobile #resultSection { width: 100%; max-width: 100%; min-width: 0; }
 }
+
+.no-flex-gap .custom-https-ports-heading > * + * { margin-left: 0.5rem; }
+.no-flex-gap .advanced-settings-section-heading > * + * { margin-left: 0.5rem; }
+.no-flex-gap .custom-https-port-entry > * + * { margin-left: 0.28rem; }
+.no-flex-gap .custom-https-port-chips > * { margin: 0 0.375rem 0.375rem 0; }
+.no-flex-gap .custom-https-port-chip > * + * { margin-left: 0.25rem; }
 
 .no-flex-gap .subscription-editor-heading > * + * { margin-left: 12px; }
 .no-flex-gap .subscription-editor-tabs > * + * { margin-left: 3px; }

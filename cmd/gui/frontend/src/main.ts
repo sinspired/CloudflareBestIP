@@ -5112,7 +5112,10 @@ function setResultCount(text: string, visible = true) {
    -------------------------------------------------------------------------- */
 const RESULT_CARD_RENDER_BATCH = 40;
 const RESULT_DESKTOP_LIST_RENDER_BATCH = 32;
-const RESULT_MOBILE_LIST_RENDER_BATCH = 12;
+// Mobile list rows are more layout-heavy than result cards. Render a larger
+// page and start the next page earlier so table reflow happens ahead of the
+// user's finger rather than at the bottom edge of the viewport.
+const RESULT_MOBILE_LIST_RENDER_BATCH = 48;
 type PendingResultRender = {
   items: ResultItem[];
   rendered: number;
@@ -5194,15 +5197,14 @@ function appendNextResultBatch() {
     const observerRoot = compact ? null : state.view === "list" ? resultTableWrap : resultCards;
     resultLoadObserver = new IntersectionObserver(entries => {
       if (entries.some(entry => entry.isIntersecting) && !resultBatchFrame) {
-        // Render one smaller mobile list page per animation frame. Keep the
-        // observer tied to the document viewport because mobile list tables
-        // use page scrolling rather than an internally scrolling wrapper.
+        // Append one larger list batch before the sentinel reaches the
+        // viewport. Mobile vertical scrolling is delegated to the document.
         resultBatchFrame = requestAnimationFrame(() => {
           resultBatchFrame = 0;
           appendNextResultBatch();
         });
       }
-    }, { root: observerRoot, rootMargin: compact ? "180px 0px" : "320px 0px" });
+    }, { root: observerRoot, rootMargin: compact && state.view === "list" ? "360px 0px" : compact ? "180px 0px" : "320px 0px" });
     resultLoadObserver.observe(sentinel);
   }
 }
@@ -10979,7 +10981,9 @@ const triggerUpdateHaptic = () => {
 const openUpdateModal = () => {
   if (!pendingAppUpdate || !updateBackdrop) return;
   updateBackdrop.hidden = false;
-  updateLater.focus();
+  // Some older Android WebViews can throw when focus is moved into a freshly
+  // displayed fixed-position dialog. Showing the dialog must not depend on it.
+  try { updateLater?.focus(); } catch { /* Keep the update dialog visible. */ }
 };
 
 const closeUpdateModal = () => {
@@ -11044,20 +11048,30 @@ document.addEventListener("visibilitychange", () => {
 });
 
 function showAppUpdate(info: AppUpdateInfo) {
-  if (!info || !info.hasUpdate || !info.downloadURL || !updateBackdrop) return;
+  // Do not make the whole update UI depend on the download URL or Markdown
+  // renderer. Older embedded WebViews may fail while rendering rich release
+  // notes even though the native update check has already succeeded.
+  if (!info || !info.hasUpdate || !updateBackdrop) return;
   pendingAppUpdate = info;
+
   const latestVersion = info.latestVersion ? `v${info.latestVersion}` : "新版本";
+  const isIOSUpdate = info.platform === "ios";
+  const isUnsignedIPA = isIOSUpdate && /unsigned/i.test(info.fileName || "");
+
+  // Apply the version indicator before parsing release notes. This keeps the
+  // version badge usable even if a legacy WebView cannot run the Markdown code.
   if (updateVersion) updateVersion.textContent = latestVersion;
+  updateTriggers.forEach(trigger => {
+    trigger.disabled = false;
+    trigger.classList.add("has-update");
+    trigger.title = `发现 ${latestVersion}，点击查看更新信息`;
+    trigger.setAttribute("aria-label", `发现新版本 ${latestVersion}，点击查看更新信息`);
+  });
+
   if (updateMeta) {
     const values = [info.publishDate, info.assetSize, info.arch].filter(Boolean);
     updateMeta.textContent = values.join(" · ");
   }
-  if (updateNotes) {
-    updateNotes.innerHTML = markdownToHTML(info.releaseNotes || "新版本已经发布，建议及时更新。");
-  }
-
-  const isIOSUpdate = info.platform === "ios";
-  const isUnsignedIPA = isIOSUpdate && /unsigned/i.test(info.fileName || "");
   if (updateHint) {
     updateHint.hidden = !isUnsignedIPA;
     updateHint.textContent = isUnsignedIPA
@@ -11066,25 +11080,35 @@ function showAppUpdate(info: AppUpdateInfo) {
   }
   if (updateDownload) {
     updateDownload.textContent = isIOSUpdate ? "下载 IPA" : info.platform === "android" ? "下载 APK" : "浏览器下载";
+    updateDownload.disabled = !info.downloadURL;
+    if (!info.downloadURL) updateDownload.title = "当前更新信息缺少下载地址";
+    else updateDownload.removeAttribute("title");
   }
-
-  updateTriggers.forEach(trigger => {
-    trigger.disabled = false;
-    trigger.classList.add("has-update");
-    trigger.title = `发现 ${latestVersion}，点击查看更新信息`;
-    trigger.setAttribute("aria-label", `发现新版本 ${latestVersion}，点击查看更新信息`);
-  });
 
   if (isMobileRuntime) {
     if (document.visibilityState === "visible") openUpdateModal();
     else openUpdateOnResume = true;
+  }
+
+  if (updateNotes) {
+    const releaseNotes = info.releaseNotes || "新版本已经发布，建议及时更新。";
+    try {
+      updateNotes.style.whiteSpace = "normal";
+      updateNotes.innerHTML = markdownToHTML(releaseNotes);
+    } catch (error) {
+      // Plain text is preferable to suppressing the version badge and dialog.
+      updateNotes.textContent = releaseNotes;
+      updateNotes.style.whiteSpace = "pre-wrap";
+      console.warn("更新说明渲染失败，已回退为纯文本", error);
+    }
   }
 }
 
 if (isMobileRuntime && appVersion !== "dev" && appVersion !== "unknown") {
   setTimeout(() => {
     ScanService.CheckMobileUpdate(appVersion).then(info => {
-      if (info?.hasUpdate) showAppUpdate(info as AppUpdateInfo);
+      const updateInfo = eventData<AppUpdateInfo>(info);
+      if (updateInfo?.hasUpdate) showAppUpdate(updateInfo);
     }).catch(error => {
       console.debug("移动端检查更新失败", error);
     });

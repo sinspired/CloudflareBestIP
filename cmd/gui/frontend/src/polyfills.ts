@@ -1,3 +1,33 @@
+// 旧版 Android WebView 兼容：Marked 使用 String/Array.prototype.at。
+// 该补丁只补齐缺失的运行时 API，不改变 Markdown 解析路径。
+if (typeof String.prototype.at !== 'function') {
+  Object.defineProperty(String.prototype, 'at', {
+    configurable: true,
+    writable: true,
+    value: function (this: string, index: number): string | undefined {
+      const source = String(this);
+      let position = Math.trunc(index) || 0;
+      if (position < 0) position += source.length;
+      if (position < 0 || position >= source.length) return undefined;
+      return source.charAt(position);
+    },
+  });
+}
+
+if (typeof Array.prototype.at !== 'function') {
+  Object.defineProperty(Array.prototype, 'at', {
+    configurable: true,
+    writable: true,
+    value: function <T>(this: T[], index: number): T | undefined {
+      const length = this.length >>> 0;
+      let position = Math.trunc(index) || 0;
+      if (position < 0) position += length;
+      if (position < 0 || position >= length) return undefined;
+      return this[position];
+    },
+  });
+}
+
 // 兼容不支持 String.prototype.replaceAll 的旧版 Android WebView
 if (typeof String.prototype.replaceAll !== 'function') {
   Object.defineProperty(String.prototype, 'replaceAll', {
