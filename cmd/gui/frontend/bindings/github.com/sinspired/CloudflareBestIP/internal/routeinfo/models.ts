@@ -88,11 +88,13 @@ export interface PremiumRouteSegment {
     "color": string;
 
     /**
-     * Legacy route family label. Does not imply route grade.
+     * legacy route family label; not used as a route-grade assertion
      */
     "routeType"?: string;
 
-    /** premium or egress */
+    /**
+     * premium or egress
+     */
     "routeTier"?: string;
     "hopStart": number;
     "hopEnd": number;

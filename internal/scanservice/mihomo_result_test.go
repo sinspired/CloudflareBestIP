@@ -247,3 +247,71 @@ func TestMihomoCountryCodeTrimsYouTubePremiumMarker(t *testing.T) {
 		t.Fatalf("expected country code US after trimming Premium marker, got %q", got)
 	}
 }
+
+func TestApplyMihomoLivenessCapturesXHTTPProbeProtocol(t *testing.T) {
+	client := &http.Client{Transport: mihomoRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.Method != http.MethodHead || req.URL.Host != "gstatic.com" {
+			t.Fatalf("unexpected XHTTP liveness request: %s %s", req.Method, req.URL)
+		}
+		resp := mihomoTestResponse(req, http.StatusNoContent)
+		resp.Proto = "HTTP/1.1"
+		resp.ProtoMajor = 1
+		resp.ProtoMinor = 1
+		return resp, nil
+	})}
+	result := MihomoResult{Network: "XHTTP"}
+	if !applyMihomoLiveness(context.Background(), client, &result) {
+		t.Fatalf("XHTTP liveness unexpectedly failed: %+v", result)
+	}
+	if got := result.Checks["google"].Detail; !strings.Contains(got, "HTTP/1.1") {
+		t.Fatalf("XHTTP Google check did not capture negotiated protocol: %q", got)
+	}
+}
+
+func TestOriginalNodeProxyIPMarkerDoesNotChangeLivenessGate(t *testing.T) {
+	original := mihomoTask{proxyIP: "sjc.o00o.ooo"}
+	if mihomoTaskUsesProxyIPLiveness(original) {
+		t.Fatal("an existing ProxyIP path marker must not switch an original node away from Google 204 liveness")
+	}
+
+	injected := mihomoTask{proxyIP: "sjc.o00o.ooo", proxyIPOverride: true}
+	if !mihomoTaskUsesProxyIPLiveness(injected) {
+		t.Fatal("an explicitly injected ProxyIP task must use the ProxyIP-specific liveness gate")
+	}
+}
+
+func TestOriginalProxyIPTraceDiagnosticsNeverChangeGoogleLivenessVerdict(t *testing.T) {
+	client := &http.Client{Transport: mihomoRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		switch req.URL.Host {
+		case "chatgpt.com":
+			return nil, errors.New("x509: certificate is valid for microsoft.com, not chatgpt.com")
+		case "www.cloudflare.com":
+			return mihomoTestResponseWithBody(req, http.StatusOK, "ip=203.0.113.7\nloc=JP\ncolo=NRT\n"), nil
+		default:
+			t.Fatalf("unexpected diagnostic host: %s", req.URL.Host)
+			return nil, nil
+		}
+	})}
+	result := MihomoResult{
+		Success:         false,
+		Google:          false,
+		TransportStatus: "failed",
+		Error:           "Google 204 测活请求失败",
+		Checks:          make(map[string]MihomoTargetCheck),
+	}
+
+	appendMihomoOriginalProxyIPTraceDiagnostics(context.Background(), client, &result)
+
+	if result.Success || result.Google || result.TransportStatus != "failed" || result.Error != "Google 204 测活请求失败" {
+		t.Fatalf("supplementary traces changed the Google liveness verdict: %+v", result)
+	}
+	if result.Checks["chatgpt_trace"].Status != "failed" {
+		t.Fatalf("ChatGPT trace failure was not recorded separately: %+v", result.Checks["chatgpt_trace"])
+	}
+	if result.Checks["proxyip_trace"].Status != "available" || !strings.Contains(result.Checks["proxyip_trace"].Detail, "203.0.113.7") {
+		t.Fatalf("www.cloudflare.com trace success was not captured: check=%+v", result.Checks["proxyip_trace"])
+	}
+	if result.CFExitIP != "" || result.CFLocation != "" || result.CFColo != "" {
+		t.Fatalf("supplementary probes must not overwrite the failed node's normal result metadata: %+v", result)
+	}
+}

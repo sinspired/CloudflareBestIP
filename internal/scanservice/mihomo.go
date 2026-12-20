@@ -478,6 +478,13 @@ func (r *mihomoSpeedMeasurementRegistry) registerServerTask(key string) (*mihomo
 	return m, m.registerOrder()
 }
 
+// mihomoTaskUsesProxyIPLiveness is true only for an explicitly injected
+// ProxyIP candidate. A ProxyIP marker already present in an original XHTTP
+// Path is metadata for supplementary checks, not a replacement task.
+func mihomoTaskUsesProxyIPLiveness(task mihomoTask) bool {
+	return task.proxyIPOverride
+}
+
 type mihomoTask struct {
 	mapping                          map[string]any
 	originalMapping                  map[string]any
@@ -1341,6 +1348,39 @@ func normalizeMihomoProxyIPCandidate(candidate string) (string, error) {
 	return edgetunnel.NormalizeProxyEndpoint(candidate)
 }
 
+func marshalMihomoDiagnosticProxyConfig(mapping map[string]any) string {
+	copy := cloneMihomoMapping(mapping)
+	var redact func(map[string]any)
+	redact = func(value map[string]any) {
+		for key, item := range value {
+			lower := strings.ToLower(strings.TrimSpace(key))
+			switch lower {
+			case "uuid":
+				if text := strings.TrimSpace(fmt.Sprint(item)); len(text) > 10 {
+					value[key] = text[:6] + "…" + text[len(text)-4:]
+				} else if text != "" {
+					value[key] = "<redacted>"
+				}
+			case "password", "username", "token", "secret", "private-key", "privatekey", "x-padding-key", "auth":
+				value[key] = "<redacted>"
+			default:
+				switch child := item.(type) {
+				case map[string]any:
+					redact(child)
+				case []any:
+					for _, entry := range child {
+						if nested, ok := entry.(map[string]any); ok {
+							redact(nested)
+						}
+					}
+				}
+			}
+		}
+	}
+	redact(copy)
+	return marshalMihomoProxyConfig(copy)
+}
+
 func marshalMihomoProxyConfig(mapping map[string]any) string {
 	if len(mapping) == 0 {
 		return ""
@@ -1654,7 +1694,9 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 				}
 				task := tasks[index]
 				downloadSpeedTest := mihomoTaskSpeedTestEnabled(mihomoMode, options, task)
-				result := runMihomoTask(ctx, task, options.MihomoMediaCheck, downloadSpeedTest, speedTestURLs, runtimeLimits, targetLimit, speedLimit, exitIPLimit)
+				result := runMihomoTask(ctx, task, options.MihomoMediaCheck, downloadSpeedTest, speedTestURLs, runtimeLimits, targetLimit, speedLimit, exitIPLimit, func(level, message string) {
+					s.emit("scan:log", ScanLog{Level: level, Message: message})
+				})
 				// Apply one deterministic, URI/YAML-safe name after all test tags are known.
 				finalizeMihomoResultName(&result, nodeNameCounters, &nodeNameMu)
 				summary.Results[index] = result
@@ -1691,12 +1733,22 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 				if mihomoMode == "proxyip" && result.ProxyIP != "" && result.ServerOverride {
 					s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[ProxyIP Server 兜底通过] %s | ProxyIP=%s | 已切换到最快可用 Server=%s | Google 204 %d ms", label, result.ProxyIP, result.ServerCandidate, result.GoogleLatencyMS)})
 				}
+				isXHTTP := strings.EqualFold(result.Network, "xhttp") || strings.EqualFold(result.Network, "splithttp")
 				if result.TransportStatus == "error" {
 					s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[节点配置错误] %s | %s", label, mihomoFirstNonEmpty(result.Error, "无法创建代理客户端"))})
 				} else if result.TransportStatus == "failed" {
-					s.emit("scan:log", ScanLog{Level: "debug", Message: fmt.Sprintf("[节点测活失败] %s | %s；已跳过测速和解锁检测", label, mihomoFirstNonEmpty(result.Checks["transport"].Detail, "未能取得 HTTP 204"))})
+					if isXHTTP {
+						s.emit("scan:log", ScanLog{Level: "warning", Message: fmt.Sprintf("[测活失败] %s | XHTTP / Google 204：%s", label, compactMihomoError(mihomoFirstNonEmpty(result.Checks["google"].Detail, result.Error, result.Checks["transport"].Detail, "请求未通过")))})
+					} else {
+						s.emit("scan:log", ScanLog{Level: "warning", Message: fmt.Sprintf("[测活失败] %s | %s；已跳过测速和解锁检测", label, compactMihomoError(mihomoFirstNonEmpty(result.Checks["transport"].Detail, "未能取得 HTTP 204")))})
+					}
 				} else if result.Success {
 					s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[测活通过] %s | OpenAI=%s | Google=%s | YouTube=%s | Netflix=%s | Disney+=%s | Gemini=%s | TikTok=%s | Muse=%s | %d ms", label, mihomoLogStatus(result.Checks["openai_web"]), mihomoLogStatus(result.Checks["google"]), mihomoLogStatus(result.Checks["youtube"]), mihomoLogStatus(result.Checks["netflix"]), mihomoLogStatusWithDetail(result.Checks["disney"]), mihomoLogStatus(result.Checks["gemini"]), mihomoLogStatus(result.Checks["tiktok"]), mihomoLogStatus(result.Checks["muse"]), result.LatencyMS)})
+					if result.Checks["chatgpt"].Status != "available" {
+						if detail := mihomoFirstNonEmpty(result.Checks["chatgpt"].Detail, result.Checks["chatgpt"].Value); detail != "" {
+							s.emit("scan:log", ScanLog{Level: "warning", Message: fmt.Sprintf("[ChatGPT 检测] %s | %s", label, compactMihomoError(detail))})
+						}
+					}
 				} else {
 					s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[测活失败] %s | %s", label, mihomoFirstNonEmpty(result.Error, "代理连接未建立"))})
 				}
@@ -2159,7 +2211,7 @@ func querySuffix(values url.Values) string {
 	return "?" + values.Encode()
 }
 
-func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest bool, speedURLs []string, limits mihomoRuntimeLimits, targetLimit, speedLimit, exitIPLimit chan struct{}) (result MihomoResult) {
+func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest bool, speedURLs []string, limits mihomoRuntimeLimits, targetLimit, speedLimit, exitIPLimit chan struct{}, emitLog func(level, message string)) (result MihomoResult) {
 	result.Name = task.name
 	result.ProxyIP = task.proxyIP
 	result.ProxyIPOverride = task.proxyIPOverride
@@ -2208,6 +2260,7 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 		result.Checks["transport"] = MihomoTargetCheck{Status: "error", Value: "代理客户端创建失败", Detail: result.Error}
 		return result
 	}
+	chatGPTHTTPClient := client.ChatGPTHTTPClient()
 	var activeClientMu sync.Mutex
 	activeClient := client
 	closeClient := func() {
@@ -2226,20 +2279,26 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 	if targetLimit == nil {
 		targetLimit = make(chan struct{}, 8)
 	}
-	// Ordinary nodes keep the exact Google 204 gate. ProxyIP candidates instead
-	// verify the Cloudflare edge they are meant to reach; this avoids unrelated
-	// gstatic / Google DNS failures rejecting an otherwise working ProxyIP.
+	// Original nodes (including nodes whose transport Path already contains a
+	// ProxyIP marker) are gated by Google 204. Only an explicitly injected
+	// ProxyIP candidate uses the dedicated Cloudflare Trace gate.
 	livenessPassed := false
-	if task.proxyIP != "" {
+	if mihomoTaskUsesProxyIPLiveness(task) {
 		livenessPassed = applyMihomoProxyIPLivenessWithTimeout(ctx, client.Client, &result, limits.livenessTimeout)
 	} else {
 		livenessPassed = applyMihomoLivenessWithTimeout(ctx, client.Client, &result, limits.livenessTimeout)
 	}
 	if !livenessPassed {
+		// For an original node whose Path contains a ProxyIP marker, still probe
+		// both Cloudflare hosts for diagnosis. These checks are supplementary:
+		// they never promote/demote the node and never replace the Google 204 gate.
+		if task.proxyIP != "" && !task.proxyIPOverride && ctx.Err() == nil {
+			appendMihomoOriginalProxyIPTraceDiagnostics(ctx, client.Client, &result)
+		}
 		return result
 	}
-	if task.proxyIP != "" {
-		// ProxyIP must reach Cloudflare; the node Server must still provide
+	if task.proxyIPOverride {
+		// Injected ProxyIP must reach Cloudflare; the node Server must still provide
 		// ordinary Internet egress. Trace success is retained even if Google
 		// fails, and sibling Servers with the same EdgeTunnel identity are tried.
 		googleLatency, googleErr := mihomocheck.CheckGoogleGenerate204WithLatency(ctx, client.Client)
@@ -2324,12 +2383,15 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 		result.Checks["google"] = MihomoTargetCheck{Status: "available", Value: "Google 204 测活通过", Detail: "ProxyIP Trace 与节点 Server 出口分别验证通过"}
 	}
 	// The mode-specific liveness gate is confirmed. Run unlock and speed checks in parallel.
-	targetErrors := make([]string, 15)
+	targetErrors := make([]string, 16)
 	var cloudflareOK, cloudflareReceived bool
 	var cloudflareStatus int
 	var cloudflareLocation, cloudflareIP string
 	var cloudflareErr error
 	var chatGPTExitIP, chatGPTLoc, chatGPTColo string
+	var chatGPTCheck mihomoChatGPTHomeCheck
+	var proxyIPTraceLocation, proxyIPTraceExitIP, proxyIPTraceColo string
+	var proxyIPTraceErr error
 	var chatGPTOK, chatGPTSessionOK, openAIAPIOK, netflixOK bool
 	var netflixRegion string
 	var netflixStatusCode int
@@ -2378,17 +2440,18 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 			}
 			return ""
 		})
-	} else if task.proxyIP != "" {
-		result.Checks["cloudflare"] = MihomoTargetCheck{Status: "available", Value: "ChatGPT Cloudflare Trace 可达", Detail: "ProxyIP 已通过 Cloudflare 边缘链路测活"}
+	} else if task.proxyIPOverride {
+		result.Checks["cloudflare"] = MihomoTargetCheck{Status: "available", Value: "ChatGPT Cloudflare Trace 可达", Detail: "注入的 ProxyIP 已通过 Cloudflare 边缘链路测活"}
 	} else {
 		result.Checks["cloudflare"] = MihomoTargetCheck{Status: "not_tested", Value: "ProxyIP 模式不单独执行 CDN 探测"}
 	}
 	launch(0, func() string {
-		var err error
-		chatGPTOK, chatGPTExitIP, chatGPTLoc, chatGPTColo, err = checkChatGPTHome(client.Client)
-		chatGPTErr = err
-		if err != nil {
-			return "ChatGPT 网页: " + err.Error()
+		chatGPTCheck = checkChatGPTHome(ctx, chatGPTHTTPClient)
+		chatGPTOK = chatGPTCheck.OK
+		chatGPTExitIP, chatGPTLoc, chatGPTColo = chatGPTCheck.ExitIP, chatGPTCheck.Location, chatGPTCheck.Colo
+		chatGPTErr = chatGPTCheck.Error
+		if chatGPTCheck.Error != nil {
+			return "ChatGPT 网页: " + chatGPTCheck.Error.Error()
 		}
 		return ""
 	})
@@ -2400,14 +2463,14 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 		return ""
 	})
 	launch(2, func() string {
-		openAIClientOK, clientErr = mihomocheck.CheckOpenAIClient(client.Client)
+		openAIClientOK, clientErr = mihomocheck.CheckOpenAIClient(chatGPTHTTPClient)
 		if clientErr != nil {
 			return "OpenAI 客户端地区信号: " + clientErr.Error()
 		}
 		return ""
 	})
 	launch(3, func() string {
-		chatGPTSessionOK, sessionErr = mihomocheck.CheckChatGPTSession(client.Client)
+		chatGPTSessionOK, sessionErr = mihomocheck.CheckChatGPTSession(chatGPTHTTPClient)
 		if sessionErr != nil {
 			return "ChatGPT 登录态: " + sessionErr.Error()
 		}
@@ -2420,6 +2483,15 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 		}
 		return ""
 	})
+	if task.proxyIP != "" && !task.proxyIPOverride {
+		launch(15, func() string {
+			proxyIPTraceLocation, proxyIPTraceExitIP, proxyIPTraceColo, _, proxyIPTraceErr = mihomocheck.CheckCloudflareTraceWithDiagnostics(ctx, client.Client, "https://www.cloudflare.com/cdn-cgi/trace")
+			if proxyIPTraceErr != nil {
+				return "原节点 ProxyIP 辅助 Trace: " + proxyIPTraceErr.Error()
+			}
+			return ""
+		})
+	}
 	if mediaCheck {
 		launch(7, func() string {
 			youtubeStatus, youtubeErr = mihomocheck.CheckYoutubeDetailed(client.Client)
@@ -2502,6 +2574,27 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 	}
 
 	wg.Wait()
+	if chatGPTCheck.TraceError != nil {
+		result.Checks["chatgpt_trace"] = makeMihomoTargetCheck(false, "ChatGPT Trace 未通过", chatGPTCheck.TraceError)
+	} else {
+		result.Checks["chatgpt_trace"] = MihomoTargetCheck{Status: "available", Value: "ChatGPT Trace 可访问"}
+	}
+	if task.proxyIP != "" && !task.proxyIPOverride {
+		if proxyIPTraceErr != nil {
+			result.Checks["proxyip_trace"] = makeMihomoTargetCheck(false, "ProxyIP 辅助 Trace 未通过", proxyIPTraceErr)
+		} else {
+			result.Checks["proxyip_trace"] = MihomoTargetCheck{Status: "available", Value: "www.cloudflare.com Trace 可访问", Detail: "loc=" + proxyIPTraceLocation + " · colo=" + proxyIPTraceColo}
+			if result.CFExitIP == "" {
+				result.CFExitIP = proxyIPTraceExitIP
+			}
+			if result.CFLocation == "" {
+				result.CFLocation = proxyIPTraceLocation
+			}
+			if result.CFColo == "" {
+				result.CFColo = proxyIPTraceColo
+			}
+		}
+	}
 	if nonCFExitIP != "" {
 		result.NonCFExitIP = nonCFExitIP
 		applyMihomoNonCFExitCloudflareClassification(&result)
@@ -2560,8 +2653,10 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 	if googleCountry != "" {
 		result.GoogleCountry = googleCountry
 	}
-	result.OpenAIWeb = openAICookiesOK || openAIClientOK
-	result.OpenAIClient = openAICookiesOK && openAIClientOK
+	// Direct ChatGPT homepage access is a separate positive web signal. The
+	// Cookie/iOS signals remain stricter region/client checks, and GPT+ still
+	// requires both of them to pass.
+	result.OpenAIWeb, result.OpenAIClient = mihomoOpenAIAvailability(openAICookiesOK, openAIClientOK, chatGPTOK)
 	if mediaCheck {
 		switch {
 		case youtubeStatus.CNMarked:
@@ -2604,7 +2699,7 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 	result.CFLocation = mihomoFirstNonEmpty(chatGPTLoc, cloudflareLocation, result.CFLocation)
 	result.CFColo = mihomoFirstNonEmpty(chatGPTColo, result.CFColo)
 	result.CFExitIPKnown, result.CFExitIPOfficial = cloudflareip.Check(result.CFExitIP)
-	if task.skipCloudflareCheck && task.proxyIP != "" {
+	if task.skipCloudflareCheck && task.proxyIPOverride {
 		result.Cloudflare = true
 		result.CloudflareChecked = true
 		result.CloudflareStatusCode = http.StatusOK
@@ -2641,6 +2736,12 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 		if task.skipCloudflareCheck && index == 13 {
 			continue
 		}
+		// The original-node ProxyIP trace is supplementary diagnostics only.
+		// Its failure must never change the Google 204 liveness result or
+		// contaminate the node's general error summary.
+		if index == 15 && task.proxyIP != "" && !task.proxyIPOverride {
+			continue
+		}
 		if targetErr == "" {
 			continue
 		}
@@ -2673,8 +2774,10 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 	} else {
 		result.Checks["openai_ios"] = MihomoTargetCheck{Status: "restricted", Value: "客户端地区信号发现 unsupported_country / vpn 标记"}
 	}
-	if result.OpenAIWeb {
+	if openAICookiesOK || openAIClientOK {
 		result.Checks["openai_web"] = MihomoTargetCheck{Status: "available", Value: "Web 检测通过（Cookie / 客户端地区信号至少一项通过）"}
+	} else if chatGPTOK {
+		result.Checks["openai_web"] = MihomoTargetCheck{Status: "partial", Value: "ChatGPT 首页可访问；地区 / 客户端信号未确认"}
 	} else if cookieErr != nil || clientErr != nil {
 		checkErr := cookieErr
 		if checkErr == nil {
@@ -2696,7 +2799,8 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 	} else {
 		result.Checks["openai_api"] = makeMihomoTargetCheck(false, "", apiErr)
 	}
-	if task.proxyIP != "" {
+
+	if task.proxyIPOverride {
 		if result.Google {
 			result.Checks["google"] = MihomoTargetCheck{Status: "available", Value: "Google 204 测活通过", Detail: "ProxyIP Trace 与节点 Server 出口分别验证通过"}
 		} else {
@@ -2972,6 +3076,13 @@ func mihomoOpenAITagLabel(result MihomoResult) string {
 	return "OpenAI=未通过"
 }
 
+// mihomoOpenAIAvailability treats a positively verified ChatGPT homepage as a
+// web-access signal, while retaining the stricter two-signal requirement for
+// the full client-ready GPT+ status.
+func mihomoOpenAIAvailability(cookiesOK, clientOK, chatGPTHomeOK bool) (webOK, clientReady bool) {
+	return cookiesOK || clientOK || chatGPTHomeOK, cookiesOK && clientOK
+}
+
 func mihomoLogStatus(check MihomoTargetCheck) string {
 	if check.Value != "" {
 		return check.Value
@@ -3144,6 +3255,35 @@ func mihomoFirstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
+}
+
+// compactMihomoError keeps the common failure class readable in scan logs;
+// the full error remains available in the per-check result details.
+func compactMihomoError(message string) string {
+	message = strings.TrimSpace(message)
+	lower := strings.ToLower(message)
+	switch {
+	case strings.Contains(lower, "x509: certificate is valid for"):
+		return "TLS 证书域名不匹配"
+	case strings.Contains(lower, "certificate signed by unknown authority"):
+		return "TLS 证书不受信任"
+	case strings.Contains(lower, "tls handshake timeout"), strings.Contains(lower, "handshake timeout"):
+		return "TLS 握手超时"
+	case strings.Contains(lower, "context deadline exceeded"), strings.Contains(lower, "i/o timeout"):
+		return "请求超时"
+	case strings.Contains(lower, "connection refused"):
+		return "目标拒绝连接"
+	case strings.Contains(lower, "no such host"), strings.Contains(lower, "dns") && strings.Contains(lower, "resolve"):
+		return "域名解析失败"
+	case strings.Contains(lower, "proxy authentication required"):
+		return "代理认证失败"
+	}
+	const maxLogError = 180
+	if len([]rune(message)) > maxLogError {
+		runes := []rune(message)
+		message = string(runes[:maxLogError]) + "…"
+	}
+	return message
 }
 
 func mihomoMapString(mapping map[string]any, key string) string {
@@ -3668,74 +3808,58 @@ func mihomoMapPort(value any) int {
 	}
 }
 
-func checkChatGPTHome(client *http.Client) (bool, string, string, string, error) {
-	var exitIP, loc, colo string
-	var traceErr error
+// appendMihomoOriginalProxyIPTraceDiagnostics runs only after an original
+// node fails its Google 204 gate. It compares the generic Cloudflare hostname
+// with ChatGPT's hostname to isolate host-specific DNS/SNI/certificate issues.
+// The checks update diagnostic fields only; they must not change Success,
+// TransportStatus, Google, or the original liveness error.
+func appendMihomoOriginalProxyIPTraceDiagnostics(ctx context.Context, client *http.Client, result *MihomoResult) {
+	if ctx == nil || ctx.Err() != nil || client == nil || result == nil {
+		return
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
 
-	traceReq, err := http.NewRequest(http.MethodGet, "https://chatgpt.com/cdn-cgi/trace", nil)
-	if err == nil {
-		traceReq.Header.Set("User-Agent", "CloudflareBestIP/1.0 (+https://github.com/sinspired/CloudflareBestIP)")
-		traceResp, requestErr := client.Do(traceReq)
-		if requestErr != nil {
-			traceErr = requestErr
-		} else {
-			traceBody, readErr := io.ReadAll(io.LimitReader(traceResp.Body, 16*1024))
-			_ = traceResp.Body.Close()
-			if readErr != nil {
-				traceErr = readErr
-			} else if traceResp.StatusCode >= http.StatusOK && traceResp.StatusCode < http.StatusMultipleChoices {
-				for _, line := range strings.Split(string(traceBody), "\n") {
-					key, value, ok := strings.Cut(strings.TrimSpace(line), "=")
-					if !ok {
-						continue
-					}
-					switch key {
-					case "ip":
-						exitIP = value
-					case "loc":
-						loc = value
-					case "colo":
-						colo = value
-					}
-				}
-			} else {
-				traceErr = fmt.Errorf("trace HTTP %d", traceResp.StatusCode)
-			}
-		}
+	var chatGPTLocation, chatGPTColo string
+	var chatGPTError error
+	var cloudflareLocation, cloudflareExitIP, cloudflareColo string
+	var cloudflareError error
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		chatGPTLocation, _, chatGPTColo, _, chatGPTError = mihomocheck.CheckChatGPTCloudflareTraceWithDiagnostics(probeCtx, client)
+	})
+	wg.Go(func() {
+		cloudflareLocation, cloudflareExitIP, cloudflareColo, _, cloudflareError = mihomocheck.CheckCloudflareTraceWithDiagnostics(probeCtx, client, "https://www.cloudflare.com/cdn-cgi/trace")
+	})
+	wg.Wait()
+
+	if chatGPTError != nil {
+		result.Checks["chatgpt_trace"] = makeMihomoTargetCheck(false, "ChatGPT Trace 未通过（不影响节点测活）", chatGPTError)
 	} else {
-		traceErr = err
+		result.Checks["chatgpt_trace"] = MihomoTargetCheck{Status: "available", Value: "ChatGPT Trace 可访问（不影响节点测活）", Detail: "loc=" + chatGPTLocation + " · colo=" + chatGPTColo}
 	}
 
-	req, err := http.NewRequest(http.MethodGet, "https://chatgpt.com/", nil)
-	if err != nil {
-		return false, exitIP, loc, colo, err
+	if cloudflareError != nil {
+		result.Checks["proxyip_trace"] = makeMihomoTargetCheck(false, "Cloudflare Trace 未通过（不影响节点测活）", cloudflareError)
+	} else {
+		result.Checks["proxyip_trace"] = MihomoTargetCheck{Status: "available", Value: "www.cloudflare.com Trace 可访问（不影响节点测活）", Detail: "ip=" + cloudflareExitIP + " · loc=" + cloudflareLocation + " · colo=" + cloudflareColo}
 	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36")
-	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-	req.Header.Set("Accept-Language", "en-US,en;q=0.9")
-	resp, err := client.Do(req)
-	if err != nil {
-		if traceErr != nil {
-			return false, exitIP, loc, colo, fmt.Errorf("首页请求失败: %v；Trace 请求失败: %w", err, traceErr)
-		}
-		return false, exitIP, loc, colo, err
-	}
-	defer resp.Body.Close()
-	if strings.EqualFold(resp.Header.Get("Cf-Mitigated"), "challenge") {
-		return false, exitIP, loc, colo, errors.New("触发 Cloudflare 人机验证")
-	}
-	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusBadRequest {
-		return false, exitIP, loc, colo, fmt.Errorf("首页 HTTP %d", resp.StatusCode)
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
-	if err != nil {
-		return false, exitIP, loc, colo, err
-	}
-	lower := strings.ToLower(string(body))
-	if strings.Contains(lower, "cf-chl-") || strings.Contains(lower, "challenge-platform") || strings.Contains(lower, "just a moment") {
-		return false, exitIP, loc, colo, errors.New("页面触发 Cloudflare 人机验证")
-	}
-	return true, exitIP, loc, colo, nil
+}
+
+type mihomoChatGPTHomeCheck struct {
+	OK         bool
+	ExitIP     string
+	Location   string
+	Colo       string
+	TraceError error
+	Error      error
+}
+
+func checkChatGPTHome(ctx context.Context, client *http.Client) mihomoChatGPTHomeCheck {
+	var result mihomoChatGPTHomeCheck
+	result.Location, result.ExitIP, result.Colo, result.TraceError = mihomocheck.CheckChatGPTCloudflareTrace(ctx, client)
+	result.OK, result.Error = mihomocheck.CheckChatGPTHomepage(client)
+	return result
 }
 
 func measureMihomoSpeed(ctx context.Context, transport http.RoundTripper, speedURL string, maxBytes int64, timeout time.Duration) (float64, error) {

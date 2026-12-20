@@ -906,16 +906,8 @@ func PremiumRouteEvidenceDiagnostic(evidence map[string]routeinfo.PremiumRouteEv
 		return ""
 	}
 	counts := map[string]int{}
-	respondingHops := 0
-	destinationReplies := 0
-	nonTransitReplies := 0
-	matchedHops := 0
-	matchedTTLs := 0
-	singleHopTargets, multiHopTargets, confirmedTargets, conflictTargets := 0, 0, 0, 0
-	unknownHops := 0
-	ripeConfirmedHops, ripeMismatchHops, ripeAmbiguousHops, ripeUnroutedHops, ripeUnavailableHops, ripeNotPublicHops := 0, 0, 0, 0, 0, 0
-	ripeConfirmedTTLs := 0
-	prefixCount := 0
+	respondingHops, unknownHops, matchedHops, matchedTTLs := 0, 0, 0, 0
+	ripeConfirmedHops, ripeMismatchHops := 0, 0
 	dataReadyTargets := 0
 	observedASNs := make(map[string]struct{})
 	matchedASNs := make(map[string]struct{})
@@ -923,34 +915,13 @@ func PremiumRouteEvidenceDiagnostic(evidence map[string]routeinfo.PremiumRouteEv
 	for _, item := range evidence {
 		counts[item.Status]++
 		respondingHops += item.Hops
-		destinationReplies += item.DestinationReplies
-		nonTransitReplies += item.NonTransitReplies
+		unknownHops += item.UnknownHops
 		matchedHops += item.MatchedHops
 		matchedTTLs += item.MatchedTTLCount
-		if item.MatchedTTLCount == 1 {
-			singleHopTargets++
-		} else if item.MatchedTTLCount >= 2 {
-			multiHopTargets++
-		}
-		if item.Verification == "confirmed" {
-			confirmedTargets++
-		}
-		if item.Verification == "conflict" {
-			conflictTargets++
-		}
-		unknownHops += item.UnknownHops
 		ripeConfirmedHops += item.RIPEConfirmedHops
-		ripeConfirmedTTLs += item.RIPEConfirmedTTLCount
 		ripeMismatchHops += item.RIPEMismatchHops
-		ripeAmbiguousHops += item.RIPEAmbiguousHops
-		ripeUnroutedHops += item.RIPEUnroutedHops
-		ripeUnavailableHops += item.RIPEUnavailableHops
-		ripeNotPublicHops += item.RIPENotPublicHops
 		if item.ASNDataReady {
 			dataReadyTargets++
-		}
-		if item.ASNPrefixCount > prefixCount {
-			prefixCount = item.ASNPrefixCount
 		}
 		for _, asn := range item.PathASNs {
 			observedASNs[strings.ToUpper(strings.TrimSpace(asn))] = struct{}{}
@@ -958,22 +929,32 @@ func PremiumRouteEvidenceDiagnostic(evidence map[string]routeinfo.PremiumRouteEv
 		for _, asn := range item.MatchedASNs {
 			matchedASNs[strings.ToUpper(strings.TrimSpace(asn))] = struct{}{}
 		}
-		if firstError == "" && item.Status != "no_route" && strings.TrimSpace(item.Error) != "" {
+		if firstError == "" && strings.TrimSpace(item.Error) != "" {
 			firstError = strings.TrimSpace(item.Error)
 		}
 	}
-	message := fmt.Sprintf("线路逐跳诊断：到达目标 %d · 路径不完整 %d · 无逐跳响应 %d · 超时 %d · 错误 %d · ICMP Time Exceeded 中间响应记录 %d · ASN 候选响应记录 %d / 不同 TTL 位置 %d（单跳目标 %d · 多跳目标 %d · 全部 RIPE 吻合目标 %d · 存在复核冲突目标 %d）· RIPE RIS 复核记录：吻合 %d（对应不同 TTL 位置 %d）、冲突 %d、多起源歧义 %d、无公告 %d、查询不可用 %d、非公网跳点 %d · 目标端响应 %d · 其他不可达/异常响应 %d · BGP 数据就绪 %d/%d 个目标，共 %d 条前缀。", counts["reached"], counts["incomplete"], counts["no_route"], counts["timeout"], counts["error"], respondingHops, matchedHops, matchedTTLs, singleHopTargets, multiHopTargets, confirmedTargets, conflictTargets, ripeConfirmedHops, ripeConfirmedTTLs, ripeMismatchHops, ripeAmbiguousHops, ripeUnroutedHops, ripeUnavailableHops, ripeNotPublicHops, destinationReplies, nonTransitReplies, dataReadyTargets, len(evidence), prefixCount)
+
+	message := fmt.Sprintf(
+		"线路检测：目标 %d 个（完整 %d · 不完整 %d · 无响应 %d · 超时 %d · 异常 %d）；中间跳点 %d，线路 ASN 命中 %d（%d 个 TTL）；RIPE 吻合 %d、冲突 %d；BGP 前缀库 %d/%d 就绪。",
+		len(evidence), counts["reached"], counts["incomplete"], counts["no_route"], counts["timeout"], counts["error"],
+		respondingHops, matchedHops, matchedTTLs, ripeConfirmedHops, ripeMismatchHops, dataReadyTargets, len(evidence),
+	)
 	if counts["no_route"] == len(evidence) {
-		message += "全部目标均未收到可解析的 ICMP 跳点响应。"
+		message += "未收到逐跳响应，可能是路径设备不回 ICMP。"
 	} else if respondingHops > 0 && unknownHops > 0 && dataReadyTargets == 0 {
-		message += "已收到路由器响应，但目标 ASN 的 BGP 前缀数据尚未就绪。"
-	} else if len(matchedASNs) == 0 && respondingHops > 0 && unknownHops > 0 {
-		message += "部分响应跳点未能映射到当前 BGP 前缀。"
+		message += "已收到跳点响应，但 BGP 前缀数据未就绪。"
 	} else if len(matchedASNs) == 0 && len(observedASNs) > 0 {
-		message += "已识别到其他 ASN 跳点，但未观察到当前支持的线路 ASN。"
+		message += "已识别到其他 ASN，未命中已配置线路 ASN。"
+	} else if respondingHops > 0 && len(matchedASNs) == 0 {
+		message += "已收到跳点响应，但未识别到受支持线路 ASN。"
 	}
 	if firstError != "" {
-		message += "示例错误：" + firstError
+		const maxErrorRunes = 120
+		runes := []rune(firstError)
+		if len(runes) > maxErrorRunes {
+			firstError = string(runes[:maxErrorRunes]) + "…"
+		}
+		message += " 错误示例：" + firstError
 	}
 	return message
 }

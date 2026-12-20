@@ -20,8 +20,9 @@ import (
 	"github.com/sinspired/CloudflareBestIP/internal/mihomocheck"
 )
 
-// applyMihomoLiveness is the ordinary-node gate into download and unlock checks.
-// ProxyIP candidates use the dedicated Cloudflare Trace gate below.
+// applyMihomoLiveness is the normal-node gate into download and unlock checks.
+// Only an explicitly injected ProxyIP candidate uses the dedicated Trace gate;
+// a ProxyIP marker already present in an original node is supplementary evidence.
 func applyMihomoLiveness(ctx context.Context, client *http.Client, result *MihomoResult) bool {
 	return applyMihomoLivenessWithTimeout(ctx, client, result, 6*time.Second)
 }
@@ -31,7 +32,14 @@ func applyMihomoLivenessWithTimeout(ctx context.Context, client *http.Client, re
 		result.Checks = make(map[string]MihomoTargetCheck)
 	}
 	_ = timeout // The configured timeout is applied to proxy dialing, not the full HTTP request.
-	latency, err := mihomocheck.CheckGoogleGenerate204WithLatency(ctx, client)
+	var latency time.Duration
+	var probeProtocol string
+	var err error
+	if strings.EqualFold(result.Network, "xhttp") || strings.EqualFold(result.Network, "splithttp") {
+		latency, probeProtocol, _, err = mihomocheck.CheckGoogleGenerate204WithDiagnostics(ctx, client)
+	} else {
+		latency, err = mihomocheck.CheckGoogleGenerate204WithLatency(ctx, client)
+	}
 	if err == nil {
 		// Latency is only the successful endpoint RTT, not time spent on a
 		// failed fallback endpoint before it.
@@ -39,7 +47,11 @@ func applyMihomoLivenessWithTimeout(ctx context.Context, client *http.Client, re
 		result.Google = true
 		result.Success = true
 		result.TransportStatus = "connected"
-		result.Checks["google"] = MihomoTargetCheck{Status: "available", Value: "节点测活通过"}
+		googleCheck := MihomoTargetCheck{Status: "available", Value: "节点测活通过"}
+		if probeProtocol != "" {
+			googleCheck.Detail = "探测响应协议：" + probeProtocol
+		}
+		result.Checks["google"] = googleCheck
 		result.Checks["transport"] = MihomoTargetCheck{Status: "available", Value: "节点测活通过"}
 		return true
 	}

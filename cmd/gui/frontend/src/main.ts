@@ -4401,7 +4401,10 @@ function mihomoServiceTags(item: MihomoResult): { text: string; tone: string; ti
 
   const openAI = mihomoOpenAITag(item);
   if (openAI === "GPT⁺") add("ChatGPT 客户端可用", "success", "OpenAI Cookie 与客户端地区信号均通过", "openai");
-  else if (openAI === "GPT") add("ChatGPT 网页可用", "partial", "OpenAI Cookie / 客户端地区信号至少一项通过", "openai");
+  else if (openAI === "GPT") {
+    const detail = item.checks?.openai_web?.value || "ChatGPT 网页入口可访问；客户端完整可用性尚未确认";
+    add("ChatGPT 网页可用", "partial", detail, "openai");
+  }
   else if (openAI === "GPT ×") add("ChatGPT 地区受限", "failed", "OpenAI Cookie 与客户端地区信号均明确未通过", "openai");
   else if (openAI === "GPT ?") add("ChatGPT 待确认", "unknown", "OpenAI 检测未获得足够的地区判定结果", "openai");
 
@@ -5640,7 +5643,8 @@ function mihomoLivenessPassed(item: MihomoResult): boolean {
 
 function mihomoHasServicePass(item: MihomoResult): boolean {
   if (!mihomoLivenessPassed(item)) return false;
-  return ["openai_web", "youtube", "netflix", "disney", "gemini", "tiktok"]
+  if (item.openAIWeb) return true;
+  return ["youtube", "netflix", "disney", "gemini", "tiktok"]
     .some(key => Boolean(item.checks && item.checks[key] && item.checks[key].status === "available"));
 }
 
@@ -7468,17 +7472,21 @@ function appendMihomoBrandLogo(brand: string): SVGSVGElement {
 }
 
 function appendMihomoTagStrip(item: MihomoResult): HTMLElement | null {
-  // Show positively available platforms, plus YouTube nodes whose videos work
-  // but whose region does not support Premium.
+  // Show available platforms, plus useful partial states for ChatGPT Web and
+  // YouTube nodes whose videos work but whose region does not support Premium.
   const youtubeState = mihomoYouTubeState(item);
-  const availableTags = mihomoServiceTags(item).filter(tag =>
-    tag.brand && tag.brand !== "cloudflare" && (tag.tone === "success" || (tag.brand === "youtube" && youtubeState === "no-premium"))
+  const visibleTags = mihomoServiceTags(item).filter(tag =>
+    tag.brand && tag.brand !== "cloudflare" && (
+      tag.tone === "success" ||
+      (tag.brand === "youtube" && youtubeState === "no-premium") ||
+      (tag.brand === "openai" && item.openAIWeb)
+    )
   );
-  if (!availableTags.length) return null;
+  if (!visibleTags.length) return null;
   const strip = document.createElement("div");
   strip.className = "result-card-tags mihomo-result-brand-tags";
   strip.setAttribute("aria-label", t("已解锁服务"));
-  for (const tag of availableTags) {
+  for (const tag of visibleTags) {
     const isYouTube = tag.brand === "youtube";
     const isNoPremium = isYouTube && youtubeState === "no-premium";
     const chip = document.createElement("span");
@@ -7780,13 +7788,7 @@ function renderMihomoCard(item: MihomoResult, container: ParentNode = resultCard
   // Place successful platform-unlock marks directly below the node title and
   // copy control, before the route and Host information.
   const brandStrip = appendMihomoTagStrip(item);
-  if (brandStrip) {
-    const unlockHeading = document.createElement("div");
-    unlockHeading.className = "result-card-group-title mihomo-unlock-heading";
-    unlockHeading.textContent = "解锁检测";
-    card.card.insertBefore(unlockHeading, card.fields);
-    card.card.insertBefore(brandStrip, card.fields);
-  }
+  if (brandStrip) card.card.insertBefore(brandStrip, card.fields);
 
   // The route selector reuses the CDN route badge and is placed after
   // liveness / speed measurements, not above the node configuration.

@@ -169,10 +169,10 @@ func TestClassifyLineTraceResultDistinguishesSilentTimeoutPlaceholders(t *testin
 
 func TestPremiumRouteEvidenceDiagnosticExplainsTraceVisibility(t *testing.T) {
 	diagnostic := PremiumRouteEvidenceDiagnostic(map[string]routeinfo.PremiumRouteEvidence{
-		"192.0.2.1": {Status: "no_route", ASNDataReady: true, ASNPrefixCount: 500},
+		"192.0.2.1": {Status: "no_route", ASNDataReady: true},
 		"192.0.2.2": {Status: "incomplete", Hops: 3, UnknownHops: 2, ASNDataReady: true, ASNPrefixCount: 500},
 	})
-	for _, expected := range []string{"无逐跳响应 1", "ICMP Time Exceeded 中间响应记录 3", "ASN 未识别 2", "RIPE RIS 复核", "BGP 数据就绪 2/2", "500 条前缀", "部分响应跳点"} {
+	for _, expected := range []string{"目标 2 个", "不完整 1", "无响应 1", "中间跳点 3", "BGP 前缀库 2/2 就绪"} {
 		if !strings.Contains(diagnostic, expected) {
 			t.Fatalf("diagnostic %q does not include %q", diagnostic, expected)
 		}
@@ -181,14 +181,14 @@ func TestPremiumRouteEvidenceDiagnosticExplainsTraceVisibility(t *testing.T) {
 	noTargetMatch := PremiumRouteEvidenceDiagnostic(map[string]routeinfo.PremiumRouteEvidence{
 		"192.0.2.3": {Status: "reached", Hops: 4, ASNDataReady: true, ASNPrefixCount: 500, PathASNs: []string{"AS64500", "AS64501"}},
 	})
-	if !strings.Contains(noTargetMatch, "已识别到其他 ASN") {
+	if !strings.Contains(noTargetMatch, "已识别到其他 ASN，未命中已配置线路 ASN") {
 		t.Fatalf("diagnostic should distinguish a traced route without target ASNs: %q", noTargetMatch)
 	}
 
 	silent := PremiumRouteEvidenceDiagnostic(map[string]routeinfo.PremiumRouteEvidence{
-		"192.0.2.4": {Status: "no_route", Error: "Go 原生逐跳探测未收到可解析的 ICMP 跳点响应", ASNDataReady: true, ASNPrefixCount: 500},
+		"192.0.2.4": {Status: "no_route", Error: "Go 原生逐跳探测未收到可解析的 ICMP 跳点响应", ASNDataReady: true},
 	})
-	if !strings.Contains(silent, "全部目标均未收到可解析的 ICMP 跳点响应") {
+	if !strings.Contains(silent, "未收到逐跳响应") {
 		t.Fatalf("diagnostic should call out a fully silent route trace: %q", silent)
 	}
 }

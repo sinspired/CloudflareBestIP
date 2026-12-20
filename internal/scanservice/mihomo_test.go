@@ -2,8 +2,12 @@
 package scanservice
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"strings"
 	"testing"
 )
@@ -13,6 +17,46 @@ const testEdgeTunnelSecondURI = "vless://2efd764d-0e7b-432d-a1db-afa71730993c@ww
 
 func testEdgeTunnelSubscription() []byte {
 	return []byte(testEdgeTunnelURI + "\n" + testEdgeTunnelSecondURI)
+}
+
+func TestMihomoChatGPTHomeCanPassWhenTraceTLSFails(t *testing.T) {
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Host == "chatgpt.com" && req.URL.Path == "/cdn-cgi/trace" {
+			return nil, errors.New("x509: certificate is valid for wwwqa.microsoft.com, not chatgpt.com")
+		}
+		if req.URL.Host == "chatgpt.com" && req.URL.Path == "/" {
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     make(http.Header),
+				Body:       io.NopCloser(strings.NewReader(`{"cookie_consent_required":false}`)),
+				Request:    req,
+			}, nil
+		}
+		t.Fatalf("unexpected ChatGPT probe: %s", req.URL)
+		return nil, nil
+	})}
+	check := checkChatGPTHome(context.Background(), client)
+	if !check.OK || check.Error != nil {
+		t.Fatalf("ChatGPT homepage should pass independently of Trace TLS failure: %+v", check)
+	}
+	if check.TraceError == nil {
+		t.Fatal("expected ChatGPT Trace TLS failure to remain visible as separate evidence")
+	}
+}
+
+func TestMihomoOpenAIAvailabilityUsesChatGPTHomeAsWebSignal(t *testing.T) {
+	webOK, clientReady := mihomoOpenAIAvailability(false, false, true)
+	if !webOK || clientReady {
+		t.Fatalf("homepage-only signal = web %t, client %t; want web available and client not confirmed", webOK, clientReady)
+	}
+	webOK, clientReady = mihomoOpenAIAvailability(true, true, false)
+	if !webOK || !clientReady {
+		t.Fatalf("both regional signals = web %t, client %t; want both available", webOK, clientReady)
+	}
+	webOK, clientReady = mihomoOpenAIAvailability(false, false, false)
+	if webOK || clientReady {
+		t.Fatalf("no positive signal = web %t, client %t; want both false", webOK, clientReady)
+	}
 }
 
 func TestNormalizeMihomoServerFallbackCandidates(t *testing.T) {
@@ -714,5 +758,78 @@ func TestProxyCheckLatencyMS(t *testing.T) {
 				t.Fatalf("proxyCheckLatencyMS(%s) = %v, %v; want %v, %v", tt.raw, got, ok, tt.want, tt.ok)
 			}
 		})
+	}
+}
+
+func TestOriginalXHTTPProxyIPMarkerRemainsGoogle204Task(t *testing.T) {
+	mapping := map[string]any{
+		"name":       "KIX2",
+		"type":       "vless",
+		"server":     "45.78.54.163",
+		"port":       29896,
+		"uuid":       "a9a6e99f-1338-4afc-8de3-1e9b46875de5",
+		"network":    "xhttp",
+		"tls":        true,
+		"servername": "hidnsxhttp.stevesteven.hidns.co",
+		"xhttp-opts": map[string]any{
+			"host": "hidnsxhttp.stevesteven.hidns.co",
+			"path": "/proxyip=sjc.o00o.ooo",
+			"mode": "stream-one",
+		},
+	}
+	shareURI := "vless://a9a6e99f-1338-4afc-8de3-1e9b46875de5@45.78.54.163:29896?type=xhttp&path=%2Fproxyip%3Dsjc.o00o.ooo#KIX2"
+	tasks, _, err := buildMihomoTasksFromMappingsForSource(
+		[]map[string]any{mapping},
+		map[string]string{mihomoMappingKey(mapping): shareURI},
+		nil,
+		"original",
+		true,
+	)
+	if err != nil {
+		t.Fatalf("build original node task: %v", err)
+	}
+	if len(tasks) != 1 {
+		t.Fatalf("tasks=%d, want 1", len(tasks))
+	}
+	if tasks[0].proxyIP != "sjc.o00o.ooo" {
+		t.Fatalf("ProxyIP marker was not preserved: %q", tasks[0].proxyIP)
+	}
+	if tasks[0].proxyIPOverride {
+		t.Fatal("original node must not be marked as an injected ProxyIP task")
+	}
+	if mihomoTaskUsesProxyIPLiveness(tasks[0]) {
+		t.Fatal("original node with a ProxyIP path marker must still use Google 204 liveness")
+	}
+}
+
+func TestMihomoDiagnosticProxyConfigRedactsSecretsAndKeepsTransportFields(t *testing.T) {
+	mapping := map[string]any{
+		"type":       "vless",
+		"server":     "45.78.54.163",
+		"port":       29896,
+		"uuid":       "a9a6e99f-1338-4afc-8de3-1e9b46875de5",
+		"servername": "hidnsxhttp.stevesteven.hidns.co",
+		"network":    "xhttp",
+		"xhttp-opts": map[string]any{
+			"host":                "hidnsxhttp.stevesteven.hidns.co",
+			"path":                "/proxyip=sjc.o00o.ooo",
+			"mode":                "stream-one",
+			"x-padding-key":       "_e9b468",
+			"x-padding-header":    "9a6e99",
+			"x-padding-method":    "tokenish",
+			"x-padding-obfs-mode": true,
+			"x-padding-placement": "queryInHeader",
+		},
+	}
+	output := marshalMihomoDiagnosticProxyConfig(mapping)
+	for _, secret := range []string{"a9a6e99f-1338-4afc-8de3-1e9b46875de5", "_e9b468"} {
+		if strings.Contains(output, secret) {
+			t.Fatalf("diagnostic YAML leaked secret %q: %s", secret, output)
+		}
+	}
+	for _, field := range []string{"network: xhttp", "server: 45.78.54.163", "mode: stream-one", "/proxyip=sjc.o00o.ooo", "hidnsxhttp.stevesteven.hidns.co"} {
+		if !strings.Contains(output, field) {
+			t.Fatalf("diagnostic YAML lost field %q: %s", field, output)
+		}
 	}
 }

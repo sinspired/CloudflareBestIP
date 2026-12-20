@@ -38,3 +38,40 @@ func TestParseProxyURIXHTTPKeepsExtraAndDefaultsMissingPath(t *testing.T) {
 		t.Fatalf("XHTTP xmux settings were not converted: %#v", opts)
 	}
 }
+
+func TestParseSubscriptionDataPreservesUserVLESSXHTTPShareLink(t *testing.T) {
+	input := "vless://a9a6e99f-1338-4afc-8de3-1e9b46875de5@45.78.54.163:29896?encryption=none&type=xhttp&security=tls&sni=hidnsxhttp.stevesteven.hidns.co&fp=chrome&host=hidnsxhttp.stevesteven.hidns.co&path=/proxyip%3Dsjc.o00o.ooo&mode=stream-one&extra=%7B%22xPaddingHeader%22:%229a6e99%22,%22xPaddingKey%22:%22_e9b468%22,%22xPaddingMethod%22:%22tokenish%22,%22xPaddingObfsMode%22:true,%22xPaddingPlacement%22:%22queryInHeader%22%7D#KIX2"
+	mappings, err := ParseSubscriptionData([]byte(input), "inline")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mappings) != 1 {
+		t.Fatalf("parsed nodes=%d, want 1", len(mappings))
+	}
+	mapping := mappings[0]
+	if mapping["type"] != "vless" || mapping["network"] != "xhttp" || mapping["server"] != "45.78.54.163" || mapping["port"] != 29896 {
+		t.Fatalf("unexpected XHTTP mapping: %#v", mapping)
+	}
+	if mapping["servername"] != "hidnsxhttp.stevesteven.hidns.co" {
+		t.Fatalf("SNI was not preserved: %#v", mapping["servername"])
+	}
+	opts, ok := mapping["xhttp-opts"].(map[string]any)
+	if !ok {
+		t.Fatalf("missing xhttp-opts: %#v", mapping)
+	}
+	want := map[string]any{
+		"host":                "hidnsxhttp.stevesteven.hidns.co",
+		"path":                "/proxyip=sjc.o00o.ooo",
+		"mode":                "stream-one",
+		"x-padding-header":    "9a6e99",
+		"x-padding-key":       "_e9b468",
+		"x-padding-method":    "tokenish",
+		"x-padding-obfs-mode": true,
+		"x-padding-placement": "queryInHeader",
+	}
+	for key, expected := range want {
+		if got := opts[key]; got != expected {
+			t.Errorf("xhttp-opts[%q]=%#v, want %#v", key, got, expected)
+		}
+	}
+}

@@ -3,6 +3,8 @@ package mihomocheck
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"io"
 	"net"
@@ -409,6 +411,199 @@ func TestParseTikTokRegion(t *testing.T) {
 	}
 }
 
+func TestCheckOpenAICookiesUsesExpectedBrowserHeaders(t *testing.T) {
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Host != "api.openai.com" || req.URL.Path != "/compliance/cookie_requirements" {
+			t.Fatalf("unexpected cookie requirements request: %s", req.URL)
+		}
+		wantUA := "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
+		if req.Header.Get("User-Agent") != wantUA || req.Header.Get("Accept") != "application/json,*/*;q=0.8" || req.Header.Get("Accept-Language") != "en-US,en;q=0.9" {
+			t.Fatalf("OpenAI cookie headers missing or incorrect: %#v", req.Header)
+		}
+		return testResponse(req, http.StatusOK, `{"cookie_consent_required":false}`, nil), nil
+	})}
+	ok, err := CheckOpenAICookies(client)
+	if err != nil || !ok {
+		t.Fatalf("CheckOpenAICookies() = %t, %v", ok, err)
+	}
+}
+
+func TestCheckChatGPTSessionUsesSameOriginFetchHeaders(t *testing.T) {
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Host != "chatgpt.com" || req.URL.Path != "/api/auth/session" {
+			t.Fatalf("unexpected ChatGPT session request: %s", req.URL)
+		}
+		if req.Header.Get("Accept") != "application/json" || req.Header.Get("Referer") != "https://chatgpt.com/" ||
+			req.Header.Get("Origin") != "https://chatgpt.com" || req.Header.Get("Sec-Fetch-Site") != "same-origin" ||
+			req.Header.Get("Sec-Fetch-Mode") != "cors" || req.Header.Get("Sec-Fetch-Dest") != "empty" {
+			t.Fatalf("ChatGPT session headers missing or incorrect: %#v", req.Header)
+		}
+		return testResponse(req, http.StatusOK, `{"user":null}`, nil), nil
+	})}
+	ok, err := CheckChatGPTSession(client)
+	if err != nil || ok {
+		t.Fatalf("CheckChatGPTSession() = %t, %v; want anonymous session", ok, err)
+	}
+}
+
+func TestChatGPTTraceUsesPlainTextHeaders(t *testing.T) {
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Host != "chatgpt.com" || req.URL.Path != "/cdn-cgi/trace" {
+			t.Fatalf("unexpected ChatGPT Trace request: %s", req.URL)
+		}
+		if req.Header.Get("Accept") != "text/plain,*/*;q=0.8" || req.Header.Get("Cache-Control") != "no-cache" || req.Header.Get("User-Agent") == "" {
+			t.Fatalf("ChatGPT Trace headers missing or incorrect: %#v", req.Header)
+		}
+		return testResponse(req, http.StatusOK, "ip=203.0.113.8\nloc=US\ncolo=LAX\n", nil), nil
+	})}
+	if _, _, _, err := CheckChatGPTCloudflareTraceWithTimeout(context.Background(), client, time.Second); err != nil {
+		t.Fatalf("CheckChatGPTCloudflareTraceWithTimeout() error = %v", err)
+	}
+}
+
+func TestChatGPTTLSFallbackRetriesOnlyHostnameMismatch(t *testing.T) {
+	cert := &x509.Certificate{DNSNames: []string{"wwwqa.microsoft.com"}}
+	fallbackCalls := 0
+	transport := chatGPTTLSFallbackTransport{
+		primary: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			return nil, x509.HostnameError{Certificate: cert, Host: "chatgpt.com"}
+		}),
+		fallback: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			fallbackCalls++
+			return testResponse(req, http.StatusOK, "ok", nil), nil
+		}),
+	}
+	req, _ := http.NewRequest(http.MethodGet, "https://chatgpt.com/", nil)
+	resp, err := transport.RoundTrip(req)
+	if err != nil || resp == nil || resp.StatusCode != http.StatusOK || fallbackCalls != 1 {
+		t.Fatalf("RoundTrip() = response %v, error %v, fallbackCalls %d", resp, err, fallbackCalls)
+	}
+}
+
+func TestChatGPTTLSFallbackDoesNotRetryOtherHostsOrErrors(t *testing.T) {
+	cert := &x509.Certificate{DNSNames: []string{"wwwqa.microsoft.com"}}
+	for _, test := range []struct {
+		name string
+		url  string
+		err  error
+	}{
+		{name: "other host", url: "https://api.openai.com/", err: x509.HostnameError{Certificate: cert, Host: "api.openai.com"}},
+		{name: "non certificate error", url: "https://chatgpt.com/", err: errors.New("connection reset")},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			fallbackCalls := 0
+			transport := chatGPTTLSFallbackTransport{
+				primary: roundTripFunc(func(*http.Request) (*http.Response, error) { return nil, test.err }),
+				fallback: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+					fallbackCalls++
+					return testResponse(req, http.StatusOK, "ok", nil), nil
+				}),
+			}
+			req, _ := http.NewRequest(http.MethodGet, test.url, nil)
+			_, err := transport.RoundTrip(req)
+			if err == nil || fallbackCalls != 0 {
+				t.Fatalf("RoundTrip() error = %v, fallbackCalls = %d; expected original error with no fallback", err, fallbackCalls)
+			}
+		})
+	}
+}
+
+func TestChatGPTTLSFallbackPreservesCertificateValidation(t *testing.T) {
+	cert := &x509.Certificate{DNSNames: []string{"wwwqa.microsoft.com"}}
+	hostnameErr := x509.HostnameError{Certificate: cert, Host: "chatgpt.com"}
+	transport := chatGPTTLSFallbackTransport{
+		primary:  roundTripFunc(func(*http.Request) (*http.Response, error) { return nil, hostnameErr }),
+		fallback: roundTripFunc(func(*http.Request) (*http.Response, error) { return nil, hostnameErr }),
+	}
+	req, _ := http.NewRequest(http.MethodGet, "https://chatgpt.com/", nil)
+	_, err := transport.RoundTrip(req)
+	var gotHostnameErr x509.HostnameError
+	if !errors.As(err, &gotHostnameErr) {
+		t.Fatalf("fallback must preserve hostname verification failure, got %v", err)
+	}
+}
+
+func TestCheckChatGPTHomepageRequiresPositivePageMarker(t *testing.T) {
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Host != "chatgpt.com" || req.URL.Path != "/" {
+			t.Fatalf("unexpected ChatGPT homepage request: %s", req.URL)
+		}
+		if req.Header.Get("Sec-Fetch-Mode") != "navigate" || req.Header.Get("Sec-Fetch-Dest") != "document" {
+			t.Fatalf("ChatGPT homepage navigation headers missing: %#v", req.Header)
+		}
+		return testResponse(req, http.StatusOK, `{"cookie_consent_required":false}`, nil), nil
+	})}
+	ok, err := CheckChatGPTHomepage(client)
+	if err != nil || !ok {
+		t.Fatalf("CheckChatGPTHomepage() = %t, %v; want positive page marker", ok, err)
+	}
+}
+
+func TestMihomoAdapterTransportBypassesSystemProxy(t *testing.T) {
+	t.Setenv("HTTP_PROXY", "http://127.0.0.1:18080")
+	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:18080")
+	t.Setenv("ALL_PROXY", "http://127.0.0.1:18080")
+	input := "vless://123e4567-e89b-12d3-a456-426614174000@edge.example.com:443?encryption=none&security=tls&sni=origin.example.com&type=xhttp&host=cdn.example.com&path=%2Fupload&mode=stream-one#edge"
+	mappings, err := ParseSubscriptionData([]byte(input), "inline")
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := CreateClientWithDialTimeout(context.Background(), mappings[0], time.Second)
+	if err != nil {
+		t.Fatalf("CreateClientWithDialTimeout() error = %v", err)
+	}
+	defer client.Close()
+	contextLayer, ok := client.Client.Transport.(contextTransport)
+	if !ok {
+		t.Fatalf("client transport type = %T, want contextTransport", client.Client.Transport)
+	}
+	countingLayer, ok := contextLayer.base.(countingTransport)
+	if !ok {
+		t.Fatalf("context transport base type = %T, want countingTransport", contextLayer.base)
+	}
+	transport, ok := countingLayer.base.(*http.Transport)
+	if !ok {
+		t.Fatalf("counting transport base type = %T, want *http.Transport", countingLayer.base)
+	}
+	if transport.Proxy != nil {
+		t.Fatal("Mihomo node probe transport must set Proxy:nil and bypass the system proxy")
+	}
+	if transport.DialContext == nil {
+		t.Fatal("Mihomo node probe must dial through the adapter, not the default transport")
+	}
+	if transport.ForceAttemptHTTP2 {
+		t.Fatal("XHTTP probe must not force an outer HTTP/2 session")
+	}
+
+	chatGPTLayer, ok := client.ChatGPTHTTPClient().Transport.(contextTransport)
+	if !ok {
+		t.Fatalf("ChatGPT transport type = %T, want contextTransport", client.ChatGPTHTTPClient().Transport)
+	}
+	chatGPTFallback, ok := chatGPTLayer.base.(chatGPTTLSFallbackTransport)
+	if !ok {
+		t.Fatalf("ChatGPT transport base type = %T, want chatGPTTLSFallbackTransport", chatGPTLayer.base)
+	}
+	for name, roundTripper := range map[string]http.RoundTripper{
+		"primary":         chatGPTFallback.primary,
+		"Chrome fallback": chatGPTFallback.fallback,
+	} {
+		counting, ok := roundTripper.(countingTransport)
+		if !ok {
+			t.Fatalf("%s transport type = %T, want countingTransport", name, roundTripper)
+		}
+		transport, ok := counting.base.(*http.Transport)
+		if !ok {
+			t.Fatalf("%s base transport type = %T, want *http.Transport", name, counting.base)
+		}
+		if transport.Proxy != nil {
+			t.Fatalf("%s ChatGPT transport must set Proxy:nil", name)
+		}
+		if name == "Chrome fallback" && (transport.ForceAttemptHTTP2 || transport.DialTLSContext == nil) {
+			t.Fatal("Chrome uTLS fallback must use its custom TLS dialer without net/http HTTP/2 upgrade")
+		}
+	}
+}
+
 func TestOpenAICountryMarkers(t *testing.T) {
 	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		if req.URL.Host == "api.openai.com" {
@@ -430,11 +625,22 @@ func TestCheckOpenAIClientUsesHomeFallbackOnlyForUnmarked403(t *testing.T) {
 				t.Fatalf("unexpected OpenAI client request: %s %s", req.Method, req.URL)
 			}
 			wantUA := "Mozilla/5.0 (iPhone; CPU iPhone OS 16_6_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/16G29 ChatGPT/3.0"
-			if req.Header.Get("User-Agent") != wantUA || req.Header.Get("X-Requested-With") != "com.openai.chatgpt" || req.Header.Get("Origin") != "https://chat.openai.com" {
+			if req.Header.Get("User-Agent") != wantUA ||
+				req.Header.Get("Accept") != "application/json" ||
+				req.Header.Get("X-Requested-With") != "com.openai.chatgpt" ||
+				req.Header.Get("Origin") != "https://chat.openai.com" ||
+				req.Header.Get("Referer") != "https://chat.openai.com/" ||
+				req.Header.Get("Sec-Fetch-Mode") != "cors" ||
+				req.Header.Get("Sec-Fetch-Dest") != "empty" ||
+				req.Header.Get("Sec-CH-UA-Mobile") != "?1" {
 				t.Fatalf("mobile client headers missing or incorrect: %#v", req.Header)
 			}
 			return testResponse(req, http.StatusForbidden, `{"status":"forbidden"}`, nil), nil
 		case "chatgpt.com":
+			if req.Header.Get("Sec-Fetch-Mode") != "navigate" || req.Header.Get("Sec-Fetch-Dest") != "document" ||
+				req.Header.Get("Accept-Language") != "en-US,en;q=0.9" || req.Header.Get("Upgrade-Insecure-Requests") != "1" {
+				t.Fatalf("ChatGPT navigation headers missing or incorrect: %#v", req.Header)
+			}
 			return testResponse(req, http.StatusOK, `{"cookie_consent_required":false}`, nil), nil
 		default:
 			t.Fatalf("unexpected OpenAI endpoint: %s", req.URL)
@@ -809,5 +1015,187 @@ func TestCheckCloudflareRejectsGenericHTTP200Page(t *testing.T) {
 	ok, _, _, err := CheckCloudflare(client)
 	if err == nil || ok {
 		t.Fatalf("CheckCloudflare() = %t, %v; want false and trace marker error", ok, err)
+	}
+}
+
+func TestForceAttemptHTTP2ForNetwork(t *testing.T) {
+	tests := []struct {
+		network string
+		want    bool
+	}{
+		{network: "xhttp", want: false},
+		{network: "XHTTP", want: false},
+		{network: "splithttp", want: false},
+		{network: "ws", want: true},
+		{network: "grpc", want: true},
+		{network: "", want: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.network, func(t *testing.T) {
+			if got := forceAttemptHTTP2ForNetwork(tt.network); got != tt.want {
+				t.Fatalf("forceAttemptHTTP2ForNetwork(%q) = %t, want %t", tt.network, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestCheckGoogleGenerate204WithLatencyAndProtocol(t *testing.T) {
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		resp := testResponse(req, http.StatusNoContent, "", nil)
+		resp.Proto = "HTTP/1.1"
+		resp.ProtoMajor = 1
+		resp.ProtoMinor = 1
+		resp.TLS = &tls.ConnectionState{NegotiatedProtocol: "http/1.1"}
+		return resp, nil
+	})}
+	latency, protocol, err := CheckGoogleGenerate204WithLatencyAndProtocol(context.Background(), client)
+	if err != nil {
+		t.Fatalf("CheckGoogleGenerate204WithLatencyAndProtocol() error = %v", err)
+	}
+	if latency <= 0 {
+		t.Fatalf("expected positive latency, got %s", latency)
+	}
+	if protocol != "HTTP/1.1 / ALPN=http/1.1" {
+		t.Fatalf("protocol = %q, want HTTP/1.1 / ALPN=http/1.1", protocol)
+	}
+}
+
+func TestCheckGoogleGenerate204FailureIncludesResponseProtocol(t *testing.T) {
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		resp := testResponse(req, http.StatusForbidden, "blocked", nil)
+		resp.Proto = "HTTP/2.0"
+		resp.ProtoMajor = 2
+		return resp, nil
+	})}
+	_, _, err := CheckGoogleGenerate204WithLatencyAndProtocol(context.Background(), client)
+	if err == nil {
+		t.Fatal("expected failed HTTP status")
+	}
+	if !strings.Contains(err.Error(), "HTTP 403（HTTP/2.0）") {
+		t.Fatalf("error does not include response protocol: %v", err)
+	}
+}
+
+func TestCheckGoogleGenerate204WithDiagnosticsRecordsFallbackAttempts(t *testing.T) {
+	var hosts []string
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		hosts = append(hosts, req.URL.Host)
+		if req.URL.Host == "gstatic.com" {
+			return nil, errors.New("temporary TLS route failure")
+		}
+		resp := testResponse(req, http.StatusNoContent, "", nil)
+		resp.Proto = "HTTP/1.1"
+		resp.ProtoMajor = 1
+		resp.ProtoMinor = 1
+		return resp, nil
+	})}
+
+	latency, protocol, diagnostics, err := CheckGoogleGenerate204WithDiagnostics(context.Background(), client)
+	if err != nil {
+		t.Fatalf("Google 204 fallback should pass: %v", err)
+	}
+	if latency <= 0 || protocol != "HTTP/1.1" {
+		t.Fatalf("latency=%s protocol=%q", latency, protocol)
+	}
+	if strings.Join(hosts, ",") != "gstatic.com,www.google.com" {
+		t.Fatalf("requested hosts = %v", hosts)
+	}
+	if len(diagnostics) != 2 {
+		t.Fatalf("diagnostics=%d, want two endpoint records", len(diagnostics))
+	}
+	if !strings.Contains(diagnostics[0].RequestError, "temporary TLS route failure") {
+		t.Fatalf("first endpoint error was not preserved: %+v", diagnostics[0])
+	}
+	if diagnostics[1].HTTPStatus != http.StatusNoContent || diagnostics[1].HTTPProtocol != "HTTP/1.1" {
+		t.Fatalf("successful endpoint details missing: %+v", diagnostics[1])
+	}
+}
+
+func TestContextTransportPreservesRequestDiagnosticContext(t *testing.T) {
+	type contextKey struct{}
+	key := contextKey{}
+	baseCtx := context.WithValue(context.Background(), key, "diagnostic-value")
+	req, err := http.NewRequestWithContext(baseCtx, http.MethodGet, "https://example.com/", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, diagnostic := newDiagnosticRequest(req)
+	transport := contextTransport{
+		ctx: context.Background(),
+		base: roundTripFunc(func(got *http.Request) (*http.Response, error) {
+			if got.Context().Value(key) != "diagnostic-value" {
+				t.Fatal("request context value was dropped by contextTransport")
+			}
+			if probeDiagnosticFromContext(got.Context()) != diagnostic {
+				t.Fatal("HTTP probe diagnostic context was dropped by contextTransport")
+			}
+			return testResponse(got, http.StatusOK, "ok", nil), nil
+		}),
+	}
+	resp, err := transport.RoundTrip(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
+}
+
+func TestCheckCloudflareTraceWithDiagnosticsCapturesEndpoint(t *testing.T) {
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.Method != http.MethodGet || req.URL.Host != "www.cloudflare.com" || req.URL.Path != "/cdn-cgi/trace" {
+			t.Fatalf("unexpected trace request: %s %s", req.Method, req.URL)
+		}
+		return testResponse(req, http.StatusOK, "ip=203.0.113.9\nloc=JP\ncolo=NRT\n", nil), nil
+	})}
+	location, exitIP, colo, diagnostic, err := CheckCloudflareTraceWithDiagnostics(
+		context.Background(), client, "https://www.cloudflare.com/cdn-cgi/trace",
+	)
+	if err != nil || location != "JP" || exitIP != "203.0.113.9" || colo != "NRT" {
+		t.Fatalf("trace = %q %q %q, %v", location, exitIP, colo, err)
+	}
+	if diagnostic == nil || diagnostic.URL != "https://www.cloudflare.com/cdn-cgi/trace" || diagnostic.HTTPStatus != http.StatusOK {
+		t.Fatalf("missing trace diagnostic: %+v", diagnostic)
+	}
+}
+
+func TestOpenAICookiesWithDiagnosticsReportsRegionalDecision(t *testing.T) {
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Host != "api.openai.com" || req.URL.Path != "/compliance/cookie_requirements" {
+			t.Fatalf("unexpected request: %s", req.URL)
+		}
+		return testResponse(req, http.StatusOK, `{"unsupported_country":true}`, nil), nil
+	})}
+	ok, detail, err := CheckOpenAICookiesWithDiagnostics(client)
+	if err != nil || ok || !strings.Contains(detail, "unsupported_country=true") {
+		t.Fatalf("CheckOpenAICookiesWithDiagnostics() = %t, %q, %v", ok, detail, err)
+	}
+}
+
+func TestCheckOpenAIClientWithDiagnosticsReportsHomepageFallback(t *testing.T) {
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		switch req.URL.Host {
+		case "ios.chat.openai.com":
+			return testResponse(req, http.StatusForbidden, `{"status":"forbidden"}`, nil), nil
+		case "chatgpt.com":
+			return testResponse(req, http.StatusOK, `{"cookie_consent_required":false}`, nil), nil
+		default:
+			t.Fatalf("unexpected request: %s", req.URL)
+			return nil, nil
+		}
+	})}
+	ok, detail, err := CheckOpenAIClientWithDiagnostics(client)
+	if err != nil || !ok || !strings.Contains(detail, "403 首页回退") || !strings.Contains(detail, "cookie_consent_required=false=true") {
+		t.Fatalf("CheckOpenAIClientWithDiagnostics() = %t, %q, %v", ok, detail, err)
+	}
+}
+
+func TestCheckChatGPTHomepageWithDiagnosticsReportsMissingMarker(t *testing.T) {
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		return testResponse(req, http.StatusOK, `<html><title>ChatGPT</title></html>`, nil), nil
+	})}
+	ok, detail, err := CheckChatGPTHomepageWithDiagnostics(client)
+	if err == nil || ok || !strings.Contains(detail, "cookie_consent_required=false=false") {
+		t.Fatalf("CheckChatGPTHomepageWithDiagnostics() = %t, %q, %v", ok, detail, err)
 	}
 }

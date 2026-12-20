@@ -4,6 +4,7 @@ package mihomocheck
 import (
 	"bytes"
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,14 +23,16 @@ import (
 	mihomoadapter "github.com/metacubex/mihomo/adapter"
 	"github.com/metacubex/mihomo/component/resolver"
 	"github.com/metacubex/mihomo/constant"
+	utls "github.com/metacubex/utls"
 )
 
 var enableMihomoIPv6Once sync.Once
 
 type Client struct {
-	Client    *http.Client
-	BytesRead atomic.Uint64
-	proxy     constant.Proxy
+	Client        *http.Client
+	ChatGPTClient *http.Client
+	BytesRead     atomic.Uint64
+	proxy         constant.Proxy
 }
 
 type countingTransport struct {
@@ -66,10 +69,11 @@ func (t contextTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if t.ctx == nil {
 		return t.base.RoundTrip(req)
 	}
-	ctx, cancel := context.WithCancel(t.ctx)
-	// Preserve the request context created by net/http for Client.Timeout.
-	// Both scan cancellation and the per-request deadline must be honored.
-	stop := context.AfterFunc(req.Context(), cancel)
+	// Preserve the request context (including httptrace hooks and diagnostic
+	// values) created by the caller / net/http Client.Timeout, while still
+	// cancelling it when the whole scan is stopped.
+	ctx, cancel := context.WithCancel(req.Context())
+	stop := context.AfterFunc(t.ctx, cancel)
 	resp, err := t.base.RoundTrip(req.WithContext(ctx))
 	if err != nil {
 		stop()
@@ -83,6 +87,12 @@ func (t contextTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	resp.Body = &cancelOnCloseBody{ReadCloser: resp.Body, stop: stop, cancel: cancel}
 	return resp, nil
+}
+
+func (t contextTransport) CloseIdleConnections() {
+	if closer, ok := t.base.(interface{ CloseIdleConnections() }); ok {
+		closer.CloseIdleConnections()
+	}
 }
 
 type countingBody struct {
@@ -104,6 +114,63 @@ func (t countingTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 		resp.Body = &countingBody{ReadCloser: resp.Body, counter: t.counter}
 	}
 	return resp, err
+}
+
+func (t countingTransport) CloseIdleConnections() {
+	if closer, ok := t.base.(interface{ CloseIdleConnections() }); ok {
+		closer.CloseIdleConnections()
+	}
+}
+
+// chatGPTTLSFallbackTransport retries only chatgpt.com requests whose normal
+// Go TLS handshake fails specifically because the returned certificate does
+// not cover chatgpt.com. The retry uses a Chrome ClientHello, but still
+// validates the certificate chain and hostname. It never disables TLS checks.
+type chatGPTTLSFallbackTransport struct {
+	primary  http.RoundTripper
+	fallback http.RoundTripper
+}
+
+func (t chatGPTTLSFallbackTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := t.primary.RoundTrip(req)
+	if err == nil || req == nil || req.URL == nil || !isChatGPTHost(req.URL.Hostname()) || !isCertificateHostnameMismatch(err) {
+		return resp, err
+	}
+	if req.Body != nil && req.GetBody == nil {
+		return resp, err
+	}
+	retry := req.Clone(req.Context())
+	if req.Body != nil {
+		body, bodyErr := req.GetBody()
+		if bodyErr != nil {
+			return nil, fmt.Errorf("ChatGPT Chrome TLS 重试无法复制请求体：%w", bodyErr)
+		}
+		retry.Body = body
+	}
+	retry.Close = true
+	resp, retryErr := t.fallback.RoundTrip(retry)
+	if retryErr != nil {
+		return nil, fmt.Errorf("标准 TLS 证书域名校验失败；Chrome TLS 重试也未通过：%w", retryErr)
+	}
+	return resp, nil
+}
+
+func (t chatGPTTLSFallbackTransport) CloseIdleConnections() {
+	for _, transport := range []http.RoundTripper{t.primary, t.fallback} {
+		if closer, ok := transport.(interface{ CloseIdleConnections() }); ok {
+			closer.CloseIdleConnections()
+		}
+	}
+}
+
+func isChatGPTHost(host string) bool {
+	host = strings.ToLower(strings.TrimSpace(host))
+	return host == "chatgpt.com" || strings.HasSuffix(host, ".chatgpt.com")
+}
+
+func isCertificateHostnameMismatch(err error) bool {
+	var hostnameErr x509.HostnameError
+	return errors.As(err, &hostnameErr)
 }
 
 // CreateClient builds an HTTP client that sends TCP connections through a
@@ -138,20 +205,45 @@ func CreateClientWithDialTimeout(ctx context.Context, mapping map[string]any, di
 	if err != nil {
 		return nil, fmt.Errorf("解析代理节点失败: %w", err)
 	}
+	network, _ := mapping["network"].(string)
+	network = strings.ToLower(strings.TrimSpace(network))
+	forceHTTP2 := forceAttemptHTTP2ForNetwork(network)
+	server, _ := mapping["server"].(string)
+	port := strings.TrimSpace(fmt.Sprint(mapping["port"]))
+	nodeAddress := net.JoinHostPort(strings.TrimSpace(server), port)
 	result := &Client{proxy: proxy}
+	dialViaMihomo := func(parent context.Context, dialNetwork, address string) (net.Conn, error) {
+		dialCtx, cancel := context.WithTimeout(parent, dialTimeout)
+		defer cancel()
+		started := time.Now()
+		diagnostic := probeDiagnosticFromContext(parent)
+		if diagnostic != nil {
+			diagnostic.recordDialStart(address)
+		}
+		conn, dialErr := dialWithIPv4ARecordFallback(dialCtx, address, func(proxyCtx context.Context, remoteAddress string) (net.Conn, error) {
+			metadata := &constant.Metadata{NetWork: constant.TCP}
+			if err := metadata.SetRemoteAddress(remoteAddress); err != nil {
+				return nil, fmt.Errorf("解析目标地址 %q 失败: %w", remoteAddress, err)
+			}
+			return proxy.DialContext(proxyCtx, metadata)
+		}, lookupIPv4ARecords)
+		if diagnostic != nil {
+			diagnostic.recordDialResult(started, conn, dialErr)
+		}
+		if dialErr != nil && isXHTTPNetwork(network) {
+			return nil, fmt.Errorf("XHTTP 节点 %s 代理拨号失败（目标 %s，耗时 %s）：%w", nodeAddress, address, time.Since(started).Round(time.Millisecond), dialErr)
+		}
+		return conn, dialErr
+	}
 	transport := &http.Transport{
-		DialContext: func(parent context.Context, network, address string) (net.Conn, error) {
-			dialCtx, cancel := context.WithTimeout(parent, dialTimeout)
-			defer cancel()
-			return dialWithIPv4ARecordFallback(dialCtx, address, func(proxyCtx context.Context, remoteAddress string) (net.Conn, error) {
-				metadata := &constant.Metadata{NetWork: constant.TCP}
-				if err := metadata.SetRemoteAddress(remoteAddress); err != nil {
-					return nil, fmt.Errorf("解析目标地址 %q 失败: %w", remoteAddress, err)
-				}
-				return proxy.DialContext(proxyCtx, metadata)
-			}, lookupIPv4ARecords)
-		},
-		ForceAttemptHTTP2:     true,
+		// Never inherit HTTP_PROXY / HTTPS_PROXY for a proxy-node probe.
+		// Every request must enter through the Mihomo adapter below.
+		Proxy:       nil,
+		DialContext: dialViaMihomo,
+		// XHTTP / SplitHTTP already provide their own HTTP-based carrier. Do not
+		// negotiate a second HTTP/2 session for the probe running inside that
+		// carrier; nested HTTP/2 can fail with stream state errors.
+		ForceAttemptHTTP2:     forceHTTP2,
 		TLSHandshakeTimeout:   8 * time.Second,
 		ResponseHeaderTimeout: 8 * time.Second,
 		IdleConnTimeout:       30 * time.Second,
@@ -165,7 +257,65 @@ func CreateClientWithDialTimeout(ctx context.Context, mapping map[string]any, di
 		// setting is not applied here and only bounds DialContext above.
 		Timeout: 30 * time.Second,
 	}
+
+	// ChatGPT-only fallback: some proxy paths handle Chrome's TLS ClientHello
+	// correctly but return a mismatched certificate to Go's default ClientHello.
+	// Retry only that hostname-verification failure with uTLS Chrome while
+	// retaining normal certificate-chain and hostname verification.
+	chromeTransport := &http.Transport{
+		Proxy: nil,
+		DialTLSContext: func(parent context.Context, dialNetwork, address string) (net.Conn, error) {
+			rawConn, dialErr := dialViaMihomo(parent, dialNetwork, address)
+			if dialErr != nil {
+				return nil, dialErr
+			}
+			host, _, splitErr := net.SplitHostPort(address)
+			if splitErr != nil {
+				_ = rawConn.Close()
+				return nil, splitErr
+			}
+			// net/http's built-in HTTP/2 upgrade path requires *crypto/tls.Conn.
+			// uTLS returns its own UConn, so keep this narrowly scoped retry on
+			// HTTP/1.1 instead of advertising h2 and risking an invalid type cast.
+			tlsConn := utls.UClient(rawConn, &utls.Config{
+				ServerName:         host,
+				NextProtos:         []string{"http/1.1"},
+				InsecureSkipVerify: false,
+			}, utls.HelloChrome_Auto)
+			handshakeCtx, cancel := context.WithTimeout(parent, 8*time.Second)
+			defer cancel()
+			if handshakeErr := tlsConn.HandshakeContext(handshakeCtx); handshakeErr != nil {
+				_ = rawConn.Close()
+				return nil, fmt.Errorf("Chrome TLS 握手失败：%w", handshakeErr)
+			}
+			return tlsConn, nil
+		},
+		ForceAttemptHTTP2:     false,
+		ResponseHeaderTimeout: 8 * time.Second,
+		IdleConnTimeout:       15 * time.Second,
+		MaxIdleConns:          4,
+		MaxIdleConnsPerHost:   2,
+	}
+	chromeCounted := countingTransport{base: chromeTransport, counter: &result.BytesRead}
+	chatGPTTransport := chatGPTTLSFallbackTransport{primary: counted, fallback: chromeCounted}
+	result.ChatGPTClient = &http.Client{
+		Transport: contextTransport{base: chatGPTTransport, ctx: ctx},
+		Timeout:   30 * time.Second,
+	}
 	return result, nil
+}
+
+func isXHTTPNetwork(network string) bool {
+	switch strings.ToLower(strings.TrimSpace(network)) {
+	case "xhttp", "splithttp":
+		return true
+	default:
+		return false
+	}
+}
+
+func forceAttemptHTTP2ForNetwork(network string) bool {
+	return !isXHTTPNetwork(network)
 }
 
 // dialWithIPv4ARecordFallback retries only Mihomo's specific IPv6 version error
@@ -222,7 +372,20 @@ func lookupIPv4ARecords(ctx context.Context, host string) ([]net.IP, error) {
 // Unlike Google 204, this request exercises chatgpt.com's Cloudflare edge and
 // only requires a valid `loc` value in the trace response.
 func CheckChatGPTCloudflareTrace(parent context.Context, client *http.Client) (location, exitIP, colo string, err error) {
-	return checkChatGPTCloudflareTrace(parent, client)
+	location, exitIP, colo, _, err = CheckChatGPTCloudflareTraceWithDiagnostics(parent, client)
+	return location, exitIP, colo, err
+}
+
+// CheckChatGPTCloudflareTraceWithDiagnostics tests ChatGPT's Cloudflare trace
+// and returns transport/TLS/HTTP diagnostics for troubleshooting.
+func CheckChatGPTCloudflareTraceWithDiagnostics(parent context.Context, client *http.Client) (location, exitIP, colo string, diagnostic *HTTPProbeDiagnostic, err error) {
+	return checkCloudflareTraceWithDiagnostics(parent, client, "https://chatgpt.com/cdn-cgi/trace")
+}
+
+// CheckCloudflareTraceWithDiagnostics tests a specified Cloudflare trace URL.
+// Callers should use a fixed, trusted endpoint rather than user-provided URLs.
+func CheckCloudflareTraceWithDiagnostics(parent context.Context, client *http.Client, endpoint string) (location, exitIP, colo string, diagnostic *HTTPProbeDiagnostic, err error) {
+	return checkCloudflareTraceWithDiagnostics(parent, client, endpoint)
 }
 
 func CheckChatGPTCloudflareTraceWithTimeout(parent context.Context, client *http.Client, timeout time.Duration) (location, exitIP, colo string, err error) {
@@ -237,35 +400,47 @@ func CheckChatGPTCloudflareTraceWithTimeout(parent context.Context, client *http
 	}
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
-	return checkChatGPTCloudflareTrace(ctx, client)
+	location, exitIP, colo, _, err = CheckChatGPTCloudflareTraceWithDiagnostics(ctx, client)
+	return location, exitIP, colo, err
 }
 
-func checkChatGPTCloudflareTrace(parent context.Context, client *http.Client) (location, exitIP, colo string, err error) {
+func checkCloudflareTraceWithDiagnostics(parent context.Context, client *http.Client, endpoint string) (location, exitIP, colo string, diagnostic *HTTPProbeDiagnostic, err error) {
 	if client == nil {
-		return "", "", "", errors.New("HTTP 客户端为空")
+		return "", "", "", nil, errors.New("HTTP 客户端为空")
 	}
 	if parent == nil {
 		parent = context.Background()
 	}
-	req, err := http.NewRequestWithContext(parent, http.MethodGet, "https://chatgpt.com/cdn-cgi/trace", nil)
+	req, err := http.NewRequestWithContext(parent, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return "", "", "", err
+		return "", "", "", nil, err
 	}
-	setBrowserHeaders(req)
+	if strings.EqualFold(req.URL.Hostname(), "chatgpt.com") {
+		setChatGPTTraceHeaders(req)
+	} else {
+		setCloudflareHeaders(req)
+	}
+	req.Close = true
+	req, diagnostic = newDiagnosticRequest(req)
+	started := time.Now()
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", "", "", fmt.Errorf("ChatGPT Cloudflare Trace 请求失败: %w", err)
+		diagnostic.recordError(started, err)
+		return "", "", "", diagnostic, fmt.Errorf("Cloudflare Trace 请求失败: %w", err)
 	}
 	if resp == nil {
-		return "", "", "", errors.New("ChatGPT Cloudflare Trace 无响应")
+		diagnostic.recordError(started, errors.New("无响应"))
+		return "", "", "", diagnostic, errors.New("Cloudflare Trace 无响应")
 	}
+	diagnostic.recordResponse(started, resp)
 	defer resp.Body.Close()
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return "", "", "", fmt.Errorf("ChatGPT Cloudflare Trace 返回 HTTP %d", resp.StatusCode)
+		return "", "", "", diagnostic, fmt.Errorf("Cloudflare Trace 返回 HTTP %d", resp.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 16<<10))
 	if err != nil {
-		return "", "", "", fmt.Errorf("读取 ChatGPT Cloudflare Trace 失败: %w", err)
+		diagnostic.recordError(started, err)
+		return "", "", "", diagnostic, fmt.Errorf("读取 Cloudflare Trace 失败: %w", err)
 	}
 	for _, line := range strings.Split(string(body), "\n") {
 		key, value, ok := strings.Cut(strings.TrimSpace(line), "=")
@@ -283,9 +458,30 @@ func checkChatGPTCloudflareTrace(parent context.Context, client *http.Client) (l
 	}
 	location = strings.ToUpper(strings.TrimSpace(location))
 	if len(location) != 2 || location[0] < 'A' || location[0] > 'Z' || location[1] < 'A' || location[1] > 'Z' {
-		return location, exitIP, colo, fmt.Errorf("ChatGPT Cloudflare Trace 返回无效 loc 字段: %q", location)
+		return location, exitIP, colo, diagnostic, fmt.Errorf("Cloudflare Trace 返回无效 loc 字段: %q", location)
 	}
-	return location, exitIP, colo, nil
+	return location, exitIP, colo, diagnostic, nil
+}
+
+// AdapterImplementation reports the concrete Mihomo adapter implementation
+// type without exposing node credentials or runtime configuration.
+func (c *Client) AdapterImplementation() string {
+	if c == nil || c.proxy == nil {
+		return "unknown"
+	}
+	return fmt.Sprintf("%T", c.proxy)
+}
+
+// ChatGPTHTTPClient returns the regular Mihomo-backed client with a narrowly
+// scoped, certificate-verifying Chrome TLS retry for chatgpt.com only.
+func (c *Client) ChatGPTHTTPClient() *http.Client {
+	if c == nil {
+		return nil
+	}
+	if c.ChatGPTClient != nil {
+		return c.ChatGPTClient
+	}
+	return c.Client
 }
 
 func (c *Client) Close() {
@@ -294,6 +490,9 @@ func (c *Client) Close() {
 	}
 	if c.Client != nil {
 		c.Client.CloseIdleConnections()
+	}
+	if c.ChatGPTClient != nil {
+		c.ChatGPTClient.CloseIdleConnections()
 	}
 	if c.proxy != nil {
 		_ = c.proxy.Close()
@@ -315,6 +514,84 @@ func doLimited(client *http.Client, method, rawURL string, maxBytes int64) (*htt
 func setBrowserHeaders(req *http.Request) {
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36")
 	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8")
+	req.Header.Set("Accept-Language", "en-US,en;q=0.9")
+}
+
+// SetChatGPTNavigationHeaders applies browser-navigation headers to the ChatGPT
+// homepage probe. It is exported so the Mihomo scan service and OpenAI fallback
+// use the same request shape.
+func SetChatGPTNavigationHeaders(req *http.Request) {
+	if req == nil {
+		return
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+	req.Header.Set("Accept-Language", "en-US,en;q=0.9")
+	req.Header.Set("Cache-Control", "no-cache")
+	req.Header.Set("Pragma", "no-cache")
+	req.Header.Set("Sec-Fetch-Dest", "document")
+	req.Header.Set("Sec-Fetch-Mode", "navigate")
+	req.Header.Set("Sec-Fetch-Site", "none")
+	req.Header.Set("Upgrade-Insecure-Requests", "1")
+}
+
+func setChatGPTTraceHeaders(req *http.Request) {
+	if req == nil {
+		return
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+	req.Header.Set("Accept", "text/plain,*/*;q=0.8")
+	req.Header.Set("Accept-Language", "en-US,en;q=0.9")
+	req.Header.Set("Cache-Control", "no-cache")
+	req.Header.Set("Pragma", "no-cache")
+}
+
+func setOpenAICookieHeaders(req *http.Request) {
+	if req == nil {
+		return
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36")
+	req.Header.Set("Accept", "application/json,*/*;q=0.8")
+	req.Header.Set("Accept-Language", "en-US,en;q=0.9")
+}
+
+func setOpenAIiOSClientHeaders(req *http.Request) {
+	if req == nil {
+		return
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 16_6_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/16G29 ChatGPT/3.0")
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Requested-With", "com.openai.chatgpt")
+	req.Header.Set("Referer", "https://chat.openai.com/")
+	req.Header.Set("Accept-Language", "en-US,en;q=0.9")
+	req.Header.Set("Origin", "https://chat.openai.com")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	req.Header.Set("Sec-Fetch-Mode", "cors")
+	req.Header.Set("Sec-Fetch-Dest", "empty")
+	req.Header.Set("Sec-CH-UA-Mobile", "?1")
+}
+
+func setChatGPTSessionHeaders(req *http.Request) {
+	if req == nil {
+		return
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Accept-Language", "en-US,en;q=0.9")
+	req.Header.Set("Referer", "https://chatgpt.com/")
+	req.Header.Set("Origin", "https://chatgpt.com")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	req.Header.Set("Sec-Fetch-Mode", "cors")
+	req.Header.Set("Sec-Fetch-Dest", "empty")
+}
+
+func setOpenAIAPIHeaders(req *http.Request) {
+	if req == nil {
+		return
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Accept-Language", "en-US,en;q=0.9")
 }
 
@@ -492,12 +769,29 @@ func CheckGoogleGenerate204(parent context.Context, client *http.Client) error {
 // endpoint that returns HTTP 204. A failed first endpoint is a fallback signal,
 // not part of the successful endpoint's displayed latency.
 func CheckGoogleGenerate204WithLatency(parent context.Context, client *http.Client) (time.Duration, error) {
+	latency, _, err := CheckGoogleGenerate204WithLatencyAndProtocol(parent, client)
+	return latency, err
+}
+
+// CheckGoogleGenerate204WithLatencyAndProtocol is the diagnostic variant used
+// for XHTTP. It reports the negotiated HTTP version / ALPN so nested HTTP/2
+// problems can be distinguished from proxy dialing, TLS and endpoint failures.
+func CheckGoogleGenerate204WithLatencyAndProtocol(parent context.Context, client *http.Client) (time.Duration, string, error) {
+	latency, protocol, _, err := CheckGoogleGenerate204WithDiagnostics(parent, client)
+	return latency, protocol, err
+}
+
+// CheckGoogleGenerate204WithDiagnostics performs the normal-node liveness
+// check and returns a per-endpoint trace. A successful HTTP 204 is the only
+// success criterion; diagnostics never change the verdict.
+func CheckGoogleGenerate204WithDiagnostics(parent context.Context, client *http.Client) (time.Duration, string, []HTTPProbeDiagnostic, error) {
 	if client == nil {
-		return 0, errors.New("HTTP 客户端为空")
+		return 0, "", nil, errors.New("HTTP 客户端为空")
 	}
 	if parent == nil {
 		parent = context.Background()
 	}
+	var diagnostics []HTTPProbeDiagnostic
 	var requestErrors []string
 	for _, endpoint := range []string{
 		"https://gstatic.com/generate_204",
@@ -505,10 +799,11 @@ func CheckGoogleGenerate204WithLatency(parent context.Context, client *http.Clie
 	} {
 		req, err := http.NewRequestWithContext(parent, http.MethodHead, endpoint, nil)
 		if err != nil {
-			return 0, fmt.Errorf("创建 Google 204 测活请求失败: %w", err)
+			return 0, "", diagnostics, fmt.Errorf("创建 Google 204 测活请求失败: %w", err)
 		}
 		setBrowserHeaders(req)
 		req.Close = true
+		req, diagnostic := newDiagnosticRequest(req)
 		probeClient := &http.Client{
 			Transport: client.Transport,
 			Timeout:   client.Timeout,
@@ -520,28 +815,50 @@ func CheckGoogleGenerate204WithLatency(parent context.Context, client *http.Clie
 		started := time.Now()
 		resp, err := probeClient.Do(req)
 		if err != nil {
+			diagnostic.recordError(started, err)
+			diagnostics = append(diagnostics, diagnostic.Snapshot())
 			requestErrors = append(requestErrors, fmt.Sprintf("%s: %v", req.URL.Host, err))
 			// A resolver/route-specific failure on gstatic must not prevent the
 			// independent Google endpoint from proving the node is usable.
 			continue
 		}
 		if resp == nil {
+			diagnostic.recordError(started, errors.New("无响应"))
+			diagnostics = append(diagnostics, diagnostic.Snapshot())
 			requestErrors = append(requestErrors, fmt.Sprintf("%s 测活无响应", req.URL.Host))
 			continue
 		}
+		diagnostic.recordResponse(started, resp)
+		protocol := describeHTTPResponseProtocol(resp)
+		statusCode := resp.StatusCode
 		if resp.Body != nil {
 			_ = resp.Body.Close()
 		}
-		if resp.StatusCode != http.StatusNoContent {
-			requestErrors = append(requestErrors, fmt.Sprintf("%s/generate_204 返回 HTTP %d", req.URL.Host, resp.StatusCode))
+		diagnostics = append(diagnostics, diagnostic.Snapshot())
+		if statusCode != http.StatusNoContent {
+			requestErrors = append(requestErrors, fmt.Sprintf("%s/generate_204 返回 HTTP %d（%s）", req.URL.Host, statusCode, protocol))
 			continue
 		}
-		return time.Since(started), nil
+		return time.Since(started), protocol, diagnostics, nil
 	}
 	if len(requestErrors) > 0 {
-		return 0, fmt.Errorf("Google 204 测活请求失败：%s", strings.Join(requestErrors, "；"))
+		return 0, "", diagnostics, fmt.Errorf("Google 204 测活请求失败：%s", strings.Join(requestErrors, "；"))
 	}
-	return 0, errors.New("Google 204 测活失败")
+	return 0, "", diagnostics, errors.New("Google 204 测活失败")
+}
+
+func describeHTTPResponseProtocol(resp *http.Response) string {
+	if resp == nil {
+		return "未知协议"
+	}
+	protocol := strings.TrimSpace(resp.Proto)
+	if protocol == "" {
+		protocol = "HTTP 协议未知"
+	}
+	if resp.TLS != nil && strings.TrimSpace(resp.TLS.NegotiatedProtocol) != "" {
+		protocol += " / ALPN=" + strings.TrimSpace(resp.TLS.NegotiatedProtocol)
+	}
+	return protocol
 }
 
 func CheckGoogleGenerate204WithTimeout(parent context.Context, client *http.Client, timeout time.Duration) error {
@@ -589,114 +906,213 @@ func CheckOpenAI(client *http.Client) (cookiesOK, clientOK bool, cookiesErr, cli
 }
 
 func CheckOpenAICookies(client *http.Client) (bool, error) {
-	resp, body, err := doLimited(client, http.MethodGet, "https://api.openai.com/compliance/cookie_requirements", 64<<10)
+	ok, _, err := CheckOpenAICookiesWithDiagnostics(client)
+	return ok, err
+}
+
+// CheckOpenAICookiesWithDiagnostics returns a short, credential-free summary
+// suitable for troubleshooting why the regional cookie signal did not pass.
+func CheckOpenAICookiesWithDiagnostics(client *http.Client) (bool, string, error) {
+	if client == nil {
+		return false, "HTTP client 为空", errors.New("OpenAI Cookie HTTP client 为空")
+	}
+	req, err := http.NewRequest(http.MethodGet, "https://api.openai.com/compliance/cookie_requirements", nil)
 	if err != nil {
-		return false, err
+		return false, "请求创建失败", err
+	}
+	setOpenAICookieHeaders(req)
+	resp, body, err := doRequestLimited(client, req, 64<<10)
+	if err != nil {
+		return false, "请求 / TLS 失败", err
 	}
 	lower := strings.ToLower(string(body))
-	if strings.Contains(lower, "unsupported_country") || resp.StatusCode == http.StatusUnavailableForLegalReasons || resp.StatusCode == http.StatusForbidden {
-		return false, nil
+	unsupported := strings.Contains(lower, "unsupported_country")
+	detail := fmt.Sprintf("HTTP %d，响应 %d bytes，unsupported_country=%t", resp.StatusCode, len(body), unsupported)
+	if unsupported {
+		return false, detail + "，地区限制标记", nil
+	}
+	if resp.StatusCode == http.StatusUnavailableForLegalReasons || resp.StatusCode == http.StatusForbidden {
+		return false, detail + "，服务端拒绝", nil
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return false, fmt.Errorf("OpenAI cookie_requirements 返回 HTTP %d", resp.StatusCode)
+		return false, detail, fmt.Errorf("OpenAI cookie_requirements 返回 HTTP %d", resp.StatusCode)
 	}
 	if len(body) == 0 {
-		return false, errors.New("OpenAI cookie_requirements 返回空响应")
+		return false, detail + "，空响应", errors.New("OpenAI cookie_requirements 返回空响应")
 	}
-	return true, nil
+	return true, detail + "，未发现地区限制标记", nil
 }
 
 var cookieConsentRequiredFalse = regexp.MustCompile(`(?i)["']cookie_consent_required["']\s*:\s*false`)
 
 func CheckOpenAIClient(client *http.Client) (bool, error) {
+	ok, _, err := CheckOpenAIClientWithDiagnostics(client)
+	return ok, err
+}
+
+// CheckOpenAIClientWithDiagnostics reports the iOS endpoint's response markers
+// and any homepage fallback result without logging response bodies or tokens.
+func CheckOpenAIClientWithDiagnostics(client *http.Client) (bool, string, error) {
 	if client == nil {
-		return false, errors.New("OpenAI 客户端为空")
+		return false, "HTTP client 为空", errors.New("OpenAI 客户端为空")
 	}
 	req, err := http.NewRequest(http.MethodGet, "https://ios.chat.openai.com/", nil)
 	if err != nil {
-		return false, err
+		return false, "请求创建失败", err
 	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 16_6_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/16G29 ChatGPT/3.0")
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Requested-With", "com.openai.chatgpt")
-	req.Header.Set("Referer", "https://chat.openai.com/")
-	req.Header.Set("Accept-Language", "en-US,en;q=0.9")
-	req.Header.Set("Origin", "https://chat.openai.com")
-	req.Header.Set("Sec-Fetch-Site", "same-origin")
-	req.Header.Set("sec-ch-ua-mobile", "?1")
+	setOpenAIiOSClientHeaders(req)
 	resp, body, err := doRequestLimited(client, req, 64<<10)
 	if err != nil {
-		return false, err
+		return false, "请求 / TLS 失败", err
 	}
 	var rootPayload struct {
 		CFDetails string `json:"cf_details"`
 		Type      string `json:"type"`
 	}
-	if json.Unmarshal(body, &rootPayload) == nil {
-		details := strings.ToLower(strings.TrimSpace(rootPayload.CFDetails))
-		if strings.EqualFold(strings.TrimSpace(rootPayload.Type), "dc") && strings.Contains(details, "request is not allowed. please try again later.") {
-			return true, nil
-		}
-	}
+	_ = json.Unmarshal(body, &rootPayload)
+	details := strings.ToLower(strings.TrimSpace(rootPayload.CFDetails))
+	rootMarkerOK := strings.EqualFold(strings.TrimSpace(rootPayload.Type), "dc") &&
+		strings.Contains(details, "request is not allowed. please try again later.")
 	lower := strings.ToLower(string(body))
-	if strings.Contains(lower, "unsupported_country") || strings.Contains(lower, "you may be connected to a disallowed isp") || strings.Contains(lower, "sorry, you have been blocked") {
-		return false, nil
+	unsupported := strings.Contains(lower, "unsupported_country") ||
+		strings.Contains(lower, "you may be connected to a disallowed isp") ||
+		strings.Contains(lower, "sorry, you have been blocked")
+	detail := fmt.Sprintf("HTTP %d，响应 %d bytes，type=%q，DC 正向标记=%t，地区限制标记=%t",
+		resp.StatusCode, len(body), strings.TrimSpace(rootPayload.Type), rootMarkerOK, unsupported)
+	if rootMarkerOK {
+		return true, detail + "，客户端入口正向", nil
+	}
+	if unsupported {
+		return false, detail + "，命中地区 / ISP 限制标记", nil
 	}
 	if resp.StatusCode == http.StatusUnavailableForLegalReasons {
-		return false, nil
+		return false, detail + "，HTTP 451 地区限制", nil
 	}
 	if resp.StatusCode == http.StatusForbidden {
-		return probeChatGPTHome(client)
+		homeOK, homeDetail, homeErr := CheckChatGPTHomepageWithDiagnostics(client)
+		fallbackDetail := detail + "；403 首页回退：" + homeDetail
+		if homeErr != nil {
+			return false, fallbackDetail, homeErr
+		}
+		return homeOK, fallbackDetail, nil
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return false, fmt.Errorf("OpenAI iOS endpoint 返回 HTTP %d", resp.StatusCode)
+		return false, detail, fmt.Errorf("OpenAI iOS endpoint 返回 HTTP %d", resp.StatusCode)
 	}
-	return false, fmt.Errorf("OpenAI iOS endpoint 返回无法识别的响应（HTTP %d）", resp.StatusCode)
+	return false, detail + "，未识别到预期客户端正向标记", fmt.Errorf("OpenAI iOS endpoint 返回无法识别的响应（HTTP %d）", resp.StatusCode)
 }
 
 func probeChatGPTHome(client *http.Client) (bool, error) {
+	ok, _, err := CheckChatGPTHomepageWithDiagnostics(client)
+	return ok, err
+}
+
+// CheckChatGPTHomepage verifies the browser-facing ChatGPT homepage. A positive
+// result is an independent web-access signal; it does not imply a logged-in
+// session or full client/API availability.
+func CheckChatGPTHomepage(client *http.Client) (bool, error) {
+	ok, _, err := CheckChatGPTHomepageWithDiagnostics(client)
+	return ok, err
+}
+
+// CheckChatGPTHomepageWithDiagnostics reports only response metadata and the
+// specific page markers used by the web-availability verdict.
+func CheckChatGPTHomepageWithDiagnostics(client *http.Client) (bool, string, error) {
+	if client == nil {
+		return false, "HTTP client 为空", errors.New("ChatGPT 首页 HTTP client 为空")
+	}
 	req, err := http.NewRequest(http.MethodGet, "https://chatgpt.com/", nil)
 	if err != nil {
-		return false, err
+		return false, "请求创建失败", err
 	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
-	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+	SetChatGPTNavigationHeaders(req)
 	resp, body, err := doRequestLimited(client, req, 256<<10)
 	if err != nil {
-		return false, err
+		return false, "请求 / TLS 失败", err
 	}
-	return resp.StatusCode >= 200 && resp.StatusCode < 300 && cookieConsentRequiredFalse.Match(body), nil
+	contentType := strings.TrimSpace(resp.Header.Get("Content-Type"))
+	cfMitigated := strings.TrimSpace(resp.Header.Get("Cf-Mitigated"))
+	marker := cookieConsentRequiredFalse.Match(body)
+	lower := strings.ToLower(string(body))
+	unsupported := strings.Contains(lower, "unsupported_country") || strings.Contains(lower, "not available in your country") || strings.Contains(lower, "disallowed isp")
+	detail := fmt.Sprintf("HTTP %d，Content-Type=%q，响应 %d bytes，cookie_consent_required=false=%t，Cf-Mitigated=%q，地区限制标记=%t",
+		resp.StatusCode, contentType, len(body), marker, cfMitigated, unsupported)
+	if strings.EqualFold(cfMitigated, "challenge") {
+		return false, detail + "，Cloudflare challenge", errors.New("ChatGPT 首页触发 Cloudflare 人机验证")
+	}
+	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusUnavailableForLegalReasons {
+		return false, detail + "，访问被拒绝", fmt.Errorf("ChatGPT 首页访问被拒绝（HTTP %d）", resp.StatusCode)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return false, detail, fmt.Errorf("ChatGPT 首页返回 HTTP %d", resp.StatusCode)
+	}
+	if unsupported {
+		return false, detail + "，页面包含地区 / 网络限制标记", errors.New("ChatGPT 首页返回地区 / 网络限制标记")
+	}
+	if !marker {
+		return false, detail + "，未命中网页可用标记", errors.New("ChatGPT 首页未返回预期的网页可用标记")
+	}
+	return true, detail + "，网页可用标记通过", nil
 }
 
 func CheckChatGPTSession(client *http.Client) (bool, error) {
-	resp, body, err := doLimited(client, http.MethodGet, "https://chatgpt.com/api/auth/session", 128<<10)
+	ok, _, err := CheckChatGPTSessionWithDiagnostics(client)
+	return ok, err
+}
+
+func CheckChatGPTSessionWithDiagnostics(client *http.Client) (bool, string, error) {
+	if client == nil {
+		return false, "HTTP client 为空", errors.New("ChatGPT 会话 HTTP client 为空")
+	}
+	req, err := http.NewRequest(http.MethodGet, "https://chatgpt.com/api/auth/session", nil)
 	if err != nil {
-		return false, err
+		return false, "请求创建失败", err
+	}
+	setChatGPTSessionHeaders(req)
+	resp, body, err := doRequestLimited(client, req, 128<<10)
+	if err != nil {
+		return false, "请求 / TLS 失败", err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return false, fmt.Errorf("ChatGPT 会话接口返回 HTTP %d", resp.StatusCode)
+		return false, fmt.Sprintf("HTTP %d，非 200", resp.StatusCode), fmt.Errorf("ChatGPT 会话接口返回 HTTP %d", resp.StatusCode)
 	}
 	var session map[string]any
 	if err := json.Unmarshal(body, &session); err != nil {
-		return false, fmt.Errorf("ChatGPT 会话响应无法解析: %w", err)
+		return false, fmt.Sprintf("HTTP 200，JSON 解析失败（%d bytes）", len(body)), fmt.Errorf("ChatGPT 会话响应无法解析: %w", err)
 	}
 	user, exists := session["user"]
-	return exists && user != nil && user != false, nil
+	if exists && user != nil && user != false {
+		return true, "HTTP 200，检测到 user 会话对象", nil
+	}
+	return false, "HTTP 200，user 为空或不存在（未登录 / 无会话 Cookie）", nil
 }
 
 func CheckOpenAIAPI(client *http.Client) (bool, error) {
-	resp, _, err := doLimited(client, http.MethodGet, "https://api.openai.com/v1/models", 32<<10)
-	if err != nil {
-		return false, err
+	ok, _, err := CheckOpenAIAPIWithDiagnostics(client)
+	return ok, err
+}
+
+func CheckOpenAIAPIWithDiagnostics(client *http.Client) (bool, string, error) {
+	if client == nil {
+		return false, "HTTP client 为空", errors.New("OpenAI API HTTP client 为空")
 	}
+	req, err := http.NewRequest(http.MethodGet, "https://api.openai.com/v1/models", nil)
+	if err != nil {
+		return false, "请求创建失败", err
+	}
+	setOpenAIAPIHeaders(req)
+	resp, _, err := doRequestLimited(client, req, 32<<10)
+	if err != nil {
+		return false, "请求 / TLS 失败", err
+	}
+	detail := fmt.Sprintf("HTTP %d", resp.StatusCode)
 	if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusUnauthorized {
-		return true, nil
+		return true, detail + "，API 端点可达（未验证 Key）", nil
 	}
 	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusUnavailableForLegalReasons {
-		return false, nil
+		return false, detail + "，API 端点拒绝访问", nil
 	}
-	return false, fmt.Errorf("OpenAI API 返回 HTTP %d", resp.StatusCode)
+	return false, detail, fmt.Errorf("OpenAI API 返回 HTTP %d", resp.StatusCode)
 }
 
 var (

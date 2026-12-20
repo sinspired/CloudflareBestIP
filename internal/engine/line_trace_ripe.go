@@ -67,7 +67,10 @@ var (
 // not a complete global RIB; the result is deliberately kept as a diagnostic
 // verdict and never silently upgrades a local candidate to global certainty.
 func verifyRouteHopOriginsWithRIPE(ctx context.Context, traces []LineTraceResult, dataDir string) {
-	client := newIEProxyClient(ripeOriginRequestTimeout)
+	// RIPE is an independent origin cross-check, not traffic through the node
+	// being measured. Bypass Windows/environment proxy settings so the result
+	// cannot be silently routed through a user's system proxy.
+	client := newNoProxyClient(ripeOriginRequestTimeout)
 	defer client.CloseIdleConnections()
 	verifyRouteHopOriginsAtEndpoint(ctx, traces, dataDir, ripeNetworkInfoEndpoint, client)
 }
@@ -77,7 +80,8 @@ func verifyRouteHopOriginsAtEndpoint(ctx context.Context, traces []LineTraceResu
 		ctx = context.Background()
 	}
 	if client == nil {
-		client = &http.Client{Timeout: ripeOriginRequestTimeout}
+		client = newNoProxyClient(ripeOriginRequestTimeout)
+		defer client.CloseIdleConnections()
 	}
 	ips := make(map[string]struct{})
 	notPublic := 0
