@@ -3,5 +3,6 @@
 
 export type {
     PremiumRouteEvidence,
+    PremiumRouteHop,
     PremiumRouteSegment
 } from "./models.js";

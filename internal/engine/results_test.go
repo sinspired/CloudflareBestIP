@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -862,6 +863,96 @@ func TestCustomDomainProbeUsesConfiguredHostAndCloudflareRay(t *testing.T) {
 	}
 	if result.dataCenter != "NRT" {
 		t.Fatalf("data center = %q, want NRT", result.dataCenter)
+	}
+}
+
+func TestCustomDomainProbeRetriesTransientHTTPFailureOnce(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if requests.Add(1) == 1 {
+			w.WriteHeader(http.StatusBadGateway)
+			_, _ = w.Write([]byte("temporary upstream failure"))
+			return
+		}
+		w.Header().Set("CF-Ray", "retry-ray-id-NRT")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer server.Close()
+
+	parsed, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, portText, err := net.SplitHostPort(parsed.Host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := strconv.Atoi(portText)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	previousConfig := config
+	previousLocations, previousCountries, previousExcluded := locationMap, countries, excludedCountries
+	config = DefaultOptions()
+	config.SNIDomain = "scan.example.com"
+	config.TCPAttempts = 1
+	config.LossLimit = 0.5
+	config.TCPLimit = 2000
+	config.HTTPLimit = 4000
+	locationMap, countries, excludedCountries = nil, nil, nil
+	t.Cleanup(func() {
+		config = previousConfig
+		locationMap, countries, excludedCountries = previousLocations, previousCountries, previousExcluded
+	})
+
+	result, ok := testTarget(context.Background(), probeJob{IPPort: IPPort{IP: host, Port: port}, TLS: false})
+	if !ok {
+		t.Fatal("testTarget() should recover after one transient HTTP response")
+	}
+	if result.httpAttempts != 2 || result.httpRetries != 1 || result.dataCenter != "NRT" {
+		t.Fatalf("unexpected retry result: attempts=%d retries=%d colo=%s", result.httpAttempts, result.httpRetries, result.dataCenter)
+	}
+}
+
+func TestDefaultOptionsMatchGUITwoTCPAttempts(t *testing.T) {
+	if got := DefaultOptions().TCPAttempts; got != 2 {
+		t.Fatalf("default TCP attempts = %d, want 2", got)
+	}
+}
+
+func TestTCPSamplesWithinLossLimitTreatsThresholdAsInclusive(t *testing.T) {
+	tests := []struct {
+		attempts int
+		received int
+		limit    float64
+		want     bool
+	}{
+		{attempts: 2, received: 1, limit: 0.5, want: true},
+		{attempts: 2, received: 0, limit: 0.5, want: false},
+		{attempts: 3, received: 2, limit: 0.5, want: true},
+		{attempts: 4, received: 2, limit: 0.5, want: true},
+		{attempts: 4, received: 1, limit: 0.5, want: false},
+		{attempts: 3, received: 1, limit: 0.5, want: false},
+		{attempts: 3, received: 1, limit: 0.25, want: false},
+		{attempts: 0, received: 0, limit: 1, want: false},
+	}
+	for _, test := range tests {
+		if got := tcpSamplesWithinLossLimit(test.attempts, test.received, test.limit); got != test.want {
+			t.Errorf("tcpSamplesWithinLossLimit(%d, %d, %.2f) = %t, want %t", test.attempts, test.received, test.limit, got, test.want)
+		}
+	}
+}
+
+func TestMedianDurationReducesSingleLatencyOutlier(t *testing.T) {
+	samples := []time.Duration{20 * time.Millisecond, 22 * time.Millisecond, 450 * time.Millisecond}
+	if got, want := medianDuration(samples), 22*time.Millisecond; got != want {
+		t.Fatalf("medianDuration() = %s, want %s", got, want)
+	}
+	evenSamples := []time.Duration{10 * time.Millisecond, 20 * time.Millisecond, 30 * time.Millisecond, 40 * time.Millisecond}
+	if got, want := medianDuration(evenSamples), 25*time.Millisecond; got != want {
+		t.Fatalf("medianDuration() for even sample count = %s, want %s", got, want)
 	}
 }
 

@@ -3,15 +3,38 @@ package engine
 import (
 	"context"
 	"encoding/binary"
+	"errors"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/sinspired/CloudflareBestIP/internal/routeinfo"
 )
+
+func TestRoutePeerIPAcceptsIPAndDatagramAddresses(t *testing.T) {
+	tests := []struct {
+		name string
+		peer net.Addr
+		want string
+	}{
+		{name: "raw IP socket", peer: &net.IPAddr{IP: net.ParseIP("192.0.2.1")}, want: "192.0.2.1"},
+		{name: "ICMP datagram socket wrapped as UDPAddr", peer: &net.UDPAddr{IP: net.ParseIP("2001:db8::1"), Port: 0}, want: "2001:db8::1"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := routePeerIP(test.peer); got != test.want {
+				t.Fatalf("routePeerIP(%v) = %q, want %q", test.peer, got, test.want)
+			}
+		})
+	}
+}
 
 func TestQuotedIPv4UDPMatchesOnlyCurrentProbe(t *testing.T) {
 	target := netip.MustParseAddr("64.83.27.142")
@@ -55,10 +78,18 @@ func TestQuotedIPv6UDPMatchesOnlyCurrentProbe(t *testing.T) {
 
 func TestTraceUDPHopsStopsWhenDestinationIsReached(t *testing.T) {
 	var sent []int
-	hops, reached, err := traceUDPHops(context.Background(), LineTraceOptions{MaxHops: 8, ProbesPerHop: 2, ProbeTimeout: time.Millisecond}, func(ttl, probeIndex int) error {
+	hops, reached, err := traceUDPHops(context.Background(), LineTraceOptions{MaxHops: 8, ProbesPerHop: 2, ProbeTimeout: time.Millisecond}, func(ttl, probeIndex int) (time.Time, error) {
 		sent = append(sent, ttl*10+probeIndex)
-		return nil
-	}, func(ttl int, _ []int, _, _ time.Time) ([]LineTraceHop, bool, error) {
+		return time.Now(), nil
+	}, func(ttl int, remotePorts []int, sentAt map[int]time.Time, _ time.Time) ([]LineTraceHop, bool, error) {
+		if len(remotePorts) != 2 || len(sentAt) != 2 {
+			t.Fatalf("probe correlation map is incomplete: ports=%v sentAt=%v", remotePorts, sentAt)
+		}
+		for _, port := range remotePorts {
+			if sentAt[port].IsZero() {
+				t.Fatalf("missing send timestamp for UDP destination port %d", port)
+			}
+		}
 		return []LineTraceHop{{TTL: ttl, IP: "64.83.27.142"}}, ttl == 2, nil
 	})
 	if err != nil {
@@ -66,6 +97,51 @@ func TestTraceUDPHopsStopsWhenDestinationIsReached(t *testing.T) {
 	}
 	if !reached || len(hops) != 2 || len(sent) != 4 || sent[0] != 10 || sent[1] != 11 || sent[2] != 20 || sent[3] != 21 {
 		t.Fatalf("trace did not send multiple samples and stop at the destination: reached=%v hops=%v sent=%v", reached, hops, sent)
+	}
+}
+
+func TestTraceUDPHopsContinuesAfterSilentHops(t *testing.T) {
+	probes := 0
+	const maxHops = 8
+	hops, reached, err := traceUDPHops(context.Background(), LineTraceOptions{MaxHops: maxHops, ProbesPerHop: 1, ProbeTimeout: time.Millisecond}, func(ttl, probeIndex int) (time.Time, error) {
+		probes++
+		return time.Now(), nil
+	}, func(ttl int, _ []int, _ map[int]time.Time, _ time.Time) ([]LineTraceHop, bool, error) {
+		// Routers may suppress early TTL-expired messages while a later hop
+		// or the destination still responds. Silence must not truncate the path.
+		if ttl == maxHops {
+			return []LineTraceHop{{IP: "192.0.2.8"}}, true, nil
+		}
+		return nil, false, nil
+	})
+	if err != nil {
+		t.Fatalf("silent trace returned error: %v", err)
+	}
+	if !reached || probes != maxHops || len(hops) != maxHops || hops[len(hops)-1].IP != "192.0.2.8" {
+		t.Fatalf("trace stopped before a later responding destination: reached=%v probes=%d hops=%+v", reached, probes, hops)
+	}
+}
+
+func TestTraceUDPHopsContinuesAfterSilentRunFollowingObservedHop(t *testing.T) {
+	probes := 0
+	const maxHops = 9
+	hops, reached, err := traceUDPHops(context.Background(), LineTraceOptions{MaxHops: maxHops, ProbesPerHop: 1, ProbeTimeout: time.Millisecond}, func(ttl, probeIndex int) (time.Time, error) {
+		probes++
+		return time.Now(), nil
+	}, func(ttl int, _ []int, _ map[int]time.Time, _ time.Time) ([]LineTraceHop, bool, error) {
+		if ttl == 2 {
+			return []LineTraceHop{{IP: "192.0.2.2"}}, false, nil
+		}
+		if ttl == maxHops {
+			return []LineTraceHop{{IP: "192.0.2.9"}}, true, nil
+		}
+		return nil, false, nil
+	})
+	if err != nil {
+		t.Fatalf("trace returned error: %v", err)
+	}
+	if !reached || probes != maxHops || len(hops) != maxHops || hops[len(hops)-1].IP != "192.0.2.9" {
+		t.Fatalf("silent middle hops hid the later destination: reached=%v probes=%d hops=%+v", reached, probes, hops)
 	}
 }
 
@@ -96,7 +172,7 @@ func TestPremiumRouteEvidenceDiagnosticExplainsTraceVisibility(t *testing.T) {
 		"192.0.2.1": {Status: "no_route", ASNDataReady: true, ASNPrefixCount: 500},
 		"192.0.2.2": {Status: "incomplete", Hops: 3, UnknownHops: 2, ASNDataReady: true, ASNPrefixCount: 500},
 	})
-	for _, expected := range []string{"无逐跳响应 1", "收到 3 个跳点响应", "ASN 未识别 2", "BGP 数据就绪 2/2", "500 条前缀", "部分响应跳点"} {
+	for _, expected := range []string{"无逐跳响应 1", "ICMP Time Exceeded 中间响应记录 3", "ASN 未识别 2", "RIPE RIS 复核", "BGP 数据就绪 2/2", "500 条前缀", "部分响应跳点"} {
 		if !strings.Contains(diagnostic, expected) {
 			t.Fatalf("diagnostic %q does not include %q", diagnostic, expected)
 		}
@@ -110,10 +186,29 @@ func TestPremiumRouteEvidenceDiagnosticExplainsTraceVisibility(t *testing.T) {
 	}
 
 	silent := PremiumRouteEvidenceDiagnostic(map[string]routeinfo.PremiumRouteEvidence{
-		"192.0.2.4": {Status: "no_route", Error: "Go 原生 UDP/ICMP 探测未收到可解析的逐跳响应", ASNDataReady: true, ASNPrefixCount: 500},
+		"192.0.2.4": {Status: "no_route", Error: "Go 原生逐跳探测未收到可解析的 ICMP 跳点响应", ASNDataReady: true, ASNPrefixCount: 500},
 	})
 	if !strings.Contains(silent, "全部目标均未收到可解析的 ICMP 跳点响应") {
 		t.Fatalf("diagnostic should call out a fully silent route trace: %q", silent)
+	}
+}
+
+func TestRouteProbePacerBoundsAggregateRate(t *testing.T) {
+	pacer := newRouteProbePacer(100)
+	start := time.Now()
+	if err := pacer.Wait(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := pacer.Wait(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if elapsed := time.Since(start); elapsed < 7*time.Millisecond {
+		t.Fatalf("two consecutive slots were not rate-limited: elapsed=%s", elapsed)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := pacer.Wait(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled pacer wait error = %v, want context.Canceled", err)
 	}
 }
 
@@ -124,7 +219,7 @@ func TestPremiumRouteProbeCountDefaultsToThreeAndIsBounded(t *testing.T) {
 	if got := normalizedProbesPerHop(99); got != 10 {
 		t.Fatalf("probe count upper bound = %d, want 10", got)
 	}
-	if goTraceProbeInterval != 50*time.Millisecond || premiumRouteProbeTimeout != 900*time.Millisecond || premiumRouteMaxHops != 24 || premiumRouteMaxConcurrent != 8 {
+	if goTraceProbeInterval != 50*time.Millisecond || premiumRouteProbeTimeout != 900*time.Millisecond || premiumRouteMaxHops != 32 || premiumRouteMaxConcurrent != 32 {
 		t.Fatalf("unexpected bounded route defaults: interval=%s timeout=%s hops=%d concurrency=%d", goTraceProbeInterval, premiumRouteProbeTimeout, premiumRouteMaxHops, premiumRouteMaxConcurrent)
 	}
 }
@@ -227,14 +322,14 @@ func TestLineTraceASNMatchCanonicalizesMappedIPv4(t *testing.T) {
 
 func TestExtractRouteASNEvidenceMatchesOnlyObservedTargetASNs(t *testing.T) {
 	trace := LineTraceResult{Hops: []LineTraceHop{
-		{TTL: 1, ASN: "AS123"},
-		{TTL: 2, ASN: "AS10099"},
-		{TTL: 3, ASN: "AS58453"},
-		{TTL: 4, ASN: "AS23764"},
-		{TTL: 5, ASN: "AS58807"},
-		{TTL: 6, ASN: "AS9929"},
-		{TTL: 7, ASN: "AS4809"},
-		{TTL: 8, ASN: "AS4134"},
+		{TTL: 1, ASN: "AS123", ReplyKind: "time_exceeded"},
+		{TTL: 2, ASN: "AS10099", ReplyKind: "time_exceeded"},
+		{TTL: 3, ASN: "AS58453", ReplyKind: "time_exceeded"},
+		{TTL: 4, ASN: "AS23764", ReplyKind: "time_exceeded"},
+		{TTL: 5, ASN: "AS58807", ReplyKind: "time_exceeded"},
+		{TTL: 6, ASN: "AS9929", ReplyKind: "time_exceeded"},
+		{TTL: 7, ASN: "AS4809", ReplyKind: "time_exceeded"},
+		{TTL: 8, ASN: "AS4134", ReplyKind: "time_exceeded"},
 	}}
 	path, matched := extractRouteASNEvidence(trace, premiumRouteASNs)
 	if strings.Join(path, ",") != "AS123,AS10099,AS58453,AS23764,AS58807,AS9929,AS4809,AS4134" {
@@ -245,22 +340,61 @@ func TestExtractRouteASNEvidenceMatchesOnlyObservedTargetASNs(t *testing.T) {
 	}
 }
 
+func TestIsTransitRouteHopRequiresTransitResponseAndNotTarget(t *testing.T) {
+	target := netip.MustParseAddr("192.0.2.10")
+	cases := []struct {
+		name string
+		hop  LineTraceHop
+		want bool
+	}{
+		{name: "router time exceeded", hop: LineTraceHop{IP: "192.0.2.1", ReplyKind: "time_exceeded"}, want: true},
+		{name: "destination address", hop: LineTraceHop{IP: "192.0.2.10", ReplyKind: "time_exceeded"}},
+		{name: "destination reply", hop: LineTraceHop{IP: "192.0.2.10", ReplyKind: "destination", Destination: true}},
+		{name: "unreachable", hop: LineTraceHop{IP: "192.0.2.1", ReplyKind: "unreachable"}},
+		{name: "unexpected", hop: LineTraceHop{IP: "192.0.2.1", ReplyKind: "unexpected"}},
+		{name: "missing response type", hop: LineTraceHop{IP: "192.0.2.2"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isTransitRouteHop(tc.hop, target); got != tc.want {
+				t.Fatalf("isTransitRouteHop(%+v) = %v, want %v", tc.hop, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestExtractRouteASNEvidenceExcludesDestinationAndNonTransitResponses(t *testing.T) {
+	trace := LineTraceResult{Hops: []LineTraceHop{
+		{TTL: 3, IP: "192.0.2.10", ASN: "AS58807", ReplyKind: "destination", Destination: true},
+		{TTL: 4, IP: "192.0.2.11", ASN: "AS58453", ReplyKind: "unreachable"},
+		{TTL: 5, IP: "192.0.2.12", ASN: "AS10099", ReplyKind: "time_exceeded"},
+	}}
+	path, matched := extractRouteASNEvidence(trace, premiumRouteASNs)
+	if strings.Join(path, ",") != "AS10099" || strings.Join(matched, ",") != "AS10099" {
+		t.Fatalf("only TTL_EXPIRED transit evidence should participate in ASN matching: path=%v matched=%v", path, matched)
+	}
+	segments := premiumRouteSegmentsFromHops(trace.Hops)
+	if len(segments) != 1 || segments[0].ASN != "AS10099" || segments[0].HopCount != 1 {
+		t.Fatalf("destination/unreachable responses leaked into route segments: %+v", segments)
+	}
+}
+
 func TestPremiumRouteSegmentsFromHopsFindsAllSupportedLinesAtAnyHop(t *testing.T) {
 	hops := []LineTraceHop{
 		{TTL: 1, ASN: "AS4134"}, // 普通骨干网不作为精品线路标记。
-		{TTL: 4, ASN: "AS10099"},
-		{TTL: 7, ASN: "AS58453"},
-		{TTL: 11, ASN: "AS23764"},
-		{TTL: 15, ASN: "AS58807"},
-		{TTL: 18, ASN: "AS9929"},
-		{TTL: 22, ASN: "AS4809"},
-		{TTL: 23, ASN: "AS58807"},
+		{TTL: 4, ASN: "AS10099", ReplyKind: "time_exceeded"},
+		{TTL: 7, ASN: "AS58453", ReplyKind: "time_exceeded"},
+		{TTL: 11, ASN: "AS23764", ReplyKind: "time_exceeded"},
+		{TTL: 15, ASN: "AS58807", ReplyKind: "time_exceeded"},
+		{TTL: 18, ASN: "AS9929", ReplyKind: "time_exceeded"},
+		{TTL: 22, ASN: "AS4809", ReplyKind: "time_exceeded"},
+		{TTL: 23, ASN: "AS58807", ReplyKind: "time_exceeded"},
 	}
 	segments := premiumRouteSegmentsFromHops(hops)
-	if len(segments) != 6 {
-		t.Fatalf("segment count = %d, want 6: %#v", len(segments), segments)
+	if len(segments) != 7 {
+		t.Fatalf("segment count = %d, want 7 contiguous route segments (AS58807 occurs twice): %#v", len(segments), segments)
 	}
-	want := []string{"AS10099", "AS58453", "AS23764", "AS58807", "AS9929", "AS4809"}
+	want := []string{"AS10099", "AS58453", "AS23764", "AS58807", "AS9929", "AS4809", "AS58807"}
 	for i, asn := range want {
 		if segments[i].ASN != asn {
 			t.Fatalf("segment %d ASN = %s, want %s", i, segments[i].ASN, asn)
@@ -269,8 +403,92 @@ func TestPremiumRouteSegmentsFromHopsFindsAllSupportedLinesAtAnyHop(t *testing.T
 	if segments[0].Line != "10099 / CUG" || segments[1].Line != "CMI" || segments[2].Line != "CTGNet" || segments[3].Line != "CMIN2" || segments[4].Line != "9929 / CUII" || segments[5].Line != "CN2" {
 		t.Fatalf("unexpected line labels: %#v", segments)
 	}
-	if segments[3].HopStart != 15 || segments[3].HopEnd != 15 {
-		t.Fatalf("segment hop marker should preserve the first observed hop, got %#v", segments[3])
+	if segments[3].HopStart != 15 || segments[3].HopEnd != 15 || segments[6].HopStart != 23 || segments[6].HopEnd != 23 {
+		t.Fatalf("repeated ASN at disjoint path positions must remain separate segments, got %#v", segments)
+	}
+}
+
+func TestParseRIPEASNAndClassifyOriginCandidate(t *testing.T) {
+	for _, ip := range []string{"10.0.0.1", "100.64.0.1", "fc00::1", "203.0.113.7", "2001:db8::7"} {
+		if isRIPEResourceIP(ip) {
+			t.Fatalf("non-public/documentation router address %s must not be sent to RIPE RIS", ip)
+		}
+	}
+	if !isRIPEResourceIP("8.8.8.8") {
+		t.Fatal("public unicast address should be eligible for RIPE RIS verification")
+	}
+	for input, want := range map[string]string{`58807`: "AS58807", `"AS58453"`: "AS58453", `"9929"`: "AS9929"} {
+		got, err := parseRIPEASN([]byte(input))
+		if err != nil || got != want {
+			t.Fatalf("parseRIPEASN(%s) = %q, %v; want %q", input, got, err, want)
+		}
+	}
+	if _, err := parseRIPEASN([]byte(`"AS0"`)); err == nil {
+		t.Fatal("zero ASN must be rejected")
+	}
+
+	cases := []struct {
+		name      string
+		candidate string
+		info      ripeOriginInfo
+		want      string
+	}{
+		{name: "single origin matches", candidate: "AS58807", info: ripeOriginInfo{ASNs: []string{"AS58807"}}, want: "confirmed"},
+		{name: "single origin conflicts", candidate: "AS58807", info: ripeOriginInfo{ASNs: []string{"AS64500"}}, want: "mismatch"},
+		{name: "MOAS contains candidate", candidate: "AS58807", info: ripeOriginInfo{ASNs: []string{"AS58807", "AS64500"}}, want: "ambiguous"},
+		{name: "not announced", candidate: "AS58807", info: ripeOriginInfo{}, want: "unrouted"},
+		{name: "lookup unavailable", candidate: "AS58807", info: ripeOriginInfo{Error: "offline"}, want: "unavailable"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := classifyRIPEOriginCandidate(tc.candidate, tc.info); got != tc.want {
+				t.Fatalf("verdict = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestRIPEOriginVerificationDeduplicatesAndCachesHopAddresses(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if got := r.URL.Query().Get("resource"); got != "8.8.8.8" {
+			t.Errorf("RIPE resource = %q, want 8.8.8.8", got)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"ok","data":{"prefix":"8.8.8.0/24","asns":[58807]}}`))
+	}))
+	defer server.Close()
+
+	dir := t.TempDir()
+	traces := []LineTraceResult{
+		{Target: LineTestTargetInfo{IP: "198.51.100.10"}, Hops: []LineTraceHop{
+			{TTL: 4, IP: "8.8.8.8", ASN: "AS58807", ReplyKind: "time_exceeded"},
+			{TTL: 5, IP: "203.0.113.7", ASN: "AS58807", ReplyKind: "time_exceeded"},
+		}},
+		{Target: LineTestTargetInfo{IP: "198.51.100.11"}, Hops: []LineTraceHop{{TTL: 5, IP: "8.8.8.8", ASN: "AS9929", ReplyKind: "time_exceeded"}}},
+	}
+	verifyRouteHopOriginsAtEndpoint(context.Background(), traces, dir, server.URL, server.Client())
+	if got := requests.Load(); got != 1 {
+		t.Fatalf("unique hop IP should be queried once, got %d requests", got)
+	}
+	if traces[0].Hops[0].RIPEValidation != "confirmed" || traces[0].Hops[0].RIPEPrefix != "8.8.8.0/24" {
+		t.Fatalf("matching local candidate was not independently confirmed: %+v", traces[0].Hops[0])
+	}
+	if traces[0].Hops[1].RIPEValidation != "not_public" {
+		t.Fatalf("documentation hop must retain not_public verdict: %+v", traces[0].Hops[1])
+	}
+	if traces[1].Hops[0].RIPEValidation != "mismatch" {
+		t.Fatalf("conflicting local candidate should be flagged: %+v", traces[1].Hops[0])
+	}
+
+	cached := []LineTraceResult{{Hops: []LineTraceHop{{IP: "8.8.8.8", ASN: "AS58807", ReplyKind: "time_exceeded"}}}}
+	verifyRouteHopOriginsAtEndpoint(context.Background(), cached, dir, server.URL, server.Client())
+	if got := requests.Load(); got != 1 {
+		t.Fatalf("fresh RIPE cache should avoid repeat query, got %d requests", got)
+	}
+	if cached[0].Hops[0].RIPEValidation != "confirmed" {
+		t.Fatalf("cached validation verdict = %q, want confirmed", cached[0].Hops[0].RIPEValidation)
 	}
 }
 
@@ -353,5 +571,135 @@ func TestGeneralLineTraceKeepsAvailablePremiumFeedsWhenAnotherTargetFeedIsMissin
 	premiumIndex, _ := loadLineTraceASNPrefixIndexWithPremiumGate(dir, true)
 	if _, ok := matchLineTraceASNPrefix("45.67.88.9", premiumIndex); ok {
 		t.Fatal("automatic premium-route detection must not expose partial target-ASN feeds")
+	}
+}
+
+func TestPremiumRouteEvidenceCountsDistinctTTLsNotResponderRecords(t *testing.T) {
+	trace := LineTraceResult{
+		Target:  LineTestTargetInfo{IP: "43.153.16.136"},
+		Reached: true,
+		Hops: []LineTraceHop{
+			{TTL: 1, IP: "192.168.1.1", ReplyKind: "time_exceeded"},
+			{TTL: 2, IP: "10.82.176.1", ReplyKind: "time_exceeded"},
+			{TTL: 3, IP: "183.248.135.117", ReplyKind: "time_exceeded"},
+			{TTL: 10, IP: "223.120.6.218", ASN: "AS58453", ReplyKind: "time_exceeded", RIPEValidation: "confirmed"},
+			{TTL: 10, IP: "223.120.6.18", ASN: "AS58453", ReplyKind: "time_exceeded", RIPEValidation: "confirmed"},
+			{TTL: 18, IP: "43.153.16.136", ReplyKind: "destination", Destination: true},
+		},
+	}
+	segments, ttlCount, responderCount, confirmedTTLCount, level, verification, position := summarizePremiumRouteTrace(trace)
+	if ttlCount != 1 || responderCount != 2 || confirmedTTLCount != 1 {
+		t.Fatalf("same-TTL ECMP responders must count as one hop: ttls=%d responders=%d confirmedTTLs=%d", ttlCount, responderCount, confirmedTTLCount)
+	}
+	if level != "single_hop" || verification != "confirmed" || position != "transit" {
+		t.Fatalf("unexpected route tier: level=%s verification=%s position=%s", level, verification, position)
+	}
+	if len(segments) != 1 || segments[0].HopCount != 1 || segments[0].ResponderCount != 2 || segments[0].Position != "transit" || segments[0].RIPEStatus != "confirmed" {
+		t.Fatalf("unexpected single-hop segment aggregation: %+v", segments)
+	}
+}
+
+func TestPremiumRouteEvidenceGroupsConsecutiveTTLsIntoMultiHopSegment(t *testing.T) {
+	trace := LineTraceResult{
+		Target:  LineTestTargetInfo{IP: "104.36.184.7"},
+		Reached: true,
+		Hops: []LineTraceHop{
+			{TTL: 1, IP: "192.168.1.1", ReplyKind: "time_exceeded"},
+			{TTL: 2, IP: "10.82.176.1", ReplyKind: "time_exceeded"},
+			{TTL: 3, IP: "183.248.135.117", ReplyKind: "time_exceeded"},
+			{TTL: 10, IP: "223.120.141.70", ASN: "AS58807", ReplyKind: "time_exceeded", RIPEValidation: "confirmed"},
+			{TTL: 11, IP: "223.120.141.6", ASN: "AS58807", ReplyKind: "time_exceeded", RIPEValidation: "confirmed"},
+		},
+	}
+	segments, ttlCount, responderCount, confirmedTTLCount, level, verification, position := summarizePremiumRouteTrace(trace)
+	if ttlCount != 2 || responderCount != 2 || confirmedTTLCount != 2 || level != "multi_hop" || verification != "confirmed" || position != "transit" {
+		t.Fatalf("unexpected multi-hop summary: ttl=%d responders=%d confirmed=%d level=%s verify=%s position=%s", ttlCount, responderCount, confirmedTTLCount, level, verification, position)
+	}
+	if len(segments) != 1 || segments[0].HopStart != 10 || segments[0].HopEnd != 11 || segments[0].HopCount != 2 {
+		t.Fatalf("consecutive CMIN2 hops should be grouped into TTL 10-11 segment: %+v", segments)
+	}
+}
+
+func TestPremiumRouteEvidenceCanContainBothAccessSideAndTransitSegments(t *testing.T) {
+	trace := LineTraceResult{
+		Target: LineTestTargetInfo{IP: "104.36.184.7"},
+		Hops: []LineTraceHop{
+			{TTL: 1, IP: "192.168.1.1", ReplyKind: "time_exceeded"},
+			{TTL: 2, IP: "10.82.176.1", ReplyKind: "time_exceeded"},
+			{TTL: 3, IP: "183.248.135.117", ReplyKind: "time_exceeded"},
+			{TTL: 4, IP: "223.120.6.18", ASN: "AS58453", ReplyKind: "time_exceeded", RIPEValidation: "confirmed"},
+			{TTL: 10, IP: "223.120.141.70", ASN: "AS58807", ReplyKind: "time_exceeded", RIPEValidation: "confirmed"},
+		},
+	}
+	segments, ttlCount, _, _, level, verification, position := summarizePremiumRouteTrace(trace)
+	if ttlCount != 2 || level != "multi_hop" || verification != "confirmed" || position != "mixed" {
+		t.Fatalf("unexpected mixed position summary: ttl=%d level=%s verification=%s position=%s", ttlCount, level, verification, position)
+	}
+	if len(segments) != 2 || segments[0].Position != "access_side" || segments[1].Position != "transit" {
+		t.Fatalf("expected access-side and transit segments, got %+v", segments)
+	}
+}
+
+func TestPremiumRouteEvidencePreservesSingleHopWhenRIPEUnavailable(t *testing.T) {
+	trace := LineTraceResult{Target: LineTestTargetInfo{IP: "43.130.105.166"}, Hops: []LineTraceHop{
+		{TTL: 3, IP: "183.248.135.117", ReplyKind: "time_exceeded"},
+		{TTL: 9, IP: "223.120.32.10", ASN: "AS58453", ReplyKind: "time_exceeded", RIPEValidation: "unavailable"},
+	}}
+	segments, ttlCount, _, _, level, verification, position := summarizePremiumRouteTrace(trace)
+	if len(segments) != 1 || ttlCount != 1 || level != "single_hop" || verification != "unverified" || position != "transit" {
+		t.Fatalf("a valid one-hop local candidate must remain visible when independent verification is unavailable: segments=%+v ttl=%d level=%s verification=%s position=%s", segments, ttlCount, level, verification, position)
+	}
+}
+
+func TestLineTraceDestinationTTLUsesFirstDestinationReply(t *testing.T) {
+	trace := LineTraceResult{Hops: []LineTraceHop{
+		{TTL: 9, IP: "223.120.3.90", ReplyKind: "time_exceeded"},
+		{TTL: 18, IP: "203.0.113.8", ReplyKind: "destination", Destination: true},
+		{TTL: 17, IP: "203.0.113.8", ReplyKind: "destination"},
+	}}
+	if got := lineTraceDestinationTTL(trace); got != 17 {
+		t.Fatalf("lineTraceDestinationTTL() = %d, want first destination TTL 17", got)
+	}
+}
+
+func TestPremiumRouteLineMetadataClassifiesInternationalAndBackbone(t *testing.T) {
+	cases := []struct {
+		asn      string
+		wantType string
+	}{
+		{asn: "AS58807", wantType: "international"},
+		{asn: "AS58453", wantType: "international"},
+		{asn: "AS10099", wantType: "international"},
+		{asn: "AS23764", wantType: "international"},
+		{asn: "AS9929", wantType: "backbone"},
+		{asn: "AS4809", wantType: "backbone"},
+	}
+	for _, test := range cases {
+		segment, ok := premiumRouteLineMetadata(test.asn)
+		if !ok || segment.RouteType != test.wantType {
+			t.Errorf("premiumRouteLineMetadata(%s) = (%+v, %v), want routeType %q", test.asn, segment, ok, test.wantType)
+		}
+	}
+}
+
+func TestPremiumRouteHopDetailsPreservesTTLTimeoutAndCMINetwork(t *testing.T) {
+	input := []LineTraceHop{
+		{TTL: 1, TimedOut: true},
+		{TTL: 2, IP: "203.0.113.2", ASN: "AS58453", Org: "China Mobile International", ReplyKind: "time_exceeded", RTTMillis: 18.5, RIPEValidation: "confirmed"},
+		{TTL: 2, IP: "203.0.113.3", ASN: "AS58453", Org: "China Mobile International", ReplyKind: "time_exceeded", RTTMillis: 19.2},
+		{TTL: 3, IP: "198.51.100.8", ReplyKind: "destination", Destination: true},
+	}
+	got := premiumRouteHopDetails(input)
+	if len(got) != 4 {
+		t.Fatalf("expected all 4 observed hop records, got %d", len(got))
+	}
+	if got[0].TTL != 1 || !got[0].TimedOut {
+		t.Fatalf("timeout TTL was not preserved: %#v", got[0])
+	}
+	if got[1].TTL != 2 || got[1].Line != "CMI" || got[1].Color != "mobile" {
+		t.Fatalf("CMI metadata was not attached: %#v", got[1])
+	}
+	if !got[3].Destination || got[3].ReplyKind != "destination" {
+		t.Fatalf("destination marker was not preserved: %#v", got[3])
 	}
 }

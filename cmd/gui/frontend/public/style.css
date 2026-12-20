@@ -825,14 +825,10 @@ html.is-column-resizing, html.is-column-resizing * { cursor: col-resize !importa
 .result-card-details .result-card-detail-fields { padding-top: 0.5rem; }
 .result-card-footer { padding-top: 0.4375rem; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.53125rem; line-height: 1.45; word-break: break-word; }
 
-.premium-route-field { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.5rem; min-width: 0; min-height: 1.55rem; padding: 0.4rem 0.55rem; border: 1px solid color-mix(in srgb, var(--line) 48%, transparent); border-radius: 0.55rem; background: var(--surface-stage); }
-.premium-route-title { flex: 0 0 auto; color: var(--muted); font-size: 0.55rem; font-weight: 650; letter-spacing: 0; }
-.premium-route-track { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; gap: 0.25rem; min-width: 0; }
-.premium-route-segment { display: inline-flex; flex: 0 1 auto; align-items: center; justify-content: center; min-width: 3.2rem; min-height: 1.2rem; max-width: 100%; padding: 0.12rem 0.4rem; overflow: hidden; border: 1px solid transparent; border-radius: 0.35rem; font-size: 0.5rem; font-weight: 800; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
-.premium-route-segment.mobile { color: var(--success); background: var(--success-soft); background: color-mix(in srgb, var(--success) 12%, var(--surface-card)); border-color: var(--success-border); border-color: color-mix(in srgb, var(--success) 28%, var(--line)); }
-.premium-route-segment.unicom { color: var(--accent); background: var(--accent-soft); background: color-mix(in srgb, var(--accent) 11%, var(--surface-card)); border-color: var(--accent-border); border-color: color-mix(in srgb, var(--accent) 28%, var(--line)); }
-.premium-route-segment.telecom { color: var(--warning); background: var(--warning-soft); background: color-mix(in srgb, var(--warning) 12%, var(--surface-card)); border-color: var(--warning-border); border-color: color-mix(in srgb, var(--warning) 28%, var(--line)); }
-.premium-route-empty { color: var(--muted); font-size: 0.53125rem; opacity: 0.88; }
+.premium-route-filter-group { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 0.4rem; padding: 0.3rem 0 0.4rem; border-bottom: 1px solid var(--line); }
+.premium-route-filter-group:last-child { border-bottom: 0; padding-bottom: 0; }
+.premium-route-filter-group > strong { flex: 0 0 100%; margin-bottom: 0.08rem; color: var(--muted); font-size: 0.6rem; font-weight: 720; }
+.premium-route-filter-group .country-filter-option { min-height: 1.5rem; padding: 0.12rem 0.18rem; }
 
 .result-card-stage { display: -webkit-box; max-height: 4.35em; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 
@@ -7733,4 +7729,544 @@ html.is-mobile.no-flex-gap .mihomo-result-card > .mihomo-diagnostics {
   html.is-mobile #resultSection[data-view="list"] .table-wrap[hidden] {
     display: none !important;
   }
+}
+
+/* 列表视图线路列徽章 */
+.premium-route-table-value {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.12rem 0.36rem;
+  border: 1px solid var(--line);
+  border-radius: 0.36rem;
+  background: var(--surface-stage);
+  color: var(--ink);
+  font-size: 0.55rem;
+  white-space: nowrap;
+}
+.premium-route-table-value.is-strong {
+  border-color: rgba(var(--accent-rgb), 0.22);
+  background: rgba(var(--accent-rgb), 0.055);
+  color: var(--accent);
+  font-weight: 700;
+}
+.premium-route-table-value.is-muted {
+  color: var(--muted);
+}
+
+/* ==========================================================================
+   Route Evidence Timeline (Clean Header, Target SVG on Last Hop, Inline Verify)
+   ========================================================================== */
+.premium-route-field {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin-top: 0.14rem;
+  padding: 0.64rem 0 0.06rem;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+/* 减小标题与路径图之间的垂直间距，使版面更紧凑舒服 */
+.premium-route-field > * + * { margin-top: 0.24rem; }
+
+.premium-route-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.premium-route-heading-left {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.premium-route-title {
+  color: var(--ink);
+  font-size: 0.71rem;
+  font-weight: 740;
+  letter-spacing: 0.01em;
+}
+
+.premium-route-badge svg,
+.premium-route-badge .carrier-brand-image {
+  display: block;
+  flex: 0 0 auto;
+  width: 0.62rem;
+  height: 0.62rem;
+}
+.premium-route-badge svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.55;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.premium-route-badge .carrier-brand-image {
+  object-fit: contain;
+  opacity: 0.86;
+}
+.premium-route-badge.is-egress .carrier-brand-image {
+  filter: grayscale(1);
+  opacity: 0.68;
+}
+html[data-effective-theme="dark"] .premium-route-badge.is-egress .carrier-brand-image {
+  filter: grayscale(1) brightness(1.4);
+  opacity: 0.72;
+}
+.premium-route-badge .svg-dot {
+  fill: currentColor;
+  stroke: none;
+}
+
+.premium-route-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.18rem;
+  margin-left: 0.42rem;
+  padding: 0.06rem 0.4rem;
+  border-radius: 999px;
+  font-size: 0.53rem;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+.premium-route-badge > svg + span,
+.premium-route-badge > .carrier-brand-image + span {
+  margin-left: 0.22rem;
+}
+.premium-route-badge-carrier {
+  font-weight: 640;
+}
+.premium-route-badge-primary {
+  font-weight: 680;
+}
+.premium-route-badge-divider {
+  display: inline-block;
+  width: 1px;
+  height: 0.64em;
+  margin: 0 0.25rem;
+  background: currentColor;
+  opacity: 0.26;
+}
+.premium-route-badge-secondary {
+  font-weight: 580;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.84;
+}
+.premium-route-badge.is-premium {
+  border: 1px solid rgba(var(--accent-rgb), 0.16);
+  background: rgba(var(--accent-rgb), 0.045);
+  color: var(--accent);
+}
+.premium-route-badge.is-egress,
+.premium-route-badge.is-neutral {
+  border: 1px solid var(--line);
+  background: var(--surface-stage);
+  color: var(--muted);
+}
+html[data-effective-theme="dark"] .premium-route-badge.is-premium {
+  border-color: rgba(var(--accent-rgb), 0.22);
+  background: rgba(var(--accent-rgb), 0.075);
+}
+@media (max-width: 760px) {
+  html.is-mobile .premium-route-badge svg,
+  html.is-mobile .premium-route-badge .carrier-brand-image {
+    width: 0.58rem;
+    height: 0.58rem;
+  }
+  html.is-mobile .premium-route-badge {
+    min-height: 1.14rem;
+    padding: 0.05rem 0.36rem;
+    font-size: 0.5rem;
+  }
+}
+
+.premium-route-summary {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 0 0 auto;
+}
+
+/* 中行：100% 铺满全宽的连续路径 */
+.premium-route-visual {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+.premium-route-viewport {
+  width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.premium-route-viewport::-webkit-scrollbar { height: 3px; }
+.premium-route-viewport::-webkit-scrollbar-thumb { border-radius: 999px; background: var(--scrollbar-thumb); }
+
+.premium-route-track {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+.premium-route-labels {
+  display: flex;
+  align-items: flex-end;
+  width: 100%;
+  min-height: 1.14rem;
+  margin-bottom: 0.1rem;
+}
+.premium-route-label-gap {
+  display: block;
+  min-width: 0;
+}
+.premium-route-chip-slot {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.premium-route-chip-slot.is-edge-start { justify-content: flex-start; }
+.premium-route-chip-slot.is-edge-end { justify-content: flex-end; }
+
+.premium-route-span-line {
+  position: absolute;
+  top: 52%;
+  height: 5px;
+  border-top: 1.2px solid var(--line);
+  border-right: 1.2px solid var(--line);
+  border-left: 1.2px solid var(--line);
+  border-top-left-radius: 3px;
+  border-top-right-radius: 3px;
+  pointer-events: none;
+}
+.premium-route-chip-slot.is-premium .premium-route-span-line {
+  border-color: rgba(var(--accent-rgb), 0.25);
+}
+
+.premium-route-chip-mask {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  max-width: 100%;
+  padding: 0 3px;
+  background: var(--surface-card);
+  border-radius: 999px;
+}
+.premium-route-chip-slot.is-single .premium-route-chip-mask {
+  padding: 0;
+  background: transparent;
+}
+
+.premium-route-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  max-width: 100%;
+  padding: 0.1rem 0.4rem;
+  border-radius: 999px;
+  font-size: 0.52rem;
+  font-weight: 700;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+.premium-route-chip.is-premium {
+  border: 1px solid rgba(var(--accent-rgb), 0.18);
+  background: rgba(var(--accent-rgb), 0.055);
+  color: var(--accent);
+}
+.premium-route-chip.is-egress {
+  border: 1px solid var(--line);
+  background: var(--surface-stage);
+  color: var(--muted);
+  font-weight: 620;
+}
+html[data-effective-theme="dark"] .premium-route-chip.is-premium {
+  border-color: rgba(var(--accent-rgb), 0.24);
+  background: rgba(var(--accent-rgb), 0.09);
+}
+
+.premium-route-rail {
+  display: flex;
+  align-items: flex-start;
+  width: 100%;
+  min-width: 0;
+  padding: 0.02rem 0;
+}
+.premium-route-hop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  color: var(--muted);
+  text-align: center;
+}
+.premium-route-hop.is-edge-first {
+  align-items: flex-start;
+  text-align: left;
+}
+.premium-route-hop.is-edge-last {
+  align-items: flex-end;
+  text-align: right;
+}
+
+.premium-route-hop-track {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 1.04rem;
+}
+.premium-route-hop.is-edge-first .premium-route-hop-track { justify-content: flex-start; }
+.premium-route-hop.is-edge-last .premium-route-hop-track { justify-content: flex-end; }
+
+.premium-route-hop-track::before {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 100%;
+  height: 0;
+  border-top: 1px solid var(--line);
+  content: "";
+}
+.premium-route-hop.is-edge-first .premium-route-hop-track::before {
+  left: 3px;
+  width: calc(100% - 3px);
+}
+.premium-route-hop.is-edge-last .premium-route-hop-track::before {
+  left: 0;
+  width: calc(100% - 6px);
+}
+
+.premium-route-hop-dot {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 0.36rem;
+  height: 0.36rem;
+  border: 0;
+  border-radius: 50%;
+  background: var(--muted);
+  opacity: 0.42;
+}
+.premium-route-hop.is-timeout .premium-route-hop-dot {
+  width: 0.26rem;
+  height: 0.26rem;
+  opacity: 0.22;
+}
+.premium-route-hop.is-egress .premium-route-hop-dot {
+  width: 0.48rem;
+  height: 0.48rem;
+  background: var(--muted);
+  opacity: 0.85;
+}
+.premium-route-hop.is-premium .premium-route-hop-dot {
+  width: 0.54rem;
+  height: 0.54rem;
+  background: rgba(var(--accent-rgb), 0.72);
+  box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.075);
+  opacity: 1;
+}
+.premium-route-hop.is-edge-first.is-premium .premium-route-hop-dot {
+  margin-left: 3px;
+}
+
+/* 最后一跳目标 SVG：两层圆环 + 十字短线，颜色随该跳点自身网络层级 */
+.premium-route-hop-target-svg {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 0.92rem;
+  height: 0.92rem;
+}
+.premium-route-hop-target-svg .target-bg {
+  fill: var(--surface-card);
+  stroke: none;
+}
+.premium-route-hop-target-svg .target-ring,
+.premium-route-hop-target-svg .target-inner-ring,
+.premium-route-hop-target-svg .target-ticks,
+.premium-route-hop-target-svg .target-stop {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.55;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* 抵达目标颜色：默认常规跳用中性灰，普通出口用稍深灰，精品用主题色 */
+.premium-route-hop-target-svg.is-reached {
+  color: var(--muted);
+  opacity: 0.85;
+}
+.premium-route-hop.is-egress .premium-route-hop-target-svg.is-reached {
+  color: var(--ink);
+  opacity: 0.72;
+}
+.premium-route-hop.is-premium .premium-route-hop-target-svg.is-reached {
+  color: var(--accent);
+  opacity: 0.92;
+}
+.premium-route-hop-target-svg.is-unreached {
+  color: var(--warning);
+  opacity: 0.85;
+}
+
+.premium-route-hop small {
+  margin-top: 0.12rem;
+  min-height: 0.62rem;
+  color: var(--muted);
+  font-size: 0.47rem;
+  font-weight: 560;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.premium-route-hop.is-premium small {
+  color: var(--accent);
+  font-weight: 720;
+}
+.premium-route-hop.is-egress small {
+  color: var(--ink);
+  font-weight: 650;
+  opacity: 0.78;
+}
+.premium-route-hop.is-destination:not(.is-premium):not(.is-egress) small {
+  color: var(--ink);
+  font-weight: 680;
+  opacity: 0.78;
+}
+.premium-route-hop.is-unreached-end small {
+  color: var(--warning);
+  font-weight: 720;
+}
+.premium-route-hop.is-timeout:not(.is-unreached-end) small {
+  opacity: 0.45;
+}
+
+/* 底行：轻量文字 + 与文字等高且垂直居中的无框核对 SVG */
+.premium-route-meta {
+  display: block;
+  min-width: 0;
+  padding-top: 0.04rem;
+  color: var(--muted);
+  font-size: 0.54rem;
+  line-height: 1.45;
+}
+.premium-route-meta-state.is-warning {
+  color: var(--warning);
+  font-weight: 620;
+}
+.premium-route-meta-verify {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.18em;
+  height: 1.18em;
+  margin-left: 0.28rem;
+  vertical-align: -0.2em;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+.premium-route-meta-verify svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.premium-route-meta-verify.confirmed {
+  color: var(--success);
+  opacity: 0.78;
+}
+.premium-route-meta-verify.partial {
+  color: var(--warning);
+  opacity: 0.85;
+}
+.premium-route-meta-verify.conflict {
+  color: var(--danger);
+  opacity: 0.88;
+}
+
+.premium-route-empty {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.5rem;
+  color: var(--muted);
+  font-size: 0.56rem;
+}
+
+@media (max-width: 760px) {
+  html.is-mobile .premium-route-field { padding: 0.56rem 0 0.06rem; }
+  html.is-mobile .premium-route-badge { font-size: 0.51rem; padding: 0.07rem 0.38rem; }
+  html.is-mobile .premium-route-chip { font-size: 0.5rem; padding: 0.1rem 0.34rem; }
+  html.is-mobile .premium-route-hop small { font-size: 0.44rem; }
+  html.is-mobile .premium-route-meta { font-size: 0.51rem; }
+}
+
+/* Keep mobile result cards on the same restrained surface system as desktop. */
+html.is-mobile .result-card {
+  gap: 0.68rem;
+  padding: 0.78rem 0.74rem;
+  border: 1px solid var(--line);
+  border-radius: 0.9rem;
+  background: var(--surface-card);
+  box-shadow: 0 2px 8px var(--shadow-soft);
+}
+html.is-mobile .result-card.result-selected {
+  border-color: var(--accent-border);
+  background: var(--surface-card);
+  box-shadow: 0 0 0 2px var(--accent-soft), 0 4px 12px var(--shadow-soft);
+}
+html.is-mobile .result-card.result-card-opened {
+  box-shadow: 0 0 0 2px var(--accent-border), 0 5px 14px var(--shadow-soft);
+}
+html.is-mobile .result-card-title {
+  font-size: 0.79rem;
+  line-height: 1.42;
+}
+html.is-mobile .result-card-copy {
+  width: 1.82rem;
+  height: 1.82rem;
+  flex-basis: 1.82rem;
+}
+html.is-mobile .result-card-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.64rem 0.72rem;
+}
+html.is-mobile .result-card-field small {
+  font-size: 0.56rem;
+}
+html.is-mobile .result-card-field strong {
+  font-size: 0.7rem;
+}
+html.is-mobile .result-card-field.metric {
+  min-height: 3.1rem;
+  padding: 0.48rem 0.54rem;
+  border: 1px solid color-mix(in srgb, var(--line) 74%, transparent);
+  border-radius: 0.64rem;
+  background: var(--surface-stage);
+}
+html.is-mobile .result-card-field.metric strong {
+  font-size: 0.82rem;
+}
+html.is-mobile .result-card-footer {
+  padding-top: 0.54rem;
+  font-size: 0.53rem;
 }

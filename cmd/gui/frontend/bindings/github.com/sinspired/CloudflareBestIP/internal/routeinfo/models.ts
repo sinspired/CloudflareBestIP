@@ -3,32 +3,118 @@
 
 /**
  * PremiumRouteEvidence is attached to a scan result after optional route
- * tracing. ASNDataReady only becomes true when all target ASN prefix caches are
- * current and validated. Empty Segments never proves the route avoids those networks.
+ * tracing. Segments are local BGP-prefix candidates observed on Time Exceeded
+ * hops, not globally verified origin-ASN or end-to-end route proof. ASNDataReady
+ * only means the target-ASN prefix caches are current and validated.
  */
 export interface PremiumRouteEvidence {
     "status"?: string;
     "error"?: string;
     "reached"?: boolean;
+    "destinationTtl"?: number;
+
+    /**
+     * ICMP Time Exceeded transit-router replies only
+     */
     "hops"?: number;
+    "destinationReplies"?: number;
+    "nonTransitReplies"?: number;
+    "matchedHops"?: number;
     "unknownHops"?: number;
     "asnPrefixCount"?: number;
     "asnDataReady": boolean;
     "pathAsns"?: string[] | null;
     "matchedAsns"?: string[] | null;
+    "ripeConfirmedHops"?: number;
+    "ripeMismatchHops"?: number;
+    "ripeAmbiguousHops"?: number;
+    "ripeUnroutedHops"?: number;
+    "ripeUnavailableHops"?: number;
+    "ripeNotPublicHops"?: number;
+    "matchedTTLCount"?: number;
+    "matchedResponderCount"?: number;
+    "ripeConfirmedTTLCount"?: number;
+
+    /**
+     * single_hop, multi_hop
+     */
+    "evidenceLevel"?: string;
+
+    /**
+     * confirmed, partial, conflict, unverified, not_public
+     */
+    "verification"?: string;
+
+    /**
+     * access_side, transit, mixed, unknown
+     */
+    "position"?: string;
     "segments"?: PremiumRouteSegment[] | null;
+    "hopDetails"?: PremiumRouteHop[] | null;
+    "maxHops"?: number;
 }
 
 /**
- * PremiumRouteSegment is a carrier network observed in one or more responding
- * traceroute hops. It is an observed-hop annotation, not a guarantee of the
- * complete forward/return path or of a specific retail service tier.
+ * PremiumRouteHop is one TTL position observed by the traceroute probe.
+ * Multiple records may share a TTL when ECMP or multiple probes return
+ * different responders. TimedOut records preserve silent TTL positions.
+ */
+export interface PremiumRouteHop {
+    "ttl": number;
+    "ip"?: string;
+    "asn"?: string;
+    "org"?: string;
+    "line"?: string;
+    "provider"?: string;
+    "color"?: string;
+    "routeType"?: string;
+    "replyKind"?: string;
+    "ripeStatus"?: string;
+    "rttMillis"?: number;
+    "timedOut"?: boolean;
+    "destination"?: boolean;
+}
+
+/**
+ * PremiumRouteSegment is a local BGP-prefix candidate associated with one or
+ * more responding Time Exceeded hops. It is not an independently verified
+ * global route origin, a complete AS_PATH, or a specific retail service tier.
  */
 export interface PremiumRouteSegment {
     "asn": string;
     "provider": string;
     "line": string;
     "color": string;
+
+    /**
+     * international: international-carrier candidate; backbone: premium backbone candidate
+     */
+    "routeType"?: string;
     "hopStart": number;
     "hopEnd": number;
+
+    /**
+     * distinct TTL positions; multiple responders at one TTL count once
+     */
+    "hopCount": number;
+
+    /**
+     * unique responding router IPs in this segment
+     */
+    "responderCount": number;
+
+    /**
+     * distinct TTL positions independently corroborated
+     */
+    "ripeConfirmedHops": number;
+
+    /**
+     * confirmed, partial, conflict, unverified, not_public
+     */
+    "ripeStatus"?: string;
+
+    /**
+     * access_side, transit, unknown (relative heuristic)
+     */
+    "position"?: string;
 }

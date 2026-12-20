@@ -22,20 +22,40 @@ export interface LineTestTargetInfo {
 }
 
 /**
- * LineTraceHop is one observed hop. ASN is populated only when a locally
- * cached, unambiguous BGP prefix identifies the address.
+ * LineTraceHop is one observed hop. ASN is a local prefix-cache candidate,
+ * populated only when the cached target-ASN prefix is unambiguous. It is not
+ * proof that no non-target ASN announces a more-specific route.
  */
 export interface LineTraceHop {
     "ttl": number;
     "ip"?: string;
     "asn"?: string;
     "org"?: string;
+    "matchedPrefix"?: string;
+    "asnSource"?: string;
+    "ripePrefix"?: string;
+    "ripeOriginAsns"?: string[] | null;
+
+    /**
+     * confirmed, mismatch, ambiguous, unrouted, unavailable
+     */
+    "ripeValidation"?: string;
+    "ripeValidationAt"?: string;
+
+    /**
+     * time_exceeded, destination, unreachable, unexpected
+     */
+    "replyKind"?: string;
+    "replyDetail"?: string;
+    "probePort"?: number;
+    "probeIndex"?: number;
     "rttMillis"?: number;
     "timedOut": boolean;
+    "destination"?: boolean;
 }
 
 /**
- * LineTraceOptions controls a bounded Go-native UDP TTL / ICMP route probe.
+ * LineTraceOptions controls a bounded Go-native hop-by-hop route probe.
  */
 export interface LineTraceOptions {
     "maxHops": number;

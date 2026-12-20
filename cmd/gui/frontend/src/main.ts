@@ -187,8 +187,9 @@ setupWindowSizePersistence();
 
 type ScanProgress = { phase: string; done: number; total: number; alive: number; qualified: number; message?: string };
 type ProxyIPStatus = "valid" | "invalid" | "untested" | "skipped";
-type ScanResult = { ip: string; port: number; tls: boolean; dataCenter: string; region: string; country: string; city: string; latencyMs: number; tcpLatencyMs: number; downloadSpeed: number; ispType?: string; ispOrg?: string; ispAsn?: string; ispLine?: string; ispSource?: string; ipNative: boolean; ipNativeKnown: boolean; cloudflareIPKnown: boolean; cloudflareOfficial: boolean; speedTested: boolean; speedPartial: boolean; speedError?: string; qualified: boolean; premiumRouteStatus?: string; premiumRouteError?: string; premiumRouteASNDataReady?: boolean; premiumRouteSegments?: PremiumRouteSegment[]; proxyIPStatus?: ProxyIPStatus; proxyIPProvider?: string; proxyIPMessage?: string };
-type PremiumRouteSegment = { asn: string; provider: string; line: string; color: "mobile" | "unicom" | "telecom"; hopStart: number; hopEnd: number };
+type ScanResult = { ip: string; port: number; tls: boolean; dataCenter: string; region: string; country: string; city: string; latencyMs: number; tcpLatencyMs: number; downloadSpeed: number; ispType?: string; ispOrg?: string; ispAsn?: string; ispLine?: string; ispSource?: string; ipNative: boolean; ipNativeKnown: boolean; cloudflareIPKnown: boolean; cloudflareOfficial: boolean; speedTested: boolean; speedPartial: boolean; speedError?: string; qualified: boolean; premiumRouteStatus?: string; premiumRouteError?: string; premiumRouteASNDataReady?: boolean; premiumRouteEvidenceLevel?: string; premiumRouteVerification?: string; premiumRoutePosition?: string; premiumRouteDestinationTTL?: number; premiumRouteMatchedTTLCount?: number; premiumRouteMatchedResponders?: number; premiumRouteRIPEConfirmedTTLs?: number; premiumRouteMaxHops?: number; premiumRouteReached?: boolean; premiumRouteHopDetails?: PremiumRouteHop[]; premiumRouteSegments?: PremiumRouteSegment[]; proxyIPStatus?: ProxyIPStatus; proxyIPProvider?: string; proxyIPMessage?: string };
+type PremiumRouteSegment = { asn: string; provider: string; line: string; color: "mobile" | "unicom" | "telecom"; routeType?: "international" | "backbone"; hopStart: number; hopEnd: number; hopCount?: number; responderCount?: number; ripeConfirmedHops?: number; ripeStatus?: string; position?: string };
+type PremiumRouteHop = { ttl: number; ip?: string; asn?: string; org?: string; line?: string; provider?: string; color?: "mobile" | "unicom" | "telecom"; routeType?: "international" | "backbone"; replyKind?: string; ripeStatus?: string; rttMillis?: number; timedOut?: boolean; destination?: boolean };
 type ScanSummary = {
   stopped: boolean; total: number; alive: number; qualified: number; speedTestEnabled?: boolean; outputFile: string; elapsedSeconds: number;
   results: ScanResult[];
@@ -220,9 +221,9 @@ type AppUpdateInfo = {
 type ProxyIPCheckItem = { source: string; candidate: string; success: boolean; error?: string };
 type WorkerExitInfo = { ip?: string; ipType?: string; colo?: string; asn?: number | string; asOrganization?: string; country?: string; countryCode?: string; region?: string; city?: string; loc?: string; ipInfoSource?: string };
 type WorkerProbeResult = { exit?: WorkerExitInfo; error?: string; status_code?: number; connect_ms?: number | null; tls_ms?: number | null; http_ms?: number | null; target?: string };
-type ProxyIPWorkerResult = { candidate: string; premium_route_status?: string; premium_route_error?: string; premium_route_asn_data_ready?: boolean; premium_route_segments?: PremiumRouteSegment[]; candidate_asn?: string; candidate_org?: string; candidate_network_type?: string; success: boolean; skipped?: boolean; skip_reason?: string; proxyIP?: string; portRemote?: number; inferred_stack?: string; supports_ipv4?: boolean; supports_ipv6?: boolean; dual_stack?: boolean; responseTime?: number | string; colo?: string; message?: string; kind?: string; alsoYouxuan?: boolean; probe_results?: Record<string, WorkerProbeResult>; runtime_error?: string; candidate_ip_family?: string; cloudflare_ip_known?: boolean; cloudflare_official?: boolean; cloudflare_cdn_checked?: boolean; cloudflare_cdn_ok?: boolean; cloudflare_cdn_colo?: string };
+type ProxyIPWorkerResult = { candidate: string; premium_route_status?: string; premium_route_error?: string; premium_route_asn_data_ready?: boolean; premium_route_evidence_level?: string; premium_route_verification?: string; premium_route_position?: string; premium_route_destination_ttl?: number; premium_route_matched_ttl_count?: number; premium_route_matched_responders?: number; premium_route_ripe_confirmed_ttls?: number; premium_route_segments?: PremiumRouteSegment[]; premium_route_hop_details?: PremiumRouteHop[]; premium_route_max_hops?: number; candidate_asn?: string; candidate_org?: string; candidate_network_type?: string; success: boolean; skipped?: boolean; skip_reason?: string; proxyIP?: string; portRemote?: number; inferred_stack?: string; supports_ipv4?: boolean; supports_ipv6?: boolean; dual_stack?: boolean; responseTime?: number | string; colo?: string; message?: string; kind?: string; alsoYouxuan?: boolean; probe_results?: Record<string, WorkerProbeResult>; runtime_error?: string; candidate_ip_family?: string; cloudflare_ip_known?: boolean; cloudflare_official?: boolean; cloudflare_cdn_checked?: boolean; cloudflare_cdn_ok?: boolean; cloudflare_cdn_colo?: string };
 
-type PremiumRouteEvidence = { status?: string; error?: string; reached?: boolean; hops?: number; unknownHops?: number; asnPrefixCount?: number; asnDataReady: boolean; pathAsns?: string[]; matchedAsns?: string[]; segments?: PremiumRouteSegment[] };
+type PremiumRouteEvidence = { status?: string; error?: string; reached?: boolean; destinationTTL?: number; hops?: number; unknownHops?: number; asnPrefixCount?: number; asnDataReady: boolean; pathAsns?: string[]; matchedAsns?: string[]; matchedTTLCount?: number; matchedResponderCount?: number; ripeConfirmedTTLCount?: number; evidenceLevel?: string; verification?: string; position?: string; segments?: PremiumRouteSegment[] };
 type ProxyIPTaskSummary = { mode?: "cdn" | "proxyip"; provider?: string; apiResponseFormat?: string; apiPreflightPassed?: boolean; stopped: boolean; total: number; success: number; invalid?: number; skipped?: number; runtimeErrors?: number; resolveErrors?: number; cdnChecked?: number; cdnReachable?: number; elapsedSeconds: number; results: ProxyIPWorkerResult[] | null; premiumRouteEvidence?: Record<string, PremiumRouteEvidence>; serviceError?: string };
 type SubscriptionNode = { name: string; scheme: string; server: string; port: number; proxyIP?: string; rawURI?: string; shareURI?: string; hasUUID: boolean; hasCredential?: boolean; credentialID?: string; uuid?: string; cloudflareServer?: boolean; sni?: string; host?: string; network?: string; hasPath: boolean; tls?: boolean; reality?: boolean; fingerprint?: string; flow?: string; cipher?: string; alpn?: string; serviceName?: string; path?: string; mode?: string; configYAML: string; source?: string };
 type SubscriptionProfile = { source?: string; kind: string; isEdgeTunnel: boolean; nodeCount: number; protocols?: string[]; sharedUUID?: string; sharedHost?: string; sharedSNI?: string; sharedNetwork?: string; sharedPath?: string; sharedMode?: string; sharedServiceName?: string; sharedALPN?: string; sharedCredentialLabel?: string; cloudflareServerTargetCount?: number };
@@ -415,7 +416,7 @@ let logHistoryStart = 0;
 let pendingLogLines: string[] = [];
 let logRenderFrame = 0;
 
-type ResultSortKey = "ip" | "proxyIP" | "location" | "ispType" | "proxyIPNetwork" | "ispOrg" | "ispAsn" | "tcpLatencyMs" | "latencyMs" | "downloadSpeed" | "ipv4" | "ipv6" | "native" | "tls" | "status" | "transport" | "family" | "official" | "stack" | "proxy" | "cloudflare" | "chatgpt" | "platforms" | "youtubePremium";
+type ResultSortKey = "ip" | "proxyIP" | "premiumRoute" | "location" | "ispType" | "proxyIPNetwork" | "ispOrg" | "ispAsn" | "tcpLatencyMs" | "latencyMs" | "downloadSpeed" | "ipv4" | "ipv6" | "native" | "tls" | "status" | "transport" | "family" | "official" | "stack" | "proxy" | "cloudflare" | "chatgpt" | "platforms" | "youtubePremium";
 type ResultSortState = { key: ResultSortKey; direction: 1 | -1 } | null;
 let resultSort: ResultSortState = null;
 let resultView: "cards" | "list" = window.matchMedia("(min-width: 1101px)").matches ? "list" : "cards";
@@ -428,12 +429,12 @@ let longPressTimer = 0;
 let suppressNextResultClick = false;
 let mobileSelectionMode = false;
 const resultSortDefaults: Record<ResultSortKey, 1 | -1> = {
-  ip: 1, proxyIP: -1, location: 1, ispType: 1, proxyIPNetwork: 1, ispOrg: 1, ispAsn: 1, tcpLatencyMs: 1, latencyMs: 1, downloadSpeed: -1, ipv4: 1, ipv6: 1,
+  ip: 1, proxyIP: -1, premiumRoute: -1, location: 1, ispType: 1, proxyIPNetwork: 1, ispOrg: 1, ispAsn: 1, tcpLatencyMs: 1, latencyMs: 1, downloadSpeed: -1, ipv4: 1, ipv6: 1,
   native: 1, tls: 1, status: -1, transport: -1, family: 1, official: -1, stack: 1, proxy: 1, cloudflare: -1, chatgpt: -1, platforms: 1, youtubePremium: -1,
 };
 const naturalCollator = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" });
 
-type CDNColumnKey = "endpoint" | "proxyip" | "location" | "type" | "native" | "tcp" | "http" | "speed" | "status" | "tls" | "company" | "asn";
+type CDNColumnKey = "endpoint" | "proxyip" | "location" | "type" | "native" | "tcp" | "http" | "speed" | "status" | "tls" | "company" | "asn" | "route";
 type CDNColumnSpec = { key: CDNColumnKey; label: string; visibleByDefault: boolean; sortKey?: ResultSortKey; locked?: boolean };
 const cdnColumnSpecs: CDNColumnSpec[] = [
   { key: "endpoint", label: "IP:端口", visibleByDefault: true, sortKey: "ip", locked: true },
@@ -448,9 +449,10 @@ const cdnColumnSpecs: CDNColumnSpec[] = [
   { key: "tls", label: "TLS", visibleByDefault: false, sortKey: "tls" },
   { key: "company", label: "ISP / Company", visibleByDefault: true, sortKey: "ispOrg" },
   { key: "asn", label: "ASN", visibleByDefault: false, sortKey: "ispAsn" },
+  { key: "route", label: "精品线路证据", visibleByDefault: true, sortKey: "premiumRoute" },
 ];
-const cdnColumnStorageKey = "cloudflare-best-ip.result-columns.v10";
-const legacyCDNColumnStorageKeys = ["cloudflare-best-ip.result-columns.v9", "cloudflare-best-ip.result-columns.v8", "cloudflare-best-ip.result-columns.v6", "cloudflare-best-ip.result-columns.v5", "cloudflare-best-ip.result-columns.v4", "cloudflare-best-ip.result-columns.v3", "cloudflare-best-ip.result-columns.v2", "cloudflare-best-ip.result-columns.v1"];
+const cdnColumnStorageKey = "cloudflare-best-ip.result-columns.v11";
+const legacyCDNColumnStorageKeys = ["cloudflare-best-ip.result-columns.v10", "cloudflare-best-ip.result-columns.v9", "cloudflare-best-ip.result-columns.v8", "cloudflare-best-ip.result-columns.v6", "cloudflare-best-ip.result-columns.v5", "cloudflare-best-ip.result-columns.v4", "cloudflare-best-ip.result-columns.v3", "cloudflare-best-ip.result-columns.v2", "cloudflare-best-ip.result-columns.v1"];
 
 function loadCDNColumns(): CDNColumnKey[] {
   const defaults = cdnColumnSpecs.filter(item => item.visibleByDefault).map(item => item.key);
@@ -461,6 +463,7 @@ function loadCDNColumns(): CDNColumnKey[] {
     ["endpoint", "location", "type", "tcp", "http", "speed", "status", "company"],
     ["endpoint", "location", "type", "tcp", "http", "speed", "company"],
     ["endpoint", "location", "type", "native", "tcp", "http", "speed", "status", "tls", "company", "asn"],
+    ["endpoint", "proxyip", "location", "type", "http", "speed", "status", "company"],
   ];
   const parseStored = (key: string): CDNColumnKey[] | null => {
     const stored = window.localStorage.getItem(key);
@@ -479,7 +482,7 @@ function loadCDNColumns(): CDNColumnKey[] {
     }
     if (!legacy) return defaults;
     const wasPrev = previousDefaults.some(prev => legacy!.length === prev.length && prev.every(k => legacy!.includes(k)));
-    const migrated = wasPrev ? defaults : Array.from(new Set(["endpoint" as CDNColumnKey, "proxyip" as CDNColumnKey, ...legacy]));
+    const migrated = wasPrev ? defaults : Array.from(new Set(["endpoint" as CDNColumnKey, "proxyip" as CDNColumnKey, ...legacy, "route" as CDNColumnKey]));
     window.localStorage.setItem(cdnColumnStorageKey, JSON.stringify(migrated));
     return migrated;
   } catch {
@@ -503,6 +506,7 @@ const proxyIPColumnSpecs: SharedColumnSpec[] = [
   { key: "company", label: "出口网络", visibleByDefault: true, sortKey: "ispOrg" },
   { key: "asn", label: "出口 ASN", visibleByDefault: true, sortKey: "ispAsn" },
   { key: "tcp", label: "中转 TCP 建连均值", visibleByDefault: true, sortKey: "tcpLatencyMs" },
+  { key: "route", label: "精品线路证据", visibleByDefault: true, sortKey: "premiumRoute" },
 ];
 const mihomoColumnSpecs: SharedColumnSpec[] = [
   { key: "name", label: "节点", visibleByDefault: true, locked: true, sortKey: "ip" },
@@ -517,10 +521,10 @@ const mihomoColumnSpecs: SharedColumnSpec[] = [
   { key: "latency", label: "测活延迟", visibleByDefault: true, sortKey: "latencyMs" },
   { key: "speed", label: "Server 速度", visibleByDefault: true, locked: true, sortKey: "downloadSpeed" },
 ];
-const proxyIPColumnStorageKey = "cloudflare-best-ip.proxyip-result-columns.v14";
+const proxyIPColumnStorageKey = "cloudflare-best-ip.proxyip-result-columns.v15";
 const mihomoColumnStorageKey = "cloudflare-best-ip.mihomo-result-columns.v11";
 const mihomoCardColumnStorageKey = "cloudflare-best-ip.mihomo-result-columns.v11.cards.v7";
-const legacyProxyIPColumnStorageKeys = ["cloudflare-best-ip.proxyip-result-columns.v13", "cloudflare-best-ip.proxyip-result-columns.v12", "cloudflare-best-ip.proxyip-result-columns.v11", "cloudflare-best-ip.proxyip-result-columns.v10", "cloudflare-best-ip.proxyip-result-columns.v9", "cloudflare-best-ip.proxyip-result-columns.v8", "cloudflare-best-ip.proxyip-result-columns.v7", "cloudflare-best-ip.proxyip-result-columns.v6", "cloudflare-best-ip.proxyip-result-columns.v5", "cloudflare-best-ip.proxyip-result-columns.v4", "cloudflare-best-ip.proxyip-result-columns.v3", "cloudflare-best-ip.proxyip-result-columns.v2", "cloudflare-best-ip.proxyip-result-columns.v1"];
+const legacyProxyIPColumnStorageKeys = ["cloudflare-best-ip.proxyip-result-columns.v14", "cloudflare-best-ip.proxyip-result-columns.v13", "cloudflare-best-ip.proxyip-result-columns.v12", "cloudflare-best-ip.proxyip-result-columns.v11", "cloudflare-best-ip.proxyip-result-columns.v10", "cloudflare-best-ip.proxyip-result-columns.v9", "cloudflare-best-ip.proxyip-result-columns.v8", "cloudflare-best-ip.proxyip-result-columns.v7", "cloudflare-best-ip.proxyip-result-columns.v6", "cloudflare-best-ip.proxyip-result-columns.v5", "cloudflare-best-ip.proxyip-result-columns.v4", "cloudflare-best-ip.proxyip-result-columns.v3", "cloudflare-best-ip.proxyip-result-columns.v2", "cloudflare-best-ip.proxyip-result-columns.v1"];
 const legacyMihomoColumnStorageKeys = ["cloudflare-best-ip.mihomo-result-columns.v10", "cloudflare-best-ip.mihomo-result-columns.v9", "cloudflare-best-ip.mihomo-result-columns.v8", "cloudflare-best-ip.mihomo-result-columns.v7", "cloudflare-best-ip.mihomo-result-columns.v6", "cloudflare-best-ip.mihomo-result-columns.v3", "cloudflare-best-ip.mihomo-result-columns.v2", "cloudflare-best-ip.mihomo-result-columns.v1"];
 
 function loadSharedColumns(specs: SharedColumnSpec[], storageKey: string, legacyStorageKeys: string[], legacyDefaults: string[][], migrationAppend: string[] = []): string[] {
@@ -543,7 +547,9 @@ function loadSharedColumns(specs: SharedColumnSpec[], storageKey: string, legacy
     }
     if (!legacy) return defaults;
     const wasPrev = legacyDefaults.some(prev => legacy!.length === prev.length && prev.every(k => legacy!.includes(k)));
-    const migrated = wasPrev ? defaults : Array.from(new Set([...locked, ...legacy, ...migrationAppend]));
+    const migrated = wasPrev
+      ? defaults
+      : Array.from(new Set([...locked, ...legacy, ...migrationAppend, ...(specs.some(item => item.key === "route") ? ["route"] : [])]));
     window.localStorage.setItem(storageKey, JSON.stringify(migrated));
     return migrated;
   } catch {
@@ -563,6 +569,7 @@ let visibleProxyIPColumnKeys = loadSharedColumns(
     ["candidate", "status", "official", "location"],
     ["candidate", "status", "official", "location", "company"],
     ["candidate", "location", "company"],
+    ["candidate", "status", "candidateNetworkType", "stack", "ipv4", "ipv6", "location", "colo", "company", "asn", "tcp"],
   ],
   ["candidateNetworkType"],
 );
@@ -608,8 +615,8 @@ function loadCardColumns(mode: ResultMode, specs: SharedColumnSpec[], storageKey
   return Array.from(new Set([...specs.map(item => item.key), ...migrationAppend]));
 }
 const cardResultColumns: Record<ResultMode, string[]> = {
-  cdn: loadCardColumns("cdn", cdnColumnSpecs, `${cdnColumnStorageKey}.cards.v3`),
-  proxyip: loadCardColumns("proxyip", proxyIPColumnSpecs, `${proxyIPColumnStorageKey}.cards.v4`, "cloudflare-best-ip.proxyip-result-columns.v13.cards.v3", ["candidateNetworkType"]),
+  cdn: loadCardColumns("cdn", cdnColumnSpecs, `${cdnColumnStorageKey}.cards.v4`, "cloudflare-best-ip.result-columns.v10.cards.v3", ["route"]),
+  proxyip: loadCardColumns("proxyip", proxyIPColumnSpecs, `${proxyIPColumnStorageKey}.cards.v5`, "cloudflare-best-ip.proxyip-result-columns.v14.cards.v4", ["candidateNetworkType", "route"]),
   mihomo: loadCardColumns("mihomo", mihomoColumnSpecs, mihomoCardColumnStorageKey, "cloudflare-best-ip.mihomo-result-columns.v10.cards.v6", ["exitType", "exitNetwork"]),
 };
 function visibleResultColumnKeys(mode: ResultMode = taskMode, view: ResultView = resultView): string[] {
@@ -669,7 +676,7 @@ const fallbackOptions: ScanOptions = {
   inputFile: "cidr-blind-scan-bundle", inputFiles: ["cidr-blind-scan-bundle"], inputSources: [], directIP: "", manualIPSelected: false, port: 443, defaultPorts: [443], customHttpsPorts: [], maxThreads: 1000,
   speedTestThreads: 10, speedLimit: 1, requestNum: 100, enableTLS: true,
   tcpLimit: 2000, httpLimit: 9999, lossLimit: 0.5,
-  speedTestURL: "speed.cloudflare.com/__down?bytes=200000000", sniDomain: "", httpHost: "", probePath: "", tcpAttempts: 4, speedTestRounds: 1,
+  speedTestURL: "speed.cloudflare.com/__down?bytes=200000000", sniDomain: "", httpHost: "", probePath: "", tcpAttempts: 2, speedTestRounds: 1,
   multipleNum: 1, countries: "", excludedCountries: "", cidrSamples: 64, maxCandidates: 5000,
   downloadTestAll: false, downloadTestEnabled: true, premiumRouteTraceEnabled: false, autoProxyIPCheck: true, useIPv6: true,
   ipInfoAPIKey: "", ipInfoAPIKeyProxyCheck: "", ipInfoAPIKeyIPLocate: "", ipInfoAPIKeyIPData: "",
@@ -3070,8 +3077,8 @@ function updateProgress(p: ScanProgress) {
 }
 
 const selectedCountryFilters = new Map<ResultMode, Set<string>>();
-type ProxyIPFilterFacet = "network" | "status" | "stack";
-type CDNFilterFacet = "network" | "proxyip" | "native" | "official" | "speed" | "tls";
+type ProxyIPFilterFacet = "network" | "status" | "stack" | "route";
+type CDNFilterFacet = "network" | "proxyip" | "native" | "official" | "speed" | "tls" | "route";
 type MihomoFilterFacet = "host" | "network" | "speed" | "protocol";
 type MihomoUnlockService = "chatgpt" | "youtube" | "netflix" | "disney" | "gemini" | "tiktok" | "muse";
 type MihomoUnlockState = "available" | "partial" | "restricted" | "unknown" | "not_tested";
@@ -3080,6 +3087,7 @@ const selectedProxyIPFacetFilters: Record<ProxyIPFilterFacet, Set<string>> = {
   network: new Set<string>(),
   status: new Set<string>(),
   stack: new Set<string>(),
+  route: new Set<string>(),
 };
 const selectedCDNFacetFilters: Record<CDNFilterFacet, Set<string>> = {
   network: new Set<string>(),
@@ -3088,6 +3096,7 @@ const selectedCDNFacetFilters: Record<CDNFilterFacet, Set<string>> = {
   official: new Set<string>(),
   speed: new Set<string>(),
   tls: new Set<string>(),
+  route: new Set<string>(),
 };
 const selectedMihomoFacetFilters: Record<MihomoFilterFacet, Set<string>> = {
   host: new Set<string>(),
@@ -3148,6 +3157,312 @@ function cdnFilterOfficial(item: ScanResult): string {
 }
 function cdnFilterSpeed(item: ScanResult): string {
   return !item.speedTested ? "untested" : item.qualified ? "qualified" : "unqualified";
+}
+type RouteTier = "premium" | "egress";
+
+function normalizeRouteASN(asn?: string): string {
+  const clean = (asn || "").trim().toUpperCase();
+  if (!clean) return "";
+  return clean.startsWith("AS") ? clean : /^\d+$/.test(clean) ? `AS${clean}` : clean;
+}
+
+function cleanRouteLineText(raw?: string): string {
+  return (raw || "")
+    .replace(/\s*[·•-]?\s*#\d+\b/g, "")
+    .replace(/[（(]\s*AS\d+\s*[）)]/gi, "")
+    .trim();
+}
+
+type RouteCarrier = "mobile" | "unicom" | "telecom" | "broadnet" | "cernet" | "cstnet" | "other";
+
+function classifyRouteNode(
+  asn?: string,
+  rawLine?: string,
+  hasCUII = false,
+): { line: string; tier: RouteTier; carrier: RouteCarrier } | null {
+  const normASN = normalizeRouteASN(asn);
+  const cleaned = cleanRouteLineText(rawLine);
+
+  switch (normASN) {
+    case "AS58807": return { line: "CMIN2", tier: "premium", carrier: "mobile" };
+    case "AS58453": return { line: "CMI", tier: "egress", carrier: "mobile" };
+    case "AS4809":  return { line: "CN2", tier: "premium", carrier: "telecom" };
+    case "AS23764": return { line: "CTGNet", tier: "premium", carrier: "telecom" };
+    case "AS4134":  return { line: "163", tier: "egress", carrier: "telecom" };
+    case "AS9929":  return { line: "9929", tier: "premium", carrier: "unicom" };
+    case "AS10099": return { line: "CUG", tier: hasCUII ? "premium" : "egress", carrier: "unicom" };
+    case "AS4837":  return { line: "169", tier: "egress", carrier: "unicom" };
+    case "AS7641":
+    case "AS146788": return { line: "CBN", tier: "egress", carrier: "broadnet" };
+    case "AS4538":  return { line: "CERNET", tier: "egress", carrier: "cernet" };
+    case "AS23910":
+    case "AS23911":
+    case "AS24348": return { line: "CERNET2", tier: "egress", carrier: "cernet" };
+    case "AS7497":  return { line: "CSTNET", tier: "egress", carrier: "cstnet" };
+  }
+
+  const upper = cleaned.toUpperCase();
+  if (!upper) return null;
+  if (upper.includes("CMIN2")) return { line: "CMIN2", tier: "premium", carrier: "mobile" };
+  if (upper === "CMI" || /\bCMI\b/.test(upper)) return { line: "CMI", tier: "egress", carrier: "mobile" };
+  if (upper.includes("CTG")) return { line: "CTGNet", tier: "premium", carrier: "telecom" };
+  if (upper.includes("CN2")) return { line: "CN2", tier: "premium", carrier: "telecom" };
+  if (upper.includes("163") || upper.includes("CHINANET")) return { line: "163", tier: "egress", carrier: "telecom" };
+  if (upper.includes("9929") || upper.includes("CUII")) return { line: "9929", tier: "premium", carrier: "unicom" };
+  if (upper.includes("CUG")) return { line: "CUG", tier: hasCUII ? "premium" : "egress", carrier: "unicom" };
+  if (upper.includes("169")) return { line: "169", tier: "egress", carrier: "unicom" };
+  if (upper.includes("CBN") || upper.includes("CBNET") || upper.includes("BROADNET") || cleaned.includes("广电")) {
+    return { line: "CBN", tier: "egress", carrier: "broadnet" };
+  }
+  if (upper.includes("CERNET2")) return { line: "CERNET2", tier: "egress", carrier: "cernet" };
+  if (upper.includes("CERNET") || cleaned.includes("教育网")) return { line: "CERNET", tier: "egress", carrier: "cernet" };
+  if (upper.includes("CSTNET") || cleaned.includes("科技网")) return { line: "CSTNET", tier: "egress", carrier: "cstnet" };
+
+  return { line: cleaned || normASN, tier: "premium", carrier: "other" };
+}
+
+function carrierShortName(carrier: RouteCarrier): string {
+  switch (carrier) {
+    case "mobile": return "移动";
+    case "unicom": return "联通";
+    case "telecom": return "电信";
+    case "broadnet": return "广电";
+    case "cernet": return "教育网";
+    case "cstnet": return "科技网";
+    default: return "";
+  }
+}
+
+function carrierInlineSVGMarkup(carrier: RouteCarrier, fallbackSVG: string): string {
+  switch (carrier) {
+    case "mobile":
+      return '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M6.8 14.2c0-3 2.3-5.2 5.2-5.2 1.8 0 3.1.8 4 2.1M17.2 9.8c0 3-2.3 5.2-5.2 5.2-1.8 0-3.1-.8-4-2.1"/></svg>';
+    case "unicom":
+      return '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.8" y="8.6" width="16.4" height="6.8" rx="3.4" transform="rotate(45 12 12)"/><rect x="3.8" y="8.6" width="16.4" height="6.8" rx="3.4" transform="rotate(-45 12 12)"/></svg>';
+    case "telecom":
+      return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.5 6.4a7.6 7.6 0 1 0 0 11.2"/><path d="M10.8 9.2c2.4-.7 5.5.2 7.7 2.1M10 13.2c2.7-.7 5.8.1 8 1.9"/></svg>';
+    case "broadnet":
+      return '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M8.5 14.5v-2.8M12 15v-6M15.5 14.5v-4.2"/></svg>';
+    case "cernet":
+      // 教育网：极简学术帽轮廓
+      return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10l9-4.5L21 10l-9 4.5L3 10Z"/><path d="M7 12.2v4.3c0 1.4 2.2 2.5 5 2.5s5-1.1 5-2.5v-4.3"/></svg>';
+    case "cstnet":
+      // 科技网：极简科研网节点
+      return '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.2" class="svg-dot"/><path d="M6.8 6.8 10.4 10.4M17.2 6.8 13.6 10.4M6.8 17.2 10.4 13.6M17.2 17.2 13.6 13.6"/></svg>';
+    default:
+      return fallbackSVG;
+  }
+}
+
+function createCarrierIconNode(carrier: RouteCarrier, fallbackSVG: string): HTMLElement | SVGElement {
+  const inlineWrap = document.createElement("span");
+  inlineWrap.className = "premium-route-badge-icon";
+  inlineWrap.setAttribute("aria-hidden", "true");
+  inlineWrap.innerHTML = carrierInlineSVGMarkup(carrier, fallbackSVG);
+  const inlineSVG = inlineWrap.firstElementChild as SVGElement | null;
+
+  // 仅四大商业运营商优先读取 public/carrier-icons/；教育网/科技网直接走轻量内联 SVG，零多余请求
+  const hasExternalFile = carrier === "mobile" || carrier === "unicom" || carrier === "telecom" || carrier === "broadnet";
+  if (!hasExternalFile) return inlineSVG || inlineWrap;
+
+  const img = document.createElement("img");
+  img.className = "carrier-brand-image";
+  img.alt = "";
+  img.decoding = "async";
+  img.dataset.brand = carrier;
+  img.dataset.format = "svg";
+  img.src = `/carrier-icons/${encodeURIComponent(carrier)}.svg`;
+  img.addEventListener("error", () => {
+    if (img.dataset.format === "svg") {
+      img.dataset.format = "png";
+      img.src = `/carrier-icons/${encodeURIComponent(carrier)}.png`;
+      return;
+    }
+    if (inlineSVG) img.replaceWith(inlineSVG);
+    else img.replaceWith(inlineWrap);
+  });
+  return img;
+}
+
+function isPremiumTierSegment(segment: PremiumRouteSegment, hasCUII = false): boolean {
+  const info = classifyRouteNode(segment.asn, segment.line, hasCUII);
+  return info ? info.tier === "premium" : true;
+}
+
+function buildDisplayRouteSegments(
+  segments: PremiumRouteSegment[] | undefined,
+  hopDetails: PremiumRouteHop[] | undefined,
+  pathEndTTL: number,
+): Array<PremiumRouteSegment & { tier: RouteTier; carrier: RouteCarrier }> {
+  const observed = hopDetails || [];
+  const hasCUII = (segments || []).some(s => normalizeRouteASN(s.asn) === "AS9929")
+    || observed.some(h => normalizeRouteASN(h.asn) === "AS9929");
+
+  type TaggedSpan = PremiumRouteSegment & { tier: RouteTier; carrier: RouteCarrier };
+  const byTTL = new Map<number, TaggedSpan>();
+
+  for (const seg of segments || []) {
+    if (!Number.isFinite(seg.hopStart) || seg.hopStart <= 0) continue;
+    const start = Math.max(1, seg.hopStart);
+    const end = Math.min(pathEndTTL || seg.hopEnd || start, Math.max(start, seg.hopEnd || start));
+    const classified = classifyRouteNode(seg.asn, seg.line, hasCUII);
+    const line = classified ? classified.line : cleanRouteLineText(seg.line || seg.asn);
+    const tier: RouteTier = classified ? classified.tier : "premium";
+    const carrier: RouteCarrier = classified ? classified.carrier : (seg.color || "other");
+    for (let ttl = start; ttl <= end; ttl++) {
+      byTTL.set(ttl, { ...seg, line, tier, carrier, hopStart: ttl, hopEnd: ttl });
+    }
+  }
+
+  for (const hop of observed) {
+    if (!Number.isFinite(hop.ttl) || hop.ttl <= 0 || (pathEndTTL > 0 && hop.ttl > pathEndTTL)) continue;
+    if (byTTL.has(hop.ttl)) continue;
+    const classified = classifyRouteNode(hop.asn, hop.line, hasCUII);
+    if (!classified) continue;
+    byTTL.set(hop.ttl, {
+      asn: normalizeRouteASN(hop.asn) || classified.line,
+      provider: hop.provider || "",
+      line: classified.line,
+      color: classified.carrier === "mobile" || classified.carrier === "unicom" || classified.carrier === "telecom" ? classified.carrier : "unicom",
+      routeType: classified.tier === "premium" ? "backbone" : "international",
+      hopStart: hop.ttl,
+      hopEnd: hop.ttl,
+      ripeStatus: hop.ripeStatus,
+      tier: classified.tier,
+      carrier: classified.carrier,
+    });
+  }
+
+  const orderedTTLs = Array.from(byTTL.keys()).sort((a, b) => a - b);
+  const merged: TaggedSpan[] = [];
+  for (const ttl of orderedTTLs) {
+    const cur = byTTL.get(ttl)!;
+    const prev = merged[merged.length - 1];
+    if (prev && prev.hopEnd + 1 === ttl && prev.line === cur.line && prev.tier === cur.tier) {
+      prev.hopEnd = ttl;
+      prev.hopCount = prev.hopEnd - prev.hopStart + 1;
+      if (cur.ripeStatus && prev.ripeStatus !== cur.ripeStatus) prev.ripeStatus = "partial";
+    } else {
+      merged.push({ ...cur, hopCount: 1 });
+    }
+  }
+  return merged;
+}
+
+function premiumRouteSegmentStageTokens(segments: PremiumRouteSegment[] | undefined): Set<string> {
+  const hasCUII = (segments || []).some(s => normalizeRouteASN(s.asn) === "AS9929");
+  const ordered = (segments || [])
+    .filter(seg => isPremiumTierSegment(seg, hasCUII))
+    .slice()
+    .sort((a, b) => a.hopStart - b.hopStart || a.hopEnd - b.hopEnd);
+  const stages = new Set<string>();
+  const firstInternationalIndex = ordered.findIndex(segment => segment.routeType === "international");
+  ordered.forEach((segment, index) => {
+    if (segment.routeType === "international") {
+      stages.add(index === firstInternationalIndex ? "international-entry" : "international");
+    } else if (segment.routeType === "backbone") {
+      stages.add("backbone");
+    }
+    if (index > 0) {
+      const previous = ordered[index - 1];
+      if (previous.asn !== segment.asn && previous.hopEnd + 1 === segment.hopStart &&
+          previous.ripeStatus === "confirmed" && segment.ripeStatus === "confirmed") {
+        stages.add("handoff");
+      }
+    }
+  });
+  return stages;
+}
+
+function premiumRouteFacetMatches(
+  selected: Set<string>,
+  ttlCount: number,
+  verification: string | undefined,
+  segments: PremiumRouteSegment[] | undefined,
+): boolean {
+  if (selected.size === 0) return true;
+  const groups = new Map<string, Set<string>>();
+  for (const token of selected) {
+    const separator = token.indexOf(":");
+    if (separator <= 0) continue;
+    const group = token.slice(0, separator);
+    const value = token.slice(separator + 1);
+    const values = groups.get(group) || new Set<string>();
+    values.add(value);
+    groups.set(group, values);
+  }
+  const level = ttlCount >= 2 ? "multi" : ttlCount === 1 ? "single" : "none";
+  const verify = ttlCount > 0 ? (verification || "unverified") : "none";
+  const lines = new Set((segments || []).map(segment => premiumRouteShortLineLabel(segment)).filter(Boolean));
+  const stages = premiumRouteSegmentStageTokens(segments);
+  const selectedStages = groups.get("stage");
+  if (selectedStages?.size && !Array.from(selectedStages).some(stage => stages.has(stage))) return false;
+  const selectedLevels = groups.get("level");
+  if (selectedLevels?.size && !selectedLevels.has(level)) return false;
+  const selectedVerifications = groups.get("verify");
+  if (selectedVerifications?.size && !selectedVerifications.has(verify)) return false;
+  const selectedLines = groups.get("line");
+  if (selectedLines?.size && !Array.from(selectedLines).some(line => lines.has(line))) return false;
+  return true;
+}
+
+function premiumRouteFacetEntries(
+  items: Array<{ ttlCount: number; verification?: string; segments?: PremiumRouteSegment[] }>,
+  selected: Set<string>,
+): { levels: Array<[string, string]>; verifications: Array<[string, string]>; lines: Array<[string, string]>; stages: Array<[string, string]> } {
+  const levels: Array<[string, string]> = [];
+  if (items.some(item => item.ttlCount === 1) || Array.from(selected).includes("level:single")) levels.push(["level:single", "单跳线索（1 个 TTL）"]);
+  if (items.some(item => item.ttlCount >= 2) || Array.from(selected).includes("level:multi")) levels.push(["level:multi", "多跳证据（≥2 个 TTL）"]);
+
+  const verificationLabels: Record<string, string> = {
+    confirmed: "RIPE 起源吻合",
+    partial: "RIPE 部分吻合",
+    conflict: "RIPE 复核冲突",
+    unverified: "尚无独立复核",
+  };
+  const verificationValues = new Set<string>();
+  for (const item of items) if (item.ttlCount > 0) verificationValues.add(item.verification || "unverified");
+  for (const token of selected) if (token.startsWith("verify:")) verificationValues.add(token.slice(7));
+  const verifications = Array.from(verificationValues)
+    .filter(value => Boolean(verificationLabels[value]))
+    .sort((a, b) => ["confirmed", "partial", "conflict", "unverified"].indexOf(a) - ["confirmed", "partial", "conflict", "unverified"].indexOf(b))
+    .map(value => [`verify:${value}`, verificationLabels[value]] as [string, string]);
+
+  const lineLabels = new Map<string, string>();
+  for (const item of items) {
+    for (const segment of item.segments || []) {
+      const value = premiumRouteShortLineLabel(segment);
+      if (value) lineLabels.set(value, value);
+    }
+  }
+  for (const token of selected) {
+    if (!token.startsWith("line:")) continue;
+    const value = token.slice(5);
+    if (value) lineLabels.set(value, value);
+  }
+  const lines = Array.from(lineLabels.entries())
+    .sort((a, b) => naturalCollator.compare(a[1], b[1]))
+    .map(([value, label]) => [`line:${value}`, label] as [string, string]);
+
+  const stageValues = new Set<string>();
+  for (const item of items) {
+    const hasCUII = (item.segments || []).some(s => normalizeRouteASN(s.asn) === "AS9929");
+    for (const segment of item.segments || []) {
+      if (isPremiumTierSegment(segment, hasCUII) && segment.routeType) stageValues.add(segment.routeType);
+    }
+  }
+  for (const token of selected) if (token.startsWith("stage:")) stageValues.add(token.slice(6));
+  const stageLabels: Record<string, string> = {
+    "international-entry": "国际承载首现",
+    international: "国际运营商承载段",
+    backbone: "精品骨干段",
+    handoff: "相邻跨网交接（双侧吻合）",
+  };
+  const stages = Array.from(stageValues)
+    .filter(value => Boolean(stageLabels[value]))
+    .sort((a, b) => ["international", "backbone"].indexOf(a) - ["international", "backbone"].indexOf(b))
+    .map(value => [`stage:${value}`, stageLabels[value]] as [string, string]);
+  return { levels, verifications, lines, stages };
 }
 function mihomoFilterHost(item: MihomoResult): string {
   const value = (item.host || "").trim().toLocaleLowerCase();
@@ -3293,6 +3608,7 @@ function renderCountryFilterMenu() {
     { key: "network", label: "网络类型", size: selectedProxyIPFacetFilters.network.size },
     { key: "status", label: "状态", size: selectedProxyIPFacetFilters.status.size },
     { key: "stack", label: "IP 能力", size: selectedProxyIPFacetFilters.stack.size },
+    { key: "route", label: "精品线路", size: selectedProxyIPFacetFilters.route.size },
     { key: "unlock", label: "解锁", size: 0 },
   ] : mode === "cdn" ? [
     { key: "country", label: "地区", size: selectedCountries.size },
@@ -3302,6 +3618,7 @@ function renderCountryFilterMenu() {
     { key: "official", label: "网段归属", size: selectedCDNFacetFilters.official.size },
     { key: "speed", label: "测速结果", size: selectedCDNFacetFilters.speed.size },
     { key: "tls", label: "TLS", size: selectedCDNFacetFilters.tls.size },
+    { key: "route", label: "精品线路", size: selectedCDNFacetFilters.route.size },
   ] : mode === "mihomo" ? [
     { key: "country", label: "地区", size: selectedCountries.size },
     { key: "host", label: "Host", size: selectedMihomoFacetFilters.host.size },
@@ -3315,7 +3632,8 @@ function renderCountryFilterMenu() {
   if (mode === "proxyip" || mode === "cdn" || mode === "mihomo") {
     const tabs = document.createElement("div");
     tabs.className = "proxyip-filter-tabs";
-    tabs.style.gridTemplateColumns = mode === "cdn" ? "repeat(4, minmax(0, 1fr))" : `repeat(${tabDefinitions.length}, minmax(0, 1fr))`;
+    const tabColumns = mode === "cdn" ? 4 : Math.min(3, tabDefinitions.length);
+    tabs.style.gridTemplateColumns = `repeat(${tabColumns}, minmax(0, 1fr))`;
     for (const tab of tabDefinitions) {
       const button = document.createElement("button");
       button.type = "button";
@@ -3368,7 +3686,7 @@ function renderCountryFilterMenu() {
   const search = document.createElement("input");
   search.type = "search";
   search.className = "country-filter-search";
-  search.placeholder = activeTab === "country" ? "搜索国家或地区" : activeTab === "host" ? "搜索 Host" : activeTab === "network" ? "搜索网络类型" : activeTab === "status" || activeTab === "proxyip" ? "搜索检测状态" : activeTab === "stack" ? "搜索 IPv4 / IPv6 能力" : activeTab === "native" ? "搜索 IP 属性" : activeTab === "official" ? "搜索网段归属" : activeTab === "speed" ? "搜索测速结果" : activeTab === "tls" ? "搜索 TLS 状态" : activeTab === "protocol" ? "搜索代理协议" : activeTab === "unlock" ? "搜索媒体或解锁状态" : "搜索选项";
+  search.placeholder = activeTab === "country" ? "搜索国家或地区" : activeTab === "host" ? "搜索 Host" : activeTab === "network" ? "搜索网络类型" : activeTab === "status" || activeTab === "proxyip" ? "搜索检测状态" : activeTab === "stack" ? "搜索 IPv4 / IPv6 能力" : activeTab === "native" ? "搜索 IP 属性" : activeTab === "official" ? "搜索网段归属" : activeTab === "speed" ? "搜索测速结果" : activeTab === "tls" ? "搜索 TLS 状态" : activeTab === "protocol" ? "搜索代理协议" : activeTab === "route" ? "搜索线路、跳数或复核状态" : activeTab === "unlock" ? "搜索媒体或解锁状态" : "搜索选项";
   search.setAttribute("aria-label", search.placeholder);
   search.hidden = activeTab === "unlock" && mode === "proxyip";
   menu.appendChild(search);
@@ -3391,6 +3709,35 @@ function renderCountryFilterMenu() {
     text.textContent = textValue;
     option.append(checkbox, text);
     parent.appendChild(option);
+  };
+  const addRouteFacetOptions = (
+    items: Array<{ ttlCount: number; verification?: string; segments?: PremiumRouteSegment[] }>,
+    selected: Set<string>,
+    update: (token: string, checked: boolean) => void,
+  ) => {
+    const entries = premiumRouteFacetEntries(items, selected);
+    const appendGroup = (titleText: string, choices: Array<[string, string]>) => {
+      if (!choices.length) return;
+      const group = document.createElement("section");
+      group.className = "premium-route-filter-group";
+      const title = document.createElement("strong");
+      title.textContent = titleText;
+      group.appendChild(title);
+      for (const [token, labelText] of choices) {
+        addOption(token, labelText, selected, checked => update(token, checked), group);
+      }
+      options.appendChild(group);
+    };
+    appendGroup("证据数量", entries.levels);
+    appendGroup("线路阶段", entries.stages);
+    appendGroup("RIPE 独立复核", entries.verifications);
+    appendGroup("线路类型", entries.lines);
+    if (!entries.levels.length && !entries.stages.length && !entries.verifications.length && !entries.lines.length) {
+      const empty = document.createElement("p");
+      empty.className = "country-filter-empty";
+      empty.textContent = "当前没有已识别的精品线路证据；需要先启用精品线路检测。";
+      options.appendChild(empty);
+    }
   };
 
   if (activeTab === "country") {
@@ -3526,6 +3873,15 @@ function renderCountryFilterMenu() {
         if (checked) selectedProxyIPFacetFilters.stack.add(value); else selectedProxyIPFacetFilters.stack.delete(value);
       });
     }
+  } else if (mode === "proxyip" && activeTab === "route") {
+    const routeItems = proxyResults.map(item => ({
+      ttlCount: proxyIPPremiumRouteTTLCount(item),
+      verification: item.premium_route_verification,
+      segments: item.premium_route_segments,
+    }));
+    addRouteFacetOptions(routeItems, selectedProxyIPFacetFilters.route, (token, checked) => {
+      if (checked) selectedProxyIPFacetFilters.route.add(token); else selectedProxyIPFacetFilters.route.delete(token);
+    });
   } else if (mode === "cdn" && activeTab === "proxyip") {
     const statusOptions: Array<[string, string]> = [["valid", "可用"], ["invalid", "无效"], ["skipped", "官方 IP（跳过）"], ["untested", "未检测 / 异常"]];
     for (const [value, labelText] of statusOptions) {
@@ -3566,6 +3922,15 @@ function renderCountryFilterMenu() {
         if (checked) selectedCDNFacetFilters.tls.add(value); else selectedCDNFacetFilters.tls.delete(value);
       });
     }
+  } else if (mode === "cdn" && activeTab === "route") {
+    const routeItems = cdnResults.map(item => ({
+      ttlCount: premiumRouteMatchedTTLCount(item),
+      verification: item.premiumRouteVerification,
+      segments: item.premiumRouteSegments,
+    }));
+    addRouteFacetOptions(routeItems, selectedCDNFacetFilters.route, (token, checked) => {
+      if (checked) selectedCDNFacetFilters.route.add(token); else selectedCDNFacetFilters.route.delete(token);
+    });
   } else if (mode === "proxyip" && activeTab === "unlock") {
     const info = document.createElement("p");
     info.className = "country-filter-empty";
@@ -3585,6 +3950,9 @@ function renderCountryFilterMenu() {
       option.hidden = Boolean(query) && (option.dataset.filterValue || "").indexOf(query) < 0;
     });
     options.querySelectorAll<HTMLElement>(".mihomo-filter-service-group").forEach(section => {
+      section.hidden = !section.querySelector(".country-filter-option:not([hidden])");
+    });
+    options.querySelectorAll<HTMLElement>(".premium-route-filter-group").forEach(section => {
       section.hidden = !section.querySelector(".country-filter-option:not([hidden])");
     });
   });
@@ -3702,9 +4070,99 @@ function normalizeCandidateKey(value: string): string {
   return value.trim().replace(/^\[([^\]]+)\]:(\d+)$/, "$1:$2").toLowerCase();
 }
 
+function premiumRouteMatchedTTLCount(item: ScanResult): number {
+  const segs = item.premiumRouteSegments || [];
+  const hasCUII = segs.some(s => normalizeRouteASN(s.asn) === "AS9929");
+  const premiumSegs = segs.filter(s => isPremiumTierSegment(s, hasCUII));
+  if (segs.length > 0 && premiumSegs.length === 0) return 0;
+  if (premiumSegs.length === segs.length && Number.isFinite(item.premiumRouteMatchedTTLCount) && (item.premiumRouteMatchedTTLCount || 0) > 0) {
+    return item.premiumRouteMatchedTTLCount || 0;
+  }
+  const ttlSet = new Set<number>();
+  for (const segment of premiumSegs) {
+    const start = Math.max(1, segment.hopStart || 0);
+    const end = Math.max(start, segment.hopEnd || start);
+    for (let ttl = start; ttl <= Math.min(end, 64); ttl++) ttlSet.add(ttl);
+  }
+  return ttlSet.size;
+}
+
+function premiumRouteWasChecked(item: ScanResult): boolean {
+  const status = (item.premiumRouteStatus || "").trim().toLowerCase();
+  return Boolean(status && status !== "未探测" && status !== "not_tested");
+}
+
+function premiumRouteHasPosition(item: ScanResult, position: string): boolean {
+  if (item.premiumRoutePosition === position) return true;
+  return (item.premiumRouteSegments || []).some(segment => segment.position === position);
+}
+
+function proxyIPPremiumRouteHasPosition(item: ProxyIPWorkerResult, position: string): boolean {
+  if (item.premium_route_position === position) return true;
+  return (item.premium_route_segments || []).some(segment => segment.position === position);
+}
+
+function premiumRouteRankValue(status: string | undefined, verification: string | undefined, ttlCount: number, confirmedTTLs: number): number | null {
+  if (!status || status === "未探测" || status === "not_tested") return null;
+  if (ttlCount <= 0) return status === "reached" ? 0 : null;
+  // Evidence quantity and external corroboration are ranked independently.
+  // A single hop is still useful; a conflict lowers rank but never hides it.
+  const verified = verification === "confirmed";
+  const partial = verification === "partial";
+  const conflict = verification === "conflict";
+  // Prefer independently corroborated evidence over a larger but wholly
+  // unverified local-prefix sample; multi-hop remains the strongest tier when
+  // its independent origin checks also agree.
+  const base = conflict ? (ttlCount >= 2 ? 180 : 100)
+    : ttlCount >= 2 ? (verified ? 600 : partial ? 480 : 350)
+    : verified ? 500 : partial ? 320 : 200;
+  return base + Math.min(ttlCount, 50) * 2 + Math.min(confirmedTTLs, 20) / 100;
+}
+
+function premiumRouteSortRank(item: ScanResult): number | null {
+  return premiumRouteRankValue(item.premiumRouteStatus, item.premiumRouteVerification, premiumRouteMatchedTTLCount(item), item.premiumRouteRIPEConfirmedTTLs || 0);
+}
+
+function proxyIPPremiumRouteTTLCount(item: ProxyIPWorkerResult): number {
+  const segs = item.premium_route_segments || [];
+  const hasCUII = segs.some(s => normalizeRouteASN(s.asn) === "AS9929");
+  const premiumSegs = segs.filter(s => isPremiumTierSegment(s, hasCUII));
+  if (segs.length > 0 && premiumSegs.length === 0) return 0;
+  if (premiumSegs.length === segs.length && Number.isFinite(item.premium_route_matched_ttl_count) && (item.premium_route_matched_ttl_count || 0) > 0) {
+    return item.premium_route_matched_ttl_count || 0;
+  }
+  const ttls = new Set<number>();
+  for (const segment of premiumSegs) {
+    const start = Math.max(1, segment.hopStart || 0);
+    const end = Math.max(start, segment.hopEnd || start);
+    for (let ttl = start; ttl <= Math.min(end, 64); ttl++) ttls.add(ttl);
+  }
+  return ttls.size;
+}
+
+function proxyIPPremiumRouteSortRank(item: ProxyIPWorkerResult): number | null {
+  return premiumRouteRankValue(item.premium_route_status, item.premium_route_verification, proxyIPPremiumRouteTTLCount(item), item.premium_route_ripe_confirmed_ttls || 0);
+}
+
 function filteredResults(): ScanResult[] {
   if (!lastSummary) return [];
   return lastSummary.results.filter(item => {
+    const routeChecked = premiumRouteWasChecked(item);
+    const routeTTLCount = premiumRouteMatchedTTLCount(item);
+    if (resultFilter.value === "route-hit" && routeTTLCount < 1) return false;
+    if (resultFilter.value === "route-multi" && routeTTLCount < 2) return false;
+    if (resultFilter.value === "route-single" && routeTTLCount !== 1) return false;
+    if (resultFilter.value === "route-multi-confirmed" && !(routeTTLCount >= 2 && item.premiumRouteVerification === "confirmed")) return false;
+    if (resultFilter.value === "route-single-confirmed" && !(routeTTLCount === 1 && item.premiumRouteVerification === "confirmed")) return false;
+    if (resultFilter.value === "route-unverified" && !(routeTTLCount > 0 && !["confirmed", "partial", "conflict"].includes(item.premiumRouteVerification || ""))) return false;
+    if (resultFilter.value === "route-confirmed" && !(routeTTLCount > 0 && item.premiumRouteVerification === "confirmed")) return false;
+    if (resultFilter.value === "route-partial" && !(routeTTLCount > 0 && item.premiumRouteVerification === "partial")) return false;
+    if (resultFilter.value === "route-conflict" && !(routeTTLCount > 0 && item.premiumRouteVerification === "conflict")) return false;
+    if (resultFilter.value === "route-access" && !(routeTTLCount > 0 && premiumRouteHasPosition(item, "access_side"))) return false;
+    if (resultFilter.value === "route-transit" && !(routeTTLCount > 0 && premiumRouteHasPosition(item, "transit"))) return false;
+    // Only a completed trace can be classified as "no candidate". An
+    // incomplete or blocked route is unknown, not a negative result.
+    if (resultFilter.value === "route-none" && (!routeChecked || item.premiumRouteStatus !== "reached" || routeTTLCount > 0)) return false;
     if (resultFilter.value === "qualified" && !item.qualified) return false;
     const proxyIPStatus = item.proxyIPStatus || "untested";
     if (resultFilter.value === "proxyip-valid" && proxyIPStatus !== "valid") return false;
@@ -3724,6 +4182,12 @@ function filteredResults(): ScanResult[] {
     if (selectedSpeed.size && !selectedSpeed.has(cdnFilterSpeed(item))) return false;
     const selectedTLS = selectedCDNFacetFilters.tls;
     if (selectedTLS.size && !selectedTLS.has(item.tls ? "tls" : "no_tls")) return false;
+    if (!premiumRouteFacetMatches(
+      selectedCDNFacetFilters.route,
+      routeTTLCount,
+      item.premiumRouteVerification,
+      item.premiumRouteSegments,
+    )) return false;
     return true;
   });
 }
@@ -4010,6 +4474,10 @@ function sortResultValue(item: ResultItem, key: ResultSortKey): string | number 
     case "proxyIP":
       if ("dataCenter" in item) return item.proxyIPStatus === "valid" ? 3 : item.proxyIPStatus === "invalid" ? 2 : item.proxyIPStatus === "untested" ? 1 : 0;
       if ("runtime_error" in item) return item.runtime_error ? 0 : item.success ? 2 : 1;
+      return null;
+    case "premiumRoute":
+      if ("dataCenter" in item) return premiumRouteSortRank(item);
+      if ("premium_route_status" in item) return proxyIPPremiumRouteSortRank(item);
       return null;
     case "location":
       if ("dataCenter" in item) return [item.country, item.dataCenter, item.city].filter(Boolean).join(" / ") || null;
@@ -4452,7 +4920,7 @@ const mihomoMinimumColumnWidths: Record<string, number> = {
 };
 const cdnDefaultColumnWidths: Record<CDNColumnKey, number> = {
   endpoint: 176, proxyip: 62, location: 110, type: 66, native: 64,
-  tcp: 54, http: 54, speed: 72, status: 48, tls: 48, company: 92, asn: 66,
+  tcp: 54, http: 54, speed: 72, status: 48, tls: 48, company: 92, asn: 66, route: 154,
 };
 
 function tableColumnWidthKey(columnKey: string): string {
@@ -5049,7 +5517,7 @@ function csvCell(val: string | number | boolean): string {
 
 function resultsCSV(items: ScanResult[]): string {
   const rows: (string | number | boolean)[][] = [
-    ["IP地址", "端口", "Cloudflare 官方 IP", "TLS", "数据中心", "地区", "城市", "网络类型", "ISP / Company", "ASN", "线路标记", "IP 属性", "检测数据源", "TCP延迟(ms)", "HTTP延迟(ms)", "下载速度(MB/s)", "测速状态", "优选达标", "ProxyIP 状态", "EdgeTunnel 导入行"],
+    ["IP地址", "端口", "Cloudflare 官方 IP", "TLS", "数据中心", "地区", "城市", "网络类型", "ISP / Company", "ASN", "线路标记", "IP 属性", "检测数据源", "TCP延迟(ms)", "HTTP延迟(ms)", "下载速度(MB/s)", "测速状态", "优选达标", "ProxyIP 状态", "精品线路等级", "精品线路证据", "命中 TTL 数", "响应 IP 数", "RIPE 吻合 TTL 数", "RIPE 复核", "线路位置（估算）", "EdgeTunnel 导入行"],
   ];
   for (const item of items) {
     rows.push([
@@ -5059,6 +5527,10 @@ function resultsCSV(items: ScanResult[]): string {
       !item.speedTested ? "未测速" : item.speedError ? "失败" : item.speedPartial ? "采样" : "完成",
       item.qualified,
       ({ valid: "可用", invalid: "无效", skipped: item.cloudflareIPKnown && item.cloudflareOfficial ? "跳过（官方 IP）" : "未测", untested: "异常 / 未检测" } as Record<string, string>)[item.proxyIPStatus || "untested"],
+      item.premiumRouteEvidenceLevel === "multi_hop" ? "多跳" : item.premiumRouteEvidenceLevel === "single_hop" ? "单跳线索" : "",
+      (item.premiumRouteSegments || []).map(segment => `${segment.line || segment.asn} TTL${segment.hopStart}${segment.hopEnd !== segment.hopStart ? `-${segment.hopEnd}` : ""} ${premiumRoutePositionLabel(segment.position)} ${premiumRouteVerificationLabel(segment.ripeStatus)}`).join(" | "),
+      item.premiumRouteMatchedTTLCount || 0, item.premiumRouteMatchedResponders || 0, item.premiumRouteRIPEConfirmedTTLs || 0,
+      premiumRouteVerificationLabel(item.premiumRouteVerification), premiumRoutePositionLabel(item.premiumRoutePosition),
       `${formatEndpoint(item)}#${edgeTunnelRemark(item)}`,
     ]);
   }
@@ -5660,6 +6132,19 @@ function filteredProxyIPResults(): ProxyIPWorkerResult[] {
   if (!lastProxyIPSummary) return [];
   const results = lastProxyIPSummary.results || [];
   return results.filter(item => {
+    const routeTTLCount = proxyIPPremiumRouteTTLCount(item);
+    if (resultFilter.value === "route-hit" && routeTTLCount < 1) return false;
+    if (resultFilter.value === "route-multi" && routeTTLCount < 2) return false;
+    if (resultFilter.value === "route-single" && routeTTLCount !== 1) return false;
+    if (resultFilter.value === "route-multi-confirmed" && !(routeTTLCount >= 2 && item.premium_route_verification === "confirmed")) return false;
+    if (resultFilter.value === "route-single-confirmed" && !(routeTTLCount === 1 && item.premium_route_verification === "confirmed")) return false;
+    if (resultFilter.value === "route-unverified" && !(routeTTLCount > 0 && !["confirmed", "partial", "conflict"].includes(item.premium_route_verification || ""))) return false;
+    if (resultFilter.value === "route-confirmed" && !(routeTTLCount > 0 && item.premium_route_verification === "confirmed")) return false;
+    if (resultFilter.value === "route-partial" && !(routeTTLCount > 0 && item.premium_route_verification === "partial")) return false;
+    if (resultFilter.value === "route-conflict" && !(routeTTLCount > 0 && item.premium_route_verification === "conflict")) return false;
+    if (resultFilter.value === "route-access" && !(routeTTLCount > 0 && proxyIPPremiumRouteHasPosition(item, "access_side"))) return false;
+    if (resultFilter.value === "route-transit" && !(routeTTLCount > 0 && proxyIPPremiumRouteHasPosition(item, "transit"))) return false;
+    if (resultFilter.value === "route-none" && (item.premium_route_status !== "reached" || routeTTLCount > 0)) return false;
     let matches = true;
     switch (resultFilter.value) {
       case "qualified":
@@ -5675,6 +6160,12 @@ function filteredProxyIPResults(): ProxyIPWorkerResult[] {
     if (selectedStatus.size && !selectedStatus.has(proxyIPFilterStatus(item))) return false;
     const selectedStack = selectedProxyIPFacetFilters.stack;
     if (selectedStack.size && !selectedStack.has(proxyIPFilterStack(item))) return false;
+    if (!premiumRouteFacetMatches(
+      selectedProxyIPFacetFilters.route,
+      routeTTLCount,
+      item.premium_route_verification,
+      item.premium_route_segments,
+    )) return false;
     return true;
   });
 }
@@ -6148,46 +6639,511 @@ function proxyIPCardStatus(item: ScanResult): HTMLElement {
   return badge;
 }
 
-function appendPremiumRouteField(container: HTMLElement, status?: string, error?: string, asnDataReady?: boolean, segments?: PremiumRouteSegment[] | null) {
-  const visible = segments || [];
-  const checked = Boolean(status && status !== "未探测" && status !== "not_tested");
-  if (!checked && visible.length === 0) return;
+function premiumRouteShortVerificationLabel(value?: string): string {
+  switch (value) {
+    case "confirmed": return "归属已核对";
+    case "partial": return "部分核对";
+    case "conflict": return "有差异";
+    case "not_public": return "非公网";
+    default: return "未核对";
+  }
+}
 
-  const row = document.createElement("div");
-  row.className = "premium-route-field";
-  const title = document.createElement("span");
-  title.className = "premium-route-title";
-  title.textContent = t("精品线路");
-  row.appendChild(title);
+function premiumRouteShortLineLabel(segment: PremiumRouteSegment): string {
+  const info = classifyRouteNode(segment.asn, segment.line);
+  return info ? info.line : cleanRouteLineText(segment.line || segment.asn);
+}
 
-  const track = document.createElement("div");
-  track.className = "premium-route-track";
-  if (visible.length) {
-    for (const segment of visible) {
-      const chip = document.createElement("span");
-      chip.className = `premium-route-segment ${segment.color || ""}`;
-      chip.textContent = segment.line || segment.asn;
-      const hopRange = segment.hopStart > 0
-        ? segment.hopStart === segment.hopEnd ? `TTL ${segment.hopStart}` : `TTL ${segment.hopStart}-${segment.hopEnd}`
-        : "Traceroute";
-      chip.title = `${t(segment.provider || "")} · ${segment.line || segment.asn} · ${segment.asn} · ${hopRange}`;
-      chip.setAttribute("aria-label", chip.title);
-      track.appendChild(chip);
+function premiumRouteCompactText(
+  ttlCount: number,
+  verification: string | undefined,
+  segments: PremiumRouteSegment[] | undefined,
+  status?: string,
+): string {
+  const hasCUII = (segments || []).some(s => normalizeRouteASN(s.asn) === "AS9929");
+  const premiumSegs = (segments || []).filter(s => isPremiumTierSegment(s, hasCUII));
+  const egressSegs = (segments || []).filter(s => !isPremiumTierSegment(s, hasCUII));
+  if (ttlCount <= 0) {
+    if (egressSegs.length > 0) {
+      const egressLines = Array.from(new Set(egressSegs.map(premiumRouteShortLineLabel).filter(Boolean)));
+      return `普通出境 (${egressLines.join(" / ")})`;
     }
+    if (status === "reached") return "本次未观测到";
+    if (status === "error" || status === "incomplete" || status === "timeout") return "路径未完成";
+    return status ? "未命中" : "未检测";
+  }
+  const lines = Array.from(new Set(premiumSegs.map(premiumRouteShortLineLabel).filter(Boolean)));
+  const lineText = lines.length > 2 ? `${lines.slice(0, 2).join(" / ")} +${lines.length - 2}` : lines.join(" / ");
+  const levelText = ttlCount >= 2 ? `多跳 ${ttlCount} 处` : "单跳";
+  const parts = [lineText, levelText, premiumRouteShortVerificationLabel(verification)];
+  if (status === "incomplete" || status === "error") parts.push("路径未完成");
+  return parts.filter(Boolean).join(" · ");
+}
+
+function premiumRouteVerificationLabel(value?: string): string {
+  switch (value) {
+    case "confirmed": return "RIPE 吻合";
+    case "partial": return "部分吻合";
+    case "conflict": return "复核冲突";
+    case "not_public": return "非公网跳点";
+    default: return "未独立复核";
+  }
+}
+
+function premiumRoutePositionLabel(value?: string): string {
+  switch (value) {
+    case "access_side": return "接入侧附近";
+    case "transit": return "中途承载";
+    case "mixed": return "多个位置";
+    default: return "位置不确定";
+  }
+}
+
+function routePlainSummaryText(
+  segments: Array<{ asn: string; line: string; tier: RouteTier }>,
+  pathEndTTL: number,
+  hasPremium: boolean,
+  hasEgress: boolean,
+): string {
+  const prefix = `共 ${pathEndTTL} 跳`;
+  if (!segments.length) return `${prefix} · 常规互联网经转路径`;
+
+  const descFor = (seg: { asn: string; line: string }): string => {
+    const asn = normalizeRouteASN(seg.asn);
+    const line = seg.line.toUpperCase();
+    if (asn === "AS58807" || line === "CMIN2") return "中国移动国际精品骨干";
+    if (asn === "AS58453" || line === "CMI") return "中国移动普通国际出口";
+    if (asn === "AS4809" || line === "CN2") return "中国电信精品骨干（未区分 GIA/GT）";
+    if (asn === "AS23764" || line === "CTGNET") return "中国电信国际专线骨干";
+    if (asn === "AS4134" || line === "163") return "中国电信普通国际骨干";
+    if (asn === "AS9929" || line === "9929") return "中国联通 A 网精品骨干";
+    if (asn === "AS10099" || line === "CUG") {
+      return segments.some(s => normalizeRouteASN(s.asn) === "AS9929" || s.line.toUpperCase() === "9929")
+        ? "中国联通国际精品互联"
+        : "中国联通普通国际互联";
+    }
+    if (asn === "AS4837" || line === "169") return "中国联通普通国际骨干";
+    if (asn === "AS7641" || asn === "AS146788" || line === "CBN") return "中国广电网络";
+    if (asn === "AS4538" || line === "CERNET") return "中国教育网学术骨干";
+    if (asn === "AS23910" || asn === "AS23911" || asn === "AS24348" || line === "CERNET2") return "中国教育网下一代骨干";
+    if (asn === "AS7497" || line === "CSTNET") return "中国科技网学术骨干";
+    return `${seg.line} 网络`;
+  };
+
+  const ordered = hasPremium ? segments.filter(s => s.tier === "premium") : segments;
+  const descriptions = Array.from(new Set((ordered.length ? ordered : segments).map(descFor)));
+  if (hasPremium && hasEgress && segments.some(s => s.tier === "egress")) {
+    const egressNames = Array.from(new Set(segments.filter(s => s.tier === "egress").map(descFor)));
+    return `${prefix} · 经${descriptions[0]}（含${egressNames[0]}）`;
+  }
+  return `${prefix} · 经${descriptions.slice(0, 2).join("与")}`;
+}
+
+function appendPremiumRouteField(
+  container: HTMLElement,
+  status?: string,
+  error?: string,
+  asnDataReady?: boolean,
+  segments?: PremiumRouteSegment[] | null,
+  evidenceLevel?: string,
+  verification?: string,
+  position?: string,
+  matchedTTLCount?: number,
+  matchedResponders?: number,
+  ripeConfirmedTTLs?: number,
+  destinationTTL?: number,
+  hopDetails?: PremiumRouteHop[] | null,
+  maxHops?: number,
+) {
+  void evidenceLevel;
+  void position;
+  void matchedResponders;
+
+  const observedHops = (hopDetails || [])
+    .filter(hop => Number.isFinite(hop.ttl) && hop.ttl > 0)
+    .slice()
+    .sort((a, b) => a.ttl - b.ttl || String(a.ip || "").localeCompare(String(b.ip || "")));
+  const checked = Boolean(status && status !== "未探测" && status !== "not_tested");
+  if (!checked && (!segments || segments.length === 0) && observedHops.length === 0) return;
+
+  const reachedFromHop = observedHops.some(hop => hop.destination || hop.replyKind === "destination");
+  const reached = status === "reached" || reachedFromHop;
+  const maxObservedTTL = observedHops.reduce((max, hop) => Math.max(max, hop.ttl), 0);
+  const maxSegmentTTL = (segments || []).reduce((max, seg) => Math.max(max, seg.hopEnd || seg.hopStart || 0), 0);
+  const resolvedDestinationTTL = destinationTTL && destinationTTL > 0
+    ? destinationTTL
+    : (observedHops.find(hop => hop.destination || hop.replyKind === "destination")?.ttl
+      || (reached ? Math.max(maxObservedTTL, maxSegmentTTL) : 0));
+  const pathEndTTL = reached && resolvedDestinationTTL > 0
+    ? resolvedDestinationTTL
+    : Math.max(maxObservedTTL, maxSegmentTTL);
+
+  const mergedSegments = buildDisplayRouteSegments(segments || undefined, observedHops, pathEndTTL || 64);
+  const premiumSegments = mergedSegments.filter(s => s.tier === "premium");
+  const egressSegments = mergedSegments.filter(s => s.tier === "egress");
+
+  const inferredPremiumTTLs = premiumSegments.reduce((total, seg) => total + (seg.hopEnd - seg.hopStart + 1), 0);
+  const premiumTTLCount = premiumSegments.length > 0
+    ? Math.max(inferredPremiumTTLs, matchedTTLCount && egressSegments.length === 0 ? matchedTTLCount : inferredPremiumTTLs)
+    : 0;
+  const confirmed = ripeConfirmedTTLs ?? mergedSegments.reduce((total, seg) => total + (seg.ripeConfirmedHops || 0), 0);
+  const hasTimeline = pathEndTTL > 0 && (mergedSegments.length > 0 || observedHops.length > 0 || reached);
+
+  const row = document.createElement("section");
+  row.className = "premium-route-field";
+
+  /* ---------------- 顶行：左侧 [线路 + 胶囊]，右侧留白 ---------------- */
+  const heading = document.createElement("div");
+  heading.className = "premium-route-heading";
+
+  const headingLeft = document.createElement("div");
+  headingLeft.className = "premium-route-heading-left";
+
+  const title = document.createElement("strong");
+  title.className = "premium-route-title";
+  title.textContent = "线路";
+  title.title = "展示本次逐跳观测到的路由轨迹：实心小点为常规跳转，中性灰标普通国际出口，淡主题色标精品线路。";
+  headingLeft.appendChild(title);
+
+  const appendBadgeContent = (
+    badge: HTMLElement,
+    carrier: RouteCarrier,
+    fallbackSVG: string,
+    parts: string[],
+  ) => {
+    badge.appendChild(createCarrierIconNode(carrier, fallbackSVG));
+    const filtered = parts.filter(Boolean);
+    filtered.forEach((part, index) => {
+      if (index > 0) {
+        const divider = document.createElement("i");
+        divider.className = "premium-route-badge-divider";
+        divider.setAttribute("aria-hidden", "true");
+        badge.appendChild(divider);
+      }
+      const span = document.createElement("span");
+      span.className = index === filtered.length - 1 && filtered.length > 1
+        ? "premium-route-badge-secondary"
+        : index === 0 && filtered.length === 3
+          ? "premium-route-badge-carrier"
+          : "premium-route-badge-primary";
+      span.textContent = part;
+      badge.appendChild(span);
+    });
+  };
+
+  if (premiumTTLCount > 0) {
+    const premiumNames = Array.from(new Set(premiumSegments.map(s => s.line).filter(Boolean))).join(" / ");
+    const asnList = Array.from(new Set(premiumSegments.map(s => s.asn).filter(Boolean))).join(" / ");
+    const carriers = Array.from(new Set(premiumSegments.map(s => s.carrier).filter(c => c !== "other")));
+    const primaryCarrier: RouteCarrier = carriers.length === 1 ? carriers[0] : "other";
+    const carrierPrefix = carriers.length === 1 ? carrierShortName(primaryCarrier) : (carriers.length > 1 ? "多网" : "");
+    const fallbackSVG = premiumTTLCount >= 2
+      ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17 9.5 8.5 14.5 14.5 20 7"/><circle cx="4" cy="17" r="1.8" class="svg-dot"/><circle cx="9.5" cy="8.5" r="1.8" class="svg-dot"/><circle cx="14.5" cy="14.5" r="1.8" class="svg-dot"/><circle cx="20" cy="7" r="1.8" class="svg-dot"/></svg>'
+      : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16"/><circle cx="12" cy="12" r="2.2" class="svg-dot"/></svg>';
+    const parts = carrierPrefix ? [carrierPrefix, "精品", `${premiumTTLCount}跳`] : ["精品", `${premiumTTLCount}跳`];
+
+    const tierBadge = document.createElement("span");
+    tierBadge.className = "premium-route-badge is-premium";
+    appendBadgeContent(tierBadge, primaryCarrier, fallbackSVG, parts);
+    tierBadge.title = `观测到${carrierPrefix || ""}精品线路 ${premiumNames}${asnList ? ` (${asnList})` : ""}，共命中 ${premiumTTLCount} 跳`;
+    headingLeft.appendChild(tierBadge);
+  } else if (egressSegments.length > 0) {
+    const egressNames = Array.from(new Set(egressSegments.map(s => s.line).filter(Boolean))).slice(0, 2).join(" / ");
+    const carriers = Array.from(new Set(egressSegments.map(s => s.carrier).filter(c => c !== "other")));
+    const primaryCarrier: RouteCarrier = carriers.length === 1 ? carriers[0] : "other";
+    const carrierPrefix = carriers.length === 1 ? carrierShortName(primaryCarrier) : "";
+    const fallbackSVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h10.5"/><path d="m11 8 4 4-4 4"/><path d="M16.5 5.5h2A1.5 1.5 0 0 1 20 7v10a1.5 1.5 0 0 1-1.5 1.5h-2"/></svg>';
+    const parts = carrierPrefix ? [carrierPrefix, "出口", egressNames] : ["普通出口", egressNames];
+
+    const tierBadge = document.createElement("span");
+    tierBadge.className = "premium-route-badge is-egress";
+    appendBadgeContent(tierBadge, primaryCarrier, fallbackSVG, parts);
+    tierBadge.title = `仅观测到${carrierPrefix || ""}普通国际出口（${egressNames}），未见精品线路`;
+    headingLeft.appendChild(tierBadge);
+  } else if (hasTimeline) {
+    const tierBadge = document.createElement("span");
+    tierBadge.className = "premium-route-badge is-neutral";
+    tierBadge.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16"/><circle cx="7" cy="12" r="1.6" class="svg-dot"/><circle cx="17" cy="12" r="1.6" class="svg-dot"/></svg><span>常规路由</span>';
+    tierBadge.title = "已完成探测，路径跳点未匹配已知精品线路或出境骨干";
+    headingLeft.appendChild(tierBadge);
+  }
+
+  heading.appendChild(headingLeft);
+
+  if (hasTimeline) {
+    const hopGroups = new Map<number, PremiumRouteHop[]>();
+    for (const hop of observedHops) {
+      const list = hopGroups.get(hop.ttl) || [];
+      list.push(hop);
+      hopGroups.set(hop.ttl, list);
+    }
+
+    const segmentAtTTL = (ttl: number) => mergedSegments.find(seg => ttl >= seg.hopStart && ttl <= seg.hopEnd);
+    const stateAtTTL = (ttl: number) => {
+      const responders = hopGroups.get(ttl) || [];
+      const segment = segmentAtTTL(ttl);
+      const isDestination = reached && (ttl === resolvedDestinationTTL || responders.some(h => h.destination || h.replyKind === "destination"));
+      const isUnreachedEnd = !reached && ttl === pathEndTTL;
+      const hasResponse = responders.some(h => Boolean(h.ip) && !h.timedOut);
+      const isTimeout = responders.length > 0 && responders.every(h => h.timedOut || !h.ip);
+      const isPremium = segment?.tier === "premium";
+      const isEgress = segment?.tier === "egress";
+      const weight = isPremium ? 1.18
+        : isEgress ? 1.12
+        : (isDestination || isUnreachedEnd) ? 1.05
+        : isTimeout ? 0.72
+        : hasResponse ? 0.94
+        : 0.80;
+      const minPx = isPremium ? 20 : isEgress ? 18 : (isDestination || isUnreachedEnd) ? 18 : isTimeout ? 10 : 14;
+      return { responders, segment, isDestination, isUnreachedEnd, hasResponse, isTimeout, isPremium, isEgress, weight, minPx };
+    };
+
+    const states = Array.from({ length: pathEndTTL }, (_, idx) => stateAtTTL(idx + 1));
+    for (const seg of mergedSegments) {
+      const span = seg.hopEnd - seg.hopStart + 1;
+      if (span === 1) {
+        states[seg.hopStart - 1].weight = Math.max(states[seg.hopStart - 1].weight, 1.38);
+      } else if (span === 2) {
+        states[seg.hopStart - 1].weight = Math.max(states[seg.hopStart - 1].weight, 1.32);
+      }
+      let sumMin = 0;
+      for (let t = seg.hopStart; t <= seg.hopEnd; t++) sumMin += states[t - 1].minPx;
+      const minPillWidth = Math.min(64, Math.max(span >= 2 ? 56 : 36, seg.line.length * 7 + (span >= 2 ? 24 : 14)));
+      if (sumMin < minPillWidth) {
+        const extra = (minPillWidth - sumMin) / span;
+        for (let t = seg.hopStart; t <= seg.hopEnd; t++) states[t - 1].minPx += extra;
+      }
+    }
+
+    if (pathEndTTL >= 2) {
+      states[0].weight *= 0.56;
+      states[0].minPx = Math.max(10, states[0].minPx * 0.56);
+      states[pathEndTTL - 1].weight *= 0.56;
+      states[pathEndTTL - 1].minPx = Math.max(10, states[pathEndTTL - 1].minPx * 0.56);
+    }
+
+    const rangeMetrics = (start: number, end: number) => {
+      let w = 0;
+      let px = 0;
+      for (let t = Math.max(1, start); t <= Math.min(pathEndTTL, end); t++) {
+        w += states[t - 1].weight;
+        px += states[t - 1].minPx;
+      }
+      return { w: Math.max(0.1, w), px };
+    };
+
+    const densePath = pathEndTTL > 18;
+    const visual = document.createElement("div");
+    visual.className = `premium-route-visual${densePath ? " is-dense" : ""}`;
+    visual.setAttribute("role", "img");
+    visual.setAttribute("aria-label", `路径共 ${pathEndTTL} 跳${reached ? `，第 ${resolvedDestinationTTL} 跳抵达目标` : "，未抵达目标"}`);
+
+    const viewport = document.createElement("div");
+    viewport.className = "premium-route-viewport";
+    const track = document.createElement("div");
+    track.className = "premium-route-track";
+    const totalMinWidth = states.reduce((acc, s) => acc + s.minPx, 0);
+    if (densePath) track.style.minWidth = `${Math.round(totalMinWidth)}px`;
+
+    /* ---------------- 中行上排：精确对齐首尾圆点中心的范围括号线 + 胶囊 ---------------- */
+    const labels = document.createElement("div");
+    labels.className = "premium-route-labels";
+    let cursor = 1;
+    for (const seg of mergedSegments) {
+      if (seg.hopStart > cursor) {
+        const gapMetrics = rangeMetrics(cursor, seg.hopStart - 1);
+        const gap = document.createElement("span");
+        gap.className = "premium-route-label-gap";
+        gap.style.flex = `${gapMetrics.w} 1 0px`;
+        if (densePath) gap.style.minWidth = `${gapMetrics.px.toFixed(1)}px`;
+        labels.appendChild(gap);
+      }
+      const segMetrics = rangeMetrics(seg.hopStart, seg.hopEnd);
+      const isMultiSpan = seg.hopEnd > seg.hopStart;
+      const alignClass = !isMultiSpan && seg.hopStart === 1
+        ? "is-edge-start"
+        : !isMultiSpan && seg.hopEnd === pathEndTTL
+          ? "is-edge-end"
+          : "";
+
+      const chipWrap = document.createElement("span");
+      chipWrap.className = [
+        "premium-route-chip-slot",
+        isMultiSpan ? "is-span" : "is-single",
+        seg.tier === "egress" ? "is-egress" : "is-premium",
+        alignClass,
+      ].filter(Boolean).join(" ");
+      chipWrap.style.flex = `${segMetrics.w} 1 0px`;
+      if (densePath) chipWrap.style.minWidth = `${segMetrics.px.toFixed(1)}px`;
+
+      if (isMultiSpan) {
+        const spanLine = document.createElement("i");
+        spanLine.className = "premium-route-span-line";
+        spanLine.setAttribute("aria-hidden", "true");
+        spanLine.style.left = seg.hopStart === 1 && pathEndTTL >= 2
+          ? "5px"
+          : `${((0.5 * states[seg.hopStart - 1].weight / segMetrics.w) * 100).toFixed(2)}%`;
+        spanLine.style.right = seg.hopEnd === pathEndTTL && pathEndTTL >= 2
+          ? "6px"
+          : `${((0.5 * states[seg.hopEnd - 1].weight / segMetrics.w) * 100).toFixed(2)}%`;
+        chipWrap.appendChild(spanLine);
+      }
+
+      const chipMask = document.createElement("span");
+      chipMask.className = "premium-route-chip-mask";
+
+      const chip = document.createElement("span");
+      chip.className = `premium-route-chip ${seg.tier === "egress" ? "is-egress" : "is-premium"} ${seg.carrier}`;
+      chip.textContent = seg.line;
+      const tierText = seg.tier === "egress" ? "普通国际出口" : "精品线路";
+      const hopRangeText = seg.hopStart === seg.hopEnd ? `TTL ${seg.hopStart}` : `TTL ${seg.hopStart}–${seg.hopEnd}`;
+      chip.title = `${seg.line} · ${tierText} · ${seg.asn} · ${hopRangeText}`;
+
+      chipMask.appendChild(chip);
+      chipWrap.appendChild(chipMask);
+      labels.appendChild(chipWrap);
+      cursor = Math.max(cursor, seg.hopEnd + 1);
+    }
+    if (cursor <= pathEndTTL) {
+      const tailMetrics = rangeMetrics(cursor, pathEndTTL);
+      const gap = document.createElement("span");
+      gap.className = "premium-route-label-gap";
+      gap.style.flex = `${tailMetrics.w} 1 0px`;
+      if (densePath) gap.style.minWidth = `${tailMetrics.px.toFixed(1)}px`;
+      labels.appendChild(gap);
+    }
+
+    /* ---------------- 中行下排：100% 全宽实心圆点轨迹，最后一跳用目标 SVG 标识抵达/未抵达 ---------------- */
+    const rail = document.createElement("div");
+    rail.className = "premium-route-rail";
+    for (let ttl = 1; ttl <= pathEndTTL; ttl++) {
+      const s = states[ttl - 1];
+      const node = document.createElement("span");
+      node.className = [
+        "premium-route-hop",
+        pathEndTTL >= 2 && ttl === 1 ? "is-edge-first" : "",
+        pathEndTTL >= 2 && ttl === pathEndTTL ? "is-edge-last" : "",
+        s.isPremium ? "is-premium" : "",
+        s.isEgress ? "is-egress" : "",
+        s.isTimeout ? "is-timeout" : "",
+        s.hasResponse ? "is-replied" : "",
+        s.isDestination ? "is-destination" : "",
+        s.isUnreachedEnd ? "is-unreached-end" : "",
+        s.responders.length > 1 ? "has-multiple" : "",
+      ].filter(Boolean).join(" ");
+      node.style.flex = `${s.weight} 1 0px`;
+      if (densePath) node.style.minWidth = `${s.minPx.toFixed(1)}px`;
+
+      const responderDetails = s.responders
+        .filter(h => h.ip || h.asn)
+        .map(h => [h.ip, normalizeRouteASN(h.asn), cleanRouteLineText(h.line), h.ripeStatus ? `RIPE ${h.ripeStatus}` : ""].filter(Boolean).join(" · "));
+      const stateLabel = s.isDestination
+        ? "抵达目标"
+        : s.isUnreachedEnd
+          ? (maxHops && pathEndTTL >= maxHops ? `已达最大跳数 (${maxHops}) · 未抵达目标` : "未抵达目标")
+          : s.isPremium
+            ? `精品线路 (${s.segment?.line || ""})`
+            : s.isEgress
+              ? `普通国际出口 (${s.segment?.line || ""})`
+              : s.isTimeout
+                ? "无响应 (*)"
+                : s.hasResponse
+                  ? "常规经转节点"
+                  : "未获跳点信息";
+      node.title = `TTL ${ttl} · ${stateLabel}${responderDetails.length ? `\n${responderDetails.join("\n")}` : ""}`;
+
+      const dotTrack = document.createElement("span");
+      dotTrack.className = "premium-route-hop-track";
+
+      if (s.isDestination) {
+        // 抵达目标：双层同心圆环 + 上下左右短刻度线（简化 🎯 靶标，颜色跟随该跳点本身线路层级）
+        dotTrack.innerHTML = '<svg class="premium-route-hop-target-svg is-reached" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.2" class="target-bg"/><circle cx="12" cy="12" r="7.2" class="target-ring"/><circle cx="12" cy="12" r="2.9" class="target-inner-ring"/><path d="M12 2.2v3.1M12 18.7v3.1M2.2 12h3.1M18.7 12h3.1" class="target-ticks"/></svg>';
+      } else if (s.isUnreachedEnd) {
+        // 未抵达 / 达到上限：虚线断开靶环
+        dotTrack.innerHTML = '<svg class="premium-route-hop-target-svg is-unreached" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.2" class="target-bg"/><circle cx="12" cy="12" r="7.2" stroke-dasharray="3 2.5" class="target-ring"/><path d="M9.4 9.4l5.2 5.2M14.6 9.4l-5.2 5.2" class="target-stop"/></svg>';
+      } else {
+        const dot = document.createElement("i");
+        dot.className = "premium-route-hop-dot";
+        dotTrack.appendChild(dot);
+      }
+
+      const number = document.createElement("small");
+      const showTick = !densePath || ttl === 1 || ttl === pathEndTTL || s.isPremium || s.isEgress || s.isDestination || s.isUnreachedEnd || ttl % 5 === 0;
+      number.textContent = showTick ? String(ttl).padStart(2, "0") : "";
+      if (!showTick) number.className = "is-muted-tick";
+
+      node.append(dotTrack, number);
+      rail.appendChild(node);
+    }
+
+    if (mergedSegments.length > 0) track.appendChild(labels);
+    track.appendChild(rail);
+    viewport.appendChild(track);
+    visual.appendChild(viewport);
+
+    /* ---------------- 底行：共 N 跳 · 通俗出口说明 · 核对状态（无右下角旗帜） ---------------- */
+    const footer = document.createElement("div");
+    footer.className = "premium-route-meta";
+
+    const pathDesc = document.createElement("span");
+    pathDesc.className = "premium-route-meta-desc";
+    pathDesc.textContent = routePlainSummaryText(
+      mergedSegments,
+      pathEndTTL,
+      premiumSegments.length > 0,
+      egressSegments.length > 0,
+    );
+    footer.appendChild(pathDesc);
+
+    if (!reached) {
+      const unreachedSep = document.createElement("span");
+      unreachedSep.className = "premium-route-meta-sep";
+      unreachedSep.textContent = " · ";
+      const unreachedText = document.createElement("span");
+      unreachedText.className = `premium-route-meta-state ${status === "timeout" || (maxHops && pathEndTTL >= maxHops) ? "is-warning" : "is-muted"}`;
+      unreachedText.textContent = maxHops && pathEndTTL >= maxHops && (status === "incomplete" || status === "no_route" || status === "timeout")
+        ? "达上限未抵达"
+        : status === "cancelled"
+          ? "已取消"
+          : "未抵达目标";
+      if (error) unreachedText.title = error;
+      footer.append(unreachedSep, unreachedText);
+    }
+
+    if (verification && (premiumTTLCount > 0 || egressSegments.length > 0)) {
+      const verifyLabel = premiumRouteVerificationLabel(verification);
+      const verifyIcon = document.createElement("span");
+      verifyIcon.className = `premium-route-meta-verify ${verification}`;
+      verifyIcon.setAttribute("role", "img");
+      verifyIcon.setAttribute("aria-label", verifyLabel);
+      verifyIcon.innerHTML = verification === "confirmed"
+        ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 19 5.8v5.4c0 4.4-2.9 7.8-7 9.8-4.1-2-7-5.4-7-9.8V5.8L12 3Z"/><path d="m9 12.2 2.1 2.1 4-4.2"/></svg>'
+        : verification === "conflict"
+          ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 19 5.8v5.4c0 4.4-2.9 7.8-7 9.8-4.1-2-7-5.4-7-9.8V5.8L12 3Z"/><path d="m9.5 9.5 5 5M14.5 9.5l-5 5"/></svg>'
+          : verification === "partial"
+            ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 19 5.8v5.4c0 4.4-2.9 7.8-7 9.8-4.1-2-7-5.4-7-9.8V5.8L12 3Z"/><path d="M12 8.6v4.4M12 15.9h.01"/></svg>'
+            : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 19 5.8v5.4c0 4.4-2.9 7.8-7 9.8-4.1-2-7-5.4-7-9.8V5.8L12 3Z"/><path d="M9.5 12h5"/></svg>';
+      verifyIcon.title = `RIPE RIS 起源 ASN 复核：${confirmed}/${premiumTTLCount || mergedSegments.length} 处吻合 · ${verifyLabel}`;
+      footer.appendChild(verifyIcon);
+    }
+
+    row.append(heading, visual, footer);
   } else {
+    const summary = document.createElement("div");
+    summary.className = "premium-route-summary";
     const empty = document.createElement("span");
     empty.className = "premium-route-empty";
-    if (status === "cancelled") empty.textContent = t("探测已取消");
-    else if (status === "no_route" || status === "timeout" || status === "error" || status === "incomplete") empty.textContent = t("路径未识别");
-    else if (asnDataReady === false && checked) empty.textContent = t("线路数据未就绪");
-    else if (status === "reached") empty.textContent = t("未发现");
-    else empty.textContent = t("待检测");
-    empty.title = error || (asnDataReady === false && checked
-      ? t("BGP 前缀数据未就绪，暂时无法判断精品线路")
-      : status === "reached" ? t("已完成逐跳探测，但未观察到可确认的精品线路 ASN") : t("逐跳路由未能完成识别"));
-    track.appendChild(empty);
+    if (status === "cancelled") empty.textContent = "探测已取消";
+    else if (status === "no_route" || status === "timeout" || status === "error" || status === "incomplete") empty.textContent = "未收到可识别的路由响应";
+    else if (asnDataReady === false && checked) empty.textContent = "线路识别数据暂不可用";
+    else if (status === "reached") empty.textContent = "目标已抵达，未观测到目标线路";
+    else empty.textContent = "线路待检测";
+    if (error) empty.title = error;
+    summary.appendChild(empty);
+    heading.appendChild(summary);
+    row.appendChild(heading);
   }
-  row.appendChild(track);
+
   container.appendChild(row);
 }
 
@@ -6209,7 +7165,7 @@ function renderCDNCard(item: ScanResult, container: ParentNode = resultCards) {
   if (isCardFieldVisible("tls")) appendCardField(card.fields, "TLS", item.tls ? "已启用" : "未启用");
   if (isCardFieldVisible("native")) appendCardField(card.fields, "IP 属性", item.ipNativeKnown ? (item.ipNative ? "原生" : "广播") : "未知");
   if (isCardFieldVisible("proxyip")) appendCardField(card.fields, "ProxyIP 状态", proxyIPCardStatus(item));
-  appendPremiumRouteField(card.fields, item.premiumRouteStatus, item.premiumRouteError, item.premiumRouteASNDataReady, item.premiumRouteSegments);
+  appendPremiumRouteField(card.fields, item.premiumRouteStatus, item.premiumRouteError, item.premiumRouteASNDataReady, item.premiumRouteSegments, item.premiumRouteEvidenceLevel, item.premiumRouteVerification, item.premiumRoutePosition, item.premiumRouteMatchedTTLCount, item.premiumRouteMatchedResponders, item.premiumRouteRIPEConfirmedTTLs, item.premiumRouteDestinationTTL, item.premiumRouteHopDetails, item.premiumRouteMaxHops);
   const footer = document.createElement("footer");
   footer.className = "result-card-footer";
   footer.textContent = t("信息来源：IP 情报");
@@ -6250,7 +7206,7 @@ function renderProxyIPCard(item: ProxyIPWorkerResult, container: ParentNode = re
   if (isCardFieldVisible("company")) appendCardField(card.fields, "出口网络", workerExitCompanySummary(item), "wide");
   if (isCardFieldVisible("asn")) appendCardField(card.fields, "出口 ASN", workerExitASNDetails(item));
   if (isCardFieldVisible("tcp")) appendCardField(card.fields, "中转 TCP 建连均值", workerRTT(item.responseTime), "metric");
-  appendPremiumRouteField(card.fields, item.premium_route_status, item.premium_route_error, item.premium_route_asn_data_ready, item.premium_route_segments);
+  appendPremiumRouteField(card.fields, item.premium_route_status, item.premium_route_error, item.premium_route_asn_data_ready, item.premium_route_segments, item.premium_route_evidence_level, item.premium_route_verification, item.premium_route_position, item.premium_route_matched_ttl_count, item.premium_route_matched_responders, item.premium_route_ripe_confirmed_ttls, item.premium_route_destination_ttl, item.premium_route_hop_details, item.premium_route_max_hops);
 
   const stage = document.createElement("footer");
   stage.className = "result-card-footer result-card-stage";
@@ -6840,6 +7796,12 @@ function setResultMode(mode: "cdn" | "proxyip" | "mihomo", resetFilter = true) {
       resultFilter.appendChild(option);
     }
   }
+  if (!isMihomo) {
+    const routeHit = document.createElement("option");
+    routeHit.value = "route-hit";
+    routeHit.textContent = "命中精品线路";
+    resultFilter.appendChild(routeHit);
+  }
   if (isProxy) {
     for (const optionData of [
       ["proxy-valid", "仅可用"],
@@ -6973,6 +7935,13 @@ function renderProxyIPRow(item: ProxyIPWorkerResult, container: ParentNode) {
   const asnValue = workerExitASNDetails(item);
   appendModeCell(row, "asn", asnValue, asnValue);
   appendModeCell(row, "tcp", workerRTT(item.responseTime));
+  const routeTTLCount = proxyIPPremiumRouteTTLCount(item);
+  const routeText = premiumRouteCompactText(routeTTLCount, item.premium_route_verification, item.premium_route_segments, item.premium_route_status);
+  const routeValue = document.createElement("span");
+  routeValue.className = routeTTLCount >= 2 && item.premium_route_verification === "confirmed" ? "premium-route-table-value is-strong" : "premium-route-table-value";
+  routeValue.textContent = routeText;
+  const routeDetails = (item.premium_route_segments || []).map(segment => `${segment.line || segment.asn} TTL ${segment.hopStart}${segment.hopEnd !== segment.hopStart ? `-${segment.hopEnd}` : ""} · ${premiumRoutePositionLabel(segment.position)} · ${premiumRouteVerificationLabel(segment.ripeStatus)}`).join("；");
+  appendModeCell(row, "route", routeValue, routeDetails || routeText);
   appendRowCopyButton(row, resultKey(item));
   container.appendChild(row);
 }
@@ -7014,7 +7983,7 @@ function renderProxyIPSummary(summary: ProxyIPTaskSummary) {
   if (summary.serviceError) addLog(`检测服务错误：${summary.serviceError}`);
   if (summary.provider) {
     const providerLabel = proxyCheckProviderLabel(summary.provider);
-    byId<HTMLElement>("resultHint").textContent = `${providerLabel}：中转地址是被测 IP；出口 IP 是探针观察到的公网地址。黄色云朵表示官方 CDN 网段，绿色对号表示本机 Trace 检测通过。`;
+    byId<HTMLElement>("resultHint").textContent = `${providerLabel}：中转地址是被测 IP；出口 IP 是探针观察到的公网地址。线路信息显示在各条可用结果中。`;
     const summaryStatus = summary.serviceError || (summary.stopped ? "任务已停止" : `可用 ${summary.success} · 无效 ${invalidCount} · 跳过 ${skippedCount} · 异常/未检测 ${untestedCount}`);
     byId<HTMLElement>("metricOutput").textContent = `${providerLabel} · ${summaryStatus}`;
   }
@@ -7023,13 +7992,13 @@ function renderProxyIPSummary(summary: ProxyIPTaskSummary) {
 }
 
 function proxyIPCSV(items: ProxyIPWorkerResult[]): string {
-  const rows: (string | number | boolean)[][] = [["中转地址", "ProxyIP 状态", "本机 CDN 检测", "CDN 机房", "中转 IP 版本", "中转网络类型", "Cloudflare 官方 CDN 网段", "中转网络 / ASN", "出口能力", "出口 IPv4", "出口 IPv6", "出口网络", "出口 ASN", "出口位置", "探测机房（CF POP）", "中转 TCP 建连均值", "分阶段耗时", "说明"]];
+  const rows: (string | number | boolean)[][] = [["中转地址", "ProxyIP 状态", "本机 CDN 检测", "CDN 机房", "中转 IP 版本", "中转网络类型", "Cloudflare 官方 CDN 网段", "中转网络 / ASN", "出口能力", "出口 IPv4", "出口 IPv6", "出口网络", "出口 ASN", "出口位置", "探测机房（CF POP）", "中转 TCP 建连均值", "线路等级", "线路证据", "命中 TTL 数", "响应 IP 数", "RIPE 吻合 TTL 数", "RIPE 复核", "线路位置（估算）", "分阶段耗时", "说明"]];
   for (const item of items) {
     const known = item.cloudflare_ip_known === true;
     const status = item.skipped ? "跳过（官方 IP）" : item.runtime_error ? "异常 / 未检测" : item.success ? "可用" : "无效";
     const exits = workerExitRecords(item);
     const cdnStatus = !item.cloudflare_cdn_checked ? "未检测" : item.cloudflare_cdn_ok ? "可达（可作为优选 IP）" : "未通过";
-    rows.push([item.candidate, status, cdnStatus, item.cloudflare_cdn_colo || "", item.candidate_ip_family || ipFamilyLabel(item.candidate), item.candidate_network_type || "未获取", known ? item.cloudflare_official ? "官方网段" : "非官方网段" : "未知", [item.candidate_org || "", item.candidate_asn ? (/^as/i.test(item.candidate_asn) ? item.candidate_asn.toUpperCase() : `AS${item.candidate_asn}`) : ""].filter(Boolean).join(" · "), item.inferred_stack || "", workerExitByFamily(item, "IPv4"), workerExitByFamily(item, "IPv6"), workerExitCompanySummary(item), workerExitASNDetails(item), exits.map(exit => [exit.country, exit.region, exit.city].filter(Boolean).join(" / ")).filter(Boolean).join("; "), item.colo || "", workerRTT(item.responseTime), workerStageSummary(item), item.skip_reason || item.runtime_error || item.message || ""]);
+    rows.push([item.candidate, status, cdnStatus, item.cloudflare_cdn_colo || "", item.candidate_ip_family || ipFamilyLabel(item.candidate), item.candidate_network_type || "未获取", known ? item.cloudflare_official ? "官方网段" : "非官方网段" : "未知", [item.candidate_org || "", item.candidate_asn ? (/^as/i.test(item.candidate_asn) ? item.candidate_asn.toUpperCase() : `AS${item.candidate_asn}`) : ""].filter(Boolean).join(" · "), item.inferred_stack || "", workerExitByFamily(item, "IPv4"), workerExitByFamily(item, "IPv6"), workerExitCompanySummary(item), workerExitASNDetails(item), exits.map(exit => [exit.country, exit.region, exit.city].filter(Boolean).join(" / ")).filter(Boolean).join("; "), item.colo || "", workerRTT(item.responseTime), item.premium_route_evidence_level === "multi_hop" ? "多跳" : item.premium_route_evidence_level === "single_hop" ? "单跳线索" : "", (item.premium_route_segments || []).map(segment => `${segment.line || segment.asn} TTL${segment.hopStart}${segment.hopEnd !== segment.hopStart ? `-${segment.hopEnd}` : ""} ${premiumRoutePositionLabel(segment.position)} ${premiumRouteVerificationLabel(segment.ripeStatus)}`).join(" | "), proxyIPPremiumRouteTTLCount(item), item.premium_route_matched_responders || 0, item.premium_route_ripe_confirmed_ttls || 0, premiumRouteVerificationLabel(item.premium_route_verification), premiumRoutePositionLabel(item.premium_route_position), workerStageSummary(item), item.skip_reason || item.runtime_error || item.message || ""]);
   }
   return "\uFEFF" + rows.map(row => row.map(csvCell).join(",")).join("\r\n");
 }
@@ -7078,6 +8047,17 @@ function renderCDNRow(item: ScanResult, columns: CDNColumnSpec[], container: Par
       case "tls": appendCDNCell(row, "tls", item.tls ? "TLS" : "NoTLS"); break;
       case "company": appendCDNCell(row, "company", item.ispOrg || "—", item.ispOrg || "Company 未查询"); break;
       case "asn": appendCDNCell(row, "asn", compactASNLineText(item.ispAsn, item.ispLine), compactASNLineText(item.ispAsn, item.ispLine) === "—" ? "ASN 未查询" : compactASNLineText(item.ispAsn, item.ispLine)); break;
+      case "route": {
+        const ttlCount = premiumRouteMatchedTTLCount(item);
+        const routeText = premiumRouteCompactText(ttlCount, item.premiumRouteVerification, item.premiumRouteSegments, item.premiumRouteStatus);
+        const routeClass = ttlCount >= 2 && item.premiumRouteVerification === "confirmed" ? "premium-route-table-value is-strong" : ttlCount > 0 ? "premium-route-table-value" : "premium-route-table-value is-muted";
+        const routeValue = document.createElement("span");
+        routeValue.className = routeClass;
+        routeValue.textContent = routeText;
+        const details = (item.premiumRouteSegments || []).map(segment => `${segment.line || segment.asn} TTL ${segment.hopStart}${segment.hopEnd !== segment.hopStart ? `-${segment.hopEnd}` : ""} · ${premiumRoutePositionLabel(segment.position)} · ${premiumRouteVerificationLabel(segment.ripeStatus)}`).join("；");
+        appendCDNCell(row, "route", routeValue, details || item.premiumRouteError || routeText);
+        break;
+      }
     }
   }
   appendRowCopyButton(row, resultKey(item));
@@ -7092,6 +8072,9 @@ function setMetricOutcomeTone(tone: "neutral" | "warning" | "error") {
 }
 
 function renderSummary(summary: ScanSummary) {
+  const resultHint = byId<HTMLElement>("resultHint");
+  resultHint.textContent = "TXT：IP:端口#名称 · 显示机房、网络类型、速度和延迟；线路信息显示在各条可用结果中";
+  resultHint.title = "连接检测通过后才执行逐跳线路检测；线路卡片展示本次观测到的目标网络区段。";
   setMetricOutcomeTone(summary.stopped ? "warning" : summary.total > 0 && summary.alive === 0 ? "error" : "neutral");
   clearPendingResultRender();
   setResultSkeleton(false);
@@ -8929,6 +9912,19 @@ function restoreMihomoSubscriptionState(serialized?: string): boolean {
 async function loadAppSettings() {
   try {
     const settings = await ScanService.GetDefaults() as ScanOptions;
+    const tcpAttemptsMigrationKey = "cloudflare-best-ip.tcp-attempts-default-v2";
+    let migrateTCPAttempts = false;
+    try {
+      if (!window.localStorage.getItem(tcpAttemptsMigrationKey)) {
+        // The previous GUI default was 4. Migrate that legacy default to 2
+        // once; users can still explicitly choose 3–10 samples afterwards.
+        if (settings.tcpAttempts === 4) {
+          settings.tcpAttempts = 2;
+          migrateTCPAttempts = true;
+        }
+        window.localStorage.setItem(tcpAttemptsMigrationKey, "1");
+      }
+    } catch { /* settings migration must not block startup */ }
     applyDefaults({ ...fallbackOptions, ...settings });
     hydrateManualScanPresetOverrides();
     let savedEndpoint = normalizeProxyCheckEndpoint(settings.workerEndpoint || "");
@@ -9012,6 +10008,7 @@ async function loadAppSettings() {
     if (settings.taskMode === "proxyip") setTaskMode("proxyip");
     else if (settings.taskMode === "mihomo") setTaskMode("mihomo");
     settingsReady = true;
+    if (migrateTCPAttempts) scheduleSettingsSave();
     // If the persisted derived node state was stale/missing, reparse the raw
     // mixed input so URL subscriptions and hand-entered nodes survive restart.
     if (!subscriptionStateRestored && subscriptionInput.value.trim()) {
@@ -12177,6 +13174,12 @@ try {
           item.premiumRouteStatus = route.status || "incomplete";
           item.premiumRouteError = route.error;
           item.premiumRouteASNDataReady = route.asnDataReady;
+          item.premiumRouteEvidenceLevel = route.evidenceLevel;
+          item.premiumRouteVerification = route.verification;
+          item.premiumRoutePosition = route.position;
+          item.premiumRouteMatchedTTLCount = route.matchedTTLCount;
+          item.premiumRouteMatchedResponders = route.matchedResponderCount;
+          item.premiumRouteRIPEConfirmedTTLs = route.ripeConfirmedTTLCount;
           item.premiumRouteSegments = route.segments || [];
         }
         const result = resultsByCandidate.get(normalizeCandidateKey(formatEndpoint(item)));

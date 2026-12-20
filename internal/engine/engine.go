@@ -156,6 +156,9 @@ func DefaultOptions() Options {
 		File: cidrBlindScanBundleID, OutputFile: "result.csv", DefaultPort: 443,
 		MaxThreads: 1000, SpeedTestThreads: 10, SpeedLimit: 1,
 		SpeedTestURL: "speed.cloudflare.com/__down?bytes=200000000", EnableTLS: true,
+		// Two TCP preflight samples are enough to avoid one-off connection
+		// failures while keeping the stricter TLS/HTTP Cloudflare response check
+		// as the actual availability gate. More samples are still configurable.
 		TCPAttempts: 2, SpeedTestRounds: 1,
 		MultipleNum: 1, TCPLimit: 2000, HTTPLimit: 9999, LossLimit: 0.5,
 		CIDRSamples: 64, MaxCandidates: 5000, RequestNum: 100, UseIPv6: true,
@@ -172,38 +175,47 @@ type Progress struct {
 }
 
 type Result struct {
-	IP                       string                          `json:"ip"`
-	Port                     int                             `json:"port"`
-	TLS                      bool                            `json:"tls"`
-	DataCenter               string                          `json:"dataCenter"`
-	Region                   string                          `json:"region"`
-	Country                  string                          `json:"country"`
-	City                     string                          `json:"city"`
-	LatencyMS                int64                           `json:"latencyMs"`
-	TCPLatencyMS             int64                           `json:"tcpLatencyMs"`
-	DownloadSpeed            float64                         `json:"downloadSpeed"`
-	ISPType                  string                          `json:"ispType,omitempty"`
-	ISPOrg                   string                          `json:"ispOrg,omitempty"`
-	ISPASN                   string                          `json:"ispAsn,omitempty"`
-	ISPLine                  string                          `json:"ispLine,omitempty"`
-	ISPSource                string                          `json:"ispSource,omitempty"`
-	IPNative                 bool                            `json:"ipNative"`
-	IPNativeKnown            bool                            `json:"ipNativeKnown"`
-	CloudflareIPKnown        bool                            `json:"cloudflareIPKnown"`
-	CloudflareOfficial       bool                            `json:"cloudflareOfficial"`
-	SpeedTested              bool                            `json:"speedTested"`
-	SpeedPartial             bool                            `json:"speedPartial"`
-	SpeedError               string                          `json:"speedError,omitempty"`
-	RouteTraceStatus         string                          `json:"routeTraceStatus,omitempty"`
-	RouteTraceError          string                          `json:"routeTraceError,omitempty"`
-	RoutePathASNs            []string                        `json:"routePathAsns,omitempty"`
-	RouteMatchedASNs         []string                        `json:"routeMatchedAsns,omitempty"`
-	RouteTraceHops           int                             `json:"routeTraceHops,omitempty"`
-	RouteTraceReached        bool                            `json:"routeTraceReached,omitempty"`
-	PremiumRouteASNDataReady bool                            `json:"premiumRouteASNDataReady"`
-	RouteTargetHit           bool                            `json:"routeTargetHit"`
-	PremiumRouteSegments     []routeinfo.PremiumRouteSegment `json:"premiumRouteSegments,omitempty"`
-	Qualified                bool                            `json:"qualified"`
+	IP                            string                          `json:"ip"`
+	Port                          int                             `json:"port"`
+	TLS                           bool                            `json:"tls"`
+	DataCenter                    string                          `json:"dataCenter"`
+	Region                        string                          `json:"region"`
+	Country                       string                          `json:"country"`
+	City                          string                          `json:"city"`
+	LatencyMS                     int64                           `json:"latencyMs"`
+	TCPLatencyMS                  int64                           `json:"tcpLatencyMs"`
+	DownloadSpeed                 float64                         `json:"downloadSpeed"`
+	ISPType                       string                          `json:"ispType,omitempty"`
+	ISPOrg                        string                          `json:"ispOrg,omitempty"`
+	ISPASN                        string                          `json:"ispAsn,omitempty"`
+	ISPLine                       string                          `json:"ispLine,omitempty"`
+	ISPSource                     string                          `json:"ispSource,omitempty"`
+	IPNative                      bool                            `json:"ipNative"`
+	IPNativeKnown                 bool                            `json:"ipNativeKnown"`
+	CloudflareIPKnown             bool                            `json:"cloudflareIPKnown"`
+	CloudflareOfficial            bool                            `json:"cloudflareOfficial"`
+	SpeedTested                   bool                            `json:"speedTested"`
+	SpeedPartial                  bool                            `json:"speedPartial"`
+	SpeedError                    string                          `json:"speedError,omitempty"`
+	RouteTraceStatus              string                          `json:"routeTraceStatus,omitempty"`
+	RouteTraceError               string                          `json:"routeTraceError,omitempty"`
+	RoutePathASNs                 []string                        `json:"routePathAsns,omitempty"`
+	RouteMatchedASNs              []string                        `json:"routeMatchedAsns,omitempty"`
+	RouteTraceHops                int                             `json:"routeTraceHops,omitempty"`
+	RouteTraceReached             bool                            `json:"routeTraceReached,omitempty"`
+	PremiumRouteASNDataReady      bool                            `json:"premiumRouteASNDataReady"`
+	RouteTargetHit                bool                            `json:"routeTargetHit"`
+	PremiumRouteEvidenceLevel     string                          `json:"premiumRouteEvidenceLevel,omitempty"`
+	PremiumRouteVerification      string                          `json:"premiumRouteVerification,omitempty"`
+	PremiumRoutePosition          string                          `json:"premiumRoutePosition,omitempty"`
+	PremiumRouteDestinationTTL    int                             `json:"premiumRouteDestinationTtl,omitempty"`
+	PremiumRouteMatchedTTLCount   int                             `json:"premiumRouteMatchedTTLCount,omitempty"`
+	PremiumRouteMatchedResponders int                             `json:"premiumRouteMatchedResponders,omitempty"`
+	PremiumRouteRIPEConfirmedTTLs int                             `json:"premiumRouteRipeConfirmedTtls,omitempty"`
+	PremiumRouteSegments          []routeinfo.PremiumRouteSegment `json:"premiumRouteSegments,omitempty"`
+	PremiumRouteHopDetails        []routeinfo.PremiumRouteHop     `json:"premiumRouteHopDetails,omitempty"`
+	PremiumRouteMaxHops           int                             `json:"premiumRouteMaxHops,omitempty"`
+	Qualified                     bool                            `json:"qualified"`
 }
 
 type Summary struct {
@@ -329,8 +341,18 @@ func Run(ctx context.Context, opts Options, writer io.Writer, onProgress func(Pr
 			RoutePathASNs:    append([]string(nil), r.routePathASNs...),
 			RouteMatchedASNs: append([]string(nil), r.routeMatchedASNs...),
 			RouteTraceHops:   r.routeTraceHops, RouteTraceReached: r.routeTraceReached,
-			PremiumRouteASNDataReady: r.premiumRouteASNDataReady,
-			RouteTargetHit:           r.routeTargetHit, PremiumRouteSegments: append([]routeinfo.PremiumRouteSegment(nil), r.premiumRouteSegments...),
+			PremiumRouteASNDataReady:      r.premiumRouteASNDataReady,
+			RouteTargetHit:                r.routeTargetHit,
+			PremiumRouteEvidenceLevel:     r.premiumRouteEvidenceLevel,
+			PremiumRouteVerification:      r.premiumRouteVerification,
+			PremiumRoutePosition:          r.premiumRoutePosition,
+			PremiumRouteDestinationTTL:    r.premiumRouteDestinationTTL,
+			PremiumRouteMatchedTTLCount:   r.premiumRouteMatchedTTLCount,
+			PremiumRouteMatchedResponders: r.premiumRouteMatchedResponders,
+			PremiumRouteRIPEConfirmedTTLs: r.premiumRouteRIPEConfirmedTTLs,
+			PremiumRouteSegments:          append([]routeinfo.PremiumRouteSegment(nil), r.premiumRouteSegments...),
+			PremiumRouteHopDetails:        append([]routeinfo.PremiumRouteHop(nil), r.premiumRouteHopDetails...),
+			PremiumRouteMaxHops:           r.premiumRouteMaxHops,
 		}
 		result.CloudflareIPKnown, result.CloudflareOfficial = cloudflareip.Check(r.ip)
 		if cached, ok := ispInfoCache.Load(r.ip); ok {
@@ -751,24 +773,38 @@ type probeJob struct {
 }
 
 type latencyTestResult struct {
-	ip                       string
-	port                     int
-	tls                      bool
-	dataCenter               string
-	region                   string
-	country                  string
-	city                     string
-	latency                  time.Duration
-	tcpDuration              time.Duration
-	routeTraceStatus         string
-	routeTraceError          string
-	routePathASNs            []string
-	routeMatchedASNs         []string
-	routeTraceHops           int
-	routeTraceReached        bool
-	premiumRouteASNDataReady bool
-	routeTargetHit           bool
-	premiumRouteSegments     []routeinfo.PremiumRouteSegment
+	ip                            string
+	port                          int
+	tls                           bool
+	dataCenter                    string
+	region                        string
+	country                       string
+	city                          string
+	latency                       time.Duration
+	tcpDuration                   time.Duration
+	tcpAttempts                   int
+	tcpReceived                   int
+	httpAttempts                  int
+	httpRetries                   int
+	probeFailureStage             string
+	routeTraceStatus              string
+	routeTraceError               string
+	routePathASNs                 []string
+	routeMatchedASNs              []string
+	routeTraceHops                int
+	routeTraceReached             bool
+	premiumRouteASNDataReady      bool
+	routeTargetHit                bool
+	premiumRouteEvidenceLevel     string
+	premiumRouteVerification      string
+	premiumRoutePosition          string
+	premiumRouteDestinationTTL    int
+	premiumRouteMatchedTTLCount   int
+	premiumRouteMatchedResponders int
+	premiumRouteRIPEConfirmedTTLs int
+	premiumRouteSegments          []routeinfo.PremiumRouteSegment
+	premiumRouteHopDetails        []routeinfo.PremiumRouteHop
+	premiumRouteMaxHops           int
 }
 
 type speedTestResult struct {
@@ -1045,17 +1081,39 @@ func ensureASNPrefixCaches(libraries []ipLibrary, dataDir string) {
 		orderedASNs = append(orderedASNs, asn)
 	}
 	sort.Strings(orderedASNs)
+	type cacheJob struct {
+		asn  string
+		lib  ipLibrary
+		path string
+	}
+	jobs := make([]cacheJob, 0, len(orderedASNs))
 	for _, asn := range orderedASNs {
 		lib, ok := findBGPASNLibrary(asn)
 		if !ok {
 			printf("未找到 %s 对应的 BGP CIDR 地址库，跳过该 ASN 的补充证据更新。\n", asn)
 			continue
 		}
-		path := dataPathUnder(dataDir, lib.Name)
-		if err := ensureASNPrefixCacheFile(path, lib); err != nil {
-			printf("%s 独立 BGP 前缀缓存暂不可用：%v；旧版本/未验证缓存不会参与 ASN 判定，本次社区候选 ASN 本地预筛可能不完整，仍会保留结构化 CSV 候选。\n", asn, err)
-		}
+		jobs = append(jobs, cacheJob{asn: asn, lib: lib, path: dataPathUnder(dataDir, lib.Name)})
 	}
+	// Each ASN writes to a different cache file. Refresh a small number in
+	// parallel; the shared metadata semaphore and RouteViews rate limiter still
+	// cap upstream load across all source requests.
+	const maxConcurrentASNRefreshes = 4
+	sem := make(chan struct{}, maxConcurrentASNRefreshes)
+	var wg sync.WaitGroup
+	for _, job := range jobs {
+		job := job
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			if err := ensureASNPrefixCacheFile(job.path, job.lib); err != nil {
+				printf("%s 独立 BGP 前缀缓存暂不可用：%v；旧版本/未验证缓存不会参与 ASN 判定，本次社区候选 ASN 本地预筛可能不完整，仍会保留结构化 CSV 候选。\n", job.asn, err)
+			}
+		}()
+	}
+	wg.Wait()
 }
 
 func premiumBGPOriginCachesReady(dataDir string) bool {

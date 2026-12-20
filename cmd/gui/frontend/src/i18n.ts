@@ -473,6 +473,42 @@ const EN: Record<string, string> = {
   "BGP 前缀数据未就绪，暂时无法判断精品线路": "BGP prefix data is not ready; premium routes cannot be determined yet.",
   "已完成逐跳探测，但未观察到可确认的精品线路 ASN": "Traceroute completed, but no verifiable premium-route ASN was observed.",
   "逐跳路由未能完成识别": "The hop-by-hop route could not be identified.",
+  "普通出境": "Standard egress",
+  "普通国际出口": "Standard international egress",
+  "常规经转节点": "Standard transit hop",
+  "无响应 (*)": "No reply (*)",
+  "未获跳点信息": "Hop unavailable",
+  "抵达目标": "Target reached",
+  "未抵达目标": "Target not reached",
+  "路径未完整 · 未抵达目标": "Incomplete trace · target not reached",
+  "探测超时 · 未抵达目标": "Trace timed out · target not reached",
+  "未收到可识别的路由响应": "No identifiable route replies received",
+  "目标已抵达，未观测到目标线路": "Target reached; no target route observed",
+  "精品": "Premium",
+  "移动精品": "CMCC Premium",
+  "联通精品": "CU Premium",
+  "电信精品": "CT Premium",
+  "广电精品": "CBN Premium",
+  "多网精品": "Multi-ISP Premium",
+  "普通出口": "Standard egress",
+  "移动出口": "CMCC Egress",
+  "联通出口": "CU Egress",
+  "电信出口": "CT Egress",
+  "广电出口": "CBN Egress",
+  "广电": "CBN",
+  "教育网": "CERNET",
+  "科技网": "CSTNET",
+  "多网": "Multi-ISP",
+  "出口": "Egress",
+  "常规路由": "Standard route",
+  "已核对": "Verified",
+  "部分核对": "Partial",
+  "核对有异": "Mismatch",
+  "非公网": "Non-public",
+  "未核对": "Unverified",
+  "达上限未抵达": "Max hops reached · unreached",
+  "已取消": "Cancelled",
+  "超时 · 未抵达": "Timed out · unreached",
   "中国移动": "China Mobile",
   "中国联通": "China Unicom",
   "中国电信": "China Telecom",
@@ -1720,6 +1756,37 @@ function translateDynamic(source: string): string | undefined {
   if (match) return `Premium-route detection complete: observed a match on ${match[1]} / ${match[2]} unique ProxyIP addresses.`;
   match = source.match(/^精品线路检测跳过：(.*)$/);
   if (match) return `Premium-route detection skipped: ${match[1]}`;
+  match = source.match(/^已达最大跳数 \((\d+)\) · 未抵达目标$/);
+  if (match) return `Max hops (${match[1]}) reached · target not reached`;
+  match = source.match(/^命中 (\d+) 跳精品线路$/);
+  if (match) return `${match[1]} premium route hop(s) observed`;
+  match = source.match(/^([\d,]+) 个 TTL 位置观测到精品线路$/);
+  if (match) return `Premium route observed at ${match[1]} TTL position(s)`;
+  match = source.match(/^(\d+)跳$/);
+  if (match) return `${match[1]}h`;
+  match = source.match(/^第 (\d+) 跳抵达目标$/);
+  if (match) return `Target reached at hop ${match[1]}`;
+  match = source.match(/^止于第 (\d+) 跳 · 未抵达目标$/);
+  if (match) return `Stopped at hop ${match[1]} · target not reached`;
+  match = source.match(/^共 (\d+) 跳 · (.+)$/);
+  if (match) {
+    const desc = match[2]
+      .replace("常规互联网经转路径", "standard internet transit")
+      .replace("经中国移动国际精品骨干", "via China Mobile Int'l Premium")
+      .replace("经中国移动普通国际出口", "via China Mobile standard egress")
+      .replace("经中国电信精品骨干（未区分 GIA/GT）", "via China Telecom CN2 (GIA/GT unspecified)")
+      .replace("经中国电信国际专线骨干", "via China Telecom CTGNet")
+      .replace("经中国电信普通国际骨干", "via China Telecom 163 standard egress")
+      .replace("经中国联通 A 网精品骨干", "via China Unicom 9929 Premium")
+      .replace("经中国联通国际精品互联", "via China Unicom Int'l Premium")
+      .replace("经中国联通普通国际互联", "via China Unicom standard peering")
+      .replace("经中国联通普通国际骨干", "via China Unicom 169 standard egress")
+      .replace("经中国广电网络", "via China Broadnet")
+      .replace("经中国教育网学术骨干", "via China Education & Research Network")
+      .replace("经中国教育网下一代骨干", "via CERNET2 academic backbone")
+      .replace("经中国科技网学术骨干", "via China Science & Technology Network");
+    return `${match[1]} hops · ${desc}`;
+  }
   match = source.match(/^([\d,]+) 条新日志 · (普通日志|包含警告|包含错误)$/);
   if (match) {
     const level = match[2] === "普通日志" ? "general logs" : match[2] === "包含警告" ? "warnings included" : "errors included";

@@ -49,5 +49,12 @@ export interface ProxyCheckResult {
     "premium_route_status"?: string;
     "premium_route_error"?: string;
     "premium_route_asn_data_ready": boolean;
+    "premium_route_evidence_level"?: string;
+    "premium_route_verification"?: string;
+    "premium_route_position"?: string;
+    "premium_route_destination_ttl"?: number;
+    "premium_route_matched_ttl_count"?: number;
+    "premium_route_matched_responders"?: number;
+    "premium_route_ripe_confirmed_ttls"?: number;
     "premium_route_segments"?: routeinfo$0.PremiumRouteSegment[] | null;
 }

@@ -2853,20 +2853,56 @@ func runLatencyScan(ctx context.Context, jobs []probeJob) []latencyTestResult {
 
 	progress := newProgressDisplay("TCP/HTTP", len(jobs))
 	results := make([]latencyTestResult, 0, len(jobs)/8)
+	failureStages := make(map[string]int)
+	partialTCPAttempts := 0
+	httpRetryRecovered := 0
 	for outcome := range resultCh {
 		var detail string
 		if outcome.ok {
 			results = append(results, outcome.result)
+			if outcome.result.tcpAttempts > 0 && outcome.result.tcpReceived < outcome.result.tcpAttempts {
+				partialTCPAttempts++
+			}
+			if outcome.result.httpRetries > 0 {
+				httpRetryRecovered++
+			}
+		} else if outcome.result.probeFailureStage != "" {
+			failureStages[outcome.result.probeFailureStage]++
+		}
+		if outcome.ok {
 			r := outcome.result
 			if r.country != "" {
 				detail = fmt.Sprintf("-IP %-15s 端口 %-5d 位置:%2s %3s TCP %3d ms [HTTP %3d ms]", r.ip, r.port, r.country, r.dataCenter, r.tcpDuration.Milliseconds(), r.latency.Milliseconds())
 			} else {
 				detail = fmt.Sprintf("-IP %-15s 端口 %-5d 位置信息未知 TCP %3d ms [HTTP %3d ms]", r.ip, r.port, r.tcpDuration.Milliseconds(), r.latency.Milliseconds())
 			}
+			if r.httpRetries > 0 {
+				detail += fmt.Sprintf(" [HTTP 重试恢复 %d]", r.httpRetries)
+			}
 		}
 		progress.Update(outcome.ok, detail)
 	}
 	progress.Finish()
+	if len(failureStages) > 0 || partialTCPAttempts > 0 || httpRetryRecovered > 0 {
+		parts := make([]string, 0, len(failureStages)+2)
+		for _, stage := range []string{"tcp_unreachable", "tcp_loss", "tcp_latency", "http_request", "http_transport", "http_body", "http_latency", "http_response", "location_filter", "context", "invalid_target"} {
+			if count := failureStages[stage]; count > 0 {
+				label := map[string]string{
+					"tcp_unreachable": "TCP 全部连接失败", "tcp_loss": "TCP 丢包超过阈值", "tcp_latency": "TCP 延迟超限",
+					"http_request": "HTTP 请求构造失败", "http_transport": "HTTP/TLS 建连或握手失败", "http_body": "HTTP 响应读取失败", "http_latency": "HTTP 响应超时/延迟超限",
+					"http_response": "Cloudflare 响应校验未通过", "location_filter": "地区筛选未通过", "context": "任务取消/超时", "invalid_target": "目标参数无效",
+				}[stage]
+				parts = append(parts, fmt.Sprintf("%s %d", label, count))
+			}
+		}
+		if partialTCPAttempts > 0 {
+			parts = append(parts, fmt.Sprintf("TCP 部分探测成功仍通过 %d（允许不超过配置丢包阈值）", partialTCPAttempts))
+		}
+		if httpRetryRecovered > 0 {
+			parts = append(parts, fmt.Sprintf("HTTP/TLS 首次失败、重试恢复 %d", httpRetryRecovered))
+		}
+		printf("[连通性诊断] %s。统计单位为 IP:端口任务；IP 情报接口失败不计入连通性失败。\n", strings.Join(parts, " · "))
+	}
 	printf("TCP/HTTP 延迟检测完成：存活 %d/%d\n\n", len(results), len(jobs))
 	return results
 }
@@ -2889,33 +2925,74 @@ func tcping(ctx context.Context, ip string, port int) (bool, time.Duration) {
 	return true, time.Since(start)
 }
 
+func tcpSamplesWithinLossLimit(attempts, received int, lossLimit float64) bool {
+	if attempts <= 0 || received <= 0 || received > attempts {
+		return false
+	}
+	if lossLimit < 0 {
+		lossLimit = 0
+	}
+	if lossLimit > 1 {
+		lossLimit = 1
+	}
+	loss := float64(attempts-received) / float64(attempts)
+	// The configured loss limit is inclusive. With the default 4 attempts and
+	// 50% limit, two successful TCP connects are exactly on the boundary and
+	// must not be rejected as a failure.
+	return loss <= lossLimit
+}
+
+func medianDuration(samples []time.Duration) time.Duration {
+	if len(samples) == 0 {
+		return 0
+	}
+	ordered := append([]time.Duration(nil), samples...)
+	sort.Slice(ordered, func(i, j int) bool { return ordered[i] < ordered[j] })
+	middle := len(ordered) / 2
+	if len(ordered)%2 == 1 {
+		return ordered[middle]
+	}
+	return ordered[middle-1] + (ordered[middle]-ordered[middle-1])/2
+}
+
 func testTarget(ctx context.Context, job probeJob) (latencyTestResult, bool) {
 	ip, port := job.IP, job.Port
+	result := latencyTestResult{ip: ip, port: port, tls: job.TLS}
 	if net.ParseIP(ip) == nil || port < 1 || port > 65535 {
-		return latencyTestResult{}, false
+		result.probeFailureStage = "invalid_target"
+		return result, false
 	}
 	pingTimes := config.TCPAttempts
 	if pingTimes < 1 {
 		pingTimes = 4
 	}
-	var received int
-	var totalDelay time.Duration
+	result.tcpAttempts = pingTimes
+	tcpSamples := make([]time.Duration, 0, pingTimes)
 	for range pingTimes {
 		if ctx.Err() != nil {
-			return latencyTestResult{}, false
+			result.probeFailureStage = "context"
+			result.tcpReceived = len(tcpSamples)
+			return result, false
 		}
 		if ok, delay := tcping(ctx, ip, port); ok {
-			received++
-			totalDelay += delay
+			tcpSamples = append(tcpSamples, delay)
 		}
 	}
-	loss := float64(pingTimes-received) / float64(pingTimes)
-	if received == 0 || loss >= config.LossLimit {
-		return latencyTestResult{}, false
+	received := len(tcpSamples)
+	result.tcpReceived = received
+	if received == 0 {
+		result.probeFailureStage = "tcp_unreachable"
+		return result, false
 	}
-	tcpDuration := totalDelay / time.Duration(received)
+	if !tcpSamplesWithinLossLimit(pingTimes, received, config.LossLimit) {
+		result.probeFailureStage = "tcp_loss"
+		return result, false
+	}
+	tcpDuration := medianDuration(tcpSamples)
+	result.tcpDuration = tcpDuration
 	if tcpDuration > time.Duration(config.TCPLimit)*time.Millisecond {
-		return latencyTestResult{}, false
+		result.probeFailureStage = "tcp_latency"
+		return result, false
 	}
 
 	protocol := "http://"
@@ -2955,61 +3032,141 @@ func testTarget(ctx context.Context, job probeJob) (latencyTestResult, bool) {
 			return http.ErrUseLastResponse
 		},
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
-	if err != nil {
-		return latencyTestResult{}, false
-	}
-	if customDomainProbe && config.HTTPHost != "" {
-		req.Host = config.HTTPHost
-	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
-
-	start := time.Now()
-	resp, err := client.Do(req)
-	if err != nil {
-		return latencyTestResult{}, false
-	}
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-	if err != nil {
-		return latencyTestResult{}, false
-	}
-
-	latency := time.Since(start)
-	if latency > maxDuration || latency > time.Duration(config.HTTPLimit)*time.Millisecond {
-		return latencyTestResult{}, false
-	}
-	colo := ""
-	if customDomainProbe {
-		if !isValidCustomDomainResponse(resp, body) {
-			return latencyTestResult{}, false
+	const maxHTTPProbeAttempts = 2
+	for attempt := 1; attempt <= maxHTTPProbeAttempts; attempt++ {
+		if err := ctx.Err(); err != nil {
+			result.probeFailureStage = "context"
+			return result, false
 		}
-		colo = extractColoFromCFRay(resp.Header.Get("CF-Ray"))
-	} else if resp.StatusCode == http.StatusOK {
-		colo = extractColo(body)
-	} else if !job.TLS && resp.StatusCode >= http.StatusMultipleChoices && resp.StatusCode < http.StatusBadRequest {
-		// A proxied HTTP hostname may redirect to HTTPS. The redirect still
-		// confirms that the HTTP port reached Cloudflare when CF-Ray is present.
-		colo = extractColoFromCFRay(resp.Header.Get("CF-Ray"))
-	} else {
-		return latencyTestResult{}, false
-	}
-	if colo == "" {
-		return latencyTestResult{}, false
-	}
+		result.httpAttempts++
+		req, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
+		if reqErr != nil {
+			result.probeFailureStage = "http_request"
+			return result, false
+		}
+		if customDomainProbe && config.HTTPHost != "" {
+			req.Host = config.HTTPHost
+		}
+		req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
 
-	loc, found := locationMap[colo]
-	known := found && loc.Cca2 != ""
-	if !locationPassesFilters(colo, loc, known, countries, excludedCountries) {
-		return latencyTestResult{}, false
-	}
+		start := time.Now()
+		resp, requestErr := client.Do(req)
+		if requestErr != nil {
+			result.probeFailureStage = "http_transport"
+			if attempt < maxHTTPProbeAttempts {
+				result.httpRetries++
+				if !waitForHTTPProbeRetry(ctx) {
+					result.probeFailureStage = "context"
+					return result, false
+				}
+				continue
+			}
+			return result, false
+		}
 
-	return latencyTestResult{
-		ip: ip, port: port, tls: job.TLS, dataCenter: colo,
-		region: loc.Region, country: loc.Cca2, city: loc.City,
-		latency: latency, tcpDuration: tcpDuration,
-	}, true
+		body, bodyErr := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+		statusCode := resp.StatusCode
+		responseHeader := resp.Header.Clone()
+		_ = resp.Body.Close()
+		if bodyErr != nil {
+			result.probeFailureStage = "http_body"
+			if attempt < maxHTTPProbeAttempts {
+				result.httpRetries++
+				if !waitForHTTPProbeRetry(ctx) {
+					result.probeFailureStage = "context"
+					return result, false
+				}
+				continue
+			}
+			return result, false
+		}
+
+		latency := time.Since(start)
+		if latency > maxDuration || latency > time.Duration(config.HTTPLimit)*time.Millisecond {
+			result.probeFailureStage = "http_latency"
+			if attempt < maxHTTPProbeAttempts {
+				result.httpRetries++
+				if !waitForHTTPProbeRetry(ctx) {
+					result.probeFailureStage = "context"
+					return result, false
+				}
+				continue
+			}
+			return result, false
+		}
+
+		colo := ""
+		if customDomainProbe {
+			probeResponse := &http.Response{StatusCode: statusCode, Header: responseHeader}
+			if !isValidCustomDomainResponse(probeResponse, body) {
+				result.probeFailureStage = "http_response"
+				if attempt < maxHTTPProbeAttempts {
+					result.httpRetries++
+					if !waitForHTTPProbeRetry(ctx) {
+						result.probeFailureStage = "context"
+						return result, false
+					}
+					continue
+				}
+				return result, false
+			}
+			colo = extractColoFromCFRay(responseHeader.Get("CF-Ray"))
+		} else if statusCode == http.StatusOK {
+			colo = extractColo(body)
+		} else if !job.TLS && statusCode >= http.StatusMultipleChoices && statusCode < http.StatusBadRequest {
+			// A proxied HTTP hostname may redirect to HTTPS. The redirect still
+			// confirms that the HTTP port reached Cloudflare when CF-Ray is present.
+			colo = extractColoFromCFRay(responseHeader.Get("CF-Ray"))
+		} else {
+			result.probeFailureStage = "http_response"
+			if attempt < maxHTTPProbeAttempts {
+				result.httpRetries++
+				if !waitForHTTPProbeRetry(ctx) {
+					result.probeFailureStage = "context"
+					return result, false
+				}
+				continue
+			}
+			return result, false
+		}
+		if colo == "" {
+			result.probeFailureStage = "http_response"
+			if attempt < maxHTTPProbeAttempts {
+				result.httpRetries++
+				if !waitForHTTPProbeRetry(ctx) {
+					result.probeFailureStage = "context"
+					return result, false
+				}
+				continue
+			}
+			return result, false
+		}
+
+		loc, found := locationMap[colo]
+		known := found && loc.Cca2 != ""
+		if !locationPassesFilters(colo, loc, known, countries, excludedCountries) {
+			result.probeFailureStage = "location_filter"
+			return result, false
+		}
+
+		result.dataCenter = colo
+		result.region, result.country, result.city = loc.Region, loc.Cca2, loc.City
+		result.latency = latency
+		result.probeFailureStage = ""
+		return result, true
+	}
+	return result, false
+}
+
+func waitForHTTPProbeRetry(ctx context.Context) bool {
+	timer := time.NewTimer(120 * time.Millisecond)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return ctx.Err() == nil
+	}
 }
 
 func normalizeSNIDomain(raw string) (string, error) {

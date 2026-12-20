@@ -1017,7 +1017,7 @@ func handleQualifiedResults(results []speedTestResult) bool {
 	}
 
 	writer := csv.NewWriter(file)
-	routeHeaders := []string{"本机Traceroute状态", "Traceroute错误", "逐跳ASN序列", "目标ASN路径命中", "是否到达目标", "探测跳数"}
+	routeHeaders := []string{"本机Traceroute状态", "Traceroute错误", "本地缓存识别ASN候选序列", "目标ASN本地前缀候选命中", "是否到达目标", "ICMP Time Exceeded 跳数"}
 	if config.SpeedTestThreads > 0 {
 		_ = writer.Write(append([]string{"IP地址", "端口", "TLS", "数据中心", "地区", "国家", "城市", "http延迟", "tcp延迟", "下载速度(MB/s)"}, routeHeaders...))
 	} else {
@@ -1097,7 +1097,7 @@ func handleUnqualifiedResults(results []speedTestResult) bool {
 	}
 
 	writer := csv.NewWriter(file)
-	routeHeaders := []string{"本机Traceroute状态", "Traceroute错误", "逐跳ASN序列", "目标ASN路径命中", "是否到达目标", "探测跳数"}
+	routeHeaders := []string{"本机Traceroute状态", "Traceroute错误", "本地缓存识别ASN候选序列", "目标ASN本地前缀候选命中", "是否到达目标", "ICMP Time Exceeded 跳数"}
 	if config.SpeedTestThreads > 0 {
 		_ = writer.Write(append([]string{"IP地址", "端口", "TLS", "数据中心", "地区", "国家", "城市", "http延迟", "tcp延迟", "下载速度(MB/s)"}, routeHeaders...))
 	} else {
@@ -1196,7 +1196,11 @@ func chooseISPEnrichmentTargets(speedTestEnabled bool, qualifiedResults []speedT
 	return selectISPEnrichmentTargets(nil, aliveResults, ispNoSpeedEnrichmentLimit)
 }
 
+const ispEnrichmentTimeout = 12 * time.Second
+
 // enrichTopISPInfo only queries addresses selected by chooseISPEnrichmentTargets.
+// IP metadata is optional and must not stall the scan pipeline for the full
+// multi-provider fallback budget when a mobile network cannot reach an API.
 func enrichTopISPInfo(ctx context.Context) {
 	if len(totalResultChan) == 0 || ctx.Err() != nil {
 		return
@@ -1295,9 +1299,11 @@ func enrichTopISPInfo(ctx context.Context) {
 			defer wg.Done()
 			for ip := range jobs {
 				if _, ok := ispInfoCache.Load(ip); !ok {
-					info, err := task.GetISPInfoContext(ctx, ip, keys)
+					lookupCtx, cancel := context.WithTimeout(ctx, ispEnrichmentTimeout)
+					info, err := task.GetISPInfoContext(lookupCtx, ip, keys)
+					cancel()
 					if err != nil {
-						printf("查询 IP 信息失败 %s: %v\n", ip, err)
+						printf("查询 IP 信息失败 %s（非连通性失败）: %v\n", ip, err)
 					} else if info != nil {
 						ispInfoCache.Store(ip, info)
 					}
@@ -1342,12 +1348,18 @@ func getIPTag(ip, dataCenterCountry, tag string) string {
 			return ""
 		}
 		var err error
-		info, err = task.GetISPInfoContext(runCtx, ip, task.ISPAPIKeys{
+		parent := runCtx
+		if parent == nil {
+			parent = context.Background()
+		}
+		lookupCtx, cancel := context.WithTimeout(parent, ispEnrichmentTimeout)
+		info, err = task.GetISPInfoContext(lookupCtx, ip, task.ISPAPIKeys{
 			IPAPI: config.IPInfoAPIKey, ProxyCheck: config.IPInfoAPIKeyProxyCheck,
 			IPLocate: config.IPInfoAPIKeyIPLocate, IPData: config.IPInfoAPIKeyIPData,
 		})
+		cancel()
 		if err != nil {
-			printf("查询 IP 信息失败 %s: %v\n", ip, err)
+			printf("查询 IP 信息失败 %s（非连通性失败）: %v\n", ip, err)
 			return ""
 		}
 		if info != nil {

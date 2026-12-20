@@ -7,6 +7,9 @@ import type { Events } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import type * as main$0 from "../../../../sinspired/CloudflareBestIP/cmd/gui/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import type * as appupdate$0 from "../../../../sinspired/CloudflareBestIP/internal/appupdate/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -16,7 +19,13 @@ declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
             "app:haptic": {};
+            "app:update-action-error": string;
             "app:update-available": appupdate$0.MobileInfo;
+            "app:update-cancel-request": {};
+            "app:update-cancelled": {};
+            "app:update-capability": main$0.UpdateCapability;
+            "app:update-install-request": {};
+            "app:update-restart-request": {};
             "app:update-ui-ready": {};
             "proxyip:complete": scanservice$0.ProxyIPTaskSummary;
             "scan:complete": scanservice$0.ScanSummary;
