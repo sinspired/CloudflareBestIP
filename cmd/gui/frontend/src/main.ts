@@ -515,7 +515,7 @@ const mihomoColumnSpecs: SharedColumnSpec[] = [
   { key: "cloudflare", label: "Cloudflare", visibleByDefault: true, sortKey: "cloudflare" },
   { key: "chatgpt", label: "ChatGPT", visibleByDefault: true, sortKey: "chatgpt" },
   { key: "platforms", label: "媒体解锁", visibleByDefault: true, sortKey: "platforms" },
-  { key: "route", label: "线路", visibleByDefault: true },
+  { key: "route", label: "线路", visibleByDefault: true, sortKey: "premiumRoute" },
   { key: "exit", label: "出口 IP / 地区", visibleByDefault: true, sortKey: "location" },
   { key: "exitType", label: "网络类型", visibleByDefault: true, sortKey: "ispType" },
   { key: "exitNetwork", label: "ASN / 组织", visibleByDefault: true, sortKey: "ispAsn" },
@@ -4173,6 +4173,19 @@ function premiumRouteSortRank(item: ScanResult): number | null {
   return routeTierSortRank(item.premiumRouteStatus, premiumRouteMatchedTTLCount(item), item.premiumRouteVerification, item.premiumRouteRIPEConfirmedTTLs || 0, item.premiumRouteSegments);
 }
 
+function mihomoPremiumRouteSortRank(item: MihomoResult): number | null {
+  const ranks = mihomoRouteEvidences(item)
+    .map(evidence => routeTierSortRank(
+      evidence.status,
+      mihomoPremiumRouteTTLCount(evidence),
+      evidence.verification,
+      evidence.ripeConfirmedTTLCount || 0,
+      evidence.segments,
+    ))
+    .filter((rank): rank is number => rank !== null);
+  return ranks.length ? Math.max(...ranks) : null;
+}
+
 function proxyIPPremiumRouteTTLCount(item: ProxyIPWorkerResult): number {
   const segs = item.premium_route_segments || [];
   const hasCUII = segs.some(s => normalizeRouteASN(s.asn) === "AS9929");
@@ -4528,6 +4541,7 @@ function sortResultValue(item: ResultItem, key: ResultSortKey): string | number 
     case "premiumRoute":
       if ("dataCenter" in item) return premiumRouteSortRank(item);
       if ("premium_route_status" in item) return proxyIPPremiumRouteSortRank(item);
+      if ("name" in item && "server" in item) return mihomoPremiumRouteSortRank(item as MihomoResult);
       return null;
     case "location":
       if ("dataCenter" in item) return [item.country, item.dataCenter, item.city].filter(Boolean).join(" / ") || null;
@@ -4979,11 +4993,11 @@ if (tableColumnWidths["mihomo:platforms"] === 10 || tableColumnWidths["mihomo:pl
 
 const mihomoDefaultColumnWeights: Record<string, number> = {
   name: 24, proxy: 8, transport: 9, cloudflare: 7, chatgpt: 7,
-  platforms: 18, exit: 12, exitType: 8, exitNetwork: 10, latency: 8, speed: 8,
+  platforms: 18, route: 11, exit: 12, exitType: 8, exitNetwork: 10, latency: 8, speed: 8,
 };
 const mihomoMinimumColumnWidths: Record<string, number> = {
   name: 184, proxy: 62, transport: 76, cloudflare: 70, chatgpt: 64,
-  platforms: 160, exit: 92, exitType: 74, exitNetwork: 84, latency: 72, speed: 72,
+  platforms: 160, route: 112, exit: 92, exitType: 74, exitNetwork: 84, latency: 72, speed: 72,
 };
 const cdnDefaultColumnWidths: Record<CDNColumnKey, number> = {
   endpoint: 176, proxyip: 62, location: 110, type: 66, native: 64,
@@ -6815,28 +6829,15 @@ function routePlainSummaryText(
 
 function mihomoRouteEvidenceSummary(evidence?: PremiumRouteEvidence): string {
   if (!evidence) return "未检测";
-  const segments = evidence.segments || [];
-  const hasCUII = segments.some(segment => normalizeRouteASN(segment.asn) === "AS9929");
-  const premium = segments.filter(segment => isPremiumTierSegment(segment, hasCUII));
-  const egress = segments.filter(segment => !isPremiumTierSegment(segment, hasCUII));
-  const selected = premium.length ? premium : egress;
-  if (selected.length) {
-    const carriers = Array.from(new Set(selected.map(segment => {
-      const info = classifyRouteNode(segment.asn, segment.line, hasCUII);
-      return info ? carrierShortName(info.carrier) : "";
-    }).filter(Boolean)));
-    const carrier = carriers.length === 1 ? carriers[0] : carriers.length > 1 ? "多网" : "普通网络";
-    const tier = premium.length ? "精品" : "出口";
-    const count = premium.length
-      ? premium.length === segments.length && evidence.matchedTTLCount
-        ? evidence.matchedTTLCount
-        : premiumRouteSegmentTTLCount(premium)
-      : premiumRouteSegmentTTLCount(egress);
-    return `${carrier}|${tier}|${count}跳`;
-  }
-  if (evidence.status === "reached") return `常规路由${evidence.destinationTtl ? `·${evidence.destinationTtl}跳` : ""}`;
-  if (evidence.status === "error" || evidence.status === "timeout" || evidence.status === "incomplete") return "路径未完成";
-  return "未识别线路";
+  // Match the compact CDN / ProxyIP route label: premium paths show the
+  // recognized line name, while ordinary exits show the carrier name.
+  // Drop the redundant "出口" token to keep the two-path list column narrow.
+  return premiumRouteCompactText(
+    mihomoPremiumRouteTTLCount(evidence),
+    evidence.verification,
+    evidence.segments,
+    evidence.status,
+  ).replace("·出口·", "·");
 }
 
 function createMihomoDualRouteField(item: MihomoResult): HTMLElement | null {
@@ -12709,10 +12710,13 @@ function renderMihomoRow(item: MihomoResult, container: ParentNode) {
   }
   appendModeCell(row, "platforms", platformContainer.childElementCount ? platformContainer : "未检测", mihomoPlatforms(item));
   const routeParts: string[] = [];
-  if (item.serverRouteEvidence) routeParts.push(`Server ${mihomoRouteEvidenceSummary(item.serverRouteEvidence)}`);
-  if (item.proxyIPRouteEvidence) routeParts.push(`ProxyIP ${mihomoRouteEvidenceSummary(item.proxyIPRouteEvidence)}`);
-  const routeSummary = routeParts.join(" / ") || "未检测";
-  appendModeCell(row, "route", routeSummary, routeSummary);
+  if (item.serverRouteEvidence) routeParts.push(`server·${mihomoRouteEvidenceSummary(item.serverRouteEvidence)}`);
+  if (item.proxyIPRouteEvidence) routeParts.push(`proxyip·${mihomoRouteEvidenceSummary(item.proxyIPRouteEvidence)}`);
+  const routeSummary = routeParts.join("|") || "未检测";
+  const routeCell = document.createElement("div");
+  routeCell.className = "mihomo-route-list-cell";
+  routeCell.textContent = routeSummary;
+  appendModeCell(row, "route", routeCell, routeSummary);
   const exitSummary = [item.nonCFExitIP, mihomoExitLocationText(item)].filter(Boolean).join(" / ") || "未获取";
   appendModeCell(row, "exit", exitSummary, exitSummary);
   appendModeCell(row, "exitType", item.nonCFExitNetworkType || "未获取", item.nonCFExitIPInfoSource ? `非 Cloudflare 出口 IP 情报来源：${item.nonCFExitIPInfoSource}` : "非 Cloudflare 出口网络类型尚未获取");
