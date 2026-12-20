@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/netip"
 	"os"
-	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -160,9 +159,9 @@ func RunLineTracesWithDataDir(ctx context.Context, ids []string, opts LineTraceO
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	// Make the premium transit ownership evidence available on a first run too;
+	// Make all supported route-line ownership evidence available on a first run;
 	// this refreshes the same registered CIDR cache files used by CDN scanning.
-	ensureASNPrefixCaches(premiumRouteASNCacheLibraries(), dataDir)
+	ensureASNPrefixCaches(routeEvidenceASNCacheLibraries(), dataDir)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -668,83 +667,59 @@ func extractRouteASNEvidence(trace LineTraceResult, targetASNs []string) (pathAS
 	return pathASNs, matchedASNs
 }
 
-// logLineTraceDebug emits reproducible evidence for each observed router.
-// The destination echo/port-unreachable reply is logged separately and is
-// deliberately excluded from transit-ASN matching.
-func routeTraceBackendName() string {
-	switch runtime.GOOS {
-	case "windows":
-		return "Windows IP Helper ICMP Echo"
-	case "linux":
-		return "Linux UDP + IP_RECVERR"
-	case "android":
-		return "Android UDP + IP_RECVERR"
-	case "darwin":
-		return "Apple unprivileged ICMP datagram socket + UDP TTL"
-	case "ios":
-		return "Apple iOS unprivileged ICMP datagram socket + UDP TTL"
-	default:
-		return runtime.GOOS + " raw ICMP fallback"
-	}
+// premiumRouteASNs contains the lines treated as premium evidence.
+// routeEvidenceASNs additionally contains ordinary carrier/education-network
+// exits so the UI can identify them without counting them as premium hits.
+var premiumRouteASNs = []string{"AS58807", "AS9929", "AS4809", "AS23764"}
+
+var routeEvidenceASNs = []string{
+	"AS58807", "AS9929", "AS4809", "AS10099", "AS58453", "AS23764",
+	"AS4134", "AS4837", "AS4538", "AS23910", "AS23911", "AS24348", "AS7497", "AS7641",
 }
 
-func logLineTraceDebug(trace LineTraceResult) {
-	backend := routeTraceBackendName()
-	responders := 0
-	for _, hop := range trace.Hops {
-		if strings.TrimSpace(hop.IP) == "" {
-			if hop.TimedOut {
-				printf("[线路调试] TTL 静默 target=%s ttl=%d result=timeout detail=等待窗口内未收到与本次探测匹配的 ICMP 响应\n", trace.Target.IP, hop.TTL)
-			}
-			continue
-		}
-		responders++
-		probeLabel := ""
-		if hop.ProbePort > 0 {
-			probeLabel = fmt.Sprintf(" probePort=%d", hop.ProbePort)
-		} else if hop.ProbeIndex > 0 {
-			probeLabel = fmt.Sprintf(" probeIndex=%d", hop.ProbeIndex)
-		}
-		if hop.Destination || hop.ReplyKind == "destination" {
-			printf("[线路调试] 目标响应 target=%s ttl=%d responder=%s rtt=%.1fms type=%s detail=%s%s（目标响应不计入中间 ASN 命中）\n", trace.Target.IP, hop.TTL, hop.IP, hop.RTTMillis, hop.ReplyKind, hop.ReplyDetail, probeLabel)
-			continue
-		}
-		if hop.ReplyKind != "time_exceeded" {
-			printf("[线路调试] 非转发跳点响应 target=%s ttl=%d responder=%s rtt=%.1fms type=%s detail=%s%s（不参与线路命中）\n", trace.Target.IP, hop.TTL, hop.IP, hop.RTTMillis, hop.ReplyKind, hop.ReplyDetail, probeLabel)
-			continue
-		}
-		if hop.ASN != "" {
-			printf("[线路调试] TTL 超时跳点 target=%s ttl=%d responder=%s rtt=%.1fms localPrefixCandidateASN=%s prefix=%s source=%s%s\n", trace.Target.IP, hop.TTL, hop.IP, hop.RTTMillis, hop.ASN, hop.MatchedPrefix, hop.ASNSource, probeLabel)
-			if hop.RIPEValidation != "" {
-				printf("[线路调试] RIPE RIS 复核 target=%s ttl=%d responder=%s localCandidate=%s ripePrefix=%s ripeOriginASNs=%s verdict=%s checkedAt=%s\n", trace.Target.IP, hop.TTL, hop.IP, hop.ASN, hop.RIPEPrefix, strings.Join(hop.RIPEOriginASNs, ","), hop.RIPEValidation, hop.RIPEValidationAt.Format(time.RFC3339))
-			}
-		} else {
-			printf("[线路调试] TTL 超时跳点 target=%s ttl=%d responder=%s rtt=%.1fms ASN=未匹配 detail=%s%s\n", trace.Target.IP, hop.TTL, hop.IP, hop.RTTMillis, hop.ReplyDetail, probeLabel)
-		}
-	}
-	segments, matchedTTLs, matchedResponders, confirmedTTLs, level, verification, position := summarizePremiumRouteTrace(trace)
-	_ = segments
-	printf("[线路调试] 目标汇总 target=%s backend=%s status=%s reached=%t responders=%d matchedResponderIPs=%d matchedDistinctTTLs=%d ripeConfirmedTTLs=%d evidenceLevel=%s verification=%s position=%s unknownTransitHops=%d duration=%dms error=%q\n", trace.Target.IP, backend, trace.Status, trace.Reached, responders, matchedResponders, matchedTTLs, confirmedTTLs, level, verification, position, trace.ASNUnknownHops, trace.DurationMS, trace.Error)
-}
-
-// premiumRouteASNs covers carrier international networks commonly used as
-// optimized-route indicators. These are observed-hop labels, not guarantees
-// of a retail tier or end-to-end route quality. CTGNet is supplementary
-// international-carriage evidence, not a synonym for CN2.
-var premiumRouteASNs = []string{"AS58807", "AS9929", "AS4809", "AS10099", "AS58453", "AS23764"}
-
-func premiumRouteASNCacheLibraries() []ipLibrary {
-	libraries := make([]ipLibrary, 0, len(premiumRouteASNs))
-	for _, asn := range premiumRouteASNs {
+func routeEvidenceASNCacheLibraries() []ipLibrary {
+	libraries := make([]ipLibrary, 0, len(routeEvidenceASNs))
+	for _, asn := range routeEvidenceASNs {
 		libraries = append(libraries, ipLibrary{EnsureBGPASN: asn})
 	}
 	return libraries
 }
 
+func isRouteEvidenceASN(asn string) bool {
+	asn = strings.ToUpper(strings.TrimSpace(asn))
+	for _, target := range routeEvidenceASNs {
+		if asn == target {
+			return true
+		}
+	}
+	return false
+}
+
+func routeTierForASN(asn string, hasCUII bool) string {
+	meta, ok := premiumRouteLineMetadata(asn)
+	if !ok {
+		return ""
+	}
+	if strings.EqualFold(strings.TrimSpace(asn), "AS10099") && hasCUII {
+		return "premium"
+	}
+	return meta.RouteTier
+}
+
 func isPremiumRouteASN(asn string) bool {
 	asn = strings.ToUpper(strings.TrimSpace(asn))
-	for _, target := range premiumRouteASNs {
-		if asn == target {
+	for _, premiumASN := range premiumRouteASNs {
+		if asn == premiumASN {
+			return true
+		}
+	}
+	return false
+}
+
+func lineTraceHasCUII(trace LineTraceResult) bool {
+	target, _ := netip.ParseAddr(strings.TrimSpace(trace.Target.IP))
+	for _, hop := range trace.Hops {
+		if isTransitRouteHop(hop, target) && strings.EqualFold(strings.TrimSpace(hop.ASN), "AS9929") {
 			return true
 		}
 	}
@@ -787,17 +762,17 @@ func TracePremiumRouteIPs(ctx context.Context, ips []string, dataDir string, onP
 	}
 	// Switch the UI to the route-detection phase before any BGP feed refresh.
 	// Otherwise the progress dock can remain on the completed ISP lookup phase
-	// while the six target ASN prefix sources are being fetched.
+	// while all recognized route-evidence ASN prefix sources are being fetched.
 	if onProgress != nil {
 		onProgress(0, len(unique))
 	}
 
-	ensureASNPrefixCaches(premiumRouteASNCacheLibraries(), dataDir)
+	ensureASNPrefixCaches(routeEvidenceASNCacheLibraries(), dataDir)
 	if ctx.Err() != nil {
 		return results
 	}
-	asnDataReady := premiumRouteBGPOriginCachesReady(dataDir)
-	asnIndex, prefixCount := loadLineTraceASNPrefixIndexWithPremiumGate(dataDir, true)
+	asnDataReady := routeEvidenceBGPOriginCachesReady(dataDir)
+	asnIndex, prefixCount := loadLineTraceASNPrefixIndexWithCompleteEvidenceGate(dataDir, true)
 	targets := make([]lineTestTarget, len(unique))
 	for i, ip := range unique {
 		targets[i] = lineTestTarget{ID: "result-" + ip, Name: ip, IP: ip, Provider: "扫描结果", Source: "本机 Go 原生逐跳探测"}
@@ -858,12 +833,7 @@ func TracePremiumRouteIPs(ctx context.Context, ips []string, dataDir string, onP
 	verifyRouteHopOriginsWithRIPE(ripeCtx, traces, dataDir)
 	cancelRIPE()
 
-	// Results are logged in input order after all workers have joined, keeping
-	// each target's diagnostic block readable instead of interleaving goroutine
-	// output. This exposes both the local cache match and independent RIS check.
-	for _, trace := range traces {
-		logLineTraceDebug(trace)
-	}
+	// Detailed per-hop debug logging is temporarily disabled.
 
 	for i, trace := range traces {
 		if trace.Status == "" {
@@ -875,6 +845,7 @@ func TracePremiumRouteIPs(ctx context.Context, ips []string, dataDir string, onP
 			}
 		}
 		transitHops, destinationReplies, nonTransitReplies, matchedResponders := 0, 0, 0, 0
+		hasCUII := lineTraceHasCUII(trace)
 		ripeConfirmed, ripeMismatch, ripeAmbiguous, ripeUnrouted, ripeUnavailable, ripeNotPublic := 0, 0, 0, 0, 0, 0
 		for _, hop := range trace.Hops {
 			if hop.IP == "" {
@@ -885,7 +856,7 @@ func TracePremiumRouteIPs(ctx context.Context, ips []string, dataDir string, onP
 				destinationReplies++
 			case hop.ReplyKind == "time_exceeded":
 				transitHops++
-				if hop.ASN != "" && isPremiumRouteASN(hop.ASN) {
+				if hop.ASN != "" && routeTierForASN(hop.ASN, hasCUII) == "premium" {
 					matchedResponders++
 					switch hop.RIPEValidation {
 					case "confirmed":
@@ -907,7 +878,7 @@ func TracePremiumRouteIPs(ctx context.Context, ips []string, dataDir string, onP
 			}
 		}
 		ip := unique[i]
-		pathASNs, matchedASNs := extractRouteASNEvidence(trace, premiumRouteASNs)
+		pathASNs, matchedASNs := extractRouteASNEvidence(trace, routeEvidenceASNs)
 		segments, matchedTTLCount, uniqueMatchedResponders, confirmedTTLCount, evidenceLevel, verification, position := summarizePremiumRouteTrace(trace)
 		destinationTTL := lineTraceDestinationTTL(trace)
 		results[ip] = routeinfo.PremiumRouteEvidence{
@@ -991,7 +962,7 @@ func PremiumRouteEvidenceDiagnostic(evidence map[string]routeinfo.PremiumRouteEv
 			firstError = strings.TrimSpace(item.Error)
 		}
 	}
-	message := fmt.Sprintf("精品线路逐跳诊断：到达目标 %d · 路径不完整 %d · 无逐跳响应 %d · 超时 %d · 错误 %d · ICMP Time Exceeded 中间响应记录 %d · ASN 候选响应记录 %d / 不同 TTL 位置 %d（单跳目标 %d · 多跳目标 %d · 全部 RIPE 吻合目标 %d · 存在复核冲突目标 %d）· RIPE RIS 复核记录：吻合 %d（对应不同 TTL 位置 %d）、冲突 %d、多起源歧义 %d、无公告 %d、查询不可用 %d、非公网跳点 %d · 目标端响应 %d · 其他不可达/异常响应 %d · BGP 数据就绪 %d/%d 个目标，共 %d 条前缀。", counts["reached"], counts["incomplete"], counts["no_route"], counts["timeout"], counts["error"], respondingHops, matchedHops, matchedTTLs, singleHopTargets, multiHopTargets, confirmedTargets, conflictTargets, ripeConfirmedHops, ripeConfirmedTTLs, ripeMismatchHops, ripeAmbiguousHops, ripeUnroutedHops, ripeUnavailableHops, ripeNotPublicHops, destinationReplies, nonTransitReplies, dataReadyTargets, len(evidence), prefixCount)
+	message := fmt.Sprintf("线路逐跳诊断：到达目标 %d · 路径不完整 %d · 无逐跳响应 %d · 超时 %d · 错误 %d · ICMP Time Exceeded 中间响应记录 %d · ASN 候选响应记录 %d / 不同 TTL 位置 %d（单跳目标 %d · 多跳目标 %d · 全部 RIPE 吻合目标 %d · 存在复核冲突目标 %d）· RIPE RIS 复核记录：吻合 %d（对应不同 TTL 位置 %d）、冲突 %d、多起源歧义 %d、无公告 %d、查询不可用 %d、非公网跳点 %d · 目标端响应 %d · 其他不可达/异常响应 %d · BGP 数据就绪 %d/%d 个目标，共 %d 条前缀。", counts["reached"], counts["incomplete"], counts["no_route"], counts["timeout"], counts["error"], respondingHops, matchedHops, matchedTTLs, singleHopTargets, multiHopTargets, confirmedTargets, conflictTargets, ripeConfirmedHops, ripeConfirmedTTLs, ripeMismatchHops, ripeAmbiguousHops, ripeUnroutedHops, ripeUnavailableHops, ripeNotPublicHops, destinationReplies, nonTransitReplies, dataReadyTargets, len(evidence), prefixCount)
 	if counts["no_route"] == len(evidence) {
 		message += "全部目标均未收到可解析的 ICMP 跳点响应。"
 	} else if respondingHops > 0 && unknownHops > 0 && dataReadyTargets == 0 {
@@ -999,7 +970,7 @@ func PremiumRouteEvidenceDiagnostic(evidence map[string]routeinfo.PremiumRouteEv
 	} else if len(matchedASNs) == 0 && respondingHops > 0 && unknownHops > 0 {
 		message += "部分响应跳点未能映射到当前 BGP 前缀。"
 	} else if len(matchedASNs) == 0 && len(observedASNs) > 0 {
-		message += "已识别到其他 ASN 跳点，但未观察到 CMIN2、9929、CN2、10099/CUG、CMI 或 CTGNet。"
+		message += "已识别到其他 ASN 跳点，但未观察到当前支持的线路 ASN。"
 	}
 	if firstError != "" {
 		message += "示例错误：" + firstError
@@ -1025,17 +996,29 @@ func premiumRouteLineMetadata(asn string) (routeinfo.PremiumRouteSegment, bool) 
 	asn = strings.ToUpper(strings.TrimSpace(asn))
 	switch asn {
 	case "AS58807":
-		return routeinfo.PremiumRouteSegment{ASN: asn, Provider: "中国移动", Line: "CMIN2", Color: "mobile", RouteType: "international"}, true
+		return routeinfo.PremiumRouteSegment{ASN: asn, Provider: "中国移动", Line: "CMIN2", Color: "mobile", RouteType: "international", RouteTier: "premium"}, true
 	case "AS9929":
-		return routeinfo.PremiumRouteSegment{ASN: asn, Provider: "中国联通", Line: "9929 / CUII", Color: "unicom", RouteType: "backbone"}, true
+		return routeinfo.PremiumRouteSegment{ASN: asn, Provider: "中国联通", Line: "9929 / CUII", Color: "unicom", RouteType: "backbone", RouteTier: "premium"}, true
 	case "AS4809":
-		return routeinfo.PremiumRouteSegment{ASN: asn, Provider: "中国电信", Line: "CN2", Color: "telecom", RouteType: "backbone"}, true
+		return routeinfo.PremiumRouteSegment{ASN: asn, Provider: "中国电信", Line: "CN2", Color: "telecom", RouteType: "backbone", RouteTier: "premium"}, true
 	case "AS10099":
-		return routeinfo.PremiumRouteSegment{ASN: asn, Provider: "中国联通国际", Line: "10099 / CUG", Color: "unicom", RouteType: "international"}, true
+		return routeinfo.PremiumRouteSegment{ASN: asn, Provider: "中国联通国际", Line: "CUG", Color: "unicom", RouteType: "international", RouteTier: "egress"}, true
 	case "AS58453":
-		return routeinfo.PremiumRouteSegment{ASN: asn, Provider: "中国移动国际", Line: "CMI", Color: "mobile", RouteType: "international"}, true
+		return routeinfo.PremiumRouteSegment{ASN: asn, Provider: "中国移动国际", Line: "CMI", Color: "mobile", RouteType: "international", RouteTier: "egress"}, true
 	case "AS23764":
-		return routeinfo.PremiumRouteSegment{ASN: asn, Provider: "中国电信国际", Line: "CTGNet", Color: "telecom", RouteType: "international"}, true
+		return routeinfo.PremiumRouteSegment{ASN: asn, Provider: "中国电信国际", Line: "CTGNet", Color: "telecom", RouteType: "international", RouteTier: "premium"}, true
+	case "AS4134":
+		return routeinfo.PremiumRouteSegment{ASN: asn, Provider: "中国电信", Line: "163", Color: "telecom", RouteTier: "egress"}, true
+	case "AS4837":
+		return routeinfo.PremiumRouteSegment{ASN: asn, Provider: "中国联通", Line: "169", Color: "unicom", RouteTier: "egress"}, true
+	case "AS4538":
+		return routeinfo.PremiumRouteSegment{ASN: asn, Provider: "中国教育网", Line: "CERNET", Color: "cernet", RouteTier: "egress"}, true
+	case "AS23910", "AS23911", "AS24348":
+		return routeinfo.PremiumRouteSegment{ASN: asn, Provider: "中国教育网", Line: "CERNET2", Color: "cernet", RouteTier: "egress"}, true
+	case "AS7497":
+		return routeinfo.PremiumRouteSegment{ASN: asn, Provider: "中国科技网", Line: "CSTNET", Color: "cstnet", RouteTier: "egress"}, true
+	case "AS7641":
+		return routeinfo.PremiumRouteSegment{ASN: asn, Provider: "中国广电", Line: "CBNET", Color: "broadnet", RouteTier: "egress"}, true
 	default:
 		return routeinfo.PremiumRouteSegment{}, false
 	}
@@ -1049,6 +1032,13 @@ func premiumRouteHopDetails(hops []LineTraceHop) []routeinfo.PremiumRouteHop {
 		return nil
 	}
 	result := make([]routeinfo.PremiumRouteHop, 0, len(hops))
+	hasCUII := false
+	for _, hop := range hops {
+		if hop.ReplyKind == "time_exceeded" && !hop.Destination && strings.EqualFold(strings.TrimSpace(hop.ASN), "AS9929") {
+			hasCUII = true
+			break
+		}
+	}
 	for _, hop := range hops {
 		if hop.TTL <= 0 {
 			continue
@@ -1061,6 +1051,7 @@ func premiumRouteHopDetails(hops []LineTraceHop) []routeinfo.PremiumRouteHop {
 		}
 		if meta, ok := premiumRouteLineMetadata(detail.ASN); ok {
 			detail.Line, detail.Provider, detail.Color, detail.RouteType = meta.Line, meta.Provider, meta.Color, meta.RouteType
+			detail.RouteTier = routeTierForASN(detail.ASN, hasCUII)
 		}
 		result = append(result, detail)
 	}
@@ -1081,6 +1072,7 @@ func summarizePremiumRouteTrace(trace LineTraceResult) (segments []routeinfo.Pre
 	target, _ := netip.ParseAddr(strings.TrimSpace(trace.Target.IP))
 	byASN := make(map[string]map[int]*premiumRouteTTLGroup)
 	allMatchedTTL := make(map[int]map[string]string)
+	hasCUII := lineTraceHasCUII(trace)
 	firstPublicTTL := 0
 	for _, hop := range trace.Hops {
 		if !isTransitRouteHop(hop, target) {
@@ -1090,7 +1082,7 @@ func summarizePremiumRouteTrace(trace LineTraceResult) (segments []routeinfo.Pre
 			firstPublicTTL = hop.TTL
 		}
 		asn := strings.ToUpper(strings.TrimSpace(hop.ASN))
-		if !isPremiumRouteASN(asn) {
+		if !isRouteEvidenceASN(asn) {
 			continue
 		}
 		if byASN[asn] == nil {
@@ -1106,10 +1098,12 @@ func summarizePremiumRouteTrace(trace LineTraceResult) (segments []routeinfo.Pre
 			continue
 		}
 		group.Responders[ip] = hop.RIPEValidation
-		if allMatchedTTL[hop.TTL] == nil {
-			allMatchedTTL[hop.TTL] = make(map[string]string)
+		if routeTierForASN(asn, hasCUII) == "premium" {
+			if allMatchedTTL[hop.TTL] == nil {
+				allMatchedTTL[hop.TTL] = make(map[string]string)
+			}
+			allMatchedTTL[hop.TTL][ip] = hop.RIPEValidation
 		}
-		allMatchedTTL[hop.TTL][ip] = hop.RIPEValidation
 	}
 	matchedTTLCount = len(allMatchedTTL)
 	responderSet := make(map[string]struct{})
@@ -1216,7 +1210,9 @@ func summarizePremiumRouteTrace(trace LineTraceResult) (segments []routeinfo.Pre
 			} else {
 				current.Position = "transit"
 			}
-			segmentPositions[current.Position] = struct{}{}
+			if current.RouteTier == "premium" {
+				segmentPositions[current.Position] = struct{}{}
+			}
 			segments = append(segments, *current)
 			current = nil
 		}
@@ -1225,6 +1221,7 @@ func summarizePremiumRouteTrace(trace LineTraceResult) (segments []routeinfo.Pre
 			if current == nil || ttl != current.HopEnd+1 {
 				flush()
 				meta, _ := premiumRouteLineMetadata(asn)
+				meta.RouteTier = routeTierForASN(asn, hasCUII)
 				current = &meta
 				current.HopStart, current.HopEnd, current.HopCount = ttl, ttl, 1
 				segmentResponders = make(map[string]struct{})
@@ -1308,7 +1305,7 @@ func tracePremiumRouteResults(ctx context.Context, candidates []latencyTestResul
 	if uniqueCount == 0 {
 		return candidates
 	}
-	printf("开始检测精品线路：%d 个唯一结果 IP；识别 CMIN2（AS58807）、CMI（AS58453）、联通 9929/CUII（AS9929）、10099/CUG（AS10099）、CN2（AS4809）及 CTGNet（AS23764）。\n", uniqueCount)
+	printf("开始线路检测：%d 个唯一结果 IP；同时识别精品线路和普通出口（含教育网、科技网及广电）。\n", uniqueCount)
 	progressAt := time.Time{}
 	var progressMu sync.Mutex
 	evidence := TracePremiumRouteIPs(ctx, ips, dataDir, func(done, total int) {
@@ -1319,7 +1316,7 @@ func tracePremiumRouteResults(ctx context.Context, candidates []latencyTestResul
 			progressAt = now
 			message := "正在准备 BGP 前缀数据并启动 Go 原生逐跳检测"
 			if done > 0 {
-				message = fmt.Sprintf("精品线路检测 %d/%d", done, total)
+				message = fmt.Sprintf("线路检测 %d/%d", done, total)
 			}
 			emitProgress(Progress{Phase: "premium-route", Done: done, Total: total, Alive: countAlive, Qualified: countQualified, Message: message})
 		}
@@ -1366,18 +1363,24 @@ func tracePremiumRouteResults(ctx context.Context, candidates []latencyTestResul
 				if _, alreadyLogged := loggedHits[ipKey]; !alreadyLogged {
 					loggedHits[ipKey] = struct{}{}
 					labels := make([]string, 0, len(route.Segments))
+					premiumHit := false
 					for _, segment := range route.Segments {
 						labels = append(labels, segment.Line)
+						premiumHit = premiumHit || segment.RouteTier == "premium"
 					}
-					printf("线路证据命中：%s -> %s（%s；不同 TTL %d；响应 IP %d；RIPE 吻合 TTL %d；位置 %s；测速端口行 %d）。\n", ipKey, strings.Join(labels, " / "), route.EvidenceLevel, route.MatchedTTLCount, route.MatchedResponderCount, route.RIPEConfirmedTTLCount, route.Position, portRowsByIP[ipKey])
+					kind := "普通出口识别"
+					if premiumHit {
+						kind = "精品线路命中"
+					}
+					printf("%s：%s -> %s（精品线路 TTL %d；响应 IP %d；RIPE 吻合 TTL %d；位置 %s；测速端口行 %d）。\n", kind, ipKey, strings.Join(labels, " / "), route.MatchedTTLCount, route.MatchedResponderCount, route.RIPEConfirmedTTLCount, route.Position, portRowsByIP[ipKey])
 				}
 			}
 			if route.Error != "" {
-				printf("精品线路探测未完成：%s · %s\n", item.ip, route.Error)
+				printf("线路探测未完成：%s · %s\n", item.ip, route.Error)
 			}
 		}
 	}
-	printf("线路 ASN 证据扫描完成：%d/%d 个唯一 IP 出现目标 ASN 前缀候选。单跳也保留，多跳按不同 TTL 位置统计；RIPE 复核独立显示吻合/冲突，不作为丢弃单跳候选的硬门槛。接入侧/中途位置仅按首个可观测公网跳点估算，不等同于确认用户宽带 ASN；本结果不代表完整 AS_PATH、去回程或商业线路等级。未命中也不证明路径未经过目标网络。\n", len(matchedIPs), uniqueCount)
+	printf("线路 ASN 识别完成：%d/%d 个唯一 IP 出现支持线路的前缀候选。单跳也保留，多跳按不同 TTL 位置统计；RIPE 复核独立显示吻合/冲突，不作为丢弃单跳候选的硬门槛。接入侧/中途位置仅按首个可观测公网跳点估算，不等同于确认用户宽带 ASN；本结果不代表完整 AS_PATH、去回程或商业线路等级。未命中也不证明路径未经过目标网络。\n", len(matchedIPs), uniqueCount)
 	return candidates
 }
 
@@ -1529,17 +1532,17 @@ func traceCandidateRoutes(ctx context.Context, candidates []latencyTestResult, t
 // registered BGP CIDR cache files. It deliberately avoids candidateASNPrefixIndex,
 // whose lifecycle belongs to the active CDN scan and may be empty or concurrently reset.
 func loadLineTraceASNPrefixIndex(dataDir string) (map[netip.Prefix]candidateASNInfo, int) {
-	return loadLineTraceASNPrefixIndexWithPremiumGate(dataDir, false)
+	return loadLineTraceASNPrefixIndexWithCompleteEvidenceGate(dataDir, false)
 }
 
-// loadLineTraceASNPrefixIndexWithPremiumGate optionally requires complete,
-// current caches for all six target ASNs before exposing any premium-route
+// loadLineTraceASNPrefixIndexWithCompleteEvidenceGate optionally requires complete,
+// current caches for every supported route-evidence ASN before exposing route
 // prefixes. General/manual route analysis keeps its historical per-ASN behavior.
-func loadLineTraceASNPrefixIndexWithPremiumGate(dataDir string, requireCompletePremium bool) (map[netip.Prefix]candidateASNInfo, int) {
+func loadLineTraceASNPrefixIndexWithCompleteEvidenceGate(dataDir string, requireCompleteEvidence bool) (map[netip.Prefix]candidateASNInfo, int) {
 	asnPrefixCacheMu.RLock()
 	defer asnPrefixCacheMu.RUnlock()
 	index := make(map[netip.Prefix]candidateASNInfo)
-	premiumCachesReady := !requireCompletePremium || premiumRouteBGPOriginCachesReady(dataDir)
+	completeEvidenceReady := !requireCompleteEvidence || routeEvidenceBGPOriginCachesReady(dataDir)
 	for _, lib := range ipLibs {
 		if strings.TrimSpace(lib.BGPASN) == "" {
 			continue
@@ -1556,7 +1559,7 @@ func loadLineTraceASNPrefixIndexWithPremiumGate(dataDir string, requireCompleteP
 			continue
 		}
 		asn := strings.ToUpper(strings.TrimSpace(lib.BGPASN))
-		if isPremiumRouteASN(asn) && !premiumCachesReady {
+		if isRouteEvidenceASN(asn) && !completeEvidenceReady {
 			// Keep all target origins together for MOAS detection; never
 			// treat a missing target-ASN feed as evidence that a route avoids it.
 			continue

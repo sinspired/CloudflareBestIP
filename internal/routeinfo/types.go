@@ -8,7 +8,8 @@ type PremiumRouteSegment struct {
 	Provider          string `json:"provider"`
 	Line              string `json:"line"`
 	Color             string `json:"color"`
-	RouteType         string `json:"routeType,omitempty"` // international: international-carrier candidate; backbone: premium backbone candidate
+	RouteType         string `json:"routeType,omitempty"` // legacy route family label; not used as a route-grade assertion
+	RouteTier         string `json:"routeTier,omitempty"` // premium or egress
 	HopStart          int    `json:"hopStart"`
 	HopEnd            int    `json:"hopEnd"`
 	HopCount          int    `json:"hopCount"`             // distinct TTL positions; multiple responders at one TTL count once
@@ -30,6 +31,7 @@ type PremiumRouteHop struct {
 	Provider    string  `json:"provider,omitempty"`
 	Color       string  `json:"color,omitempty"`
 	RouteType   string  `json:"routeType,omitempty"`
+	RouteTier   string  `json:"routeTier,omitempty"`
 	ReplyKind   string  `json:"replyKind,omitempty"`
 	RIPEStatus  string  `json:"ripeStatus,omitempty"`
 	RTTMillis   float64 `json:"rttMillis,omitempty"`

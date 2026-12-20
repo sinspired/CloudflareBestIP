@@ -197,6 +197,7 @@ export interface ScanResult {
     "speedError"?: string;
     "qualified": boolean;
     "premiumRouteStatus"?: string;
+    "premiumRouteReached"?: boolean;
     "premiumRouteError"?: string;
     "premiumRouteASNDataReady": boolean;
     "premiumRouteEvidenceLevel"?: string;
@@ -207,6 +208,8 @@ export interface ScanResult {
     "premiumRouteMatchedResponders"?: number;
     "premiumRouteRipeConfirmedTtls"?: number;
     "premiumRouteSegments"?: routeinfo$0.PremiumRouteSegment[] | null;
+    "premiumRouteHopDetails"?: routeinfo$0.PremiumRouteHop[] | null;
+    "premiumRouteMaxHops"?: number;
 }
 
 export interface ScanState {

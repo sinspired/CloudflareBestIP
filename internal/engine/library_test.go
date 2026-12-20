@@ -560,6 +560,8 @@ func TestAvailableLibrariesSeparateCarrierCIDRFromOptimizedOTC(t *testing.T) {
 		"ip_AS58807_CMIN2_CIDR.txt", "ip_AS58453_CMI_CIDR.txt", "ip_AS4809_CN2_CIDR.txt", "ip_AS23764_CTGNet_CIDR.txt",
 		"ip_AS9929_9929_CIDR.txt", "ip_AS10099_CUG_CIDR.txt", "ip_AS906_DMIT_CIDR.txt", "ip_AS25820_IT7_CIDR.txt",
 		"ip_AS4812_CN2_CIDR.txt", "ip_AS4134_163_CIDR.txt", "ip_AS4837_Unicom169_CIDR.txt", "ip_AS9808_MobileBackbone_CIDR.txt",
+		"ip_AS4538_CERNET_CIDR.txt", "ip_AS7497_CSTNET_CIDR.txt", "ip_AS23910_CERNET2_CIDR.txt", "ip_AS23911_CERNET2_CIDR.txt",
+		"ip_AS24348_CERNET2_CIDR.txt", "ip_AS7641_CBNET_CIDR.txt",
 	} {
 		library, ok := found[id]
 		if !ok || library.Category != "line-cidr" || library.Format != "CIDR" {
@@ -643,11 +645,13 @@ func TestLineBundlesDoNotMixCIDRAndCuratedIPPortSources(t *testing.T) {
 	t.Fatal("unified CIDR blind-scan bundle is not exposed in the library catalog")
 }
 
-func TestAllPremiumASNLineSourcesHaveIndependentIPVerseFallback(t *testing.T) {
+func TestRouteEvidenceASNLineSourcesHaveIndependentIPVerseFallback(t *testing.T) {
 	for _, id := range []string{
 		"ip_AS58807_CMIN2_CIDR.txt", "ip_AS58453_CMI_CIDR.txt", "ip_AS4809_CN2_CIDR.txt", "ip_AS23764_CTGNet_CIDR.txt",
 		"ip_AS9929_9929_CIDR.txt", "ip_AS10099_CUG_CIDR.txt", "ip_AS906_DMIT_CIDR.txt", "ip_AS25820_IT7_CIDR.txt",
 		"ip_AS4812_CN2_CIDR.txt", "ip_AS4134_163_CIDR.txt", "ip_AS4837_Unicom169_CIDR.txt", "ip_AS9808_MobileBackbone_CIDR.txt",
+		"ip_AS4538_CERNET_CIDR.txt", "ip_AS7497_CSTNET_CIDR.txt", "ip_AS23910_CERNET2_CIDR.txt", "ip_AS23911_CERNET2_CIDR.txt",
+		"ip_AS24348_CERNET2_CIDR.txt", "ip_AS7641_CBNET_CIDR.txt",
 	} {
 		lib := findIPLibrary(t, id)
 		if lib.IPVerseASN == "" || lib.BGPASN != lib.IPVerseASN {

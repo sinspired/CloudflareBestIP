@@ -63,6 +63,7 @@ type ProxyCheckResult struct {
 	CloudflareCDNOK               bool                            `json:"cloudflare_cdn_ok,omitempty"`
 	CloudflareCDNColo             string                          `json:"cloudflare_cdn_colo,omitempty"`
 	PremiumRouteStatus            string                          `json:"premium_route_status,omitempty"`
+	PremiumRouteReached           bool                            `json:"premium_route_reached,omitempty"`
 	PremiumRouteError             string                          `json:"premium_route_error,omitempty"`
 	PremiumRouteASNDataReady      bool                            `json:"premium_route_asn_data_ready"`
 	PremiumRouteEvidenceLevel     string                          `json:"premium_route_evidence_level,omitempty"`
@@ -73,6 +74,8 @@ type ProxyCheckResult struct {
 	PremiumRouteMatchedResponders int                             `json:"premium_route_matched_responders,omitempty"`
 	PremiumRouteRIPEConfirmedTTLs int                             `json:"premium_route_ripe_confirmed_ttls,omitempty"`
 	PremiumRouteSegments          []routeinfo.PremiumRouteSegment `json:"premium_route_segments,omitempty"`
+	PremiumRouteHopDetails        []routeinfo.PremiumRouteHop     `json:"premium_route_hop_details,omitempty"`
+	PremiumRouteMaxHops           int                             `json:"premium_route_max_hops,omitempty"`
 }
 
 // ClassifyProxyIPResult identifies whether the tested candidate belongs to

@@ -1164,7 +1164,6 @@ const EN: Record<string, string> = {
   "无额外参数": "No additional parameters",
   "测活失败": "Liveness failed",
   "非 CF 服务出口": "Non-Cloudflare egress",
-  "普通出口": "Regular egress",
   "普通出口（非 CF 回显）": "Regular egress (non-CF echo)",
   "Cloudflare 服务出口": "Cloudflare egress",
   "CF 侧出口": "Cloudflare-side egress",

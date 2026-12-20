@@ -188,8 +188,8 @@ setupWindowSizePersistence();
 type ScanProgress = { phase: string; done: number; total: number; alive: number; qualified: number; message?: string };
 type ProxyIPStatus = "valid" | "invalid" | "untested" | "skipped";
 type ScanResult = { ip: string; port: number; tls: boolean; dataCenter: string; region: string; country: string; city: string; latencyMs: number; tcpLatencyMs: number; downloadSpeed: number; ispType?: string; ispOrg?: string; ispAsn?: string; ispLine?: string; ispSource?: string; ipNative: boolean; ipNativeKnown: boolean; cloudflareIPKnown: boolean; cloudflareOfficial: boolean; speedTested: boolean; speedPartial: boolean; speedError?: string; qualified: boolean; premiumRouteStatus?: string; premiumRouteError?: string; premiumRouteASNDataReady?: boolean; premiumRouteEvidenceLevel?: string; premiumRouteVerification?: string; premiumRoutePosition?: string; premiumRouteDestinationTTL?: number; premiumRouteMatchedTTLCount?: number; premiumRouteMatchedResponders?: number; premiumRouteRIPEConfirmedTTLs?: number; premiumRouteMaxHops?: number; premiumRouteReached?: boolean; premiumRouteHopDetails?: PremiumRouteHop[]; premiumRouteSegments?: PremiumRouteSegment[]; proxyIPStatus?: ProxyIPStatus; proxyIPProvider?: string; proxyIPMessage?: string };
-type PremiumRouteSegment = { asn: string; provider: string; line: string; color: "mobile" | "unicom" | "telecom"; routeType?: "international" | "backbone"; hopStart: number; hopEnd: number; hopCount?: number; responderCount?: number; ripeConfirmedHops?: number; ripeStatus?: string; position?: string };
-type PremiumRouteHop = { ttl: number; ip?: string; asn?: string; org?: string; line?: string; provider?: string; color?: "mobile" | "unicom" | "telecom"; routeType?: "international" | "backbone"; replyKind?: string; ripeStatus?: string; rttMillis?: number; timedOut?: boolean; destination?: boolean };
+type PremiumRouteSegment = { asn: string; provider: string; line: string; color: string; routeType?: "international" | "backbone"; routeTier?: "premium" | "egress"; hopStart: number; hopEnd: number; hopCount?: number; responderCount?: number; ripeConfirmedHops?: number; ripeStatus?: string; position?: string };
+type PremiumRouteHop = { ttl: number; ip?: string; asn?: string; org?: string; line?: string; provider?: string; color?: string; routeType?: "international" | "backbone"; routeTier?: "premium" | "egress"; replyKind?: string; ripeStatus?: string; rttMillis?: number; timedOut?: boolean; destination?: boolean };
 type ScanSummary = {
   stopped: boolean; total: number; alive: number; qualified: number; speedTestEnabled?: boolean; outputFile: string; elapsedSeconds: number;
   results: ScanResult[];
@@ -221,7 +221,7 @@ type AppUpdateInfo = {
 type ProxyIPCheckItem = { source: string; candidate: string; success: boolean; error?: string };
 type WorkerExitInfo = { ip?: string; ipType?: string; colo?: string; asn?: number | string; asOrganization?: string; country?: string; countryCode?: string; region?: string; city?: string; loc?: string; ipInfoSource?: string };
 type WorkerProbeResult = { exit?: WorkerExitInfo; error?: string; status_code?: number; connect_ms?: number | null; tls_ms?: number | null; http_ms?: number | null; target?: string };
-type ProxyIPWorkerResult = { candidate: string; premium_route_status?: string; premium_route_error?: string; premium_route_asn_data_ready?: boolean; premium_route_evidence_level?: string; premium_route_verification?: string; premium_route_position?: string; premium_route_destination_ttl?: number; premium_route_matched_ttl_count?: number; premium_route_matched_responders?: number; premium_route_ripe_confirmed_ttls?: number; premium_route_segments?: PremiumRouteSegment[]; premium_route_hop_details?: PremiumRouteHop[]; premium_route_max_hops?: number; candidate_asn?: string; candidate_org?: string; candidate_network_type?: string; success: boolean; skipped?: boolean; skip_reason?: string; proxyIP?: string; portRemote?: number; inferred_stack?: string; supports_ipv4?: boolean; supports_ipv6?: boolean; dual_stack?: boolean; responseTime?: number | string; colo?: string; message?: string; kind?: string; alsoYouxuan?: boolean; probe_results?: Record<string, WorkerProbeResult>; runtime_error?: string; candidate_ip_family?: string; cloudflare_ip_known?: boolean; cloudflare_official?: boolean; cloudflare_cdn_checked?: boolean; cloudflare_cdn_ok?: boolean; cloudflare_cdn_colo?: string };
+type ProxyIPWorkerResult = { candidate: string; premium_route_status?: string; premium_route_reached?: boolean; premium_route_error?: string; premium_route_asn_data_ready?: boolean; premium_route_evidence_level?: string; premium_route_verification?: string; premium_route_position?: string; premium_route_destination_ttl?: number; premium_route_matched_ttl_count?: number; premium_route_matched_responders?: number; premium_route_ripe_confirmed_ttls?: number; premium_route_segments?: PremiumRouteSegment[]; premium_route_hop_details?: PremiumRouteHop[]; premium_route_max_hops?: number; candidate_asn?: string; candidate_org?: string; candidate_network_type?: string; success: boolean; skipped?: boolean; skip_reason?: string; proxyIP?: string; portRemote?: number; inferred_stack?: string; supports_ipv4?: boolean; supports_ipv6?: boolean; dual_stack?: boolean; responseTime?: number | string; colo?: string; message?: string; kind?: string; alsoYouxuan?: boolean; probe_results?: Record<string, WorkerProbeResult>; runtime_error?: string; candidate_ip_family?: string; cloudflare_ip_known?: boolean; cloudflare_official?: boolean; cloudflare_cdn_checked?: boolean; cloudflare_cdn_ok?: boolean; cloudflare_cdn_colo?: string };
 
 type PremiumRouteEvidence = { status?: string; error?: string; reached?: boolean; destinationTTL?: number; hops?: number; unknownHops?: number; asnPrefixCount?: number; asnDataReady: boolean; pathAsns?: string[]; matchedAsns?: string[]; matchedTTLCount?: number; matchedResponderCount?: number; ripeConfirmedTTLCount?: number; evidenceLevel?: string; verification?: string; position?: string; segments?: PremiumRouteSegment[] };
 type ProxyIPTaskSummary = { mode?: "cdn" | "proxyip"; provider?: string; apiResponseFormat?: string; apiPreflightPassed?: boolean; stopped: boolean; total: number; success: number; invalid?: number; skipped?: number; runtimeErrors?: number; resolveErrors?: number; cdnChecked?: number; cdnReachable?: number; elapsedSeconds: number; results: ProxyIPWorkerResult[] | null; premiumRouteEvidence?: Record<string, PremiumRouteEvidence>; serviceError?: string };
@@ -449,7 +449,7 @@ const cdnColumnSpecs: CDNColumnSpec[] = [
   { key: "tls", label: "TLS", visibleByDefault: false, sortKey: "tls" },
   { key: "company", label: "ISP / Company", visibleByDefault: true, sortKey: "ispOrg" },
   { key: "asn", label: "ASN", visibleByDefault: false, sortKey: "ispAsn" },
-  { key: "route", label: "精品线路证据", visibleByDefault: true, sortKey: "premiumRoute" },
+  { key: "route", label: "线路等级", visibleByDefault: true, sortKey: "premiumRoute" },
 ];
 const cdnColumnStorageKey = "cloudflare-best-ip.result-columns.v11";
 const legacyCDNColumnStorageKeys = ["cloudflare-best-ip.result-columns.v10", "cloudflare-best-ip.result-columns.v9", "cloudflare-best-ip.result-columns.v8", "cloudflare-best-ip.result-columns.v6", "cloudflare-best-ip.result-columns.v5", "cloudflare-best-ip.result-columns.v4", "cloudflare-best-ip.result-columns.v3", "cloudflare-best-ip.result-columns.v2", "cloudflare-best-ip.result-columns.v1"];
@@ -506,7 +506,7 @@ const proxyIPColumnSpecs: SharedColumnSpec[] = [
   { key: "company", label: "出口网络", visibleByDefault: true, sortKey: "ispOrg" },
   { key: "asn", label: "出口 ASN", visibleByDefault: true, sortKey: "ispAsn" },
   { key: "tcp", label: "中转 TCP 建连均值", visibleByDefault: true, sortKey: "tcpLatencyMs" },
-  { key: "route", label: "精品线路证据", visibleByDefault: true, sortKey: "premiumRoute" },
+  { key: "route", label: "线路等级", visibleByDefault: true, sortKey: "premiumRoute" },
 ];
 const mihomoColumnSpecs: SharedColumnSpec[] = [
   { key: "name", label: "节点", visibleByDefault: true, locked: true, sortKey: "ip" },
@@ -2994,7 +2994,7 @@ function updateProgress(p: ScanProgress) {
     isp: "IP 归属与运营商查询",
     geoip: "IP 归属与运营商查询",
     enrich: "IP 归属与运营商查询",
-    "premium-route": "精品线路检测中",
+    "premium-route": "线路检测中",
     resolve: "候选 DNS 解析",
     proxyip: isCDNPostProxyCheck ? "CDN ProxyIP 检测中" : "ProxyIP 检测",
     mihomo: "Mihomo 真实代理检测",
@@ -3032,7 +3032,7 @@ function updateProgress(p: ScanProgress) {
     const progressText = p.total > 0 ? `已查询 ${p.done.toLocaleString()} / ${p.total.toLocaleString()} 个节点` : "正在查询节点归属与运营商";
     byId<HTMLElement>("dockDetail").textContent = p.message || progressText;
   } else if (p.phase === "premium-route") {
-    const detail = p.message || (p.total > 0 ? `精品线路检测 ${p.done.toLocaleString()}/${p.total.toLocaleString()}` : "正在分析逐跳响应与 ASN 前缀");
+    const detail = p.message || (p.total > 0 ? `线路检测 ${p.done.toLocaleString()}/${p.total.toLocaleString()}` : "正在分析逐跳响应与 ASN 前缀");
     byId<HTMLElement>("dockDetail").textContent = t(detail);
   } else if (p.phase === "speed") {
     byId<HTMLElement>("dockDetail").textContent = speedReachedTarget
@@ -3193,7 +3193,7 @@ function classifyRouteNode(
     case "AS10099": return { line: "CUG", tier: hasCUII ? "premium" : "egress", carrier: "unicom" };
     case "AS4837":  return { line: "169", tier: "egress", carrier: "unicom" };
     case "AS7641":
-    case "AS146788": return { line: "CBN", tier: "egress", carrier: "broadnet" };
+    case "AS146788": return { line: "CBNET", tier: "egress", carrier: "broadnet" };
     case "AS4538":  return { line: "CERNET", tier: "egress", carrier: "cernet" };
     case "AS23910":
     case "AS23911":
@@ -3212,7 +3212,7 @@ function classifyRouteNode(
   if (upper.includes("CUG")) return { line: "CUG", tier: hasCUII ? "premium" : "egress", carrier: "unicom" };
   if (upper.includes("169")) return { line: "169", tier: "egress", carrier: "unicom" };
   if (upper.includes("CBN") || upper.includes("CBNET") || upper.includes("BROADNET") || cleaned.includes("广电")) {
-    return { line: "CBN", tier: "egress", carrier: "broadnet" };
+    return { line: "CBNET", tier: "egress", carrier: "broadnet" };
   }
   if (upper.includes("CERNET2")) return { line: "CERNET2", tier: "egress", carrier: "cernet" };
   if (upper.includes("CERNET") || cleaned.includes("教育网")) return { line: "CERNET", tier: "egress", carrier: "cernet" };
@@ -3285,8 +3285,10 @@ function createCarrierIconNode(carrier: RouteCarrier, fallbackSVG: string): HTML
 }
 
 function isPremiumTierSegment(segment: PremiumRouteSegment, hasCUII = false): boolean {
+  if (segment.routeTier === "premium") return true;
+  if (segment.routeTier === "egress") return false;
   const info = classifyRouteNode(segment.asn, segment.line, hasCUII);
-  return info ? info.tier === "premium" : true;
+  return info ? info.tier === "premium" : false;
 }
 
 function buildDisplayRouteSegments(
@@ -3307,8 +3309,9 @@ function buildDisplayRouteSegments(
     const end = Math.min(pathEndTTL || seg.hopEnd || start, Math.max(start, seg.hopEnd || start));
     const classified = classifyRouteNode(seg.asn, seg.line, hasCUII);
     const line = classified ? classified.line : cleanRouteLineText(seg.line || seg.asn);
-    const tier: RouteTier = classified ? classified.tier : "premium";
-    const carrier: RouteCarrier = classified ? classified.carrier : (seg.color || "other");
+    const tier: RouteTier = seg.routeTier || (classified ? classified.tier : "egress");
+    const carrier: RouteCarrier = classified ? classified.carrier
+      : (["mobile", "unicom", "telecom", "broadnet", "cernet", "cstnet"].includes(seg.color) ? seg.color as RouteCarrier : "other");
     for (let ttl = start; ttl <= end; ttl++) {
       byTTL.set(ttl, { ...seg, line, tier, carrier, hopStart: ttl, hopEnd: ttl });
     }
@@ -3319,16 +3322,18 @@ function buildDisplayRouteSegments(
     if (byTTL.has(hop.ttl)) continue;
     const classified = classifyRouteNode(hop.asn, hop.line, hasCUII);
     if (!classified) continue;
+    const hopTier: RouteTier = hop.routeTier || classified.tier;
     byTTL.set(hop.ttl, {
       asn: normalizeRouteASN(hop.asn) || classified.line,
       provider: hop.provider || "",
       line: classified.line,
-      color: classified.carrier === "mobile" || classified.carrier === "unicom" || classified.carrier === "telecom" ? classified.carrier : "unicom",
-      routeType: classified.tier === "premium" ? "backbone" : "international",
+      color: classified.carrier,
+      routeType: hopTier === "premium" ? "backbone" : "international",
+      routeTier: hopTier,
       hopStart: hop.ttl,
       hopEnd: hop.ttl,
       ripeStatus: hop.ripeStatus,
-      tier: classified.tier,
+      tier: hopTier,
       carrier: classified.carrier,
     });
   }
@@ -3349,31 +3354,6 @@ function buildDisplayRouteSegments(
   return merged;
 }
 
-function premiumRouteSegmentStageTokens(segments: PremiumRouteSegment[] | undefined): Set<string> {
-  const hasCUII = (segments || []).some(s => normalizeRouteASN(s.asn) === "AS9929");
-  const ordered = (segments || [])
-    .filter(seg => isPremiumTierSegment(seg, hasCUII))
-    .slice()
-    .sort((a, b) => a.hopStart - b.hopStart || a.hopEnd - b.hopEnd);
-  const stages = new Set<string>();
-  const firstInternationalIndex = ordered.findIndex(segment => segment.routeType === "international");
-  ordered.forEach((segment, index) => {
-    if (segment.routeType === "international") {
-      stages.add(index === firstInternationalIndex ? "international-entry" : "international");
-    } else if (segment.routeType === "backbone") {
-      stages.add("backbone");
-    }
-    if (index > 0) {
-      const previous = ordered[index - 1];
-      if (previous.asn !== segment.asn && previous.hopEnd + 1 === segment.hopStart &&
-          previous.ripeStatus === "confirmed" && segment.ripeStatus === "confirmed") {
-        stages.add("handoff");
-      }
-    }
-  });
-  return stages;
-}
-
 function premiumRouteFacetMatches(
   selected: Set<string>,
   ttlCount: number,
@@ -3391,34 +3371,38 @@ function premiumRouteFacetMatches(
     values.add(value);
     groups.set(group, values);
   }
+
   const level = ttlCount >= 2 ? "multi" : ttlCount === 1 ? "single" : "none";
   const verify = ttlCount > 0 ? (verification || "unverified") : "none";
-  const lines = new Set((segments || []).map(segment => premiumRouteShortLineLabel(segment)).filter(Boolean));
-  const stages = premiumRouteSegmentStageTokens(segments);
-  const selectedStages = groups.get("stage");
-  if (selectedStages?.size && !Array.from(selectedStages).some(stage => stages.has(stage))) return false;
+  const routeSegments = segments || [];
+  const hasCUII = routeSegments.some(segment => normalizeRouteASN(segment.asn) === "AS9929");
+  const tiers = new Set<RouteTier>(routeSegments.map(segment => isPremiumTierSegment(segment, hasCUII) ? "premium" : "egress"));
+  const asns = new Set(routeSegments.map(segment => normalizeRouteASN(segment.asn)).filter(Boolean));
+
+  const selectedTiers = groups.get("tier");
+  if (selectedTiers?.size && !Array.from(selectedTiers).some(tier => tiers.has(tier as RouteTier))) return false;
   const selectedLevels = groups.get("level");
   if (selectedLevels?.size && !selectedLevels.has(level)) return false;
   const selectedVerifications = groups.get("verify");
   if (selectedVerifications?.size && !selectedVerifications.has(verify)) return false;
-  const selectedLines = groups.get("line");
-  if (selectedLines?.size && !Array.from(selectedLines).some(line => lines.has(line))) return false;
+  const selectedASNs = groups.get("asn");
+  if (selectedASNs?.size && !Array.from(selectedASNs).some(asn => asns.has(normalizeRouteASN(asn)))) return false;
   return true;
 }
 
 function premiumRouteFacetEntries(
   items: Array<{ ttlCount: number; verification?: string; segments?: PremiumRouteSegment[] }>,
   selected: Set<string>,
-): { levels: Array<[string, string]>; verifications: Array<[string, string]>; lines: Array<[string, string]>; stages: Array<[string, string]> } {
+): { levels: Array<[string, string]>; verifications: Array<[string, string]>; tiers: Array<[string, string]>; asns: Array<[string, string]> } {
   const levels: Array<[string, string]> = [];
-  if (items.some(item => item.ttlCount === 1) || Array.from(selected).includes("level:single")) levels.push(["level:single", "单跳线索（1 个 TTL）"]);
-  if (items.some(item => item.ttlCount >= 2) || Array.from(selected).includes("level:multi")) levels.push(["level:multi", "多跳证据（≥2 个 TTL）"]);
+  if (items.some(item => item.ttlCount === 1) || selected.has("level:single")) levels.push(["level:single", "单跳线索（1 个 TTL）"]);
+  if (items.some(item => item.ttlCount >= 2) || selected.has("level:multi")) levels.push(["level:multi", "多跳证据（≥2 个 TTL）"]);
 
   const verificationLabels: Record<string, string> = {
-    confirmed: "RIPE 起源吻合",
+    confirmed: "RIPE 吻合",
     partial: "RIPE 部分吻合",
-    conflict: "RIPE 复核冲突",
-    unverified: "尚无独立复核",
+    conflict: "RIPE 冲突",
+    unverified: "未复核",
   };
   const verificationValues = new Set<string>();
   for (const item of items) if (item.ttlCount > 0) verificationValues.add(item.verification || "unverified");
@@ -3428,42 +3412,40 @@ function premiumRouteFacetEntries(
     .sort((a, b) => ["confirmed", "partial", "conflict", "unverified"].indexOf(a) - ["confirmed", "partial", "conflict", "unverified"].indexOf(b))
     .map(value => [`verify:${value}`, verificationLabels[value]] as [string, string]);
 
-  const lineLabels = new Map<string, string>();
+  const tierValues = new Set<string>();
+  const asnLabels = new Map<string, string>();
   for (const item of items) {
+    const hasCUII = (item.segments || []).some(segment => normalizeRouteASN(segment.asn) === "AS9929");
     for (const segment of item.segments || []) {
-      const value = premiumRouteShortLineLabel(segment);
-      if (value) lineLabels.set(value, value);
+      const asn = normalizeRouteASN(segment.asn);
+      if (!asn) continue;
+      const info = classifyRouteNode(asn, segment.line, hasCUII);
+      const tier: RouteTier = segment.routeTier || (info ? info.tier : "egress");
+      tierValues.add(tier);
+      const line = info?.line || cleanRouteLineText(segment.line) || asn;
+      const carrier = carrierShortName(info?.carrier || "other");
+      asnLabels.set(asn, [carrier, line, asn].filter(Boolean).join(" · "));
     }
   }
   for (const token of selected) {
-    if (!token.startsWith("line:")) continue;
-    const value = token.slice(5);
-    if (value) lineLabels.set(value, value);
-  }
-  const lines = Array.from(lineLabels.entries())
-    .sort((a, b) => naturalCollator.compare(a[1], b[1]))
-    .map(([value, label]) => [`line:${value}`, label] as [string, string]);
-
-  const stageValues = new Set<string>();
-  for (const item of items) {
-    const hasCUII = (item.segments || []).some(s => normalizeRouteASN(s.asn) === "AS9929");
-    for (const segment of item.segments || []) {
-      if (isPremiumTierSegment(segment, hasCUII) && segment.routeType) stageValues.add(segment.routeType);
+    if (token.startsWith("tier:")) tierValues.add(token.slice(5));
+    if (token.startsWith("asn:")) {
+      const asn = normalizeRouteASN(token.slice(4));
+      if (asn && !asnLabels.has(asn)) asnLabels.set(asn, asn);
     }
   }
-  for (const token of selected) if (token.startsWith("stage:")) stageValues.add(token.slice(6));
-  const stageLabels: Record<string, string> = {
-    "international-entry": "国际承载首现",
-    international: "国际运营商承载段",
-    backbone: "精品骨干段",
-    handoff: "相邻跨网交接（双侧吻合）",
-  };
-  const stages = Array.from(stageValues)
-    .filter(value => Boolean(stageLabels[value]))
-    .sort((a, b) => ["international", "backbone"].indexOf(a) - ["international", "backbone"].indexOf(b))
-    .map(value => [`stage:${value}`, stageLabels[value]] as [string, string]);
-  return { levels, verifications, lines, stages };
+  const tierOrder: RouteTier[] = ["premium", "egress"];
+  const tierLabels: Record<RouteTier, string> = { premium: "精品线路", egress: "普通线路" };
+  const tiers = Array.from(tierValues)
+    .filter((value): value is RouteTier => value === "premium" || value === "egress")
+    .sort((a, b) => tierOrder.indexOf(a) - tierOrder.indexOf(b))
+    .map(value => [`tier:${value}`, tierLabels[value]] as [string, string]);
+  const asns = Array.from(asnLabels.entries())
+    .sort((a, b) => naturalCollator.compare(a[1], b[1]))
+    .map(([asn, label]) => [`asn:${asn}`, label] as [string, string]);
+  return { levels, verifications, tiers, asns };
 }
+
 function mihomoFilterHost(item: MihomoResult): string {
   const value = (item.host || "").trim().toLocaleLowerCase();
   return value || "__unknown__";
@@ -3608,7 +3590,7 @@ function renderCountryFilterMenu() {
     { key: "network", label: "网络类型", size: selectedProxyIPFacetFilters.network.size },
     { key: "status", label: "状态", size: selectedProxyIPFacetFilters.status.size },
     { key: "stack", label: "IP 能力", size: selectedProxyIPFacetFilters.stack.size },
-    { key: "route", label: "精品线路", size: selectedProxyIPFacetFilters.route.size },
+    { key: "route", label: "线路", size: selectedProxyIPFacetFilters.route.size },
     { key: "unlock", label: "解锁", size: 0 },
   ] : mode === "cdn" ? [
     { key: "country", label: "地区", size: selectedCountries.size },
@@ -3618,7 +3600,7 @@ function renderCountryFilterMenu() {
     { key: "official", label: "网段归属", size: selectedCDNFacetFilters.official.size },
     { key: "speed", label: "测速结果", size: selectedCDNFacetFilters.speed.size },
     { key: "tls", label: "TLS", size: selectedCDNFacetFilters.tls.size },
-    { key: "route", label: "精品线路", size: selectedCDNFacetFilters.route.size },
+    { key: "route", label: "线路", size: selectedCDNFacetFilters.route.size },
   ] : mode === "mihomo" ? [
     { key: "country", label: "地区", size: selectedCountries.size },
     { key: "host", label: "Host", size: selectedMihomoFacetFilters.host.size },
@@ -3686,7 +3668,7 @@ function renderCountryFilterMenu() {
   const search = document.createElement("input");
   search.type = "search";
   search.className = "country-filter-search";
-  search.placeholder = activeTab === "country" ? "搜索国家或地区" : activeTab === "host" ? "搜索 Host" : activeTab === "network" ? "搜索网络类型" : activeTab === "status" || activeTab === "proxyip" ? "搜索检测状态" : activeTab === "stack" ? "搜索 IPv4 / IPv6 能力" : activeTab === "native" ? "搜索 IP 属性" : activeTab === "official" ? "搜索网段归属" : activeTab === "speed" ? "搜索测速结果" : activeTab === "tls" ? "搜索 TLS 状态" : activeTab === "protocol" ? "搜索代理协议" : activeTab === "route" ? "搜索线路、跳数或复核状态" : activeTab === "unlock" ? "搜索媒体或解锁状态" : "搜索选项";
+  search.placeholder = activeTab === "country" ? "搜索国家或地区" : activeTab === "host" ? "搜索 Host" : activeTab === "network" ? "搜索网络类型" : activeTab === "status" || activeTab === "proxyip" ? "搜索检测状态" : activeTab === "stack" ? "搜索 IPv4 / IPv6 能力" : activeTab === "native" ? "搜索 IP 属性" : activeTab === "official" ? "搜索网段归属" : activeTab === "speed" ? "搜索测速结果" : activeTab === "tls" ? "搜索 TLS 状态" : activeTab === "protocol" ? "搜索代理协议" : activeTab === "route" ? "搜索线路名称或 ASN（如 CN2、AS4809）" : activeTab === "unlock" ? "搜索媒体或解锁状态" : "搜索选项";
   search.setAttribute("aria-label", search.placeholder);
   search.hidden = activeTab === "unlock" && mode === "proxyip";
   menu.appendChild(search);
@@ -3728,14 +3710,14 @@ function renderCountryFilterMenu() {
       }
       options.appendChild(group);
     };
+    appendGroup("线路等级", entries.tiers);
+    appendGroup("线路 / ASN", entries.asns);
     appendGroup("证据数量", entries.levels);
-    appendGroup("线路阶段", entries.stages);
-    appendGroup("RIPE 独立复核", entries.verifications);
-    appendGroup("线路类型", entries.lines);
-    if (!entries.levels.length && !entries.stages.length && !entries.verifications.length && !entries.lines.length) {
+    appendGroup("RIPE 复核", entries.verifications);
+    if (!entries.levels.length && !entries.tiers.length && !entries.verifications.length && !entries.asns.length) {
       const empty = document.createElement("p");
       empty.className = "country-filter-empty";
-      empty.textContent = "当前没有已识别的精品线路证据；需要先启用精品线路检测。";
+      empty.textContent = "当前没有识别到支持的线路；请先开启线路检测。";
       options.appendChild(empty);
     }
   };
@@ -4119,8 +4101,25 @@ function premiumRouteRankValue(status: string | undefined, verification: string 
   return base + Math.min(ttlCount, 50) * 2 + Math.min(confirmedTTLs, 20) / 100;
 }
 
+function routeTierSortRank(
+  status: string | undefined,
+  ttlCount: number,
+  verification: string | undefined,
+  confirmedTTLs: number,
+  segments: PremiumRouteSegment[] | undefined,
+): number | null {
+  const premiumRank = premiumRouteRankValue(status, verification, ttlCount, confirmedTTLs);
+  const hasCUII = (segments || []).some(segment => normalizeRouteASN(segment.asn) === "AS9929");
+  const hasPremium = (segments || []).some(segment => isPremiumTierSegment(segment, hasCUII));
+  const hasEgress = (segments || []).some(segment => !isPremiumTierSegment(segment, hasCUII));
+  if (hasPremium && premiumRank !== null && premiumRank > 0) return 1000 + premiumRank;
+  if (hasPremium && premiumRank === null) return 1000;
+  if (hasEgress) return 100;
+  return premiumRank;
+}
+
 function premiumRouteSortRank(item: ScanResult): number | null {
-  return premiumRouteRankValue(item.premiumRouteStatus, item.premiumRouteVerification, premiumRouteMatchedTTLCount(item), item.premiumRouteRIPEConfirmedTTLs || 0);
+  return routeTierSortRank(item.premiumRouteStatus, premiumRouteMatchedTTLCount(item), item.premiumRouteVerification, item.premiumRouteRIPEConfirmedTTLs || 0, item.premiumRouteSegments);
 }
 
 function proxyIPPremiumRouteTTLCount(item: ProxyIPWorkerResult): number {
@@ -4141,7 +4140,7 @@ function proxyIPPremiumRouteTTLCount(item: ProxyIPWorkerResult): number {
 }
 
 function proxyIPPremiumRouteSortRank(item: ProxyIPWorkerResult): number | null {
-  return premiumRouteRankValue(item.premium_route_status, item.premium_route_verification, proxyIPPremiumRouteTTLCount(item), item.premium_route_ripe_confirmed_ttls || 0);
+  return routeTierSortRank(item.premium_route_status, proxyIPPremiumRouteTTLCount(item), item.premium_route_verification, item.premium_route_ripe_confirmed_ttls || 0, item.premium_route_segments);
 }
 
 function filteredResults(): ScanResult[] {
@@ -4663,21 +4662,35 @@ type ResultQualityKey = {
   qualified: number;
   unlockAvailable: number;
   unlockPartial: number;
+  residential: number;
+  routeTier: number;
   latency: number | null;
   speed: number | null;
   network: number;
 };
 
+function resultRouteTierRank(item: ResultItem): number {
+  const segments = "premiumRouteSegments" in item ? item.premiumRouteSegments || []
+    : "premium_route_segments" in item ? item.premium_route_segments || [] : [];
+  if (!segments.length) return 0;
+  const hasCUII = segments.some(segment => normalizeRouteASN(segment.asn) === "AS9929");
+  if (segments.some(segment => isPremiumTierSegment(segment, hasCUII))) return 2;
+  return segments.some(segment => !isPremiumTierSegment(segment, hasCUII)) ? 1 : 0;
+}
+
 function resultQualityKey(item: ResultItem): ResultQualityKey {
   const unlocks = resultUnlockCounts(item);
+  const networkRank = networkTypeQualityRank(resultNetworkType(item));
   return {
     liveness: resultLivenessRank(item),
     qualified: "qualified" in item && item.qualified ? 1 : 0,
     unlockAvailable: unlocks.available,
     unlockPartial: unlocks.partial,
+    residential: networkRank === 0 ? 1 : 0,
+    routeTier: resultRouteTierRank(item),
     latency: resultLatencyValue(item),
     speed: resultSpeedValue(item),
-    network: networkTypeQualityRank(resultNetworkType(item)),
+    network: networkRank,
   };
 }
 
@@ -4690,7 +4703,8 @@ function compareOptionalNumber(a: number | null, b: number | null, direction: 1 
 
 /**
  * Invisible quality ordering: liveness, qualified status where available,
- * successful/partial unlock count, latency, download speed, then network type.
+ * successful/partial unlock count, residential access, premium route tier,
+ * latency, download speed, then other network types.
  * It only breaks ties in an explicit user-selected column. With no visible
  * column selected, it is the default ordering. Quality keys are precomputed
  * once per item so expensive service checks are not repeated by the sorter.
@@ -4702,6 +4716,8 @@ function compareResultQuality(a: ResultQualityKey, b: ResultQualityKey): number 
   if (qualified) return qualified;
   if (a.unlockAvailable !== b.unlockAvailable) return b.unlockAvailable - a.unlockAvailable;
   if (a.unlockPartial !== b.unlockPartial) return b.unlockPartial - a.unlockPartial;
+  if (a.residential !== b.residential) return b.residential - a.residential;
+  if (a.routeTier !== b.routeTier) return b.routeTier - a.routeTier;
   const latency = compareOptionalNumber(a.latency, b.latency, 1);
   if (latency) return latency;
   const speed = compareOptionalNumber(a.speed, b.speed, -1);
@@ -6666,7 +6682,7 @@ function premiumRouteCompactText(
   if (ttlCount <= 0) {
     if (egressSegs.length > 0) {
       const egressLines = Array.from(new Set(egressSegs.map(premiumRouteShortLineLabel).filter(Boolean)));
-      return `普通出境 (${egressLines.join(" / ")})`;
+      return `普通出口 (${egressLines.join(" / ")})`;
     }
     if (status === "reached") return "本次未观测到";
     if (status === "error" || status === "incomplete" || status === "timeout") return "路径未完成";
@@ -6712,7 +6728,7 @@ function routePlainSummaryText(
     const asn = normalizeRouteASN(seg.asn);
     const line = seg.line.toUpperCase();
     if (asn === "AS58807" || line === "CMIN2") return "中国移动国际精品骨干";
-    if (asn === "AS58453" || line === "CMI") return "中国移动普通国际出口";
+    if (asn === "AS58453" || line === "CMI") return "中国移动普通出口";
     if (asn === "AS4809" || line === "CN2") return "中国电信精品骨干（未区分 GIA/GT）";
     if (asn === "AS23764" || line === "CTGNET") return "中国电信国际专线骨干";
     if (asn === "AS4134" || line === "163") return "中国电信普通国际骨干";
@@ -6723,10 +6739,10 @@ function routePlainSummaryText(
         : "中国联通普通国际互联";
     }
     if (asn === "AS4837" || line === "169") return "中国联通普通国际骨干";
-    if (asn === "AS7641" || asn === "AS146788" || line === "CBN") return "中国广电网络";
-    if (asn === "AS4538" || line === "CERNET") return "中国教育网学术骨干";
-    if (asn === "AS23910" || asn === "AS23911" || asn === "AS24348" || line === "CERNET2") return "中国教育网下一代骨干";
-    if (asn === "AS7497" || line === "CSTNET") return "中国科技网学术骨干";
+    if (asn === "AS7641" || asn === "AS146788" || line === "CBN" || line === "CBNET") return "中国广电网络出口";
+    if (asn === "AS4538" || line === "CERNET") return "中国教育网出口";
+    if (asn === "AS23910" || asn === "AS23911" || asn === "AS24348" || line === "CERNET2") return "中国教育科研网出口";
+    if (asn === "AS7497" || line === "CSTNET") return "中国科技网出口";
     return `${seg.line} 网络`;
   };
 
@@ -6802,7 +6818,7 @@ function appendPremiumRouteField(
   const title = document.createElement("strong");
   title.className = "premium-route-title";
   title.textContent = "线路";
-  title.title = "展示本次逐跳观测到的路由轨迹：实心小点为常规跳转，中性灰标普通国际出口，淡主题色标精品线路。";
+  title.title = "展示本次逐跳路由：实心小点为普通跳点，灰色标普通出口，主题色标精品线路。";
   headingLeft.appendChild(title);
 
   const appendBadgeContent = (
@@ -6855,16 +6871,17 @@ function appendPremiumRouteField(
     const fallbackSVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h10.5"/><path d="m11 8 4 4-4 4"/><path d="M16.5 5.5h2A1.5 1.5 0 0 1 20 7v10a1.5 1.5 0 0 1-1.5 1.5h-2"/></svg>';
     const parts = carrierPrefix ? [carrierPrefix, "出口", egressNames] : ["普通出口", egressNames];
 
+    const asnList = Array.from(new Set(egressSegments.map(s => s.asn).filter(Boolean))).join(" / ");
     const tierBadge = document.createElement("span");
     tierBadge.className = "premium-route-badge is-egress";
     appendBadgeContent(tierBadge, primaryCarrier, fallbackSVG, parts);
-    tierBadge.title = `仅观测到${carrierPrefix || ""}普通国际出口（${egressNames}），未见精品线路`;
+    tierBadge.title = `观测到${carrierPrefix || ""}普通出口（${egressNames}）${asnList ? ` · ${asnList}` : ""}；未观测到精品线路`;
     headingLeft.appendChild(tierBadge);
   } else if (hasTimeline) {
     const tierBadge = document.createElement("span");
     tierBadge.className = "premium-route-badge is-neutral";
     tierBadge.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16"/><circle cx="7" cy="12" r="1.6" class="svg-dot"/><circle cx="17" cy="12" r="1.6" class="svg-dot"/></svg><span>常规路由</span>';
-    tierBadge.title = "已完成探测，路径跳点未匹配已知精品线路或出境骨干";
+    tierBadge.title = "已完成探测，未识别到支持的线路 ASN";
     headingLeft.appendChild(tierBadge);
   }
 
@@ -6995,7 +7012,7 @@ function appendPremiumRouteField(
       const chip = document.createElement("span");
       chip.className = `premium-route-chip ${seg.tier === "egress" ? "is-egress" : "is-premium"} ${seg.carrier}`;
       chip.textContent = seg.line;
-      const tierText = seg.tier === "egress" ? "普通国际出口" : "精品线路";
+      const tierText = seg.tier === "egress" ? "普通出口" : "精品线路";
       const hopRangeText = seg.hopStart === seg.hopEnd ? `TTL ${seg.hopStart}` : `TTL ${seg.hopStart}–${seg.hopEnd}`;
       chip.title = `${seg.line} · ${tierText} · ${seg.asn} · ${hopRangeText}`;
 
@@ -7044,7 +7061,7 @@ function appendPremiumRouteField(
           : s.isPremium
             ? `精品线路 (${s.segment?.line || ""})`
             : s.isEgress
-              ? `普通国际出口 (${s.segment?.line || ""})`
+              ? `普通出口 (${s.segment?.line || ""})`
               : s.isTimeout
                 ? "无响应 (*)"
                 : s.hasResponse

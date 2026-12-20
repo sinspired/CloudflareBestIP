@@ -331,12 +331,12 @@ func TestExtractRouteASNEvidenceMatchesOnlyObservedTargetASNs(t *testing.T) {
 		{TTL: 7, ASN: "AS4809", ReplyKind: "time_exceeded"},
 		{TTL: 8, ASN: "AS4134", ReplyKind: "time_exceeded"},
 	}}
-	path, matched := extractRouteASNEvidence(trace, premiumRouteASNs)
+	path, matched := extractRouteASNEvidence(trace, routeEvidenceASNs)
 	if strings.Join(path, ",") != "AS123,AS10099,AS58453,AS23764,AS58807,AS9929,AS4809,AS4134" {
 		t.Fatalf("path ASN sequence = %v", path)
 	}
-	if strings.Join(matched, ",") != "AS10099,AS58453,AS23764,AS58807,AS9929,AS4809" {
-		t.Fatalf("matched target ASNs = %v, want all six supported route networks", matched)
+	if strings.Join(matched, ",") != "AS10099,AS58453,AS23764,AS58807,AS9929,AS4809,AS4134" {
+		t.Fatalf("matched target ASNs = %v, want all supported route-evidence networks", matched)
 	}
 }
 
@@ -369,7 +369,7 @@ func TestExtractRouteASNEvidenceExcludesDestinationAndNonTransitResponses(t *tes
 		{TTL: 4, IP: "192.0.2.11", ASN: "AS58453", ReplyKind: "unreachable"},
 		{TTL: 5, IP: "192.0.2.12", ASN: "AS10099", ReplyKind: "time_exceeded"},
 	}}
-	path, matched := extractRouteASNEvidence(trace, premiumRouteASNs)
+	path, matched := extractRouteASNEvidence(trace, routeEvidenceASNs)
 	if strings.Join(path, ",") != "AS10099" || strings.Join(matched, ",") != "AS10099" {
 		t.Fatalf("only TTL_EXPIRED transit evidence should participate in ASN matching: path=%v matched=%v", path, matched)
 	}
@@ -400,7 +400,7 @@ func TestPremiumRouteSegmentsFromHopsFindsAllSupportedLinesAtAnyHop(t *testing.T
 			t.Fatalf("segment %d ASN = %s, want %s", i, segments[i].ASN, asn)
 		}
 	}
-	if segments[0].Line != "10099 / CUG" || segments[1].Line != "CMI" || segments[2].Line != "CTGNet" || segments[3].Line != "CMIN2" || segments[4].Line != "9929 / CUII" || segments[5].Line != "CN2" {
+	if segments[0].Line != "CUG" || segments[1].Line != "CMI" || segments[2].Line != "CTGNet" || segments[3].Line != "CMIN2" || segments[4].Line != "9929 / CUII" || segments[5].Line != "CN2" {
 		t.Fatalf("unexpected line labels: %#v", segments)
 	}
 	if segments[3].HopStart != 15 || segments[3].HopEnd != 15 || segments[6].HopStart != 23 || segments[6].HopEnd != 23 {
@@ -505,9 +505,9 @@ func TestCountUniqueLiteralIPsCanonicalizesMappedIPv4(t *testing.T) {
 	}
 }
 
-func TestPremiumRouteBGPReadinessRequiresAllTargetASNs(t *testing.T) {
+func TestRouteEvidenceBGPReadinessRequiresAllTargetASNs(t *testing.T) {
 	dir := t.TempDir()
-	for _, asn := range premiumRouteASNs[:len(premiumRouteASNs)-1] {
+	for _, asn := range routeEvidenceASNs[:len(routeEvidenceASNs)-1] {
 		lib, ok := findBGPASNLibrary(asn)
 		if !ok {
 			t.Fatalf("missing BGP library for %s", asn)
@@ -521,10 +521,10 @@ func TestPremiumRouteBGPReadinessRequiresAllTargetASNs(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if premiumRouteBGPOriginCachesReady(dir) {
-		t.Fatalf("premium BGP data must not be ready while %s is missing", premiumRouteASNs[len(premiumRouteASNs)-1])
+	if routeEvidenceBGPOriginCachesReady(dir) {
+		t.Fatalf("route-evidence BGP data must not be ready while %s is missing", routeEvidenceASNs[len(routeEvidenceASNs)-1])
 	}
-	lastLibrary, _ := findBGPASNLibrary(premiumRouteASNs[len(premiumRouteASNs)-1])
+	lastLibrary, _ := findBGPASNLibrary(routeEvidenceASNs[len(routeEvidenceASNs)-1])
 	path := filepath.Join(dir, lastLibrary.Name)
 	if err := os.WriteFile(path, []byte("45.67.89.0/24\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -532,20 +532,35 @@ func TestPremiumRouteBGPReadinessRequiresAllTargetASNs(t *testing.T) {
 	if err := writeLibraryCacheRevision(lastLibrary, path); err != nil {
 		t.Fatal(err)
 	}
-	if !premiumRouteBGPOriginCachesReady(dir) {
-		t.Fatal("premium BGP data should be ready when all target validated caches exist")
+	if !routeEvidenceBGPOriginCachesReady(dir) {
+		t.Fatal("route-evidence BGP data should be ready when all target validated caches exist")
 	}
 }
 
 func TestPremiumRouteASNSetExcludesOrdinaryBackbones(t *testing.T) {
-	for _, asn := range []string{"AS58807", "AS9929", "AS4809", "AS10099", "AS58453", "AS23764"} {
+	for _, asn := range []string{"AS58807", "AS9929", "AS4809", "AS23764"} {
 		if !isPremiumRouteASN(asn) {
-			t.Errorf("expected %s to be a recognized route indicator", asn)
+			t.Errorf("expected %s to be a premium line", asn)
 		}
 	}
-	for _, asn := range []string{"AS4134", "AS4837", "AS9808", "AS4812"} {
+	for _, asn := range []string{"AS10099", "AS58453", "AS4134", "AS4837", "AS4538", "AS23910", "AS23911", "AS24348", "AS7497", "AS7641", "AS9808", "AS4812"} {
 		if isPremiumRouteASN(asn) {
 			t.Errorf("ordinary/regional network %s must not be marked as premium", asn)
+		}
+	}
+	if routeTierForASN("AS10099", false) != "egress" || routeTierForASN("AS10099", true) != "premium" {
+		t.Fatal("AS10099 must be an ordinary exit by itself and premium only when the route also contains AS9929")
+	}
+}
+
+func TestRouteEvidenceASNsHaveRefreshableVersionedPrefixLibraries(t *testing.T) {
+	for _, asn := range routeEvidenceASNs {
+		if !isRouteEvidenceASN(asn) {
+			t.Errorf("%s is not included in route evidence ASN mapping", asn)
+		}
+		lib, ok := findBGPASNLibrary(asn)
+		if !ok || lib.EnsureBGPASN != asn || lib.CacheRevision != "bgp-origin-v2" {
+			t.Errorf("%s has no refreshable/versioned BGP prefix library: %+v", asn, lib)
 		}
 	}
 }
@@ -568,9 +583,36 @@ func TestGeneralLineTraceKeepsAvailablePremiumFeedsWhenAnotherTargetFeedIsMissin
 	if got, ok := matchLineTraceASNPrefix("45.67.88.9", generalIndex); !ok || got.ASN != "AS58807" {
 		t.Fatalf("general line tracing should retain available AS58807 feed: %#v, %v", got, ok)
 	}
-	premiumIndex, _ := loadLineTraceASNPrefixIndexWithPremiumGate(dir, true)
+	premiumIndex, _ := loadLineTraceASNPrefixIndexWithCompleteEvidenceGate(dir, true)
 	if _, ok := matchLineTraceASNPrefix("45.67.88.9", premiumIndex); ok {
-		t.Fatal("automatic premium-route detection must not expose partial target-ASN feeds")
+		t.Fatal("automatic route detection must not expose partial target-ASN feeds")
+	}
+}
+
+func TestOrdinaryRouteEvidenceIsVisibleButDoesNotCountAsPremium(t *testing.T) {
+	trace := LineTraceResult{
+		Target: LineTestTargetInfo{IP: "1.1.1.1"},
+		Hops: []LineTraceHop{
+			{TTL: 4, IP: "8.8.8.8", ASN: "AS4538", ReplyKind: "time_exceeded", RIPEValidation: "confirmed"},
+			{TTL: 5, IP: "9.9.9.9", ASN: "AS23910", ReplyKind: "time_exceeded", RIPEValidation: "confirmed"},
+			{TTL: 6, IP: "208.67.222.222", ASN: "AS7497", ReplyKind: "time_exceeded", RIPEValidation: "confirmed"},
+			{TTL: 7, IP: "4.2.2.2", ASN: "AS7641", ReplyKind: "time_exceeded", RIPEValidation: "confirmed"},
+		},
+	}
+	segments, matchedTTLs, matchedResponders, confirmedTTLs, evidenceLevel, verification, position := summarizePremiumRouteTrace(trace)
+	if len(segments) != 4 {
+		t.Fatalf("ordinary route segments = %d, want 4: %#v", len(segments), segments)
+	}
+	for _, segment := range segments {
+		if segment.RouteTier != "egress" {
+			t.Errorf("ordinary ASN %s has route tier %q, want egress", segment.ASN, segment.RouteTier)
+		}
+	}
+	if matchedTTLs != 0 || matchedResponders != 0 || confirmedTTLs != 0 || evidenceLevel != "" || verification != "" {
+		t.Fatalf("ordinary routes must not inflate premium evidence: TTL=%d responders=%d confirmed=%d level=%q verification=%q", matchedTTLs, matchedResponders, confirmedTTLs, evidenceLevel, verification)
+	}
+	if position != "unknown" {
+		t.Fatalf("ordinary-only route position = %q, want unknown", position)
 	}
 }
 
@@ -582,8 +624,8 @@ func TestPremiumRouteEvidenceCountsDistinctTTLsNotResponderRecords(t *testing.T)
 			{TTL: 1, IP: "192.168.1.1", ReplyKind: "time_exceeded"},
 			{TTL: 2, IP: "10.82.176.1", ReplyKind: "time_exceeded"},
 			{TTL: 3, IP: "183.248.135.117", ReplyKind: "time_exceeded"},
-			{TTL: 10, IP: "223.120.6.218", ASN: "AS58453", ReplyKind: "time_exceeded", RIPEValidation: "confirmed"},
-			{TTL: 10, IP: "223.120.6.18", ASN: "AS58453", ReplyKind: "time_exceeded", RIPEValidation: "confirmed"},
+			{TTL: 10, IP: "223.120.6.218", ASN: "AS58807", ReplyKind: "time_exceeded", RIPEValidation: "confirmed"},
+			{TTL: 10, IP: "223.120.6.18", ASN: "AS58807", ReplyKind: "time_exceeded", RIPEValidation: "confirmed"},
 			{TTL: 18, IP: "43.153.16.136", ReplyKind: "destination", Destination: true},
 		},
 	}
@@ -632,8 +674,8 @@ func TestPremiumRouteEvidenceCanContainBothAccessSideAndTransitSegments(t *testi
 		},
 	}
 	segments, ttlCount, _, _, level, verification, position := summarizePremiumRouteTrace(trace)
-	if ttlCount != 2 || level != "multi_hop" || verification != "confirmed" || position != "mixed" {
-		t.Fatalf("unexpected mixed position summary: ttl=%d level=%s verification=%s position=%s", ttlCount, level, verification, position)
+	if ttlCount != 1 || level != "single_hop" || verification != "confirmed" || position != "transit" {
+		t.Fatalf("ordinary CMI segment must not inflate premium evidence or position: ttl=%d level=%s verification=%s position=%s", ttlCount, level, verification, position)
 	}
 	if len(segments) != 2 || segments[0].Position != "access_side" || segments[1].Position != "transit" {
 		t.Fatalf("expected access-side and transit segments, got %+v", segments)
@@ -643,7 +685,7 @@ func TestPremiumRouteEvidenceCanContainBothAccessSideAndTransitSegments(t *testi
 func TestPremiumRouteEvidencePreservesSingleHopWhenRIPEUnavailable(t *testing.T) {
 	trace := LineTraceResult{Target: LineTestTargetInfo{IP: "43.130.105.166"}, Hops: []LineTraceHop{
 		{TTL: 3, IP: "183.248.135.117", ReplyKind: "time_exceeded"},
-		{TTL: 9, IP: "223.120.32.10", ASN: "AS58453", ReplyKind: "time_exceeded", RIPEValidation: "unavailable"},
+		{TTL: 9, IP: "223.120.32.10", ASN: "AS58807", ReplyKind: "time_exceeded", RIPEValidation: "unavailable"},
 	}}
 	segments, ttlCount, _, _, level, verification, position := summarizePremiumRouteTrace(trace)
 	if len(segments) != 1 || ttlCount != 1 || level != "single_hop" || verification != "unverified" || position != "transit" {
@@ -666,18 +708,25 @@ func TestPremiumRouteLineMetadataClassifiesInternationalAndBackbone(t *testing.T
 	cases := []struct {
 		asn      string
 		wantType string
+		wantTier string
 	}{
-		{asn: "AS58807", wantType: "international"},
-		{asn: "AS58453", wantType: "international"},
-		{asn: "AS10099", wantType: "international"},
-		{asn: "AS23764", wantType: "international"},
-		{asn: "AS9929", wantType: "backbone"},
-		{asn: "AS4809", wantType: "backbone"},
+		{asn: "AS58807", wantType: "international", wantTier: "premium"},
+		{asn: "AS58453", wantType: "international", wantTier: "egress"},
+		{asn: "AS10099", wantType: "international", wantTier: "egress"},
+		{asn: "AS23764", wantType: "international", wantTier: "premium"},
+		{asn: "AS9929", wantType: "backbone", wantTier: "premium"},
+		{asn: "AS4809", wantType: "backbone", wantTier: "premium"},
+		{asn: "AS4538", wantTier: "egress"},
+		{asn: "AS23910", wantTier: "egress"},
+		{asn: "AS23911", wantTier: "egress"},
+		{asn: "AS24348", wantTier: "egress"},
+		{asn: "AS7497", wantTier: "egress"},
+		{asn: "AS7641", wantTier: "egress"},
 	}
 	for _, test := range cases {
 		segment, ok := premiumRouteLineMetadata(test.asn)
-		if !ok || segment.RouteType != test.wantType {
-			t.Errorf("premiumRouteLineMetadata(%s) = (%+v, %v), want routeType %q", test.asn, segment, ok, test.wantType)
+		if !ok || segment.RouteType != test.wantType || segment.RouteTier != test.wantTier {
+			t.Errorf("premiumRouteLineMetadata(%s) = (%+v, %v), want routeType %q and routeTier %q", test.asn, segment, ok, test.wantType, test.wantTier)
 		}
 	}
 }
@@ -688,10 +737,11 @@ func TestPremiumRouteHopDetailsPreservesTTLTimeoutAndCMINetwork(t *testing.T) {
 		{TTL: 2, IP: "203.0.113.2", ASN: "AS58453", Org: "China Mobile International", ReplyKind: "time_exceeded", RTTMillis: 18.5, RIPEValidation: "confirmed"},
 		{TTL: 2, IP: "203.0.113.3", ASN: "AS58453", Org: "China Mobile International", ReplyKind: "time_exceeded", RTTMillis: 19.2},
 		{TTL: 3, IP: "198.51.100.8", ReplyKind: "destination", Destination: true},
+		{TTL: 4, IP: "198.51.100.9", ASN: "AS23911", ReplyKind: "time_exceeded"},
 	}
 	got := premiumRouteHopDetails(input)
-	if len(got) != 4 {
-		t.Fatalf("expected all 4 observed hop records, got %d", len(got))
+	if len(got) != 5 {
+		t.Fatalf("expected all 5 observed hop records, got %d", len(got))
 	}
 	if got[0].TTL != 1 || !got[0].TimedOut {
 		t.Fatalf("timeout TTL was not preserved: %#v", got[0])
@@ -701,5 +751,8 @@ func TestPremiumRouteHopDetailsPreservesTTLTimeoutAndCMINetwork(t *testing.T) {
 	}
 	if !got[3].Destination || got[3].ReplyKind != "destination" {
 		t.Fatalf("destination marker was not preserved: %#v", got[3])
+	}
+	if got[4].Line != "CERNET2" || got[4].RouteTier != "egress" || got[4].Color != "cernet" {
+		t.Fatalf("CERNET2 metadata was not attached: %#v", got[4])
 	}
 }

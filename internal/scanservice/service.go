@@ -153,6 +153,7 @@ type ScanResult struct {
 	SpeedError                    string                          `json:"speedError,omitempty"`
 	Qualified                     bool                            `json:"qualified"`
 	PremiumRouteStatus            string                          `json:"premiumRouteStatus,omitempty"`
+	PremiumRouteReached           bool                            `json:"premiumRouteReached,omitempty"`
 	PremiumRouteError             string                          `json:"premiumRouteError,omitempty"`
 	PremiumRouteASNDataReady      bool                            `json:"premiumRouteASNDataReady"`
 	PremiumRouteEvidenceLevel     string                          `json:"premiumRouteEvidenceLevel,omitempty"`
@@ -163,6 +164,8 @@ type ScanResult struct {
 	PremiumRouteMatchedResponders int                             `json:"premiumRouteMatchedResponders,omitempty"`
 	PremiumRouteRIPEConfirmedTTLs int                             `json:"premiumRouteRipeConfirmedTtls,omitempty"`
 	PremiumRouteSegments          []routeinfo.PremiumRouteSegment `json:"premiumRouteSegments,omitempty"`
+	PremiumRouteHopDetails        []routeinfo.PremiumRouteHop     `json:"premiumRouteHopDetails,omitempty"`
+	PremiumRouteMaxHops           int                             `json:"premiumRouteMaxHops,omitempty"`
 }
 
 type ScanSummary struct {
@@ -1274,7 +1277,7 @@ func (w *scanOutputWriter) Flush() {
 func toScanSummary(summary engine.Summary) ScanSummary {
 	result := ScanSummary{Stopped: summary.Stopped, Total: summary.Total, Alive: summary.Alive, Qualified: summary.Qualified, SpeedTestEnabled: summary.SpeedTestEnabled, OutputFile: summary.OutputFile, ElapsedSeconds: summary.ElapsedSeconds, Results: make([]ScanResult, 0, len(summary.Results))}
 	for _, item := range summary.Results {
-		result.Results = append(result.Results, ScanResult{IP: item.IP, Port: item.Port, TLS: item.TLS, DataCenter: item.DataCenter, Region: item.Region, Country: item.Country, City: item.City, LatencyMS: item.LatencyMS, TCPLatencyMS: item.TCPLatencyMS, DownloadSpeed: item.DownloadSpeed, ISPType: item.ISPType, ISPOrg: item.ISPOrg, ISPASN: item.ISPASN, ISPLine: item.ISPLine, ISPSource: item.ISPSource, IPNative: item.IPNative, IPNativeKnown: item.IPNativeKnown, CloudflareIPKnown: item.CloudflareIPKnown, CloudflareOfficial: item.CloudflareOfficial, SpeedTested: item.SpeedTested, SpeedPartial: item.SpeedPartial, SpeedError: item.SpeedError, Qualified: item.Qualified, PremiumRouteStatus: item.RouteTraceStatus, PremiumRouteError: item.RouteTraceError, PremiumRouteASNDataReady: item.PremiumRouteASNDataReady, PremiumRouteEvidenceLevel: item.PremiumRouteEvidenceLevel, PremiumRouteVerification: item.PremiumRouteVerification, PremiumRoutePosition: item.PremiumRoutePosition, PremiumRouteDestinationTTL: item.PremiumRouteDestinationTTL, PremiumRouteMatchedTTLCount: item.PremiumRouteMatchedTTLCount, PremiumRouteMatchedResponders: item.PremiumRouteMatchedResponders, PremiumRouteRIPEConfirmedTTLs: item.PremiumRouteRIPEConfirmedTTLs, PremiumRouteSegments: append([]routeinfo.PremiumRouteSegment(nil), item.PremiumRouteSegments...)})
+		result.Results = append(result.Results, ScanResult{IP: item.IP, Port: item.Port, TLS: item.TLS, DataCenter: item.DataCenter, Region: item.Region, Country: item.Country, City: item.City, LatencyMS: item.LatencyMS, TCPLatencyMS: item.TCPLatencyMS, DownloadSpeed: item.DownloadSpeed, ISPType: item.ISPType, ISPOrg: item.ISPOrg, ISPASN: item.ISPASN, ISPLine: item.ISPLine, ISPSource: item.ISPSource, IPNative: item.IPNative, IPNativeKnown: item.IPNativeKnown, CloudflareIPKnown: item.CloudflareIPKnown, CloudflareOfficial: item.CloudflareOfficial, SpeedTested: item.SpeedTested, SpeedPartial: item.SpeedPartial, SpeedError: item.SpeedError, Qualified: item.Qualified, PremiumRouteStatus: item.RouteTraceStatus, PremiumRouteReached: item.RouteTraceReached, PremiumRouteError: item.RouteTraceError, PremiumRouteASNDataReady: item.PremiumRouteASNDataReady, PremiumRouteEvidenceLevel: item.PremiumRouteEvidenceLevel, PremiumRouteVerification: item.PremiumRouteVerification, PremiumRoutePosition: item.PremiumRoutePosition, PremiumRouteDestinationTTL: item.PremiumRouteDestinationTTL, PremiumRouteMatchedTTLCount: item.PremiumRouteMatchedTTLCount, PremiumRouteMatchedResponders: item.PremiumRouteMatchedResponders, PremiumRouteRIPEConfirmedTTLs: item.PremiumRouteRIPEConfirmedTTLs, PremiumRouteSegments: append([]routeinfo.PremiumRouteSegment(nil), item.PremiumRouteSegments...), PremiumRouteHopDetails: append([]routeinfo.PremiumRouteHop(nil), item.PremiumRouteHopDetails...), PremiumRouteMaxHops: item.PremiumRouteMaxHops})
 	}
 	return result
 }
@@ -1814,15 +1817,15 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 		if ctx.Err() == nil && settings.PremiumRouteTraceEnabled {
 			traceIPs := collectProxyIPRouteTargets(mode, routeTraceIPs, summary.Results)
 			if len(traceIPs) > 0 {
-				s.emit("scan:log", ScanLog{Message: fmt.Sprintf("开始检测精品线路：%d 个唯一结果 IP（Go 原生逐跳探测）。", len(traceIPs))})
+				s.emit("scan:log", ScanLog{Message: fmt.Sprintf("开始线路检测：%d 个唯一结果 IP（Go 原生逐跳探测）。", len(traceIPs))})
 				dataDir, dataErr := s.applicationDataDir()
 				if dataErr != nil {
-					s.emit("scan:log", ScanLog{Message: "精品线路检测跳过：" + dataErr.Error()})
+					s.emit("scan:log", ScanLog{Message: "线路检测跳过：" + dataErr.Error()})
 				} else {
 					evidence := engine.TracePremiumRouteIPs(ctx, traceIPs, dataDir, func(done, total int) {
 						message := "正在准备 BGP 前缀数据并启动 Go 原生逐跳检测"
 						if done > 0 {
-							message = fmt.Sprintf("精品线路检测 %d/%d", done, total)
+							message = fmt.Sprintf("线路检测 %d/%d", done, total)
 						}
 						s.emit("scan:progress", ScanProgress{Phase: "premium-route", Done: done, Total: total, Alive: summary.Success, Qualified: summary.Success, Message: message})
 					})
@@ -1835,6 +1838,7 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 						if ip := proxyIPRouteTarget(summary.Results[i]); ip != "" {
 							if route, ok := evidence[ip]; ok {
 								summary.Results[i].PremiumRouteStatus = route.Status
+								summary.Results[i].PremiumRouteReached = route.Reached
 								summary.Results[i].PremiumRouteError = route.Error
 								summary.Results[i].PremiumRouteASNDataReady = route.ASNDataReady
 								summary.Results[i].PremiumRouteEvidenceLevel = route.EvidenceLevel
@@ -1845,13 +1849,15 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 								summary.Results[i].PremiumRouteMatchedResponders = route.MatchedResponderCount
 								summary.Results[i].PremiumRouteRIPEConfirmedTTLs = route.RIPEConfirmedTTLCount
 								summary.Results[i].PremiumRouteSegments = append([]routeinfo.PremiumRouteSegment(nil), route.Segments...)
+								summary.Results[i].PremiumRouteHopDetails = append([]routeinfo.PremiumRouteHop(nil), route.HopDetails...)
+								summary.Results[i].PremiumRouteMaxHops = route.MaxHops
 								if len(route.Segments) > 0 {
 									matchedIPs[ip] = struct{}{}
 								}
 							}
 						}
 					}
-					s.emit("scan:log", ScanLog{Message: fmt.Sprintf("精品线路检测完成：命中 %d/%d 个唯一结果 IP。", len(matchedIPs), len(evidence))})
+					s.emit("scan:log", ScanLog{Message: fmt.Sprintf("线路识别完成：%d/%d 个唯一结果 IP 发现支持的线路 ASN。", len(matchedIPs), len(evidence))})
 				}
 			}
 		}

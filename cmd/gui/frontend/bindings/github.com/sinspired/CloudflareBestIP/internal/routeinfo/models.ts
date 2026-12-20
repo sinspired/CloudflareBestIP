@@ -68,6 +68,7 @@ export interface PremiumRouteHop {
     "provider"?: string;
     "color"?: string;
     "routeType"?: string;
+    "routeTier"?: string;
     "replyKind"?: string;
     "ripeStatus"?: string;
     "rttMillis"?: number;
@@ -87,9 +88,14 @@ export interface PremiumRouteSegment {
     "color": string;
 
     /**
-     * international: international-carrier candidate; backbone: premium backbone candidate
+     * legacy route family label; not used as a route-grade assertion
      */
     "routeType"?: string;
+
+    /**
+     * premium or egress
+     */
+    "routeTier"?: string;
     "hopStart": number;
     "hopEnd": number;
 

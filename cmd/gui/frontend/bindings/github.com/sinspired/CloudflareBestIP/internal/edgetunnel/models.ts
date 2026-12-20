@@ -47,6 +47,7 @@ export interface ProxyCheckResult {
     "cloudflare_cdn_ok"?: boolean;
     "cloudflare_cdn_colo"?: string;
     "premium_route_status"?: string;
+    "premium_route_reached"?: boolean;
     "premium_route_error"?: string;
     "premium_route_asn_data_ready": boolean;
     "premium_route_evidence_level"?: string;
@@ -57,4 +58,6 @@ export interface ProxyCheckResult {
     "premium_route_matched_responders"?: number;
     "premium_route_ripe_confirmed_ttls"?: number;
     "premium_route_segments"?: routeinfo$0.PremiumRouteSegment[] | null;
+    "premium_route_hop_details"?: routeinfo$0.PremiumRouteHop[] | null;
+    "premium_route_max_hops"?: number;
 }
