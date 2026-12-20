@@ -2390,6 +2390,7 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 	var cloudflareErr error
 	var chatGPTExitIP, chatGPTLoc, chatGPTColo string
 	var chatGPTCheck mihomoChatGPTHomeCheck
+	var cookieDetail, clientDetail, sessionDetail, apiDetail string
 	var proxyIPTraceLocation, proxyIPTraceExitIP, proxyIPTraceColo string
 	var proxyIPTraceErr error
 	var chatGPTOK, chatGPTSessionOK, openAIAPIOK, netflixOK bool
@@ -2456,28 +2457,28 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 		return ""
 	})
 	launch(1, func() string {
-		openAICookiesOK, cookieErr = mihomocheck.CheckOpenAICookies(client.Client)
+		openAICookiesOK, cookieDetail, cookieErr = mihomocheck.CheckOpenAICookiesWithDiagnostics(client.Client)
 		if cookieErr != nil {
 			return "OpenAI Cookie: " + cookieErr.Error()
 		}
 		return ""
 	})
 	launch(2, func() string {
-		openAIClientOK, clientErr = mihomocheck.CheckOpenAIClient(chatGPTHTTPClient)
+		openAIClientOK, clientDetail, clientErr = mihomocheck.CheckOpenAIClientWithDiagnostics(chatGPTHTTPClient)
 		if clientErr != nil {
 			return "OpenAI 客户端地区信号: " + clientErr.Error()
 		}
 		return ""
 	})
 	launch(3, func() string {
-		chatGPTSessionOK, sessionErr = mihomocheck.CheckChatGPTSession(chatGPTHTTPClient)
+		chatGPTSessionOK, sessionDetail, sessionErr = mihomocheck.CheckChatGPTSessionWithDiagnostics(chatGPTHTTPClient)
 		if sessionErr != nil {
 			return "ChatGPT 登录态: " + sessionErr.Error()
 		}
 		return ""
 	})
 	launch(4, func() string {
-		openAIAPIOK, apiErr = mihomocheck.CheckOpenAIAPI(client.Client)
+		openAIAPIOK, apiDetail, apiErr = mihomocheck.CheckOpenAIAPIWithDiagnostics(client.Client)
 		if apiErr != nil {
 			return "OpenAI API: " + apiErr.Error()
 		}
@@ -2800,6 +2801,33 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 		result.Checks["openai_api"] = makeMihomoTargetCheck(false, "", apiErr)
 	}
 
+	// Temporary ChatGPT-only diagnostics: expose each independent signal and
+	// the final tag decision without recording cookies, tokens or response bodies.
+	chatGPTOutcome := "未通过"
+	if result.OpenAIClient {
+		chatGPTOutcome = "GPT+"
+	} else if result.OpenAIWeb {
+		chatGPTOutcome = "GPT"
+	}
+	chatGPTTraceDetail := mihomoChatGPTTraceDiagnostic(chatGPTCheck.TraceDiagnostic, chatGPTCheck.TraceError)
+	chatGPTLog := fmt.Sprintf(
+		"[ChatGPT 诊断] %s | 判定=%s | 首页=%s（%s） | Trace=%s | Cookie=%s（%s） | iOS=%s（%s） | 会话=%s（%s） | API=%s（%s）",
+		result.Name, chatGPTOutcome,
+		mihomoBoolLabel(chatGPTOK), mihomoDiagnosticBrief(chatGPTCheck.HomepageDetail, chatGPTCheck.Error),
+		chatGPTTraceDetail,
+		mihomoBoolLabel(openAICookiesOK), mihomoDiagnosticBrief(cookieDetail, cookieErr),
+		mihomoBoolLabel(openAIClientOK), mihomoDiagnosticBrief(clientDetail, clientErr),
+		mihomoBoolLabel(chatGPTSessionOK), mihomoDiagnosticBrief(sessionDetail, sessionErr),
+		mihomoBoolLabel(openAIAPIOK), mihomoDiagnosticBrief(apiDetail, apiErr),
+	)
+	if emitLog != nil {
+		emitLog("info", chatGPTLog)
+		emitLog("info", fmt.Sprintf(
+			"[ChatGPT 判定] %s | GPT=%t（Cookie=%t || iOS=%t || 首页=%t） | GPT+=%t（Cookie=%t && iOS=%t） | TLS回退：%s",
+			result.Name, result.OpenAIWeb, openAICookiesOK, openAIClientOK, chatGPTOK,
+			result.OpenAIClient, openAICookiesOK, openAIClientOK, client.ChatGPTTLSFallbackSummary(),
+		))
+	}
 	if task.proxyIPOverride {
 		if result.Google {
 			result.Checks["google"] = MihomoTargetCheck{Status: "available", Value: "Google 204 测活通过", Detail: "ProxyIP Trace 与节点 Server 出口分别验证通过"}
@@ -3081,6 +3109,72 @@ func mihomoOpenAITagLabel(result MihomoResult) string {
 // the full client-ready GPT+ status.
 func mihomoOpenAIAvailability(cookiesOK, clientOK, chatGPTHomeOK bool) (webOK, clientReady bool) {
 	return cookiesOK || clientOK || chatGPTHomeOK, cookiesOK && clientOK
+}
+
+func mihomoChatGPTTraceDiagnostic(diagnostic *mihomocheck.HTTPProbeDiagnostic, err error) string {
+	parts := make([]string, 0, 5)
+	if diagnostic != nil {
+		snapshot := diagnostic.Snapshot()
+		if snapshot.DialTarget != "" {
+			dial := "拨号=" + snapshot.DialTarget + " " + snapshot.DialDuration.Round(time.Millisecond).String()
+			if snapshot.DialError != "" {
+				dial += "失败"
+			} else {
+				dial += "成功"
+			}
+			parts = append(parts, dial)
+		}
+		if snapshot.TLSStarted || snapshot.TLSError != "" {
+			tls := "TLS=" + snapshot.TLSVersion
+			if snapshot.TLSServerName != "" {
+				tls += "/SNI=" + snapshot.TLSServerName
+			}
+			if snapshot.ALPN != "" {
+				tls += "/ALPN=" + snapshot.ALPN
+			}
+			if snapshot.TLSError != "" {
+				tls += "/失败=" + snapshot.TLSError
+			}
+			parts = append(parts, tls)
+		}
+		if snapshot.HTTPStatus > 0 {
+			parts = append(parts, fmt.Sprintf("HTTP=%d %s", snapshot.HTTPStatus, snapshot.HTTPProtocol))
+		}
+	}
+	if err != nil {
+		parts = append(parts, "错误="+err.Error())
+	}
+	if len(parts) == 0 {
+		return "无诊断数据"
+	}
+	return mihomoDiagnosticBrief(strings.Join(parts, "；"), nil)
+}
+
+func mihomoBoolLabel(ok bool) string {
+	if ok {
+		return "通过"
+	}
+	return "未通过"
+}
+
+func mihomoDiagnosticBrief(detail string, err error) string {
+	value := strings.TrimSpace(detail)
+	if err != nil {
+		if value == "" {
+			value = err.Error()
+		} else {
+			value += "；" + err.Error()
+		}
+	}
+	value = strings.Join(strings.Fields(value), " ")
+	if value == "" {
+		return "无详细信息"
+	}
+	runes := []rune(value)
+	if len(runes) > 460 {
+		value = string(runes[:457]) + "..."
+	}
+	return value
 }
 
 func mihomoLogStatus(check MihomoTargetCheck) string {
@@ -3847,18 +3941,20 @@ func appendMihomoOriginalProxyIPTraceDiagnostics(ctx context.Context, client *ht
 }
 
 type mihomoChatGPTHomeCheck struct {
-	OK         bool
-	ExitIP     string
-	Location   string
-	Colo       string
-	TraceError error
-	Error      error
+	OK              bool
+	ExitIP          string
+	Location        string
+	Colo            string
+	TraceDiagnostic *mihomocheck.HTTPProbeDiagnostic
+	TraceError      error
+	HomepageDetail  string
+	Error           error
 }
 
 func checkChatGPTHome(ctx context.Context, client *http.Client) mihomoChatGPTHomeCheck {
 	var result mihomoChatGPTHomeCheck
-	result.Location, result.ExitIP, result.Colo, result.TraceError = mihomocheck.CheckChatGPTCloudflareTrace(ctx, client)
-	result.OK, result.Error = mihomocheck.CheckChatGPTHomepage(client)
+	result.Location, result.ExitIP, result.Colo, result.TraceDiagnostic, result.TraceError = mihomocheck.CheckChatGPTCloudflareTraceWithDiagnostics(ctx, client)
+	result.OK, result.HomepageDetail, result.Error = mihomocheck.CheckChatGPTHomepageWithDiagnostics(client)
 	return result
 }
 

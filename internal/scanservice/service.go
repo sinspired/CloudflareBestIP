@@ -40,6 +40,8 @@ type IPLibraryInfo struct {
 	MaxAgeMinutes int      `json:"maxAgeMinutes"`
 }
 
+const maxPortRangeProbeTargets int64 = 1_000_000
+
 type ScanOptions struct {
 	InputFile                          string              `json:"inputFile"`
 	InputFiles                         []string            `json:"inputFiles,omitempty"`
@@ -53,6 +55,8 @@ type ScanOptions struct {
 	Port                               int                 `json:"port"` // Legacy single-port fallback for older settings and library import paths.
 	DefaultPorts                       []int               `json:"defaultPorts"`
 	CustomHTTPSPorts                   []int               `json:"customHttpsPorts"`
+	CustomHTTPSPortStart               int                 `json:"customHttpsPortStart"`
+	CustomHTTPSPortEnd                 int                 `json:"customHttpsPortEnd"`
 	MaxThreads                         int                 `json:"maxThreads"`
 	SpeedTestThreads                   int                 `json:"speedTestThreads"`
 	SpeedLimit                         float64             `json:"speedLimit"`
@@ -1074,6 +1078,17 @@ func (s *ScanService) Start(options ScanOptions) error {
 			break
 		}
 	}
+	if options.TaskMode != "mihomo" && options.TaskMode != "proxyip" {
+		rangePorts, rangeErr := engine.ExpandPortRange(options.CustomHTTPSPortStart, options.CustomHTTPSPortEnd)
+		if rangeErr != nil {
+			return rangeErr
+		}
+		// Include the inclusive range in fallback ports. The custom list marks
+		// non-Cloudflare ports as HTTPS; built-in ports retain their preset
+		// protocol behavior.
+		options.DefaultPorts = append(options.DefaultPorts, rangePorts...)
+		options.CustomHTTPSPorts = append(options.CustomHTTPSPorts, rangePorts...)
+	}
 	options.DefaultPorts = engine.NormalizeDefaultPorts(options.DefaultPorts)
 	options.CustomHTTPSPorts = engine.NormalizeCustomHTTPSPorts(options.CustomHTTPSPorts)
 	options.DefaultPorts = engine.IncludeCustomHTTPSPorts(options.DefaultPorts, options.CustomHTTPSPorts)
@@ -1085,6 +1100,19 @@ func (s *ScanService) Start(options ScanOptions) error {
 	}
 	if len(options.DefaultPorts) == 0 {
 		options.DefaultPorts = engine.DefaultCloudflarePorts()
+	}
+	if options.TaskMode != "mihomo" && options.TaskMode != "proxyip" && (options.CustomHTTPSPortStart != 0 || options.CustomHTTPSPortEnd != 0) {
+		candidateLimit := options.MaxCandidates
+		if candidateLimit <= 0 {
+			candidateLimit = defaults.MaxCandidates
+		}
+		if candidateLimit <= 0 {
+			candidateLimit = engine.DefaultOptions().MaxCandidates
+		}
+		estimated := int64(candidateLimit) * int64(len(options.DefaultPorts))
+		if estimated > maxPortRangeProbeTargets {
+			return fmt.Errorf("当前 IP 候选上限与端口数量组合约产生 %d 次探测，超过单次任务安全上限 %d；请缩小端口范围或降低 CIDR 候选数", estimated, maxPortRangeProbeTargets)
+		}
 	}
 	if options.MaxThreads == 0 {
 		options.MaxThreads = defaults.MaxThreads

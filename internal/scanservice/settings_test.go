@@ -125,6 +125,8 @@ func TestSettingsPersistAcrossServiceInstances(t *testing.T) {
 	settings.AutoProxyIPCheck = false
 	settings.DefaultPorts = []int{443, 2083, 8443, 5000, 3001}
 	settings.CustomHTTPSPorts = []int{5000, 3001}
+	settings.CustomHTTPSPortStart = 5001
+	settings.CustomHTTPSPortEnd = 5010
 	settings.InputFile = ""
 	settings.InputFiles = nil
 	settings.InputSources = []string{"https://example.com/custom-ips.txt"}
@@ -165,6 +167,9 @@ func TestSettingsPersistAcrossServiceInstances(t *testing.T) {
 	}
 	if len(loaded.CustomHTTPSPorts) != 2 || loaded.CustomHTTPSPorts[0] != 5000 || loaded.CustomHTTPSPorts[1] != 3001 {
 		t.Fatalf("custom HTTPS ports were not restored: %v", loaded.CustomHTTPSPorts)
+	}
+	if loaded.CustomHTTPSPortStart != 5001 || loaded.CustomHTTPSPortEnd != 5010 {
+		t.Fatalf("custom HTTPS port range was not restored: %d-%d", loaded.CustomHTTPSPortStart, loaded.CustomHTTPSPortEnd)
 	}
 	if loaded.LibraryCategory != "custom" || len(loaded.CustomSources) != 2 || len(loaded.SelectedCustomSourceIDs) != 1 || loaded.SelectedCustomSourceIDs[0] != "custom-url-01" {
 		t.Fatalf("custom source list / selection was not restored: category=%q sources=%+v selected=%v", loaded.LibraryCategory, loaded.CustomSources, loaded.SelectedCustomSourceIDs)

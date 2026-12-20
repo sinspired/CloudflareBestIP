@@ -1199,3 +1199,24 @@ func TestCheckChatGPTHomepageWithDiagnosticsReportsMissingMarker(t *testing.T) {
 		t.Fatalf("CheckChatGPTHomepageWithDiagnostics() = %t, %q, %v", ok, detail, err)
 	}
 }
+
+func TestChatGPTTLSFallbackSummaryCountsRetry(t *testing.T) {
+	stats := &chatGPTTLSFallbackStats{}
+	cert := &x509.Certificate{DNSNames: []string{"wrong.example.com"}}
+	hostnameErr := x509.HostnameError{Certificate: cert, Host: "chatgpt.com"}
+	transport := chatGPTTLSFallbackTransport{
+		primary: roundTripFunc(func(*http.Request) (*http.Response, error) { return nil, hostnameErr }),
+		fallback: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			return testResponse(req, http.StatusOK, "ok", nil), nil
+		}),
+		stats: stats,
+	}
+	req, _ := http.NewRequest(http.MethodGet, "https://chatgpt.com/", nil)
+	if _, err := transport.RoundTrip(req); err != nil {
+		t.Fatalf("RoundTrip() error = %v", err)
+	}
+	got := stats.summary()
+	if !strings.Contains(got, "域名不匹配 1 次") || !strings.Contains(got, "回退 1 次，成功 1 次") {
+		t.Fatalf("unexpected TLS fallback summary: %s", got)
+	}
+}

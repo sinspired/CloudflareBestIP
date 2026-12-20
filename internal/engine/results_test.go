@@ -354,6 +354,41 @@ func TestCloudflarePortGroupsAndDefaults(t *testing.T) {
 	}
 }
 
+func TestExpandPortRange(t *testing.T) {
+	tests := []struct {
+		name    string
+		start   int
+		end     int
+		want    []int
+		wantErr bool
+	}{
+		{name: "disabled", want: nil},
+		{name: "inclusive range", start: 8000, end: 8003, want: []int{8000, 8001, 8002, 8003}},
+		{name: "single port", start: 443, end: 443, want: []int{443}},
+		{name: "full range", start: 1, end: 65535},
+		{name: "missing end", start: 8000, wantErr: true},
+		{name: "out of range", start: 0, end: 10, wantErr: true},
+		{name: "reversed", start: 9000, end: 8000, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := ExpandPortRange(tt.start, tt.end)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("ExpandPortRange() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if tt.name == "full range" {
+				if len(got) != 65535 || got[0] != 1 || got[len(got)-1] != 65535 {
+					t.Fatalf("full range bounds = len %d, first/last %d/%d", len(got), got[0], got[len(got)-1])
+				}
+				return
+			}
+			if !equalPorts(got, tt.want) {
+				t.Fatalf("ExpandPortRange() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestNormalizeDefaultAndCustomHTTPSPorts(t *testing.T) {
 	if got, want := NormalizeDefaultPorts([]int{443, 5000, 3001, 0, 65536, 5000}), []int{443, 5000, 3001}; !equalPorts(got, want) {
 		t.Fatalf("NormalizeDefaultPorts() = %v, want %v", got, want)

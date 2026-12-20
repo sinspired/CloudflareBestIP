@@ -369,6 +369,13 @@ html.is-keyboard-navigation [tabindex]:focus { outline: 2px solid var(--accent);
 .custom-https-port-entry input::placeholder { color: var(--muted); opacity: 0.75; }
 .custom-https-port-entry button { flex: 0 0 auto; min-width: 2.75rem; min-height: 1.875rem; padding: 0.25rem 0.625rem; border: 1px solid var(--accent-border); border-radius: 0.5rem; background: var(--accent-soft); color: var(--accent); font-size: 0.625rem; font-weight: 680; }
 .custom-https-port-entry button:hover { border-color: var(--accent); }
+
+.custom-https-port-range-entry { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; gap: 0.375rem; min-width: 0; }
+.custom-https-port-range-entry label { display: grid; gap: 0.2rem; min-width: 0; color: var(--muted); font-size: 0.56rem; }
+.custom-https-port-range-entry input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 1.875rem; padding: 0.375rem 0.5625rem; border: 1px solid var(--line); border-radius: 0.5rem; background: var(--surface-stage); color: var(--ink); font-size: 0.625rem; font-variant-numeric: tabular-nums; }
+.custom-https-port-range-separator { padding-bottom: 0.5rem; color: var(--muted); font-size: 0.6rem; }
+.custom-https-port-range-hint { margin: 0; line-height: 1.45; }
+.advanced-settings-section-ports .custom-https-port-range-entry input { min-height: 1.58rem; height: 1.58rem; padding-block: 0.12rem; border-radius: 0.38rem; font-size: 0.56rem; background: var(--surface-port-control-soft, var(--surface-port-control)); }
 .custom-https-port-chips { display: flex; flex-wrap: wrap; gap: 0.375rem; min-width: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
 .custom-https-port-chips[hidden] { display: none; }
 .custom-https-port-chip { display: inline-flex; align-items: center; gap: 0.25rem; min-height: 1.75rem; padding: 0 0.375rem 0 0.625rem; border: 1px solid var(--accent-border); border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 0.625rem; font-weight: 680; font-variant-numeric: tabular-nums; }

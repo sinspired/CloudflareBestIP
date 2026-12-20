@@ -29,10 +29,64 @@ import (
 var enableMihomoIPv6Once sync.Once
 
 type Client struct {
-	Client        *http.Client
-	ChatGPTClient *http.Client
-	BytesRead     atomic.Uint64
-	proxy         constant.Proxy
+	Client                 *http.Client
+	ChatGPTClient          *http.Client
+	BytesRead              atomic.Uint64
+	proxy                  constant.Proxy
+	chatGPTTLSFallbackStat *chatGPTTLSFallbackStats
+}
+
+type chatGPTTLSFallbackStats struct {
+	mu                   sync.Mutex
+	primaryMismatchCount int
+	fallbackAttemptCount int
+	fallbackSuccessCount int
+	lastPrimaryError     string
+	lastFallbackError    string
+}
+
+func (s *chatGPTTLSFallbackStats) recordPrimaryMismatch(err error) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.primaryMismatchCount++
+	if err != nil {
+		s.lastPrimaryError = err.Error()
+	}
+}
+
+func (s *chatGPTTLSFallbackStats) recordFallbackResult(err error) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.fallbackAttemptCount++
+	if err == nil {
+		s.fallbackSuccessCount++
+		s.lastFallbackError = ""
+	} else {
+		s.lastFallbackError = err.Error()
+	}
+}
+
+func (s *chatGPTTLSFallbackStats) summary() string {
+	if s == nil {
+		return "TLS 回退统计不可用"
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fallbackAttemptCount == 0 {
+		return "未触发 Chrome TLS 回退"
+	}
+	text := fmt.Sprintf("标准 TLS 域名不匹配 %d 次；Chrome TLS 回退 %d 次，成功 %d 次",
+		s.primaryMismatchCount, s.fallbackAttemptCount, s.fallbackSuccessCount)
+	if s.lastFallbackError != "" {
+		text += "；最近回退失败：" + s.lastFallbackError
+	}
+	return text
 }
 
 type countingTransport struct {
@@ -129,6 +183,7 @@ func (t countingTransport) CloseIdleConnections() {
 type chatGPTTLSFallbackTransport struct {
 	primary  http.RoundTripper
 	fallback http.RoundTripper
+	stats    *chatGPTTLSFallbackStats
 }
 
 func (t chatGPTTLSFallbackTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -136,19 +191,31 @@ func (t chatGPTTLSFallbackTransport) RoundTrip(req *http.Request) (*http.Respons
 	if err == nil || req == nil || req.URL == nil || !isChatGPTHost(req.URL.Hostname()) || !isCertificateHostnameMismatch(err) {
 		return resp, err
 	}
+	if t.stats != nil {
+		t.stats.recordPrimaryMismatch(err)
+	}
 	if req.Body != nil && req.GetBody == nil {
+		if t.stats != nil {
+			t.stats.recordFallbackResult(errors.New("请求体不可重放，跳过 Chrome TLS 回退"))
+		}
 		return resp, err
 	}
 	retry := req.Clone(req.Context())
 	if req.Body != nil {
 		body, bodyErr := req.GetBody()
 		if bodyErr != nil {
+			if t.stats != nil {
+				t.stats.recordFallbackResult(bodyErr)
+			}
 			return nil, fmt.Errorf("ChatGPT Chrome TLS 重试无法复制请求体：%w", bodyErr)
 		}
 		retry.Body = body
 	}
 	retry.Close = true
 	resp, retryErr := t.fallback.RoundTrip(retry)
+	if t.stats != nil {
+		t.stats.recordFallbackResult(retryErr)
+	}
 	if retryErr != nil {
 		return nil, fmt.Errorf("标准 TLS 证书域名校验失败；Chrome TLS 重试也未通过：%w", retryErr)
 	}
@@ -211,7 +278,7 @@ func CreateClientWithDialTimeout(ctx context.Context, mapping map[string]any, di
 	server, _ := mapping["server"].(string)
 	port := strings.TrimSpace(fmt.Sprint(mapping["port"]))
 	nodeAddress := net.JoinHostPort(strings.TrimSpace(server), port)
-	result := &Client{proxy: proxy}
+	result := &Client{proxy: proxy, chatGPTTLSFallbackStat: &chatGPTTLSFallbackStats{}}
 	dialViaMihomo := func(parent context.Context, dialNetwork, address string) (net.Conn, error) {
 		dialCtx, cancel := context.WithTimeout(parent, dialTimeout)
 		defer cancel()
@@ -297,7 +364,7 @@ func CreateClientWithDialTimeout(ctx context.Context, mapping map[string]any, di
 		MaxIdleConnsPerHost:   2,
 	}
 	chromeCounted := countingTransport{base: chromeTransport, counter: &result.BytesRead}
-	chatGPTTransport := chatGPTTLSFallbackTransport{primary: counted, fallback: chromeCounted}
+	chatGPTTransport := chatGPTTLSFallbackTransport{primary: counted, fallback: chromeCounted, stats: result.chatGPTTLSFallbackStat}
 	result.ChatGPTClient = &http.Client{
 		Transport: contextTransport{base: chatGPTTransport, ctx: ctx},
 		Timeout:   30 * time.Second,
@@ -482,6 +549,15 @@ func (c *Client) ChatGPTHTTPClient() *http.Client {
 		return c.ChatGPTClient
 	}
 	return c.Client
+}
+
+// ChatGPTTLSFallbackSummary reports only aggregate retry metadata. It never
+// exposes request headers, credentials, cookies, or response bodies.
+func (c *Client) ChatGPTTLSFallbackSummary() string {
+	if c == nil {
+		return "ChatGPT TLS 统计不可用"
+	}
+	return c.chatGPTTLSFallbackStat.summary()
 }
 
 func (c *Client) Close() {

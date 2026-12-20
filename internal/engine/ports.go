@@ -1,5 +1,7 @@
 package engine
 
+import "fmt"
+
 // Cloudflare's published proxy ports are split by the protocol Cloudflare
 // expects on the proxied connection. Users may add additional HTTPS ports for
 // third-party reverse proxies; those custom ports are TLS-probed by default.
@@ -88,6 +90,22 @@ func NormalizeCustomHTTPSPorts(ports []int) []int {
 		result = append(result, port)
 	}
 	return result
+}
+
+// ExpandPortRange returns every port in an inclusive range. A zero/zero range
+// is treated as disabled; partially specified or out-of-range values fail.
+func ExpandPortRange(start, end int) ([]int, error) {
+	if start == 0 && end == 0 {
+		return nil, nil
+	}
+	if start < 1 || start > 65535 || end < 1 || end > 65535 || start > end {
+		return nil, fmt.Errorf("自定义端口范围必须满足 1 ≤ 起始端口 ≤ 结束端口 ≤ 65535")
+	}
+	ports := make([]int, end-start+1)
+	for i := range ports {
+		ports[i] = start + i
+	}
+	return ports, nil
 }
 
 // IsCloudflareHTTPPort reports whether the port is one of Cloudflare's

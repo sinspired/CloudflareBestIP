@@ -106,6 +106,8 @@ export interface ScanOptions {
     "port": number;
     "defaultPorts": number[] | null;
     "customHttpsPorts": number[] | null;
+    "customHttpsPortStart": number;
+    "customHttpsPortEnd": number;
     "maxThreads": number;
     "speedTestThreads": number;
     "speedLimit": number;

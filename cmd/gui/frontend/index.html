@@ -606,6 +606,15 @@
                         </div>
                         <div class="custom-https-port-chips" id="customHTTPSPortChips" aria-label="已添加的自定义 HTTPS 端口"></div>
                       </div>
+                      <div class="custom-https-ports-card custom-https-port-range-card">
+                        <div class="custom-https-ports-heading"><strong>自定义端口范围</strong><span>闭区间 · HTTPS/TLS 探测</span></div>
+                        <div class="custom-https-port-range-entry">
+                          <label><span>起始端口</span><input id="customHttpsPortStart" type="number" inputmode="numeric" min="1" max="65535" step="1" placeholder="例如 8000" /></label>
+                          <span class="custom-https-port-range-separator">至</span>
+                          <label><span>结束端口</span><input id="customHttpsPortEnd" type="number" inputmode="numeric" min="1" max="65535" step="1" placeholder="例如 8100" /></label>
+                        </div>
+                        <p class="field-hint custom-https-port-range-hint">范围包含起始和结束端口，端口须为 1–65535 且起始不大于结束。所有未指定端口的 IP 都会扫描此范围；IP 数量和端口范围越大，耗时越长。单次任务最多约 100 万个 IP:端口探测组合，超出时请缩小范围或降低候选 IP 数。</p>
+                      </div>
                     </section>
 
                     <section class="advanced-settings-section advanced-settings-section-limits full">

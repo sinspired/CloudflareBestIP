@@ -197,7 +197,7 @@ type ScanSummary = {
 type CDNLibraryCategory = "cidr" | "optimized" | "tri-network" | "community" | "custom";
 type CustomInputSource = { id: string; source: string; kind: "file" | "url" };
 type ScanOptions = {
-  inputFile: string; inputFiles: string[]; inputSources: string[]; customSources?: CustomInputSource[]; customSourceFileStatus?: Record<string, boolean>; selectedCustomSourceIDs?: string[]; libraryCategory?: CDNLibraryCategory; directIP: string; manualIPSelected?: boolean; port: number; defaultPorts: number[]; customHttpsPorts: number[]; maxThreads: number; speedTestThreads: number;
+  inputFile: string; inputFiles: string[]; inputSources: string[]; customSources?: CustomInputSource[]; customSourceFileStatus?: Record<string, boolean>; selectedCustomSourceIDs?: string[]; libraryCategory?: CDNLibraryCategory; directIP: string; manualIPSelected?: boolean; port: number; defaultPorts: number[]; customHttpsPorts: number[]; customHttpsPortStart?: number; customHttpsPortEnd?: number; maxThreads: number; speedTestThreads: number;
   speedLimit: number; requestNum: number; enableTLS: boolean; tcpLimit: number; httpLimit: number;
   lossLimit: number; speedTestURL: string; sniDomain: string; httpHost: string; probePath: string; tcpAttempts: number; speedTestRounds: number;
   multipleNum: number; countries: string; excludedCountries: string; cidrSamples: number; maxCandidates: number;
@@ -8636,7 +8636,7 @@ function readOptions(): ScanOptions {
     customSources: [...customInputSources], selectedCustomSourceIDs: [...selectedCustomSourceIDs], libraryCategory: activeLibraryCategory,
     directIP: value("directIP").trim(), manualIPSelected,
     sniDomain: value("sniDomain").trim(), httpHost: value("httpHost").trim(), probePath: value("probePath").trim(), tcpAttempts: Number(value("tcpAttempts")), speedTestRounds: Number(value("speedTestRounds")),
-    port: firstSelectedDefaultPort(), defaultPorts: selectedDefaultPorts(), customHttpsPorts: [...selectedCustomHTTPSPorts], maxThreads: Number(value("maxThreads")),
+    port: firstSelectedDefaultPort(), defaultPorts: selectedDefaultPorts(), customHttpsPorts: [...selectedCustomHTTPSPorts], customHttpsPortStart: Number(value("customHttpsPortStart")) || 0, customHttpsPortEnd: Number(value("customHttpsPortEnd")) || 0, maxThreads: Number(value("maxThreads")),
     speedTestThreads: Number(value("speedTestThreads")), speedLimit: Number(value("speedLimit")),
     requestNum: Number(value("requestNum")), enableTLS: checked("enableTLS"),
     tcpLimit: Number(value("tcpLimit")), httpLimit: Number(value("httpLimit")),
@@ -9921,6 +9921,8 @@ function applyDefaults(defaults: ScanOptions) {
     .map(Number).filter(port => Number.isSafeInteger(port) && port >= 1 && port <= 65535
       && !cloudflareHTTPPortSet.has(port) && !cloudflareHTTPSPortSet.has(port)))).sort((a, b) => a - b);
   renderCustomHTTPSPortChips();
+  setValue("customHttpsPortStart", defaults.customHttpsPortStart || "");
+  setValue("customHttpsPortEnd", defaults.customHttpsPortEnd || "");
   const storedInputFiles = Array.isArray(defaults.inputFiles) ? defaults.inputFiles : [];
   const hasStructuredCustomSources = Array.isArray(defaults.customSources);
   const rawCustomSources: Array<Partial<CustomInputSource> | string> = hasStructuredCustomSources
