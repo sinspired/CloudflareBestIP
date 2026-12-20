@@ -110,6 +110,8 @@ func TestSettingsPersistAcrossServiceInstances(t *testing.T) {
 	settings.MihomoMediaCheck = true
 	settings.MihomoSpeedTest = false
 	settings.PremiumRouteTraceEnabled = true
+	settings.ProxyIPPremiumRouteTraceEnabled = true
+	settings.MihomoPremiumRouteTraceEnabled = true
 	settings.MihomoMode = "proxyip"
 	settings.ProxyIPUseOptimizedCandidates = false
 	settings.MihomoUseOptimizedCandidates = true
@@ -149,7 +151,7 @@ func TestSettingsPersistAcrossServiceInstances(t *testing.T) {
 	if loaded.WorkerEndpoint != settings.WorkerEndpoint || loaded.WorkerToken != settings.WorkerToken || loaded.WorkerProvider != settings.WorkerProvider || loaded.WorkerAPIChoice != settings.WorkerAPIChoice {
 		t.Fatalf("Worker settings were not restored: %#v", loaded)
 	}
-	if loaded.ProxyIPCandidates != settings.ProxyIPCandidates || loaded.MihomoServerFallbackCandidates != settings.MihomoServerFallbackCandidates || loaded.SubscriptionInput != settings.SubscriptionInput || loaded.TaskMode != "mihomo" || !loaded.PremiumRouteTraceEnabled || loaded.MihomoMediaCheck != settings.MihomoMediaCheck || loaded.MihomoSpeedTest != settings.MihomoSpeedTest || loaded.MihomoMode != settings.MihomoMode || loaded.MihomoConcurrency != settings.MihomoConcurrency || loaded.MihomoLivenessTimeoutMS != settings.MihomoLivenessTimeoutMS || loaded.MihomoSpeedTimeoutMS != settings.MihomoSpeedTimeoutMS || loaded.MihomoSpeedMaxBytesMB != settings.MihomoSpeedMaxBytesMB || loaded.StatusBarTheme != "dark" {
+	if loaded.ProxyIPCandidates != settings.ProxyIPCandidates || loaded.MihomoServerFallbackCandidates != settings.MihomoServerFallbackCandidates || loaded.SubscriptionInput != settings.SubscriptionInput || loaded.TaskMode != "mihomo" || !loaded.PremiumRouteTraceEnabled || !loaded.ProxyIPPremiumRouteTraceEnabled || !loaded.MihomoPremiumRouteTraceEnabled || loaded.MihomoMediaCheck != settings.MihomoMediaCheck || loaded.MihomoSpeedTest != settings.MihomoSpeedTest || loaded.MihomoMode != settings.MihomoMode || loaded.MihomoConcurrency != settings.MihomoConcurrency || loaded.MihomoLivenessTimeoutMS != settings.MihomoLivenessTimeoutMS || loaded.MihomoSpeedTimeoutMS != settings.MihomoSpeedTimeoutMS || loaded.MihomoSpeedMaxBytesMB != settings.MihomoSpeedMaxBytesMB || loaded.StatusBarTheme != "dark" {
 		t.Fatalf("ProxyIP settings were not restored: %#v", loaded)
 	}
 	if loaded.ProxyIPUseOptimizedCandidates != settings.ProxyIPUseOptimizedCandidates || loaded.MihomoUseOptimizedCandidates != settings.MihomoUseOptimizedCandidates || loaded.MihomoUsePreviousProxyIPCandidates != settings.MihomoUsePreviousProxyIPCandidates {

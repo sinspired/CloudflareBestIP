@@ -356,6 +356,11 @@
                   <div class="field-group"><label for="workerToken">访问令牌 <em>可选</em></label><input
                       id="workerToken" type="password" autocomplete="off" placeholder="自建 Worker 启用鉴权时填写" /></div>
                 </details>
+                <div class="worker-only mihomo-options proxyip-route-options">
+                  <div class="mihomo-media-option">
+                    <label class="toggle"><input id="proxyIPPremiumRouteTraceEnabled" type="checkbox" /><span></span><b>检测精品线路</b></label>
+                  </div>
+                </div>
                 <section class="mihomo-settings" id="mihomoSettings" hidden>
                   <div class="field-group"><div class="subscription-field-heading"><label class="subscription-field-title" for="subscriptionInput">Mihomo 订阅 / 节点配置</label><button class="subscription-view-toggle" id="subscriptionViewToggle" type="button" aria-label="切换到卡片模式" title="切换到卡片模式"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg></button></div><div class="subscription-input-stage" id="subscriptionInputStage"><textarea
                       id="subscriptionInput" rows="6" wrap="soft" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off"
@@ -388,6 +393,9 @@
                     <p class="field-hint mihomo-replacement-notice" id="mihomoReplacementNotice" hidden>ProxyIP 仅限 EdgeTunnel 共享参数组或官方 CDN Server；Server 替换支持手动节点。</p>
                   </div>
                   <div class="mihomo-options">
+                    <div class="mihomo-media-option">
+                      <label class="toggle"><input id="mihomoPremiumRouteTraceEnabled" type="checkbox" /><span></span><b>检测精品线路</b></label>
+                    </div>
                     <div class="mihomo-media-option">
                       <label class="toggle"><input id="mihomoMediaCheck" type="checkbox" checked /><span></span><b>媒体平台解锁检测</b></label>
                     </div>

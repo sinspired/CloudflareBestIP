@@ -128,6 +128,8 @@ export interface ScanOptions {
     "downloadTestAll": boolean;
     "downloadTestEnabled": boolean;
     "premiumRouteTraceEnabled": boolean;
+    "proxyIPPremiumRouteTraceEnabled": boolean;
+    "mihomoPremiumRouteTraceEnabled": boolean;
     "autoProxyIPCheck": boolean;
     "useIPv6": boolean;
     "ipInfoAPIKey": string;

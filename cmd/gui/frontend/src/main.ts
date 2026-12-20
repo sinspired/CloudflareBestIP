@@ -201,7 +201,7 @@ type ScanOptions = {
   speedLimit: number; requestNum: number; enableTLS: boolean; tcpLimit: number; httpLimit: number;
   lossLimit: number; speedTestURL: string; sniDomain: string; httpHost: string; probePath: string; tcpAttempts: number; speedTestRounds: number;
   multipleNum: number; countries: string; excludedCountries: string; cidrSamples: number; maxCandidates: number;
-  downloadTestAll: boolean; downloadTestEnabled: boolean; premiumRouteTraceEnabled: boolean; autoProxyIPCheck: boolean; useIPv6: boolean;
+  downloadTestAll: boolean; downloadTestEnabled: boolean; premiumRouteTraceEnabled: boolean; proxyIPPremiumRouteTraceEnabled: boolean; mihomoPremiumRouteTraceEnabled: boolean; autoProxyIPCheck: boolean; useIPv6: boolean;
   ipInfoAPIKey: string; ipInfoAPIKeyProxyCheck: string; ipInfoAPIKeyIPLocate: string; ipInfoAPIKeyIPData: string;
   workerEndpoint?: string; workerToken?: string; workerProvider?: "auto" | "manual"; workerAPIChoice?: "wasmer" | "otc-loc" | "otc-xyz" | "otc-kz" | "otc-pvf" | "otc-cfproxy"; proxyIPCandidates?: string; mihomoServerFallbackCandidates?: string; subscriptionInput?: string; mihomoSubscriptionState?: string; mihomoSubscriptionGroups?: string; proxyIPLibrary?: string; proxyIPLibraryIDs?: string[]; proxyIPCustomSourceIDs?: string[]; proxyIPLibraryTag?: string; proxyIPUseOptimizedCandidates?: boolean; mihomoUseOptimizedCandidates?: boolean; mihomoUsePreviousProxyIPCandidates?: boolean; taskMode?: "cdn" | "proxyip" | "mihomo"; mihomoMediaCheck?: boolean; mihomoSpeedTest?: boolean; mihomoSpeedTestURL?: string; mihomoSpeedConcurrency?: number; mihomoLivenessTimeoutMs?: number; mihomoSpeedTimeoutMs?: number; mihomoSpeedMaxBytesMB?: number; mihomoMode: "original" | "proxyip" | "server"; mihomoConcurrency: number; statusBarTheme?: "light" | "dark";
 };
@@ -223,7 +223,7 @@ type WorkerExitInfo = { ip?: string; ipType?: string; colo?: string; asn?: numbe
 type WorkerProbeResult = { exit?: WorkerExitInfo; error?: string; status_code?: number; connect_ms?: number | null; tls_ms?: number | null; http_ms?: number | null; target?: string };
 type ProxyIPWorkerResult = { candidate: string; premium_route_status?: string; premium_route_reached?: boolean; premium_route_error?: string; premium_route_asn_data_ready?: boolean; premium_route_evidence_level?: string; premium_route_verification?: string; premium_route_position?: string; premium_route_destination_ttl?: number; premium_route_matched_ttl_count?: number; premium_route_matched_responders?: number; premium_route_ripe_confirmed_ttls?: number; premium_route_segments?: PremiumRouteSegment[]; premium_route_hop_details?: PremiumRouteHop[]; premium_route_max_hops?: number; candidate_asn?: string; candidate_org?: string; candidate_network_type?: string; success: boolean; skipped?: boolean; skip_reason?: string; proxyIP?: string; portRemote?: number; inferred_stack?: string; supports_ipv4?: boolean; supports_ipv6?: boolean; dual_stack?: boolean; responseTime?: number | string; colo?: string; message?: string; kind?: string; alsoYouxuan?: boolean; probe_results?: Record<string, WorkerProbeResult>; runtime_error?: string; candidate_ip_family?: string; cloudflare_ip_known?: boolean; cloudflare_official?: boolean; cloudflare_cdn_checked?: boolean; cloudflare_cdn_ok?: boolean; cloudflare_cdn_colo?: string };
 
-type PremiumRouteEvidence = { status?: string; error?: string; reached?: boolean; destinationTTL?: number; hops?: number; unknownHops?: number; asnPrefixCount?: number; asnDataReady: boolean; pathAsns?: string[]; matchedAsns?: string[]; matchedTTLCount?: number; matchedResponderCount?: number; ripeConfirmedTTLCount?: number; evidenceLevel?: string; verification?: string; position?: string; segments?: PremiumRouteSegment[] };
+type PremiumRouteEvidence = { status?: string; error?: string; reached?: boolean; destinationTtl?: number; hops?: number; destinationReplies?: number; nonTransitReplies?: number; unknownHops?: number; asnPrefixCount?: number; asnDataReady: boolean; pathAsns?: string[]; matchedAsns?: string[]; matchedTTLCount?: number; matchedResponderCount?: number; ripeConfirmedTTLCount?: number; evidenceLevel?: string; verification?: string; position?: string; segments?: PremiumRouteSegment[]; hopDetails?: PremiumRouteHop[]; maxHops?: number };
 type ProxyIPTaskSummary = { mode?: "cdn" | "proxyip"; provider?: string; apiResponseFormat?: string; apiPreflightPassed?: boolean; stopped: boolean; total: number; success: number; invalid?: number; skipped?: number; runtimeErrors?: number; resolveErrors?: number; cdnChecked?: number; cdnReachable?: number; elapsedSeconds: number; results: ProxyIPWorkerResult[] | null; premiumRouteEvidence?: Record<string, PremiumRouteEvidence>; serviceError?: string };
 type SubscriptionNode = { name: string; scheme: string; server: string; port: number; proxyIP?: string; rawURI?: string; shareURI?: string; hasUUID: boolean; hasCredential?: boolean; credentialID?: string; uuid?: string; cloudflareServer?: boolean; sni?: string; host?: string; network?: string; hasPath: boolean; tls?: boolean; reality?: boolean; fingerprint?: string; flow?: string; cipher?: string; alpn?: string; serviceName?: string; path?: string; mode?: string; configYAML: string; source?: string };
 type SubscriptionProfile = { source?: string; kind: string; isEdgeTunnel: boolean; nodeCount: number; protocols?: string[]; sharedUUID?: string; sharedHost?: string; sharedSNI?: string; sharedNetwork?: string; sharedPath?: string; sharedMode?: string; sharedServiceName?: string; sharedALPN?: string; sharedCredentialLabel?: string; cloudflareServerTargetCount?: number };
@@ -231,7 +231,7 @@ type MihomoSubscriptionInputGroup = { source: string; data: string };
 type SubscriptionInfo = { nodeCount: number; nodes: SubscriptionNode[]; profiles?: SubscriptionProfile[] };
 type MihomoMode = "original" | "proxyip" | "server";
 type MihomoTargetCheck = { status: string; value?: string; detail?: string };
-type MihomoResult = { name: string; protocol: string; uuid?: string; network?: string; path?: string; mode?: string; serviceName?: string; tls?: boolean; reality?: boolean; sni?: string; host?: string; flow?: string; cipher?: string; fingerprint?: string; alpn?: string; server: string; port: number; proxyIP?: string; proxyIPOverride?: boolean; serverNetworkType?: string; proxyIPNetworkType?: string; proxyIPCountry?: string; proxyIPCountryCode?: string; serverIPInfoSource?: string; proxyIPInfoSource?: string; serverCandidate?: string; serverOverride?: boolean; baseline?: boolean; sourceID?: string; proxyIPExitComparison?: string; transportStatus?: string; checks?: Record<string, MihomoTargetCheck>; cloudflare: boolean; cloudflareChecked?: boolean; cloudflareStatusCode?: number; cfExitIPKnown?: boolean; cfExitIPOfficial?: boolean; google?: boolean; googleLatencyMs?: number; cfLocation?: string; cfColo?: string; cfExitIP?: string; cfExitCountry?: string; cfExitCountryCode?: string; cfExitOrg?: string; cfExitASN?: string; cfExitNetworkType?: string; cfExitIPInfoSource?: string; nonCFExitIP?: string; nonCFExitIPCloudflareKnown?: boolean; nonCFExitIPCloudflareOfficial?: boolean; nonCFExitCountry?: string; nonCFExitCountryCode?: string; nonCFExitOrg?: string; nonCFExitASN?: string; nonCFExitNetworkType?: string; nonCFExitIPInfoSource?: string; nonCFExitProbeSource?: string; chatGPT: boolean; chatGPTSession?: boolean; openAIWeb: boolean; openAIAPI?: boolean; openAIClient: boolean; youtube?: string; youtubeFallback?: boolean; googleCountry?: string; netflix: boolean; netflixRegion?: string; netflixStatus?: number; disney: boolean; disneyKnown?: boolean; disneySoon?: boolean; disneyBanned?: boolean; disneyRegion?: string; disneyStage?: string; disneyReason?: string; proxyConfigYAML?: string; shareURI?: string; gemini?: string; geminiFallback?: boolean; tiktok?: string; muse?: string; speedMBps?: number; speedTested?: boolean; latencyMs: number; success: boolean; error?: string };
+type MihomoResult = { name: string; protocol: string; uuid?: string; network?: string; path?: string; mode?: string; serviceName?: string; tls?: boolean; reality?: boolean; sni?: string; host?: string; flow?: string; cipher?: string; fingerprint?: string; alpn?: string; server: string; port: number; proxyIP?: string; proxyIPOverride?: boolean; serverNetworkType?: string; proxyIPNetworkType?: string; proxyIPCountry?: string; proxyIPCountryCode?: string; serverIPInfoSource?: string; proxyIPInfoSource?: string; serverCandidate?: string; serverOverride?: boolean; baseline?: boolean; sourceID?: string; proxyIPExitComparison?: string; transportStatus?: string; checks?: Record<string, MihomoTargetCheck>; cloudflare: boolean; cloudflareChecked?: boolean; cloudflareStatusCode?: number; cfExitIPKnown?: boolean; cfExitIPOfficial?: boolean; google?: boolean; googleLatencyMs?: number; cfLocation?: string; cfColo?: string; cfExitIP?: string; cfExitCountry?: string; cfExitCountryCode?: string; cfExitOrg?: string; cfExitASN?: string; cfExitNetworkType?: string; cfExitIPInfoSource?: string; nonCFExitIP?: string; nonCFExitIPCloudflareKnown?: boolean; nonCFExitIPCloudflareOfficial?: boolean; nonCFExitCountry?: string; nonCFExitCountryCode?: string; nonCFExitOrg?: string; nonCFExitASN?: string; nonCFExitNetworkType?: string; nonCFExitIPInfoSource?: string; nonCFExitProbeSource?: string; chatGPT: boolean; chatGPTSession?: boolean; openAIWeb: boolean; openAIAPI?: boolean; openAIClient: boolean; youtube?: string; youtubeFallback?: boolean; googleCountry?: string; netflix: boolean; netflixRegion?: string; netflixStatus?: number; disney: boolean; disneyKnown?: boolean; disneySoon?: boolean; disneyBanned?: boolean; disneyRegion?: string; disneyStage?: string; disneyReason?: string; proxyConfigYAML?: string; shareURI?: string; gemini?: string; geminiFallback?: boolean; tiktok?: string; muse?: string; speedMBps?: number; speedTested?: boolean; latencyMs: number; success: boolean; error?: string; serverRouteEvidence?: PremiumRouteEvidence; proxyIPRouteEvidence?: PremiumRouteEvidence; proxyIPRouteFallback?: boolean };
 type MihomoSummary = { mode?: MihomoMode; stopped: boolean; total: number; success: number; candidateTotal?: number; candidateSuccess?: number; candidateRejected?: number; candidateUntested?: number; candidateTransportFailures?: number; baselineTotal?: number; baselineSuccess?: number; transportFailures?: number; elapsedSeconds: number; results: MihomoResult[]; serviceError?: string };
 
 const form = document.querySelector<HTMLFormElement>("#scanForm")!;
@@ -515,6 +515,7 @@ const mihomoColumnSpecs: SharedColumnSpec[] = [
   { key: "cloudflare", label: "Cloudflare", visibleByDefault: true, sortKey: "cloudflare" },
   { key: "chatgpt", label: "ChatGPT", visibleByDefault: true, sortKey: "chatgpt" },
   { key: "platforms", label: "媒体解锁", visibleByDefault: true, sortKey: "platforms" },
+  { key: "route", label: "线路", visibleByDefault: true },
   { key: "exit", label: "出口 IP / 地区", visibleByDefault: true, sortKey: "location" },
   { key: "exitType", label: "网络类型", visibleByDefault: true, sortKey: "ispType" },
   { key: "exitNetwork", label: "ASN / 组织", visibleByDefault: true, sortKey: "ispAsn" },
@@ -522,10 +523,10 @@ const mihomoColumnSpecs: SharedColumnSpec[] = [
   { key: "speed", label: "Server 速度", visibleByDefault: true, locked: true, sortKey: "downloadSpeed" },
 ];
 const proxyIPColumnStorageKey = "cloudflare-best-ip.proxyip-result-columns.v15";
-const mihomoColumnStorageKey = "cloudflare-best-ip.mihomo-result-columns.v11";
-const mihomoCardColumnStorageKey = "cloudflare-best-ip.mihomo-result-columns.v11.cards.v7";
+const mihomoColumnStorageKey = "cloudflare-best-ip.mihomo-result-columns.v12";
+const mihomoCardColumnStorageKey = "cloudflare-best-ip.mihomo-result-columns.v12.cards.v8";
 const legacyProxyIPColumnStorageKeys = ["cloudflare-best-ip.proxyip-result-columns.v14", "cloudflare-best-ip.proxyip-result-columns.v13", "cloudflare-best-ip.proxyip-result-columns.v12", "cloudflare-best-ip.proxyip-result-columns.v11", "cloudflare-best-ip.proxyip-result-columns.v10", "cloudflare-best-ip.proxyip-result-columns.v9", "cloudflare-best-ip.proxyip-result-columns.v8", "cloudflare-best-ip.proxyip-result-columns.v7", "cloudflare-best-ip.proxyip-result-columns.v6", "cloudflare-best-ip.proxyip-result-columns.v5", "cloudflare-best-ip.proxyip-result-columns.v4", "cloudflare-best-ip.proxyip-result-columns.v3", "cloudflare-best-ip.proxyip-result-columns.v2", "cloudflare-best-ip.proxyip-result-columns.v1"];
-const legacyMihomoColumnStorageKeys = ["cloudflare-best-ip.mihomo-result-columns.v10", "cloudflare-best-ip.mihomo-result-columns.v9", "cloudflare-best-ip.mihomo-result-columns.v8", "cloudflare-best-ip.mihomo-result-columns.v7", "cloudflare-best-ip.mihomo-result-columns.v6", "cloudflare-best-ip.mihomo-result-columns.v3", "cloudflare-best-ip.mihomo-result-columns.v2", "cloudflare-best-ip.mihomo-result-columns.v1"];
+const legacyMihomoColumnStorageKeys = ["cloudflare-best-ip.mihomo-result-columns.v11", "cloudflare-best-ip.mihomo-result-columns.v10", "cloudflare-best-ip.mihomo-result-columns.v9", "cloudflare-best-ip.mihomo-result-columns.v8", "cloudflare-best-ip.mihomo-result-columns.v7", "cloudflare-best-ip.mihomo-result-columns.v6", "cloudflare-best-ip.mihomo-result-columns.v3", "cloudflare-best-ip.mihomo-result-columns.v2", "cloudflare-best-ip.mihomo-result-columns.v1"];
 
 function loadSharedColumns(specs: SharedColumnSpec[], storageKey: string, legacyStorageKeys: string[], legacyDefaults: string[][], migrationAppend: string[] = []): string[] {
   const defaults = specs.filter(item => item.visibleByDefault).map(item => item.key);
@@ -582,7 +583,7 @@ let visibleMihomoColumnKeys = loadSharedColumns(
     ["name", "proxy", "cloudflare", "exit", "chatgpt", "speed"],
     ["name", "proxy", "cloudflare", "chatgpt", "platforms", "speed"],
   ],
-  ["exitType", "exitNetwork"],
+  ["exitType", "exitNetwork", "route"],
 );
 
 function resultColumnSpecs(mode = taskMode): SharedColumnSpec[] {
@@ -617,7 +618,7 @@ function loadCardColumns(mode: ResultMode, specs: SharedColumnSpec[], storageKey
 const cardResultColumns: Record<ResultMode, string[]> = {
   cdn: loadCardColumns("cdn", cdnColumnSpecs, `${cdnColumnStorageKey}.cards.v4`, "cloudflare-best-ip.result-columns.v10.cards.v3", ["route"]),
   proxyip: loadCardColumns("proxyip", proxyIPColumnSpecs, `${proxyIPColumnStorageKey}.cards.v5`, "cloudflare-best-ip.proxyip-result-columns.v14.cards.v4", ["candidateNetworkType", "route"]),
-  mihomo: loadCardColumns("mihomo", mihomoColumnSpecs, mihomoCardColumnStorageKey, "cloudflare-best-ip.mihomo-result-columns.v10.cards.v6", ["exitType", "exitNetwork"]),
+  mihomo: loadCardColumns("mihomo", mihomoColumnSpecs, mihomoCardColumnStorageKey, "cloudflare-best-ip.mihomo-result-columns.v11.cards.v7", ["exitType", "exitNetwork", "route"]),
 };
 function visibleResultColumnKeys(mode: ResultMode = taskMode, view: ResultView = resultView): string[] {
   return view === "cards" ? cardResultColumns[mode] : baseResultColumns[mode];
@@ -678,7 +679,7 @@ const fallbackOptions: ScanOptions = {
   tcpLimit: 2000, httpLimit: 9999, lossLimit: 0.5,
   speedTestURL: "speed.cloudflare.com/__down?bytes=200000000", sniDomain: "", httpHost: "", probePath: "", tcpAttempts: 2, speedTestRounds: 1,
   multipleNum: 1, countries: "", excludedCountries: "", cidrSamples: 64, maxCandidates: 5000,
-  downloadTestAll: false, downloadTestEnabled: true, premiumRouteTraceEnabled: false, autoProxyIPCheck: true, useIPv6: true,
+  downloadTestAll: false, downloadTestEnabled: true, premiumRouteTraceEnabled: false, proxyIPPremiumRouteTraceEnabled: false, mihomoPremiumRouteTraceEnabled: false, autoProxyIPCheck: true, useIPv6: true,
   ipInfoAPIKey: "", ipInfoAPIKeyProxyCheck: "", ipInfoAPIKeyIPLocate: "", ipInfoAPIKeyIPData: "",
   mihomoMode: "original", mihomoConcurrency: 100, mihomoSpeedConcurrency: 2,
   mihomoLivenessTimeoutMs: 6000, mihomoSpeedTimeoutMs: 10000, mihomoSpeedMaxBytesMB: 20, mihomoServerFallbackCandidates: "", mihomoSpeedTestURL: defaultMihomoSpeedTestURL,
@@ -3079,7 +3080,7 @@ function updateProgress(p: ScanProgress) {
 const selectedCountryFilters = new Map<ResultMode, Set<string>>();
 type ProxyIPFilterFacet = "network" | "status" | "stack" | "route";
 type CDNFilterFacet = "network" | "proxyip" | "native" | "official" | "speed" | "tls" | "route";
-type MihomoFilterFacet = "host" | "network" | "speed" | "protocol";
+type MihomoFilterFacet = "host" | "network" | "route" | "speed" | "protocol";
 type MihomoUnlockService = "chatgpt" | "youtube" | "netflix" | "disney" | "gemini" | "tiktok" | "muse";
 type MihomoUnlockState = "available" | "partial" | "restricted" | "unknown" | "not_tested";
 type ResultFilterTab = "country" | ProxyIPFilterFacet | CDNFilterFacet | MihomoFilterFacet | "unlock";
@@ -3101,6 +3102,7 @@ const selectedCDNFacetFilters: Record<CDNFilterFacet, Set<string>> = {
 const selectedMihomoFacetFilters: Record<MihomoFilterFacet, Set<string>> = {
   host: new Set<string>(),
   network: new Set<string>(),
+  route: new Set<string>(),
   speed: new Set<string>(),
   protocol: new Set<string>(),
 };
@@ -3390,6 +3392,45 @@ function premiumRouteFacetMatches(
   return true;
 }
 
+function mihomoPremiumRouteTTLCount(evidence?: PremiumRouteEvidence): number {
+  const segments = evidence?.segments || [];
+  const hasCUII = segments.some(segment => normalizeRouteASN(segment.asn) === "AS9929");
+  const premiumSegments = segments.filter(segment => isPremiumTierSegment(segment, hasCUII));
+  if (segments.length > 0 && premiumSegments.length === 0) return 0;
+  if (premiumSegments.length > 0 && premiumSegments.length === segments.length
+    && Number.isFinite(evidence?.matchedTTLCount) && (evidence?.matchedTTLCount || 0) > 0) {
+    return evidence!.matchedTTLCount || 0;
+  }
+  const ttls = new Set<number>();
+  for (const segment of premiumSegments) {
+    const start = Math.max(1, segment.hopStart || 0);
+    const end = Math.max(start, segment.hopEnd || start);
+    for (let ttl = start; ttl <= Math.min(end, 64); ttl++) ttls.add(ttl);
+  }
+  return ttls.size;
+}
+
+function mihomoRouteEvidences(item: MihomoResult): PremiumRouteEvidence[] {
+  return [item.serverRouteEvidence, item.proxyIPRouteEvidence]
+    .filter((evidence): evidence is PremiumRouteEvidence => Boolean(evidence));
+}
+
+function mihomoHasPremiumRoute(item: MihomoResult): boolean {
+  return mihomoRouteEvidences(item).some(evidence => mihomoPremiumRouteTTLCount(evidence) > 0);
+}
+
+function mihomoPremiumRouteFacetMatches(item: MihomoResult, selected: Set<string>): boolean {
+  if (selected.size === 0) return true;
+  // Keep each path's grade, ASN and RIPE evidence together. A premium Server
+  // path must not be combined with an unrelated ProxyIP ASN to satisfy filters.
+  return mihomoRouteEvidences(item).some(evidence => premiumRouteFacetMatches(
+    selected,
+    mihomoPremiumRouteTTLCount(evidence),
+    evidence.verification,
+    evidence.segments,
+  ));
+}
+
 function premiumRouteFacetEntries(
   items: Array<{ ttlCount: number; verification?: string; segments?: PremiumRouteSegment[] }>,
   selected: Set<string>,
@@ -3578,7 +3619,7 @@ function renderCountryFilterMenu() {
       ? "按地区、网络类型、ProxyIP 状态及 IPv4/IPv6 能力筛选"
       : mode === "cdn"
         ? "按地区、网络类型、ProxyIP 状态、IP 属性、官方网段及测速结果筛选"
-        : "按地区、Host、出口网络类型、媒体解锁、测速结果及协议筛选";
+        : "按地区、Host、出口网络类型、线路、媒体解锁、测速结果及协议筛选";
   trigger.setAttribute("aria-label", trigger.title);
   clearChildren(menu);
   menu.classList.toggle("proxyip-filter-menu", mode === "proxyip");
@@ -3605,6 +3646,7 @@ function renderCountryFilterMenu() {
     { key: "country", label: "地区", size: selectedCountries.size },
     { key: "host", label: "Host", size: selectedMihomoFacetFilters.host.size },
     { key: "network", label: "网络类型", size: selectedMihomoFacetFilters.network.size },
+    { key: "route", label: "线路", size: selectedMihomoFacetFilters.route.size },
     { key: "unlock", label: "媒体解锁", size: selectedMihomoUnlockFilterCount() },
     { key: "speed", label: "测速", size: selectedMihomoFacetFilters.speed.size },
     { key: "protocol", label: "协议", size: selectedMihomoFacetFilters.protocol.size },
@@ -3791,6 +3833,15 @@ function renderCountryFilterMenu() {
         });
       }
     }
+  } else if (mode === "mihomo" && activeTab === "route") {
+    const routeItems = mihomoResults.flatMap(item => mihomoRouteEvidences(item).map(evidence => ({
+      ttlCount: mihomoPremiumRouteTTLCount(evidence),
+      verification: evidence.verification,
+      segments: evidence.segments,
+    })));
+    addRouteFacetOptions(routeItems, selectedMihomoFacetFilters.route, (token, checked) => {
+      if (checked) selectedMihomoFacetFilters.route.add(token); else selectedMihomoFacetFilters.route.delete(token);
+    });
   } else if (mode === "mihomo" && activeTab === "unlock") {
     const stateOrder: MihomoUnlockState[] = ["available", "partial", "restricted", "unknown", "not_tested"];
     for (const service of mihomoUnlockServices) {
@@ -5589,6 +5640,7 @@ function filteredMihomoResults(): MihomoResult[] {
     if (mode === "proxyip" && item.baseline) return false;
     // Failed liveness / transport checks stay in summary counters and logs.
     if (!mihomoLivenessPassed(item)) return false;
+    if (resultFilter.value === "route-hit" && !mihomoHasPremiumRoute(item)) return false;
     if (resultFilter.value === "qualified") {
       const passed = mode === "proxyip"
         ? !item.baseline && mihomoHasServicePass(item)
@@ -5603,6 +5655,7 @@ function filteredMihomoResults(): MihomoResult[] {
     if (selectedHost.size && !selectedHost.has(mihomoFilterHost(item))) return false;
     const selectedNetwork = selectedMihomoFacetFilters.network;
     if (selectedNetwork.size && !selectedNetwork.has(mihomoFilterNetwork(item))) return false;
+    if (!mihomoPremiumRouteFacetMatches(item, selectedMihomoFacetFilters.route)) return false;
     const selectedSpeed = selectedMihomoFacetFilters.speed;
     if (selectedSpeed.size && !selectedSpeed.has(mihomoFilterSpeed(item))) return false;
     const selectedProtocol = selectedMihomoFacetFilters.protocol;
@@ -6655,19 +6708,20 @@ function proxyIPCardStatus(item: ScanResult): HTMLElement {
   return badge;
 }
 
-function premiumRouteShortVerificationLabel(value?: string): string {
-  switch (value) {
-    case "confirmed": return "归属已核对";
-    case "partial": return "部分核对";
-    case "conflict": return "有差异";
-    case "not_public": return "非公网";
-    default: return "未核对";
-  }
-}
-
 function premiumRouteShortLineLabel(segment: PremiumRouteSegment): string {
   const info = classifyRouteNode(segment.asn, segment.line);
   return info ? info.line : cleanRouteLineText(segment.line || segment.asn);
+}
+
+function premiumRouteSegmentTTLCount(segments: PremiumRouteSegment[] | undefined): number {
+  const ttls = new Set<number>();
+  for (const segment of segments || []) {
+    const start = Math.max(1, Math.trunc(segment.hopStart || 0));
+    const end = Math.max(start, Math.trunc(segment.hopEnd || start));
+    for (let ttl = start; ttl <= Math.min(end, 255); ttl++) ttls.add(ttl);
+  }
+  if (ttls.size > 0) return ttls.size;
+  return (segments || []).reduce((sum, segment) => sum + Math.max(0, segment.hopCount || 0), 0);
 }
 
 function premiumRouteCompactText(
@@ -6676,24 +6730,28 @@ function premiumRouteCompactText(
   segments: PremiumRouteSegment[] | undefined,
   status?: string,
 ): string {
+  void verification;
   const hasCUII = (segments || []).some(s => normalizeRouteASN(s.asn) === "AS9929");
   const premiumSegs = (segments || []).filter(s => isPremiumTierSegment(s, hasCUII));
   const egressSegs = (segments || []).filter(s => !isPremiumTierSegment(s, hasCUII));
-  if (ttlCount <= 0) {
-    if (egressSegs.length > 0) {
-      const egressLines = Array.from(new Set(egressSegs.map(premiumRouteShortLineLabel).filter(Boolean)));
-      return `普通出口 (${egressLines.join(" / ")})`;
-    }
-    if (status === "reached") return "本次未观测到";
-    if (status === "error" || status === "incomplete" || status === "timeout") return "路径未完成";
-    return status ? "未命中" : "未检测";
+  if (ttlCount > 0) {
+    const lines = Array.from(new Set(premiumSegs.map(premiumRouteShortLineLabel).filter(Boolean)));
+    const lineText = lines.length > 2 ? `${lines.slice(0, 2).join("/")}+${lines.length - 2}` : lines.join("/");
+    return `${lineText || "精品线路"}·${ttlCount}跳`;
   }
-  const lines = Array.from(new Set(premiumSegs.map(premiumRouteShortLineLabel).filter(Boolean)));
-  const lineText = lines.length > 2 ? `${lines.slice(0, 2).join(" / ")} +${lines.length - 2}` : lines.join(" / ");
-  const levelText = ttlCount >= 2 ? `多跳 ${ttlCount} 处` : "单跳";
-  const parts = [lineText, levelText, premiumRouteShortVerificationLabel(verification)];
-  if (status === "incomplete" || status === "error") parts.push("路径未完成");
-  return parts.filter(Boolean).join(" · ");
+  if (egressSegs.length > 0) {
+    const carriers = Array.from(new Set(egressSegs.map(segment => {
+      const info = classifyRouteNode(segment.asn, segment.line, hasCUII);
+      return info ? carrierShortName(info.carrier) : "";
+    }).filter(Boolean)));
+    const lineNames = Array.from(new Set(egressSegs.map(premiumRouteShortLineLabel).filter(Boolean)));
+    const label = carriers.length === 1 ? carriers[0] : carriers.length > 1 ? "多网出口" : (lineNames[0] || "普通出口");
+    const hops = premiumRouteSegmentTTLCount(egressSegs);
+    return `${label}·出口${hops > 0 ? `·${hops}跳` : ""}`;
+  }
+  if (status === "reached") return "常规路由";
+  if (status === "error" || status === "incomplete" || status === "timeout") return "路径未完成";
+  return status ? "未命中" : "未检测";
 }
 
 function premiumRouteVerificationLabel(value?: string): string {
@@ -6753,6 +6811,147 @@ function routePlainSummaryText(
     return `${prefix} · 经${descriptions[0]}（含${egressNames[0]}）`;
   }
   return `${prefix} · 经${descriptions.slice(0, 2).join("与")}`;
+}
+
+function mihomoRouteEvidenceSummary(evidence?: PremiumRouteEvidence): string {
+  if (!evidence) return "未检测";
+  const segments = evidence.segments || [];
+  const hasCUII = segments.some(segment => normalizeRouteASN(segment.asn) === "AS9929");
+  const premium = segments.filter(segment => isPremiumTierSegment(segment, hasCUII));
+  const egress = segments.filter(segment => !isPremiumTierSegment(segment, hasCUII));
+  const selected = premium.length ? premium : egress;
+  if (selected.length) {
+    const carriers = Array.from(new Set(selected.map(segment => {
+      const info = classifyRouteNode(segment.asn, segment.line, hasCUII);
+      return info ? carrierShortName(info.carrier) : "";
+    }).filter(Boolean)));
+    const carrier = carriers.length === 1 ? carriers[0] : carriers.length > 1 ? "多网" : "普通网络";
+    const tier = premium.length ? "精品" : "出口";
+    const count = premium.length
+      ? premium.length === segments.length && evidence.matchedTTLCount
+        ? evidence.matchedTTLCount
+        : premiumRouteSegmentTTLCount(premium)
+      : premiumRouteSegmentTTLCount(egress);
+    return `${carrier}|${tier}|${count}跳`;
+  }
+  if (evidence.status === "reached") return `常规路由${evidence.destinationTtl ? `·${evidence.destinationTtl}跳` : ""}`;
+  if (evidence.status === "error" || evidence.status === "timeout" || evidence.status === "incomplete") return "路径未完成";
+  return "未识别线路";
+}
+
+function createMihomoDualRouteField(item: MihomoResult): HTMLElement | null {
+  const serverEvidence = item.serverRouteEvidence;
+  const proxyEvidence = item.proxyIPRouteEvidence;
+  if (!serverEvidence && !proxyEvidence) return null;
+
+  const section = document.createElement("section");
+  section.className = "mihomo-dual-route-field";
+
+  const tabBar = document.createElement("div");
+  tabBar.className = "mihomo-dual-route-tabs";
+  tabBar.setAttribute("role", "tablist");
+  tabBar.setAttribute("aria-label", "线路路径");
+  const panels = document.createElement("div");
+  panels.className = "mihomo-dual-route-panels";
+
+  const entries: Array<{ key: "server" | "proxy"; label: string; evidence?: PremiumRouteEvidence; fallback?: boolean }> = [];
+  if (serverEvidence) entries.push({ key: "server", label: "Server", evidence: serverEvidence });
+  if (proxyEvidence || item.proxyIP) entries.push({
+    key: "proxy",
+    label: "ProxyIP",
+    evidence: proxyEvidence,
+    fallback: item.proxyIPRouteFallback === true,
+  });
+  if (!entries.length) return null;
+  if (entries.length === 1) tabBar.classList.add("is-single");
+
+  entries.forEach((entry, index) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "mihomo-dual-route-tab";
+    button.setAttribute("role", "tab");
+    button.setAttribute("aria-selected", String(index === 0));
+    button.setAttribute("aria-pressed", String(index === 0));
+
+    // Keep the CDN route badge itself as the tab summary. Only the source label
+    // (Server / ProxyIP / CF exit) is added; the duplicate "线路" heading is removed.
+    const label = document.createElement("span");
+    label.className = "mihomo-dual-route-tab-label";
+    label.textContent = entry.label;
+    button.appendChild(label);
+
+    const panel = document.createElement("div");
+    panel.className = "mihomo-dual-route-panel";
+    panel.setAttribute("role", "tabpanel");
+    panel.hidden = index !== 0;
+
+    if (entry.evidence) {
+      const routeHost = document.createElement("div");
+      appendPremiumRouteField(
+        routeHost,
+        entry.evidence.status,
+        entry.evidence.error,
+        entry.evidence.asnDataReady,
+        entry.evidence.segments,
+        entry.evidence.evidenceLevel,
+        entry.evidence.verification,
+        entry.evidence.position,
+        entry.evidence.matchedTTLCount,
+        entry.evidence.matchedResponderCount,
+        entry.evidence.ripeConfirmedTTLCount,
+        entry.evidence.destinationTtl,
+        entry.evidence.hopDetails,
+        entry.evidence.maxHops,
+      );
+      const routeField = routeHost.querySelector<HTMLElement>(".premium-route-field");
+      if (routeField) {
+        const heading = routeField.querySelector<HTMLElement>(":scope > .premium-route-heading");
+        const badge = heading?.querySelector<HTMLElement>(".premium-route-badge");
+        const emptyStatus = heading?.querySelector<HTMLElement>(".premium-route-empty");
+        heading?.remove();
+        if (badge) {
+          badge.classList.add("mihomo-dual-route-tab-badge");
+          button.appendChild(badge);
+        } else if (emptyStatus?.textContent?.trim()) {
+          const status = document.createElement("span");
+          status.className = "mihomo-dual-route-tab-status";
+          status.textContent = emptyStatus.textContent.trim();
+          button.appendChild(status);
+        }
+        panel.appendChild(routeField);
+      }
+    }
+    if (!panel.childElementCount) {
+      const empty = document.createElement("div");
+      empty.className = "mihomo-dual-route-empty";
+      empty.textContent = entry.fallback ? "未取得可探测的 CF 出口地址" : "未取得可探测的公网地址";
+      panel.appendChild(empty);
+      if (!button.querySelector(".premium-route-badge, .mihomo-dual-route-tab-status")) {
+        const status = document.createElement("span");
+        status.className = "mihomo-dual-route-tab-status";
+        status.textContent = "未检测";
+        button.appendChild(status);
+      }
+    }
+
+    button.title = `${entry.label}${entry.fallback ? "（使用 CF 侧出口 IP）" : ""}`;
+    button.addEventListener("click", () => {
+      Array.from(tabBar.querySelectorAll<HTMLButtonElement>(".mihomo-dual-route-tab")).forEach((tab, tabIndex) => {
+        const active = tabIndex === index;
+        tab.setAttribute("aria-selected", String(active));
+        tab.setAttribute("aria-pressed", String(active));
+        tab.classList.toggle("is-active", active);
+      });
+      Array.from(panels.children).forEach((candidate, panelIndex) => {
+        (candidate as HTMLElement).hidden = panelIndex !== index;
+      });
+    });
+    if (index === 0) button.classList.add("is-active");
+    tabBar.appendChild(button);
+    panels.appendChild(panel);
+  });
+  section.append(tabBar, panels);
+  return section;
 }
 
 function appendPremiumRouteField(
@@ -6869,7 +7068,8 @@ function appendPremiumRouteField(
     const primaryCarrier: RouteCarrier = carriers.length === 1 ? carriers[0] : "other";
     const carrierPrefix = carriers.length === 1 ? carrierShortName(primaryCarrier) : "";
     const fallbackSVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h10.5"/><path d="m11 8 4 4-4 4"/><path d="M16.5 5.5h2A1.5 1.5 0 0 1 20 7v10a1.5 1.5 0 0 1-1.5 1.5h-2"/></svg>';
-    const parts = carrierPrefix ? [carrierPrefix, "出口", egressNames] : ["普通出口", egressNames];
+    const egressTTLCount = premiumRouteSegmentTTLCount(egressSegments);
+    const parts = carrierPrefix ? [carrierPrefix, "出口", `${egressTTLCount}跳`] : ["普通出口", `${egressTTLCount}跳`];
 
     const asnList = Array.from(new Set(egressSegments.map(s => s.asn).filter(Boolean))).join(" / ");
     const tierBadge = document.createElement("span");
@@ -7579,13 +7779,22 @@ function renderMihomoCard(item: MihomoResult, container: ParentNode = resultCard
   // Place successful platform-unlock marks directly below the node title and
   // copy control, before the route and Host information.
   const brandStrip = appendMihomoTagStrip(item);
-  if (brandStrip) card.card.insertBefore(brandStrip, card.fields);
+  if (brandStrip) {
+    const unlockHeading = document.createElement("div");
+    unlockHeading.className = "result-card-group-title mihomo-unlock-heading";
+    unlockHeading.textContent = "解锁检测";
+    card.card.insertBefore(unlockHeading, card.fields);
+    card.card.insertBefore(brandStrip, card.fields);
+  }
 
-  // Make the two observed exits the first information block below the node
-  // title. The paired cells share one outer frame, like a two-column table.
+  // The route selector reuses the CDN route badge and is placed after
+  // liveness / speed measurements, not above the node configuration.
+  const dualRouteField = createMihomoDualRouteField(item);
+
   const routeOverview = document.createElement("section");
   routeOverview.className = "mihomo-route-overview";
   appendMihomoRouteSummary(routeOverview, item);
+  // Keep the existing CF / ordinary-exit summary in its original position.
   card.card.insertBefore(routeOverview, card.fields);
 
   const identifiers = document.createElement("div");
@@ -7701,6 +7910,16 @@ function renderMihomoCard(item: MihomoResult, container: ParentNode = resultCard
   appendCardField(measurementRow, "Cloudflare 可达", cloudflareText, `metric metric-cloudflare ${item.cloudflare ? "is-success" : item.cloudflareChecked ? "is-failed" : "is-unknown"}`);
   card.fields.appendChild(measurementRow);
 
+  // Keep a visual divider and section heading between measurements and route paths.
+  // Reuse the existing result-card group title styling for consistency with other sections.
+  if (dualRouteField) {
+    const routeHeading = document.createElement("div");
+    routeHeading.className = "result-card-group-title mihomo-route-heading";
+    routeHeading.textContent = "线路检测";
+    card.fields.appendChild(routeHeading);
+    card.fields.appendChild(dualRouteField);
+  }
+
   const ipDetails = document.createElement("details");
   ipDetails.className = "mihomo-route-details";
   const ipDetailsSummary = document.createElement("summary");
@@ -7813,7 +8032,7 @@ function setResultMode(mode: "cdn" | "proxyip" | "mihomo", resetFilter = true) {
       resultFilter.appendChild(option);
     }
   }
-  if (!isMihomo) {
+  {
     const routeHit = document.createElement("option");
     routeHit.value = "route-hit";
     routeHit.textContent = "命中精品线路";
@@ -7955,7 +8174,7 @@ function renderProxyIPRow(item: ProxyIPWorkerResult, container: ParentNode) {
   const routeTTLCount = proxyIPPremiumRouteTTLCount(item);
   const routeText = premiumRouteCompactText(routeTTLCount, item.premium_route_verification, item.premium_route_segments, item.premium_route_status);
   const routeValue = document.createElement("span");
-  routeValue.className = routeTTLCount >= 2 && item.premium_route_verification === "confirmed" ? "premium-route-table-value is-strong" : "premium-route-table-value";
+  routeValue.className = routeTTLCount >= 2 ? "premium-route-table-value is-strong" : routeTTLCount > 0 ? "premium-route-table-value" : "premium-route-table-value is-muted";
   routeValue.textContent = routeText;
   const routeDetails = (item.premium_route_segments || []).map(segment => `${segment.line || segment.asn} TTL ${segment.hopStart}${segment.hopEnd !== segment.hopStart ? `-${segment.hopEnd}` : ""} · ${premiumRoutePositionLabel(segment.position)} · ${premiumRouteVerificationLabel(segment.ripeStatus)}`).join("；");
   appendModeCell(row, "route", routeValue, routeDetails || routeText);
@@ -8067,7 +8286,7 @@ function renderCDNRow(item: ScanResult, columns: CDNColumnSpec[], container: Par
       case "route": {
         const ttlCount = premiumRouteMatchedTTLCount(item);
         const routeText = premiumRouteCompactText(ttlCount, item.premiumRouteVerification, item.premiumRouteSegments, item.premiumRouteStatus);
-        const routeClass = ttlCount >= 2 && item.premiumRouteVerification === "confirmed" ? "premium-route-table-value is-strong" : ttlCount > 0 ? "premium-route-table-value" : "premium-route-table-value is-muted";
+        const routeClass = ttlCount >= 2 ? "premium-route-table-value is-strong" : ttlCount > 0 ? "premium-route-table-value" : "premium-route-table-value is-muted";
         const routeValue = document.createElement("span");
         routeValue.className = routeClass;
         routeValue.textContent = routeText;
@@ -8422,6 +8641,7 @@ function readOptions(): ScanOptions {
     multipleNum: Number(value("multipleNum")), countries: value("countries").trim(),
     excludedCountries: value("excludedCountries").trim(), cidrSamples: Number(value("cidrSamples")), maxCandidates: Number(value("maxCandidates")),
     downloadTestAll: checked("downloadTestAll"), downloadTestEnabled: checked("downloadTestEnabled"), premiumRouteTraceEnabled: checked("premiumRouteTraceEnabled"),
+    proxyIPPremiumRouteTraceEnabled: checked("proxyIPPremiumRouteTraceEnabled"), mihomoPremiumRouteTraceEnabled: checked("mihomoPremiumRouteTraceEnabled"),
     autoProxyIPCheck: checked("autoProxyIPCheck"), useIPv6: officialIPv6CIDRSelected() || checked("useIPv6"), ipInfoAPIKey: value("ipInfoAPIKey").trim(),
     ipInfoAPIKeyProxyCheck: value("ipInfoAPIKeyProxyCheck").trim(),
     ipInfoAPIKeyIPLocate: value("ipInfoAPIKeyIPLocate").trim(),
@@ -9825,6 +10045,8 @@ function applyDefaults(defaults: ScanOptions) {
   byId<HTMLInputElement>("downloadTestAll").checked = defaults.downloadTestAll;
   byId<HTMLInputElement>("downloadTestEnabled").checked = defaults.downloadTestEnabled !== false;
   byId<HTMLInputElement>("premiumRouteTraceEnabled").checked = defaults.premiumRouteTraceEnabled === true;
+  byId<HTMLInputElement>("proxyIPPremiumRouteTraceEnabled").checked = defaults.proxyIPPremiumRouteTraceEnabled === true;
+  byId<HTMLInputElement>("mihomoPremiumRouteTraceEnabled").checked = defaults.mihomoPremiumRouteTraceEnabled === true;
   byId<HTMLInputElement>("autoProxyIPCheck").checked = defaults.autoProxyIPCheck !== false;
   useIPv6Preference = useIPv6PreferenceExplicit
     ? defaults.useIPv6 === true
@@ -10205,7 +10427,7 @@ async function startProxyIPScan() {
   try {
     await saveAppSettings();
     setRunning(true);
-    await ScanService.CheckProxyIPInput(`@start|${JSON.stringify({ endpoint, token, provider: "auto", input })}`);
+    await ScanService.CheckProxyIPInput(`@start|${JSON.stringify({ endpoint, token, provider: "auto", input, routeTraceEnabled: checked("proxyIPPremiumRouteTraceEnabled") })}`);
     byId<HTMLElement>("proxyipStatus").textContent = "ProxyIP 检测任务已启动。可使用底部停止按钮取消。";
   } catch (error) {
     setRunning(false);
@@ -10250,7 +10472,7 @@ async function startCDNProxyIPCheck(automatic = false) {
     const routeTraceIPs = checked("premiumRouteTraceEnabled")
       ? previousCDN.results.filter(item => !item.premiumRouteStatus).map(item => item.ip)
       : [];
-    await ScanService.CheckProxyIPInput(`@start|${JSON.stringify({ endpoint, token, provider: "auto", input: candidates.join("\n"), mode: "cdn", routeTraceIPs })}`);
+    await ScanService.CheckProxyIPInput(`@start|${JSON.stringify({ endpoint, token, provider: "auto", input: candidates.join("\n"), mode: "cdn", routeTraceIPs, routeTraceEnabled: checked("premiumRouteTraceEnabled") })}`);
   } catch (error) {
     setRunning(false);
     setCDNProxyIPButtonState("check");
@@ -12486,6 +12708,11 @@ function renderMihomoRow(item: MihomoResult, container: ParentNode) {
     platformContainer.appendChild(chip);
   }
   appendModeCell(row, "platforms", platformContainer.childElementCount ? platformContainer : "未检测", mihomoPlatforms(item));
+  const routeParts: string[] = [];
+  if (item.serverRouteEvidence) routeParts.push(`Server ${mihomoRouteEvidenceSummary(item.serverRouteEvidence)}`);
+  if (item.proxyIPRouteEvidence) routeParts.push(`ProxyIP ${mihomoRouteEvidenceSummary(item.proxyIPRouteEvidence)}`);
+  const routeSummary = routeParts.join(" / ") || "未检测";
+  appendModeCell(row, "route", routeSummary, routeSummary);
   const exitSummary = [item.nonCFExitIP, mihomoExitLocationText(item)].filter(Boolean).join(" / ") || "未获取";
   appendModeCell(row, "exit", exitSummary, exitSummary);
   appendModeCell(row, "exitType", item.nonCFExitNetworkType || "未获取", item.nonCFExitIPInfoSource ? `非 Cloudflare 出口 IP 情报来源：${item.nonCFExitIPInfoSource}` : "非 Cloudflare 出口网络类型尚未获取");

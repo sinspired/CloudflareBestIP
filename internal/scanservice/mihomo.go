@@ -28,6 +28,7 @@ import (
 	"github.com/sinspired/CloudflareBestIP/internal/githubproxy"
 	"github.com/sinspired/CloudflareBestIP/internal/mihomocheck"
 	"github.com/sinspired/CloudflareBestIP/internal/platform"
+	"github.com/sinspired/CloudflareBestIP/internal/routeinfo"
 	"github.com/sinspired/CloudflareBestIP/task"
 )
 
@@ -91,93 +92,96 @@ type MihomoTargetCheck struct {
 }
 
 type MihomoResult struct {
-	Name                          string                       `json:"name"`
-	Protocol                      string                       `json:"protocol"`
-	UUID                          string                       `json:"uuid,omitempty"`
-	Network                       string                       `json:"network,omitempty"`
-	Path                          string                       `json:"path,omitempty"`
-	Mode                          string                       `json:"mode,omitempty"`
-	ServiceName                   string                       `json:"serviceName,omitempty"`
-	TLS                           bool                         `json:"tls,omitempty"`
-	Reality                       bool                         `json:"reality,omitempty"`
-	SNI                           string                       `json:"sni,omitempty"`
-	Host                          string                       `json:"host,omitempty"`
-	Flow                          string                       `json:"flow,omitempty"`
-	Cipher                        string                       `json:"cipher,omitempty"`
-	Fingerprint                   string                       `json:"fingerprint,omitempty"`
-	ALPN                          string                       `json:"alpn,omitempty"`
-	Server                        string                       `json:"server"`
-	Port                          int                          `json:"port"`
-	ProxyIP                       string                       `json:"proxyIP,omitempty"`
-	ProxyIPOverride               bool                         `json:"proxyIPOverride,omitempty"`
-	ServerNetworkType             string                       `json:"serverNetworkType,omitempty"`
-	ProxyIPNetworkType            string                       `json:"proxyIPNetworkType,omitempty"`
-	ProxyIPCountry                string                       `json:"proxyIPCountry,omitempty"`
-	ProxyIPCountryCode            string                       `json:"proxyIPCountryCode,omitempty"`
-	ServerIPInfoSource            string                       `json:"serverIPInfoSource,omitempty"`
-	ProxyIPInfoSource             string                       `json:"proxyIPInfoSource,omitempty"`
-	ServerCandidate               string                       `json:"serverCandidate,omitempty"`
-	ServerOverride                bool                         `json:"serverOverride,omitempty"`
-	Baseline                      bool                         `json:"baseline,omitempty"`
-	SourceID                      string                       `json:"sourceID,omitempty"`
-	ProxyIPExitComparison         string                       `json:"proxyIPExitComparison,omitempty"`
-	TransportStatus               string                       `json:"transportStatus,omitempty"`
-	Checks                        map[string]MihomoTargetCheck `json:"checks,omitempty"`
-	Cloudflare                    bool                         `json:"cloudflare"`
-	CloudflareChecked             bool                         `json:"cloudflareChecked"`
-	CloudflareStatusCode          int                          `json:"cloudflareStatusCode,omitempty"`
-	Google                        bool                         `json:"google"`
-	GoogleLatencyMS               int64                        `json:"googleLatencyMs,omitempty"`
-	CFLocation                    string                       `json:"cfLocation,omitempty"`
-	CFColo                        string                       `json:"cfColo,omitempty"`
-	CFExitIP                      string                       `json:"cfExitIP,omitempty"`
-	CFExitIPKnown                 bool                         `json:"cfExitIPKnown"`
-	CFExitIPOfficial              bool                         `json:"cfExitIPOfficial"`
-	CFExitCountry                 string                       `json:"cfExitCountry,omitempty"`
-	CFExitCountryCode             string                       `json:"cfExitCountryCode,omitempty"`
-	CFExitOrg                     string                       `json:"cfExitOrg,omitempty"`
-	CFExitASN                     string                       `json:"cfExitASN,omitempty"`
-	CFExitNetworkType             string                       `json:"cfExitNetworkType,omitempty"`
-	CFExitIPInfoSource            string                       `json:"cfExitIPInfoSource,omitempty"`
-	NonCFExitIP                   string                       `json:"nonCFExitIP,omitempty"`
-	NonCFExitIPCloudflareKnown    bool                         `json:"nonCFExitIPCloudflareKnown"`
-	NonCFExitIPCloudflareOfficial bool                         `json:"nonCFExitIPCloudflareOfficial"`
-	NonCFExitCountry              string                       `json:"nonCFExitCountry,omitempty"`
-	NonCFExitCountryCode          string                       `json:"nonCFExitCountryCode,omitempty"`
-	NonCFExitOrg                  string                       `json:"nonCFExitOrg,omitempty"`
-	NonCFExitASN                  string                       `json:"nonCFExitASN,omitempty"`
-	NonCFExitNetworkType          string                       `json:"nonCFExitNetworkType,omitempty"`
-	NonCFExitIPInfoSource         string                       `json:"nonCFExitIPInfoSource,omitempty"`
-	NonCFExitProbeSource          string                       `json:"nonCFExitProbeSource,omitempty"`
-	ChatGPT                       bool                         `json:"chatGPT"`
-	ChatGPTSession                bool                         `json:"chatGPTSession"`
-	OpenAIWeb                     bool                         `json:"openAIWeb"`
-	OpenAIAPI                     bool                         `json:"openAIAPI"`
-	OpenAIClient                  bool                         `json:"openAIClient"`
-	YouTube                       string                       `json:"youtube,omitempty"`
-	YouTubeFallback               bool                         `json:"youtubeFallback,omitempty"`
-	GoogleCountry                 string                       `json:"googleCountry,omitempty"`
-	Netflix                       bool                         `json:"netflix"`
-	NetflixRegion                 string                       `json:"netflixRegion,omitempty"`
-	NetflixStatus                 int                          `json:"netflixStatus,omitempty"`
-	Disney                        bool                         `json:"disney"`
-	DisneyKnown                   bool                         `json:"disneyKnown"`
-	DisneySoon                    bool                         `json:"disneySoon,omitempty"`
-	DisneyBanned                  bool                         `json:"disneyBanned,omitempty"`
-	DisneyRegion                  string                       `json:"disneyRegion,omitempty"`
-	DisneyStage                   string                       `json:"disneyStage,omitempty"`
-	DisneyReason                  string                       `json:"disneyReason,omitempty"`
-	ProxyConfigYAML               string                       `json:"proxyConfigYAML,omitempty"`
-	ShareURI                      string                       `json:"shareURI,omitempty"`
-	Gemini                        string                       `json:"gemini,omitempty"`
-	GeminiFallback                bool                         `json:"geminiFallback,omitempty"`
-	TikTok                        string                       `json:"tiktok,omitempty"`
-	Muse                          string                       `json:"muse,omitempty"`
-	SpeedMBps                     float64                      `json:"speedMBps,omitempty"`
-	SpeedTested                   bool                         `json:"speedTested"`
-	LatencyMS                     int64                        `json:"latencyMs"`
-	Success                       bool                         `json:"success"`
-	Error                         string                       `json:"error,omitempty"`
+	Name                          string                          `json:"name"`
+	Protocol                      string                          `json:"protocol"`
+	UUID                          string                          `json:"uuid,omitempty"`
+	Network                       string                          `json:"network,omitempty"`
+	Path                          string                          `json:"path,omitempty"`
+	Mode                          string                          `json:"mode,omitempty"`
+	ServiceName                   string                          `json:"serviceName,omitempty"`
+	TLS                           bool                            `json:"tls,omitempty"`
+	Reality                       bool                            `json:"reality,omitempty"`
+	SNI                           string                          `json:"sni,omitempty"`
+	Host                          string                          `json:"host,omitempty"`
+	Flow                          string                          `json:"flow,omitempty"`
+	Cipher                        string                          `json:"cipher,omitempty"`
+	Fingerprint                   string                          `json:"fingerprint,omitempty"`
+	ALPN                          string                          `json:"alpn,omitempty"`
+	Server                        string                          `json:"server"`
+	Port                          int                             `json:"port"`
+	ProxyIP                       string                          `json:"proxyIP,omitempty"`
+	ProxyIPOverride               bool                            `json:"proxyIPOverride,omitempty"`
+	ServerNetworkType             string                          `json:"serverNetworkType,omitempty"`
+	ProxyIPNetworkType            string                          `json:"proxyIPNetworkType,omitempty"`
+	ProxyIPCountry                string                          `json:"proxyIPCountry,omitempty"`
+	ProxyIPCountryCode            string                          `json:"proxyIPCountryCode,omitempty"`
+	ServerIPInfoSource            string                          `json:"serverIPInfoSource,omitempty"`
+	ProxyIPInfoSource             string                          `json:"proxyIPInfoSource,omitempty"`
+	ServerCandidate               string                          `json:"serverCandidate,omitempty"`
+	ServerOverride                bool                            `json:"serverOverride,omitempty"`
+	Baseline                      bool                            `json:"baseline,omitempty"`
+	SourceID                      string                          `json:"sourceID,omitempty"`
+	ProxyIPExitComparison         string                          `json:"proxyIPExitComparison,omitempty"`
+	TransportStatus               string                          `json:"transportStatus,omitempty"`
+	Checks                        map[string]MihomoTargetCheck    `json:"checks,omitempty"`
+	Cloudflare                    bool                            `json:"cloudflare"`
+	CloudflareChecked             bool                            `json:"cloudflareChecked"`
+	CloudflareStatusCode          int                             `json:"cloudflareStatusCode,omitempty"`
+	Google                        bool                            `json:"google"`
+	GoogleLatencyMS               int64                           `json:"googleLatencyMs,omitempty"`
+	CFLocation                    string                          `json:"cfLocation,omitempty"`
+	CFColo                        string                          `json:"cfColo,omitempty"`
+	CFExitIP                      string                          `json:"cfExitIP,omitempty"`
+	CFExitIPKnown                 bool                            `json:"cfExitIPKnown"`
+	CFExitIPOfficial              bool                            `json:"cfExitIPOfficial"`
+	CFExitCountry                 string                          `json:"cfExitCountry,omitempty"`
+	CFExitCountryCode             string                          `json:"cfExitCountryCode,omitempty"`
+	CFExitOrg                     string                          `json:"cfExitOrg,omitempty"`
+	CFExitASN                     string                          `json:"cfExitASN,omitempty"`
+	CFExitNetworkType             string                          `json:"cfExitNetworkType,omitempty"`
+	CFExitIPInfoSource            string                          `json:"cfExitIPInfoSource,omitempty"`
+	NonCFExitIP                   string                          `json:"nonCFExitIP,omitempty"`
+	NonCFExitIPCloudflareKnown    bool                            `json:"nonCFExitIPCloudflareKnown"`
+	NonCFExitIPCloudflareOfficial bool                            `json:"nonCFExitIPCloudflareOfficial"`
+	NonCFExitCountry              string                          `json:"nonCFExitCountry,omitempty"`
+	NonCFExitCountryCode          string                          `json:"nonCFExitCountryCode,omitempty"`
+	NonCFExitOrg                  string                          `json:"nonCFExitOrg,omitempty"`
+	NonCFExitASN                  string                          `json:"nonCFExitASN,omitempty"`
+	NonCFExitNetworkType          string                          `json:"nonCFExitNetworkType,omitempty"`
+	NonCFExitIPInfoSource         string                          `json:"nonCFExitIPInfoSource,omitempty"`
+	NonCFExitProbeSource          string                          `json:"nonCFExitProbeSource,omitempty"`
+	ChatGPT                       bool                            `json:"chatGPT"`
+	ChatGPTSession                bool                            `json:"chatGPTSession"`
+	OpenAIWeb                     bool                            `json:"openAIWeb"`
+	OpenAIAPI                     bool                            `json:"openAIAPI"`
+	OpenAIClient                  bool                            `json:"openAIClient"`
+	YouTube                       string                          `json:"youtube,omitempty"`
+	YouTubeFallback               bool                            `json:"youtubeFallback,omitempty"`
+	GoogleCountry                 string                          `json:"googleCountry,omitempty"`
+	Netflix                       bool                            `json:"netflix"`
+	NetflixRegion                 string                          `json:"netflixRegion,omitempty"`
+	NetflixStatus                 int                             `json:"netflixStatus,omitempty"`
+	Disney                        bool                            `json:"disney"`
+	DisneyKnown                   bool                            `json:"disneyKnown"`
+	DisneySoon                    bool                            `json:"disneySoon,omitempty"`
+	DisneyBanned                  bool                            `json:"disneyBanned,omitempty"`
+	DisneyRegion                  string                          `json:"disneyRegion,omitempty"`
+	DisneyStage                   string                          `json:"disneyStage,omitempty"`
+	DisneyReason                  string                          `json:"disneyReason,omitempty"`
+	ProxyConfigYAML               string                          `json:"proxyConfigYAML,omitempty"`
+	ShareURI                      string                          `json:"shareURI,omitempty"`
+	Gemini                        string                          `json:"gemini,omitempty"`
+	GeminiFallback                bool                            `json:"geminiFallback,omitempty"`
+	TikTok                        string                          `json:"tiktok,omitempty"`
+	Muse                          string                          `json:"muse,omitempty"`
+	SpeedMBps                     float64                         `json:"speedMBps,omitempty"`
+	SpeedTested                   bool                            `json:"speedTested"`
+	LatencyMS                     int64                           `json:"latencyMs"`
+	Success                       bool                            `json:"success"`
+	Error                         string                          `json:"error,omitempty"`
+	ServerRouteEvidence           *routeinfo.PremiumRouteEvidence `json:"serverRouteEvidence,omitempty"`
+	ProxyIPRouteEvidence          *routeinfo.PremiumRouteEvidence `json:"proxyIPRouteEvidence,omitempty"`
+	ProxyIPRouteFallback          bool                            `json:"proxyIPRouteFallback,omitempty"`
 
 	// Internal references used to fan out shared measurements after all tasks finish.
 	sharedServerSpeedMeasurement *mihomoSharedSpeedMeasurement
@@ -1710,6 +1714,9 @@ feedLoop:
 	}
 	close(jobs)
 	wg.Wait()
+	if options.MihomoPremiumRouteTraceEnabled && ctx.Err() == nil {
+		s.traceMihomoRoutes(ctx, mihomoMode, tasks, summary.Results)
+	}
 	applyMihomoSharedSpeedResults(summary.Results, options.MihomoSpeedTest)
 	if options.MihomoSpeedTest {
 		seen := make(map[*mihomoSharedSpeedMeasurement]struct{})

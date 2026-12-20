@@ -75,6 +75,8 @@ type ScanOptions struct {
 	DownloadTestAll                    bool                `json:"downloadTestAll"`
 	DownloadTestEnabled                bool                `json:"downloadTestEnabled"`
 	PremiumRouteTraceEnabled           bool                `json:"premiumRouteTraceEnabled"`
+	ProxyIPPremiumRouteTraceEnabled    bool                `json:"proxyIPPremiumRouteTraceEnabled"`
+	MihomoPremiumRouteTraceEnabled     bool                `json:"mihomoPremiumRouteTraceEnabled"`
 	AutoProxyIPCheck                   bool                `json:"autoProxyIPCheck"`
 	UseIPv6                            bool                `json:"useIPv6"`
 	IPInfoAPIKey                       string              `json:"ipInfoAPIKey"`
@@ -1610,7 +1612,7 @@ func (s *ScanService) getDefaultProxyIPCandidates() ([]ProxyIPCandidateInfo, err
 	return items, nil
 }
 
-func (s *ScanService) startProxyIPCheck(endpoint, token, provider, input, mode string, routeTraceIPs []string) error {
+func (s *ScanService) startProxyIPCheck(endpoint, token, provider, input, mode string, routeTraceIPs []string, routeTraceEnabled bool) error {
 	endpoint = strings.TrimSpace(endpoint)
 	if endpoint == "" {
 		endpoint = defaultProxyIPWorkerEndpoint
@@ -1640,7 +1642,7 @@ func (s *ScanService) startProxyIPCheck(endpoint, token, provider, input, mode s
 	s.emit("scan:state", ScanState{Running: true})
 	checker := edgetunnel.ProxyIPChecker{Endpoint: endpoint, Token: token, Provider: provider}
 	checker.OnNetworkRoute = s.proxyAPINetworkRouteLogger()
-	go s.runProxyIPCheck(ctx, checker, inputs, mode, routeTraceIPs)
+	go s.runProxyIPCheck(ctx, checker, inputs, mode, routeTraceIPs, routeTraceEnabled)
 	return nil
 }
 
@@ -1711,17 +1713,18 @@ func (s *ScanService) CheckProxyIPInput(input string) ([]ProxyIPCheckItem, error
 	}
 	if strings.HasPrefix(input, "@start|") {
 		var request struct {
-			Endpoint      string   `json:"endpoint"`
-			Token         string   `json:"token"`
-			Provider      string   `json:"provider"`
-			Input         string   `json:"input"`
-			Mode          string   `json:"mode"`
-			RouteTraceIPs []string `json:"routeTraceIPs"`
+			Endpoint          string   `json:"endpoint"`
+			Token             string   `json:"token"`
+			Provider          string   `json:"provider"`
+			Input             string   `json:"input"`
+			Mode              string   `json:"mode"`
+			RouteTraceIPs     []string `json:"routeTraceIPs"`
+			RouteTraceEnabled bool     `json:"routeTraceEnabled"`
 		}
 		if err := json.Unmarshal([]byte(strings.TrimPrefix(input, "@start|")), &request); err != nil {
 			return nil, fmt.Errorf("ProxyIP 任务参数无效: %w", err)
 		}
-		if err := s.startProxyIPCheck(request.Endpoint, request.Token, request.Provider, request.Input, request.Mode, request.RouteTraceIPs); err != nil {
+		if err := s.startProxyIPCheck(request.Endpoint, request.Token, request.Provider, request.Input, request.Mode, request.RouteTraceIPs, request.RouteTraceEnabled); err != nil {
 			return nil, err
 		}
 		return nil, nil
@@ -1796,7 +1799,7 @@ func proxyIPExitLogSummary(raw json.RawMessage) string {
 	return strings.Join(parts, " · ")
 }
 
-func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.ProxyIPChecker, inputs []string, mode string, routeTraceIPs []string) {
+func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.ProxyIPChecker, inputs []string, mode string, routeTraceIPs []string, routeTraceEnabled bool) {
 	started := time.Now()
 	if mode != "cdn" {
 		mode = "proxyip"
@@ -1813,8 +1816,7 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 		// successful API-resolved ProxyIP candidates here, once, after ProxyIP
 		// detection. Literal IPs are deduplicated before workers are started.
 		// Standalone ProxyIP mode traces only valid API results.
-		settings := s.GetDefaults()
-		if ctx.Err() == nil && settings.PremiumRouteTraceEnabled {
+		if ctx.Err() == nil && routeTraceEnabled {
 			traceIPs := collectProxyIPRouteTargets(mode, routeTraceIPs, summary.Results)
 			if len(traceIPs) > 0 {
 				s.emit("scan:log", ScanLog{Message: fmt.Sprintf("开始线路检测：%d 个唯一结果 IP（Go 原生逐跳探测）。", len(traceIPs))})
