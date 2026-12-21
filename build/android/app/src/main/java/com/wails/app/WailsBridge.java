@@ -1190,109 +1190,92 @@ public class WailsBridge {
         }
     }
 
-    /** Network status as {"connected":bool,"type":"wifi|cellular|ethernet|vpn|none","vpn":bool}. */
+    /**
+     * Returns the active default network state.
+     *
+     * "type" describes the network used by this app. When a VPN is the active
+     * default network, report "vpn" rather than guessing its underlying
+     * transport from unrelated available networks.
+     */
     public String getNetworkJson() {
+        boolean connected = false;
+        boolean vpn = false;
+        String type = "none";
+
         try {
-            ConnectivityManager cm =
-                    (ConnectivityManager) activity.getSystemService(Context.CONNECTIVITY_SERVICE);
-            boolean connected = false;
-            boolean vpn = false;
-            String type = "none";
-            if (cm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                Network activeNetwork = null;
-                NetworkCapabilities activeCapabilities = null;
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    activeNetwork = cm.getActiveNetwork();
-                    activeCapabilities = activeNetwork != null
-                            ? cm.getNetworkCapabilities(activeNetwork) : null;
+            ConnectivityManager cm = (ConnectivityManager)
+                    activity.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) {
+                return "{\"available\":false,\"connected\":false,\"type\":\"none\",\"vpn\":false}";
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                Network activeNetwork = cm.getActiveNetwork();
+                NetworkCapabilities caps = activeNetwork != null
+                        ? cm.getNetworkCapabilities(activeNetwork) : null;
+
+                if (caps != null) {
+                    connected = caps.hasCapability(
+                            NetworkCapabilities.NET_CAPABILITY_INTERNET);
+                    vpn = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
+                    type = getNetworkTransportType(caps);
                 } else {
-                    android.net.NetworkInfo activeInfo = cm.getActiveNetworkInfo();
-                    connected = activeInfo != null && activeInfo.isConnected();
-                    if (activeInfo != null) {
-                        switch (activeInfo.getType()) {
-                            case ConnectivityManager.TYPE_WIFI: type = "wifi"; break;
-                            case ConnectivityManager.TYPE_MOBILE: type = "cellular"; break;
-                            case ConnectivityManager.TYPE_ETHERNET: type = "ethernet"; break;
-                            case ConnectivityManager.TYPE_VPN: type = "vpn"; vpn = true; break;
-                            default: type = "other"; break;
-                        }
+                    // A short-lived network transition or an OEM implementation
+                    // may return no capabilities. Fall back to the active
+                    // NetworkInfo snapshot rather than scanning unrelated links.
+                    android.net.NetworkInfo info = cm.getActiveNetworkInfo();
+                    if (info != null && info.isConnected()) {
+                        connected = true;
+                        type = getNetworkInfoType(info);
+                        vpn = "vpn".equals(type);
                     }
                 }
-
-                if (activeCapabilities != null) {
-                    connected = activeCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
-                    vpn = activeCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
-                    type = getNetworkTransportType(activeCapabilities, vpn ? "vpn" : "none");
-                }
-
-                // Retain the deprecated NetworkInfo check as an OEM / older-API
-                // fallback. Some devices expose the VPN only through TYPE_VPN.
-                android.net.NetworkInfo activeInfo = cm.getActiveNetworkInfo();
-                if (activeInfo != null && activeInfo.isConnected()) {
+            } else {
+                // NetworkCapabilities / getActiveNetwork() are unavailable
+                // before API 23. NetworkInfo is the supported fallback.
+                android.net.NetworkInfo info = cm.getActiveNetworkInfo();
+                if (info != null && info.isConnected()) {
                     connected = true;
-                    if (activeInfo.getType() == ConnectivityManager.TYPE_VPN) vpn = true;
-                    if ("none".equals(type) || "vpn".equals(type)) {
-                        switch (activeInfo.getType()) {
-                            case ConnectivityManager.TYPE_WIFI: type = "wifi"; break;
-                            case ConnectivityManager.TYPE_MOBILE: type = "cellular"; break;
-                            case ConnectivityManager.TYPE_ETHERNET: type = "ethernet"; break;
-                            case ConnectivityManager.TYPE_VPN: type = "vpn"; break;
-                            default: break;
-                        }
-                    }
-                }
-
-                // On a VPN connection, Android may expose the active network as
-                // TRANSPORT_VPN only. Inspect available non-VPN networks as well
-                // so the UI can still distinguish a cellular uplink from Wi-Fi.
-                Network[] networks = cm.getAllNetworks();
-                for (Network network : networks) {
-                    NetworkCapabilities caps = cm.getNetworkCapabilities(network);
-                    if (caps == null) continue;
-                    if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) connected = true;
-                    if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
-                        vpn = true;
-                        continue;
-                    }
-                    if ("none".equals(type) || "vpn".equals(type)) {
-                        String candidateType = getNetworkTransportType(caps, "none");
-                        if (!"none".equals(candidateType)) type = candidateType;
-                    }
-                }
-
-                // Older Android ROMs do not consistently expose VPN transport
-                // capabilities. Keep the deprecated NetworkInfo list as a
-                // fallback so VPN detection is not dependent on one API path.
-                android.net.NetworkInfo[] allInfo = cm.getAllNetworkInfo();
-                if (allInfo != null) {
-                    for (android.net.NetworkInfo info : allInfo) {
-                        if (info == null || !info.isConnected()) continue;
-                        if (info.getType() == ConnectivityManager.TYPE_VPN) vpn = true;
-                        if ("none".equals(type) || "vpn".equals(type)) {
-                            switch (info.getType()) {
-                                case ConnectivityManager.TYPE_WIFI: type = "wifi"; break;
-                                case ConnectivityManager.TYPE_MOBILE: type = "cellular"; break;
-                                case ConnectivityManager.TYPE_ETHERNET: type = "ethernet"; break;
-                                case ConnectivityManager.TYPE_VPN: type = "vpn"; break;
-                                default: break;
-                            }
-                        }
-                    }
+                    type = getNetworkInfoType(info);
+                    vpn = "vpn".equals(type);
                 }
             }
-            return new JSONObject().put("available", true).put("connected", connected)
-                    .put("type", type).put("vpn", vpn).toString();
+
+            return new JSONObject()
+                    .put("available", true)
+                    .put("connected", connected)
+                    .put("type", type)
+                    .put("vpn", vpn)
+                    .toString();
         } catch (Exception e) {
+            Log.w(TAG, "getNetworkJson failed", e);
             return "{\"available\":false,\"connected\":false,\"type\":\"none\",\"vpn\":false}";
         }
     }
 
-    private String getNetworkTransportType(NetworkCapabilities caps, String fallback) {
+    private String getNetworkTransportType(NetworkCapabilities caps) {
+        // VPN must take precedence: it is the active network seen by this app.
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return "vpn";
         if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return "wifi";
         if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) return "cellular";
         if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) return "ethernet";
-        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return "vpn";
-        return fallback;
+        return "other";
+    }
+
+    @SuppressWarnings("deprecation")
+    private String getNetworkInfoType(android.net.NetworkInfo info) {
+        switch (info.getType()) {
+            case ConnectivityManager.TYPE_WIFI:
+                return "wifi";
+            case ConnectivityManager.TYPE_MOBILE:
+                return "cellular";
+            case ConnectivityManager.TYPE_ETHERNET:
+                return "ethernet";
+            case ConnectivityManager.TYPE_VPN:
+                return "vpn";
+            default:
+                return "other";
+        }
     }
 
     /**
@@ -1311,8 +1294,16 @@ public class WailsBridge {
                         imeHeight = insets.getInsets(WindowInsets.Type.ime()).bottom;
                         visible = insets.isVisible(WindowInsets.Type.ime());
                     } else {
-                        imeHeight = insets.getSystemWindowInsetBottom();
-                        visible = imeHeight > 0;
+                        // Pre-Android 11 systemWindowInsetBottom includes the
+                        // navigation bar even while the IME is hidden. Do not
+                        // treat every non-zero bottom inset as an open keyboard.
+                        Rect visibleFrame = new Rect();
+                        content.getWindowVisibleDisplayFrame(visibleFrame);
+                        int rootHeight = content.getRootView().getHeight();
+                        int obscuredHeight = Math.max(0, rootHeight - visibleFrame.bottom);
+                        int keyboardThreshold = Math.max(120, (int) (rootHeight * 0.15f));
+                        visible = obscuredHeight > keyboardThreshold;
+                        imeHeight = visible ? obscuredHeight : 0;
                     }
                     emitKeyboard(visible, imeHeight);
                     return insets;

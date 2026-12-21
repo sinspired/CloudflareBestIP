@@ -1,11 +1,11 @@
 package com.wails.app;
 
 import android.util.Log;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
-import com.wails.app.BuildConfig;
+
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * WailsJSBridge provides the JavaScript interface that allows the web frontend

@@ -112,6 +112,14 @@ func main() {
 			application.Mobile.Haptic("selection")
 		}
 	})
+	if isMobile {
+		// Use Wails' native IME inset watcher on both Android and iOS. The
+		// frontend combines this event with visualViewport geometry so the
+		// custom-source editor remains above keyboards across WebView resize modes.
+		app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(_ *application.ApplicationEvent) {
+			application.Mobile.SetKeyboardWatch(true)
+		})
+	}
 	registerUpdateFrontendReady(app)
 
 	if !isMobile {

@@ -1510,21 +1510,55 @@ function setCustomSourceDialogTab(tab: CustomSourceDialogTab, focus = false): vo
   }
 }
 
-// Keep the sheet inside the visible viewport when a mobile keyboard opens.
-// The editor itself keeps a stable height; only the sheet becomes scrollable.
+// Keep the sheet inside the actually visible viewport when a mobile keyboard opens.
+// Use Wails' native keyboard-inset event as the reliable visibility signal, and
+// visualViewport for geometry. A fixed baseline is important on Android devices
+// using adjustResize: innerHeight and visualViewport.height may shrink together,
+// which made the old comparison incorrectly conclude that the keyboard was closed.
+let customSourceNativeKeyboardVisible: boolean | null = null;
+let customSourceViewportBaselineHeight = Math.max(
+  window.innerHeight || 0,
+  document.documentElement.clientHeight || 0,
+  window.visualViewport?.height || 0,
+);
+let customSourceViewportSyncFrame = 0;
+
 function syncCustomSourceVisualViewport(): void {
   const viewport = window.visualViewport;
-  const layoutHeight = Math.max(window.innerHeight || 0, document.documentElement.clientHeight || 0);
-  const viewportHeight = Math.round(viewport?.height || window.innerHeight || document.documentElement.clientHeight || layoutHeight);
+  const viewportHeight = Math.round(viewport?.height || window.innerHeight || document.documentElement.clientHeight || customSourceViewportBaselineHeight);
   const viewportTop = Math.max(0, Math.round(viewport?.offsetTop || 0));
-  const keyboardOpen = layoutHeight > 0 && viewportHeight < layoutHeight - 120 && viewportHeight < layoutHeight * 0.82;
+  const baselineHeight = Math.max(customSourceViewportBaselineHeight, 1);
+  const viewportSuggestsKeyboard = viewportHeight < baselineHeight - 120 && viewportHeight < baselineHeight * 0.82;
+  const keyboardOpen = customSourceNativeKeyboardVisible === true || viewportSuggestsKeyboard;
+
+  // Refresh the baseline only after the keyboard has fully closed. Never replace
+  // it with the already-shrunken height during an IME animation.
+  if (!keyboardOpen && customSourceNativeKeyboardVisible !== true && viewportHeight > customSourceViewportBaselineHeight - 80) {
+    customSourceViewportBaselineHeight = Math.max(customSourceViewportBaselineHeight, viewportHeight);
+  }
 
   customSourceDialog.classList.toggle("keyboard-open", keyboardOpen);
   customSourceDialog.style.top = `${keyboardOpen ? viewportTop : 0}px`;
   customSourceDialog.style.height = `${Math.max(1, viewportHeight)}px`;
+
+  if (keyboardOpen && !customSourceDialog.hidden && !customSourceViewportSyncFrame) {
+    customSourceViewportSyncFrame = window.requestAnimationFrame(() => {
+      customSourceViewportSyncFrame = 0;
+      const panel = customSourceDialog.querySelector<HTMLElement>(".custom-source-dialog-panel");
+      const focused = document.activeElement;
+      if (panel && focused instanceof HTMLElement && panel.contains(focused)) {
+        focused.scrollIntoView({ block: "nearest" });
+      }
+    });
+  }
 }
 window.addEventListener("resize", syncCustomSourceVisualViewport, { passive: true });
-window.addEventListener("orientationchange", syncCustomSourceVisualViewport, { passive: true });
+window.addEventListener("orientationchange", () => {
+  if (customSourceNativeKeyboardVisible !== true) {
+    customSourceViewportBaselineHeight = Math.max(window.innerHeight || 0, document.documentElement.clientHeight || 0, window.visualViewport?.height || 0);
+  }
+  syncCustomSourceVisualViewport();
+}, { passive: true });
 window.visualViewport?.addEventListener("resize", syncCustomSourceVisualViewport, { passive: true });
 window.visualViewport?.addEventListener("scroll", syncCustomSourceVisualViewport, { passive: true });
 
@@ -13086,6 +13120,15 @@ const eventData = <T,>(event: unknown): T => {
   if (event && typeof event === "object" && "data" in event) return (event as { data: T }).data;
   return event as T;
 };
+
+// Wails v3 exposes the native IME inset watcher on both Android and iOS. Keep
+// visualViewport as a geometry fallback for browser previews and older runtimes.
+Events.On("common:keyboard", event => {
+  const payload = eventData<{ visible?: boolean; height?: number }>(event);
+  if (typeof payload?.visible !== "boolean") return;
+  customSourceNativeKeyboardVisible = payload.visible;
+  syncCustomSourceVisualViewport();
+});
 
 let pendingAppUpdate: AppUpdateInfo | null = null;
 let openUpdateOnResume = false;
