@@ -1229,8 +1229,20 @@ public class WailsBridge {
                         imeHeight = insets.getInsets(WindowInsets.Type.ime()).bottom;
                         visible = insets.isVisible(WindowInsets.Type.ime());
                     } else {
-                        imeHeight = insets.getSystemWindowInsetBottom();
-                        visible = imeHeight > 0;
+                        // Before API 30, the legacy bottom system inset may
+                        // include only the navigation bar even while the IME
+                        // is hidden. Combine it with the visible display frame
+                        // and require a keyboard-sized obstruction to avoid
+                        // reporting the navigation bar as an open keyboard.
+                        int insetBottom = Math.max(0, insets.getSystemWindowInsetBottom());
+                        android.graphics.Rect visibleFrame = new android.graphics.Rect();
+                        v.getWindowVisibleDisplayFrame(visibleFrame);
+                        int rootHeight = v.getRootView() != null ? v.getRootView().getHeight() : 0;
+                        int frameObstruction = Math.max(0, rootHeight - visibleFrame.height());
+                        int obstruction = Math.max(insetBottom, frameObstruction);
+                        int threshold = (int) (activity.getResources().getDisplayMetrics().density * 120f);
+                        visible = obstruction >= threshold;
+                        imeHeight = visible ? obstruction : 0;
                     }
                     emitKeyboard(visible, imeHeight);
                     return insets;

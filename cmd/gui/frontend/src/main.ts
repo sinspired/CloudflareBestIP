@@ -730,19 +730,96 @@ function setManualIPSourceText(rawValue: string): void {
   manualIPSourceText = rawValue;
 }
 
+let customSourceNativeKeyboardVisible = false;
+let customSourceNativeKeyboardHeight = 0;
+let customSourceViewportBaselineHeight = Math.max(1, window.visualViewport?.height ?? window.innerHeight);
+
+function currentCustomSourceViewportHeight(): number {
+  return Math.max(1, window.visualViewport?.height ?? window.innerHeight);
+}
+
 function syncCustomSourceDialogViewport(): void {
   if (customSourceDialog.hidden) return;
+
   const viewport = window.visualViewport;
   const top = Math.max(0, viewport?.offsetTop ?? 0);
-  const height = Math.max(1, viewport?.height ?? window.innerHeight);
+  const currentHeight = currentCustomSourceViewportHeight();
+  if (!customSourceNativeKeyboardVisible) {
+    // Keep the largest unobstructed viewport seen during this orientation.
+    // Some Android WebViews dispatch resize before the native IME visibility
+    // event; a high-water mark prevents that early resize from becoming the
+    // new baseline and hiding the keyboard inset from our calculation.
+    customSourceViewportBaselineHeight = Math.max(customSourceViewportBaselineHeight, currentHeight);
+  }
+
+  let visibleHeight = currentHeight;
+  if (customSourceNativeKeyboardVisible && customSourceNativeKeyboardHeight > 0) {
+    const scale = Math.max(1, window.devicePixelRatio || 1);
+    const imeHeightCSS = customSourceNativeKeyboardHeight / scale;
+    const alreadyResized = Math.max(0, customSourceViewportBaselineHeight - currentHeight);
+
+    // Prefer visualViewport/adjustResize when it already accounts for most of
+    // the IME. The small remaining difference is commonly the navigation bar,
+    // not extra keyboard coverage. When WebView does not resize, use native
+    // WindowInsets as the fallback source of truth.
+    const residualInset = alreadyResized >= imeHeightCSS * 0.75
+      ? 0
+      : Math.max(0, imeHeightCSS - alreadyResized);
+    visibleHeight = Math.max(1, currentHeight - residualInset);
+  }
+
   customSourceDialog.style.setProperty("--custom-source-viewport-top", `${top}px`);
-  customSourceDialog.style.setProperty("--custom-source-viewport-height", `${height}px`);
+  customSourceDialog.style.setProperty("--custom-source-viewport-height", `${visibleHeight}px`);
 }
 
 window.addEventListener("resize", syncCustomSourceDialogViewport);
+window.addEventListener("orientationchange", () => {
+  window.setTimeout(() => {
+    customSourceViewportBaselineHeight = currentCustomSourceViewportHeight();
+    syncCustomSourceDialogViewport();
+  }, 350);
+});
 if (window.visualViewport) {
   window.visualViewport.addEventListener("resize", syncCustomSourceDialogViewport);
   window.visualViewport.addEventListener("scroll", syncCustomSourceDialogViewport);
+}
+
+// Android exposes accurate IME insets even on vendor WebViews whose
+// visualViewport implementation does not consistently shrink with the
+// keyboard. The bridge already provides this watcher; enable it and use it as
+// a fallback without double-counting adjustResize/visualViewport changes.
+if (isAndroidRuntime) {
+  const androidKeyboardBridge = (window as unknown as {
+    wails?: { setKeyboardWatch?: (enabled: boolean) => void };
+  }).wails;
+
+  Events.On("common:keyboard", event => {
+    let payload: unknown = event;
+    if (payload && typeof payload === "object" && "data" in payload) {
+      payload = (payload as { data: unknown }).data;
+    }
+    if (typeof payload === "string") {
+      try { payload = JSON.parse(payload) as unknown; } catch { return; }
+    }
+    if (!payload || typeof payload !== "object") return;
+
+    const state = payload as { visible?: unknown; height?: unknown };
+    customSourceNativeKeyboardVisible = state.visible === true;
+    customSourceNativeKeyboardHeight = typeof state.height === "number" && Number.isFinite(state.height)
+      ? Math.max(0, state.height)
+      : 0;
+    if (!customSourceNativeKeyboardVisible) {
+      customSourceViewportBaselineHeight = Math.max(
+        customSourceViewportBaselineHeight,
+        currentCustomSourceViewportHeight(),
+      );
+    }
+    syncCustomSourceDialogViewport();
+  });
+
+  try { androidKeyboardBridge?.setKeyboardWatch?.(true); } catch (error) {
+    console.warn("启用 Android 输入法高度监听失败", error);
+  }
 }
 
 type CustomSourceDialogTab = "manual" | "file" | "url";

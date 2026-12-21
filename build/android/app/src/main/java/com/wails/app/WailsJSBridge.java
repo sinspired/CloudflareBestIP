@@ -145,6 +145,15 @@ public class WailsJSBridge {
     }
 
     /**
+     * Enable or disable native soft-keyboard inset notifications for the
+     * WebView. JavaScript receives "common:keyboard" {visible,height} events.
+     */
+    @JavascriptInterface
+    public void setKeyboardWatch(boolean enabled) {
+        bridge.setKeyboardWatch(enabled ? 1 : 0);
+    }
+
+    /**
      * Explicitly dismiss Android's soft keyboard after a WebView dialog closes.
      * A DOM blur alone is not sufficient on every WebView/IME lifecycle path.
      * Called from JavaScript as wails.hideKeyboard().
