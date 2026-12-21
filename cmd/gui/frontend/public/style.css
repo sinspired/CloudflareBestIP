@@ -8371,3 +8371,16 @@ html.is-mobile .result-card-footer {
   padding-top: 0.54rem;
   font-size: 0.53rem;
 }
+
+/* Keep the mobile custom-source sheet inside the currently visible viewport.
+   Android WebView can resize this viewport as the soft keyboard opens/closes. */
+@media (max-width: 640px) {
+  .custom-source-dialog {
+    top: var(--custom-source-viewport-top, 0px);
+    bottom: auto;
+    height: var(--custom-source-viewport-height, 100vh);
+  }
+  .custom-source-dialog-panel {
+    max-height: calc(var(--custom-source-viewport-height, 100vh) - 14px);
+  }
+}

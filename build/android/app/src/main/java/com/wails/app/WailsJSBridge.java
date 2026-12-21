@@ -1,11 +1,16 @@
 package com.wails.app;
 
+import android.app.Activity;
+import android.content.Context;
+import android.os.IBinder;
 import android.util.Log;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import android.view.View;
+import android.view.inputmethod.InputMethodManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
-import com.wails.app.BuildConfig;
+
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * WailsJSBridge provides the JavaScript interface that allows the web frontend
@@ -126,6 +131,36 @@ public class WailsJSBridge {
         boolean copied = bridge.setClipboardText(value);
         Log.i(TAG, "copyToClipboard: chars=" + value.length() + ", success=" + copied);
         return copied;
+    }
+
+    /**
+     * Explicitly dismiss Android's soft keyboard after a WebView dialog closes.
+     * A DOM blur alone is not sufficient on every WebView/IME lifecycle path.
+     * Called from JavaScript as wails.hideKeyboard().
+     */
+    @JavascriptInterface
+    public void hideKeyboard() {
+        final WebView target = webView;
+        if (target == null) return;
+        target.post(() -> {
+            try {
+                Context context = target.getContext();
+                InputMethodManager inputMethodManager = (InputMethodManager)
+                        context.getSystemService(Context.INPUT_METHOD_SERVICE);
+                if (inputMethodManager == null) return;
+
+                View focusedView = context instanceof Activity
+                        ? ((Activity) context).getCurrentFocus()
+                        : null;
+                IBinder windowToken = focusedView != null ? focusedView.getWindowToken() : null;
+                if (windowToken == null) windowToken = target.getWindowToken();
+                if (windowToken != null) {
+                    inputMethodManager.hideSoftInputFromWindow(windowToken, 0);
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "hideKeyboard failed", e);
+            }
+        });
     }
 
     /**

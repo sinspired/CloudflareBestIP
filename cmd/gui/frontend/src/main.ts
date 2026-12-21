@@ -30,8 +30,9 @@ if (!supportsFlexGap()) document.documentElement.classList.add("no-flex-gap");
 initI18n();
 
 const isTouchMac = navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
+const isAndroidRuntime = /Android/i.test(navigator.userAgent);
 const isIOSRuntime = /iPhone|iPad|iPod/i.test(navigator.userAgent) || isTouchMac;
-const isMobileRuntime = /Android/i.test(navigator.userAgent) || isIOSRuntime;
+const isMobileRuntime = isAndroidRuntime || isIOSRuntime;
 const isWindowsDesktop = /Windows NT/i.test(navigator.userAgent) && !isMobileRuntime;
 document.documentElement.classList.toggle("is-mobile", isMobileRuntime);
 document.documentElement.classList.toggle("is-ios", isIOSRuntime);
@@ -696,9 +697,27 @@ if (customSourceDialog.parentElement !== document.body) {
   document.body.appendChild(customSourceDialog);
 }
 const customSourceURLInput = byId<HTMLTextAreaElement>("customSourceURLInput");
+
+function syncCustomSourceDialogViewport(): void {
+  if (customSourceDialog.hidden) return;
+  const viewport = window.visualViewport;
+  const top = Math.max(0, viewport?.offsetTop ?? 0);
+  const height = Math.max(1, viewport?.height ?? window.innerHeight);
+  customSourceDialog.style.setProperty("--custom-source-viewport-top", `${top}px`);
+  customSourceDialog.style.setProperty("--custom-source-viewport-height", `${height}px`);
+}
+
+window.addEventListener("resize", syncCustomSourceDialogViewport);
+if (window.visualViewport) {
+  window.visualViewport.addEventListener("resize", syncCustomSourceDialogViewport);
+  window.visualViewport.addEventListener("scroll", syncCustomSourceDialogViewport);
+}
+
 type CustomSourceDialogTab = "manual" | "file" | "url";
 let activeCustomSourceDialogTab: CustomSourceDialogTab = "manual";
 let customSourceDialogReturnFocus: HTMLElement | null = null;
+let customSourceDialogSession = 0;
+let customSourceDialogFocusTimer: number | null = null;
 let editingCustomSourceID: string | null = null;
 let customSourceFileStatus: Record<string, boolean> = {};
 let customSourceStatusRefreshAt = 0;
@@ -725,6 +744,57 @@ function customInputSourceCopyValue(source: CustomInputSource): string {
   // Copy/share the same decoded URL shown in the custom-source list. decodeURI
   // preserves reserved URL delimiters, unlike decodeURIComponent on the full URL.
   return source.kind === "url" ? customInputSourceDetails(source) : source.source.trim();
+}
+
+function isTextEntryElement(element: HTMLElement | null): boolean {
+  if (!element) return false;
+  if (element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement) return true;
+  if (element instanceof HTMLInputElement) {
+    return !["button", "checkbox", "color", "file", "hidden", "image", "radio", "range", "reset", "submit"]
+      .includes(element.type.toLowerCase());
+  }
+  return element.isContentEditable || element.getAttribute("role") === "textbox";
+}
+
+function cancelCustomSourceDialogFocus(): void {
+  if (customSourceDialogFocusTimer === null) return;
+  window.clearTimeout(customSourceDialogFocusTimer);
+  customSourceDialogFocusTimer = null;
+}
+
+function scheduleCustomSourceDialogFocus(target: HTMLElement): void {
+  cancelCustomSourceDialogFocus();
+  const session = customSourceDialogSession;
+  customSourceDialogFocusTimer = window.setTimeout(() => {
+    customSourceDialogFocusTimer = null;
+    if (session !== customSourceDialogSession || customSourceDialog.hidden || !target.isConnected) return;
+    target.focus();
+  }, 0);
+}
+
+function requestAndroidSoftKeyboardHide(dialogState: "open" | "closed", session: number): void {
+  if (!isAndroidRuntime) return;
+  const androidBridge = (window as unknown as { wails?: { hideKeyboard?: () => void } }).wails;
+  if (typeof androidBridge?.hideKeyboard !== "function") return;
+
+  const shouldRetry = () => {
+    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const activeIsEditor = isTextEntryElement(active);
+    const activeIsInsideDialog = Boolean(active && customSourceDialog.contains(active));
+    const userHasFocusedAnotherEditor = activeIsEditor
+      && (dialogState === "open" ? activeIsInsideDialog : !activeIsInsideDialog);
+    return session === customSourceDialogSession
+      && customSourceDialog.hidden === (dialogState === "closed")
+      && !userHasFocusedAnotherEditor;
+  };
+
+  // The first request handles the normal case. A single guarded retry covers
+  // Android's first-IME-show timing race without hiding a keyboard the user
+  // has since opened in another text field.
+  androidBridge.hideKeyboard();
+  window.setTimeout(() => {
+    if (shouldRetry()) androidBridge.hideKeyboard?.();
+  }, 250);
 }
 
 function customSourceFileStatusLabel(source: CustomInputSource): string {
@@ -1318,8 +1388,7 @@ function renderCustomLibraryOptions(): void {
       event.preventDefault();
       event.stopPropagation();
       setLibraryPickerOpen(false);
-      openCustomSourceDialog();
-      window.setTimeout(() => byId<HTMLTextAreaElement>("directIP").focus(), 0);
+      openCustomSourceDialog({ focusManualIP: true });
       updateCustomSourceDescription();
       scheduleSettingsSave();
     });
@@ -1424,16 +1493,39 @@ function syncCustomSourceDialogMode(): void {
   byId<HTMLButtonElement>("customSourceTabFile").disabled = editing;
 }
 
+function prepareCustomSourceDialogFocus(): void {
+  const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  if (isMobileRuntime) {
+    // A touch can move DOM focus to its button while Android's IME remains
+    // visible. Native keyboard dismissal below handles that state separately.
+    if (active && isTextEntryElement(active)) active.blur();
+    customSourceDialogReturnFocus = null;
+    return;
+  }
+  customSourceDialogReturnFocus = active;
+}
+
+function beginCustomSourceDialogSession(): number {
+  cancelCustomSourceDialogFocus();
+  customSourceDialogSession += 1;
+  prepareCustomSourceDialogFocus();
+  return customSourceDialogSession;
+}
+
 function openCustomSourceURLForEdit(sourceID: string): void {
   const source = customInputSources.find(item => item.id === sourceID && item.kind === "url");
   if (!source) return;
-  customSourceDialogReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const session = beginCustomSourceDialogSession();
   editingCustomSourceID = sourceID;
   customSourceDialog.hidden = false;
+  syncCustomSourceDialogViewport();
   customSourceURLInput.value = customInputSourceDetails(source);
   syncCustomSourceDialogMode();
   setCustomSourceDialogTab("url", false);
-  window.setTimeout(() => customSourceURLInput.focus(), 0);
+  // Desktop users benefit from automatic focus. On mobile, keep the IME
+  // closed until the user explicitly taps the URL field.
+  if (isMobileRuntime) requestAndroidSoftKeyboardHide("open", session);
+  else scheduleCustomSourceDialogFocus(customSourceURLInput);
 }
 
 function setCustomSourceDialogTab(tab: CustomSourceDialogTab, focus = false): void {
@@ -1451,30 +1543,62 @@ function setCustomSourceDialogTab(tab: CustomSourceDialogTab, focus = false): vo
   if (focus) {
     const target = tab === "manual" ? byId<HTMLTextAreaElement>("directIP")
       : tab === "url" ? customSourceURLInput : byId<HTMLButtonElement>("chooseCustomSourceFile");
-    window.setTimeout(() => target.focus(), 0);
+    scheduleCustomSourceDialogFocus(target);
   }
 }
 
-function openCustomSourceDialog(): void {
-  customSourceDialogReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+function openCustomSourceDialog(options: { focusManualIP?: boolean } = {}): void {
+  const session = beginCustomSourceDialogSession();
   editingCustomSourceID = null;
   customSourceDialog.hidden = false;
+  syncCustomSourceDialogViewport();
   customSourceURLInput.value = "";
   syncCustomSourceDialogMode();
-  setCustomSourceDialogTab("manual", !isMobileRuntime);
+  setCustomSourceDialogTab("manual", false);
+
+  if (options.focusManualIP) {
+    // The explicit manual-IP edit action intentionally opens the keyboard.
+    scheduleCustomSourceDialogFocus(byId<HTMLTextAreaElement>("directIP"));
+  } else if (isMobileRuntime) {
+    // Add/file actions must not inherit an IME left visible by a previous field,
+    // even if the browser has already moved DOM focus to a button.
+    requestAndroidSoftKeyboardHide("open", session);
+  } else {
+    scheduleCustomSourceDialogFocus(byId<HTMLTextAreaElement>("directIP"));
+  }
   void refreshCustomSourceFileStatuses(true);
 }
 
 function closeCustomSourceDialog(): void {
+  cancelCustomSourceDialogFocus();
+  customSourceDialogSession += 1;
+  const session = customSourceDialogSession;
+
+  // Blur every editor in the sheet, not just activeElement: WebView taps may
+  // move DOM focus to the close button while the native IME is still attached.
+  for (const editor of Array.from(customSourceDialog.querySelectorAll<HTMLElement>(
+    'input, textarea, select, [contenteditable="true"], [role="textbox"]',
+  ))) {
+    if (isTextEntryElement(editor)) editor.blur();
+  }
+
   customSourceDialog.hidden = true;
   editingCustomSourceID = null;
   syncCustomSourceDialogMode();
-  const returnTarget = customSourceDialogReturnFocus?.isConnected ? customSourceDialogReturnFocus : libraryPickerTrigger;
-  returnTarget?.focus();
+  if (!isMobileRuntime) {
+    const returnTarget = customSourceDialogReturnFocus?.isConnected
+      ? customSourceDialogReturnFocus
+      : libraryPickerTrigger;
+    returnTarget.focus();
+  }
   customSourceDialogReturnFocus = null;
+
+  // A guarded native retry covers the first IME animation without affecting
+  // a new text field that the user may focus after closing this sheet.
+  requestAndroidSoftKeyboardHide("closed", session);
 }
 
-byId<HTMLButtonElement>("chooseFile").addEventListener("click", openCustomSourceDialog);
+byId<HTMLButtonElement>("chooseFile").addEventListener("click", () => openCustomSourceDialog());
 byId<HTMLButtonElement>("closeCustomSourceDialog").addEventListener("click", closeCustomSourceDialog);
 customSourceDialog.querySelectorAll<HTMLButtonElement>("[data-custom-source-tab]").forEach(button => {
   button.addEventListener("click", () => {
@@ -9449,7 +9573,7 @@ function updateProxyIPCandidatePresetButtons(): void {
   if (locked || running) setProxyIPCustomPickerOpen(false);
 }
 
-function activateProxyIPCustomSourceView(openDialog = false): void {
+function activateProxyIPCustomSourceView(openDialog = false, focusManualIP = false): void {
   proxyIPUseOptimizedCandidates = false;
   mihomoUseOptimizedCandidates = false;
   mihomoUsePreviousProxyIPCandidates = false;
@@ -9460,7 +9584,7 @@ function activateProxyIPCustomSourceView(openDialog = false): void {
   updateProxyIPCandidatePresetButtons();
   renderProxyIPLibraryFilters();
   renderProxyIPLibraryOptions();
-  if (openDialog) openCustomSourceDialog();
+  if (openDialog) openCustomSourceDialog({ focusManualIP });
   scheduleSettingsSave();
 }
 
@@ -9593,8 +9717,7 @@ function renderProxyIPLibraryOptions(clearCandidatesOnSelectionChange = false, r
         event.preventDefault();
         event.stopPropagation();
         selectedProxyIPCustomSourceIDs = Array.from(new Set([...selectedProxyIPCustomSourceIDs, "__manual_ip__"]));
-        activateProxyIPCustomSourceView(true);
-        window.setTimeout(() => byId<HTMLTextAreaElement>("directIP").focus(), 0);
+        activateProxyIPCustomSourceView(true, true);
         scheduleSettingsSave();
       });
       manualRow.append(manualLabel, editManual);
@@ -12100,8 +12223,7 @@ libraryOptionList.addEventListener("click", event => {
   const focusManualIP = target?.closest<HTMLButtonElement>("[data-focus-direct-ip]");
   if (focusManualIP) {
     setLibraryPickerOpen(false);
-    openCustomSourceDialog();
-    window.setTimeout(() => byId<HTMLTextAreaElement>("directIP").focus(), 0);
+    openCustomSourceDialog({ focusManualIP: true });
     updateCustomSourceDescription();
     scheduleSettingsSave();
     return;
@@ -12350,8 +12472,7 @@ proxyipLibraryOptions.addEventListener("click", event => {
   }
   if (target?.closest("[data-focus-direct-ip]")) {
     selectedProxyIPCustomSourceIDs = Array.from(new Set([...selectedProxyIPCustomSourceIDs, "__manual_ip__"]));
-    activateProxyIPCustomSourceView(true);
-    window.setTimeout(() => byId<HTMLTextAreaElement>("directIP").focus(), 0);
+    activateProxyIPCustomSourceView(true, true);
     scheduleSettingsSave();
   }
 });
