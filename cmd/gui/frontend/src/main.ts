@@ -284,6 +284,10 @@ let libraries: IPLibraryInfo[] = [];
 let selectedLibraryIDs: string[] = ["cidr-blind-scan-bundle"];
 let activeLibraryCategory: CDNLibraryCategory = "cidr";
 let manualIPSelected = false;
+// Manual IP candidates are committed configuration state. The textarea in the
+// custom-source dialog is only a draft and is committed explicitly, so Add and
+// Edit have predictable, non-destructive semantics.
+let manualIPSourceText = "";
 const librarySelectionStorageKey = "cloudflare-best-ip.library-selection-by-category.v1";
 const activeLibraryCategoryStorageKey = "cloudflare-best-ip.active-library-category.v1";
 const libraryPickerStateStorageKey = "cloudflare-best-ip.library-picker-state.v1";
@@ -697,6 +701,11 @@ if (customSourceDialog.parentElement !== document.body) {
   document.body.appendChild(customSourceDialog);
 }
 const customSourceURLInput = byId<HTMLTextAreaElement>("customSourceURLInput");
+const directIPDraftInput = byId<HTMLTextAreaElement>("directIP");
+
+function setManualIPSourceText(rawValue: string): void {
+  manualIPSourceText = rawValue;
+}
 
 function syncCustomSourceDialogViewport(): void {
   if (customSourceDialog.hidden) return;
@@ -719,6 +728,7 @@ let customSourceDialogReturnFocus: HTMLElement | null = null;
 let customSourceDialogSession = 0;
 let customSourceDialogFocusTimer: number | null = null;
 let editingCustomSourceID: string | null = null;
+let editingManualIP = false;
 let customSourceFileStatus: Record<string, boolean> = {};
 let customSourceStatusRefreshAt = 0;
 let customSourceStatusRefreshPromise: Promise<void> | null = null;
@@ -892,7 +902,7 @@ function selectedCustomSourcePayload(scope: CustomSourceSelectionScope): Selecte
   const selectedIDs = new Set(scope === "cdn" ? selectedCustomSourceIDs : selectedProxyIPCustomSourceIDs);
   const manualRequested = scope === "cdn" ? manualIPSelected : selectedIDs.has("__manual_ip__");
   const selectedSources = customInputSources.filter(source => selectedIDs.has(source.id));
-  const directIPText = byId<HTMLTextAreaElement>("directIP").value.trim();
+  const directIPText = manualIPSourceText.trim();
   const manualText = manualRequested ? directIPText : "";
   const manualSelected = Boolean(manualRequested && manualText);
   const copyValues = [
@@ -1098,7 +1108,7 @@ function createManualIPEditButton(): HTMLButtonElement {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "custom-source-manual-edit";
-  button.dataset.focusDirectIp = "true";
+  button.dataset.editManualIp = "true";
   button.title = t("编辑手动 IP");
   button.setAttribute("aria-label", t("编辑手动 IP"));
   button.innerHTML = customSourceActionSVG("edit");
@@ -1266,7 +1276,7 @@ function updateCustomSourceDescription() {
     const localCount = customInputSources.filter(item => item.kind === "file").length;
     const linkCount = customInputSources.filter(item => item.kind === "url").length;
     const selectedCount = selectedCustomInputSources().length + (manualIPSelected ? 1 : 0);
-    const directValue = byId<HTMLTextAreaElement>("directIP").value.trim();
+    const directValue = manualIPSourceText.trim();
     const manualStatus = manualIPSelected ? (directValue ? "已启用" : "已启用，待填写") : "未启用";
     sourceDescription.textContent = `已选择 ${selectedCount} 项：本地文件 ${selectedCustomInputSources().filter(item => item.kind === "file").length}，链接 ${selectedCustomInputSources().filter(item => item.kind === "url").length}，手动 IP ${manualStatus}。`;
     sourceDescription.title = `来源总数 ${customInputSources.length}；本地文件 ${localCount}；链接 ${linkCount}。仅扫描已勾选项目。`;
@@ -1356,7 +1366,7 @@ function renderCustomLibraryOptions(): void {
     || `${customInputSourceLabel(source)} ${customInputSourceDetails(source)}`.toLocaleLowerCase().includes(query);
   const localFiles = allLocalFiles.filter(matchesQuery);
   const links = allLinks.filter(matchesQuery);
-  const directIPText = byId<HTMLTextAreaElement>("directIP").value.trim();
+  const directIPText = manualIPSourceText.trim();
   const manualMatches = !query || "手动 ip manual".includes(query) || directIPText.toLocaleLowerCase().includes(query);
   clearChildren(libraryOptionList);
 
@@ -1388,9 +1398,7 @@ function renderCustomLibraryOptions(): void {
       event.preventDefault();
       event.stopPropagation();
       setLibraryPickerOpen(false);
-      openCustomSourceDialog({ focusManualIP: true });
-      updateCustomSourceDescription();
-      scheduleSettingsSave();
+      openCustomSourceManualIPForEdit();
     });
     manualLabel.append(manualCheckbox, createCustomSourceCheckboxUI(), manualCopy);
     manualRow.append(manualLabel, editManual);
@@ -1478,19 +1486,41 @@ function updateCustomSelectionSummary(): void {
 }
 
 function syncCustomSourceDialogMode(): void {
-  const editing = Boolean(editingCustomSourceID);
-  byId<HTMLElement>("customSourceDialogTitle").textContent = t(editing ? "编辑订阅链接" : "添加自定义来源");
+  const editingURL = Boolean(editingCustomSourceID);
+  const editingManual = editingManualIP;
+  byId<HTMLElement>("customSourceDialogTitle").textContent = t(
+    editingURL ? "编辑订阅链接" : editingManual ? "编辑手动 IP" : "添加自定义来源",
+  );
   const description = customSourceDialog.querySelector<HTMLElement>(".custom-source-dialog-heading p");
-  if (description) description.textContent = t(editing
-    ? "更新后会同步应用到当前自定义来源。"
-    : "可填写多种来源；点击任一添加按钮时，会一并加入其他标签中已填写的内容。");
+  if (description) description.textContent = t(editingURL
+    ? "只修改当前这条订阅链接，不会影响其他来源。"
+    : editingManual
+      ? "这里显示完整的手动 IP 列表；保存会整体替换原列表，不会追加。"
+      : "每个标签只提交当前类型：手动 IP 合并去重，链接逐条添加，本地文件单独添加；已有来源不会被覆盖。");
+  const manualHeading = customSourceDialog.querySelector<HTMLElement>("#customSourcePanelManual .custom-source-pane-heading strong");
+  const manualHint = customSourceDialog.querySelector<HTMLElement>("#customSourcePanelManual .custom-source-pane-heading span");
+  const manualFooterHint = byId<HTMLElement>("customSourceManualFooterHint");
   const urlHeading = byId<HTMLElement>("customSourceURLHeading");
   const urlHint = byId<HTMLElement>("customSourceURLHint");
-  if (urlHeading) urlHeading.textContent = t(editing ? "编辑订阅链接" : "批量添加链接");
-  if (urlHint) urlHint.textContent = t(editing ? "修改链接地址后保存；原有勾选状态会保留。" : "每行一个，也支持空格、逗号或分号分隔。");
-  byId<HTMLButtonElement>("addCustomSourceURL").textContent = t(editing ? "保存修改" : "添加链接");
-  byId<HTMLButtonElement>("customSourceTabManual").disabled = editing;
-  byId<HTMLButtonElement>("customSourceTabFile").disabled = editing;
+  if (manualHeading) manualHeading.textContent = t(editingManual ? "编辑手动 IP 列表" : "添加手动 IP");
+  if (manualHint) manualHint.textContent = t(editingManual
+    ? "保存时以当前文本为准，删除的 IP 会从列表中移除。"
+    : "输入要新增的候选；提交时会与已有手动 IP 合并并去重。");
+  if (manualFooterHint) manualFooterHint.textContent = t(editingManual
+    ? "保存将替换完整手动 IP 列表。"
+    : "只添加本次输入；已有手动 IP 不会被覆盖。");
+  if (urlHeading) urlHeading.textContent = t(editingURL ? "编辑订阅链接" : "批量添加链接");
+  if (urlHint) urlHint.textContent = t(editingURL
+    ? "修改后只更新当前这条链接；其他链接及勾选状态不变。"
+    : "每行一条；添加后每条链接都会成为独立来源。");
+  byId<HTMLButtonElement>("applyManualIPSelection").textContent = t(editingManual ? "保存手动 IP 列表" : "添加手动 IP");
+  byId<HTMLButtonElement>("addCustomSourceURL").textContent = t(editingURL ? "保存链接" : "添加订阅链接");
+  byId<HTMLButtonElement>("chooseCustomSourceFile").textContent = t("选择并添加文件");
+  byId<HTMLElement>("customSourceDialogTabs").hidden = editingURL || editingManual;
+  for (const button of Array.from(customSourceDialog.querySelectorAll<HTMLButtonElement>("[data-custom-source-tab]"))) {
+    const tab = button.dataset.customSourceTab;
+    button.hidden = (editingManual && tab !== "manual") || (editingURL && tab !== "url");
+  }
 }
 
 function prepareCustomSourceDialogFocus(): void {
@@ -1517,8 +1547,10 @@ function openCustomSourceURLForEdit(sourceID: string): void {
   if (!source) return;
   const session = beginCustomSourceDialogSession();
   editingCustomSourceID = sourceID;
+  editingManualIP = false;
   customSourceDialog.hidden = false;
   syncCustomSourceDialogViewport();
+  directIPDraftInput.value = "";
   customSourceURLInput.value = customInputSourceDetails(source);
   syncCustomSourceDialogMode();
   setCustomSourceDialogTab("url", false);
@@ -1528,8 +1560,24 @@ function openCustomSourceURLForEdit(sourceID: string): void {
   else scheduleCustomSourceDialogFocus(customSourceURLInput);
 }
 
+function openCustomSourceManualIPForEdit(): void {
+  beginCustomSourceDialogSession();
+  editingCustomSourceID = null;
+  editingManualIP = true;
+  customSourceDialog.hidden = false;
+  syncCustomSourceDialogViewport();
+  directIPDraftInput.value = manualIPSourceText;
+  customSourceURLInput.value = "";
+  syncCustomSourceDialogMode();
+  setCustomSourceDialogTab("manual", false);
+  // Editing this aggregate source is an explicit text action, so retain the
+  // expected focus/keyboard behavior on mobile and desktop.
+  scheduleCustomSourceDialogFocus(directIPDraftInput);
+}
+
 function setCustomSourceDialogTab(tab: CustomSourceDialogTab, focus = false): void {
   if (editingCustomSourceID && tab !== "url") tab = "url";
+  if (editingManualIP && tab !== "manual") tab = "manual";
   activeCustomSourceDialogTab = tab;
   for (const button of Array.from(customSourceDialog.querySelectorAll<HTMLButtonElement>("[data-custom-source-tab]"))) {
     const active = button.dataset.customSourceTab === tab;
@@ -1541,30 +1589,29 @@ function setCustomSourceDialogTab(tab: CustomSourceDialogTab, focus = false): vo
     panel.hidden = panel.dataset.customSourcePanel !== tab;
   }
   if (focus) {
-    const target = tab === "manual" ? byId<HTMLTextAreaElement>("directIP")
+    const target = tab === "manual" ? directIPDraftInput
       : tab === "url" ? customSourceURLInput : byId<HTMLButtonElement>("chooseCustomSourceFile");
     scheduleCustomSourceDialogFocus(target);
   }
 }
 
-function openCustomSourceDialog(options: { focusManualIP?: boolean } = {}): void {
+function openCustomSourceDialog(): void {
   const session = beginCustomSourceDialogSession();
   editingCustomSourceID = null;
+  editingManualIP = false;
   customSourceDialog.hidden = false;
   syncCustomSourceDialogViewport();
+  directIPDraftInput.value = "";
   customSourceURLInput.value = "";
   syncCustomSourceDialogMode();
   setCustomSourceDialogTab("manual", false);
 
-  if (options.focusManualIP) {
-    // The explicit manual-IP edit action intentionally opens the keyboard.
-    scheduleCustomSourceDialogFocus(byId<HTMLTextAreaElement>("directIP"));
-  } else if (isMobileRuntime) {
+  if (isMobileRuntime) {
     // Add/file actions must not inherit an IME left visible by a previous field,
     // even if the browser has already moved DOM focus to a button.
     requestAndroidSoftKeyboardHide("open", session);
   } else {
-    scheduleCustomSourceDialogFocus(byId<HTMLTextAreaElement>("directIP"));
+    scheduleCustomSourceDialogFocus(directIPDraftInput);
   }
   void refreshCustomSourceFileStatuses(true);
 }
@@ -1584,6 +1631,9 @@ function closeCustomSourceDialog(): void {
 
   customSourceDialog.hidden = true;
   editingCustomSourceID = null;
+  editingManualIP = false;
+  directIPDraftInput.value = "";
+  customSourceURLInput.value = "";
   syncCustomSourceDialogMode();
   if (!isMobileRuntime) {
     const returnTarget = customSourceDialogReturnFocus?.isConnected
@@ -1608,7 +1658,9 @@ customSourceDialog.querySelectorAll<HTMLButtonElement>("[data-custom-source-tab]
   button.addEventListener("keydown", event => {
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
     event.preventDefault();
-    const tabs: CustomSourceDialogTab[] = editingCustomSourceID ? ["url"] : ["manual", "file", "url"];
+    const tabs: CustomSourceDialogTab[] = editingCustomSourceID
+      ? ["url"]
+      : editingManualIP ? ["manual"] : ["manual", "file", "url"];
     const direction = event.key === "ArrowRight" ? 1 : -1;
     const current = tabs.indexOf(activeCustomSourceDialogTab);
     const next = tabs[(current + direction + tabs.length) % tabs.length];
@@ -1666,92 +1718,114 @@ function selectManualCustomSourceForCurrentMode(candidateCount: number): void {
   proxyipLibraryStatus.textContent = `已选择手动 IP（${candidateCount} 个候选）。`;
 }
 
-type PendingCustomSourceInputs = {
-  manualText: string;
-  manualCandidates: string[];
-  urls: string[];
-  invalidURLs: string[];
-  filePaths: string[];
-};
-
-function collectPendingCustomSourceInputs(manualInput: string, urlInput: string, extraFilePaths: string[] = []): PendingCustomSourceInputs {
-  const parsedURLs = parseCustomSourceURLInput(urlInput);
-  return {
-    manualText: manualInput.trim(),
-    manualCandidates: parseManualCandidateInput(manualInput),
-    urls: parsedURLs.urls,
-    invalidURLs: parsedURLs.invalid,
-    filePaths: extraFilePaths.map(path => path.trim()).filter(Boolean),
-  };
+function refreshManualIPSourceViews(): void {
+  renderLibraryCategoryFilters();
+  renderCDNLibraryOptions();
+  renderProxyIPLibraryOptions();
+  setLibraryPickerSummary();
+  updateCustomSourceDescription();
+  updateProxyIPCandidatePresetButtons();
+  scheduleSettingsSave();
 }
 
-/**
- * All add actions share one commit path. A tab only controls which input panel
- * is visible; it must not limit which populated input fields are committed.
- */
-function addPendingCustomSourceInputs(extraFilePaths: string[] = []): boolean {
-  const pending = collectPendingCustomSourceInputs(
-    byId<HTMLTextAreaElement>("directIP").value,
-    customSourceURLInput.value,
-    extraFilePaths,
-  );
-  const manualCandidates = pending.manualCandidates;
-  const parsedURLs = { urls: pending.urls, invalid: pending.invalidURLs };
-  const filePaths = pending.filePaths;
-  const sourceInputs = [...parsedURLs.urls, ...filePaths];
+function saveManualIPSourceEdit(): void {
+  const nextCandidates = parseManualCandidateInput(directIPDraftInput.value);
+  setManualIPSourceText(nextCandidates.join("\n"));
 
-  if (!manualCandidates.length && !sourceInputs.length) {
-    if (parsedURLs.invalid.length) {
-      addToast(`有 ${parsedURLs.invalid.length} 个链接无法识别，请检查后重试。`, "warning");
-      customSourceURLInput.focus();
-    } else if (pending.manualText) {
-      addToast("请先输入有效 IP 或 IP:端口。", "warning");
-      byId<HTMLTextAreaElement>("directIP").focus();
-    } else {
-      addToast("请至少填写手动 IP、HTTP(S) 链接或选择本地文件。", "warning");
-      (activeCustomSourceDialogTab === "url" ? customSourceURLInput : byId<HTMLTextAreaElement>("directIP")).focus();
-    }
+  if (!nextCandidates.length) {
+    // An empty saved editor means the aggregate manual source was cleared.
+    manualIPSelected = false;
+    selectedProxyIPCustomSourceIDs = selectedProxyIPCustomSourceIDs.filter(id => id !== "__manual_ip__");
+  }
+
+  refreshManualIPSourceViews();
+  addToast(nextCandidates.length
+    ? `手动 IP 列表已更新，共 ${nextCandidates.length} 个候选。`
+    : "手动 IP 列表已清空。", "success");
+  closeCustomSourceDialog();
+}
+
+function addManualIPSourceCandidates(): boolean {
+  const rawInput = directIPDraftInput.value.trim();
+  const candidates = parseManualCandidateInput(rawInput);
+  if (!candidates.length) {
+    addToast(rawInput ? "没有识别到有效 IP 或 IP:端口，请检查输入。" : "请输入要添加的 IP 或 IP:端口。", "warning");
+    directIPDraftInput.focus();
     return false;
   }
 
-  const addedSourceCount = sourceInputs.length ? addCustomInputSources(sourceInputs, false) : 0;
-  for (const path of filePaths) {
-    const normalized = normalizeCustomInputSource(path);
-    if (normalized?.kind === "file") customSourceFileStatus[normalized.id] = true;
-  }
-  if (filePaths.length) {
-    renderCDNLibraryOptions();
-    renderProxyIPLibraryOptions();
-  }
-  selectManualCustomSourceForCurrentMode(manualCandidates.length);
+  const previousCandidates = parseManualCandidateInput(manualIPSourceText);
+  const mergedCandidates = mergeCandidateInputs(previousCandidates, candidates);
+  const addedCount = mergedCandidates.length - previousCandidates.length;
+  setManualIPSourceText(mergedCandidates.join("\n"));
+  selectManualCustomSourceForCurrentMode(mergedCandidates.length);
+  refreshManualIPSourceViews();
 
-  const summary: string[] = [];
-  if (manualCandidates.length) summary.push(`手动 IP ${manualCandidates.length} 个`);
-  if (addedSourceCount) summary.push(`链接/文件 ${addedSourceCount} 项`);
-  if (parsedURLs.invalid.length) {
-    addToast(`已加入${summary.length ? `：${summary.join("，")}；` : ""}另有 ${parsedURLs.invalid.length} 个无效链接已跳过。`, "warning");
-  } else {
-    addToast(`已加入当前模式：${summary.join("，")}。`, "success");
+  addToast(addedCount
+    ? `已新增 ${addedCount} 个手动 IP，当前共 ${mergedCandidates.length} 个。`
+    : `输入的 IP 均已存在，当前共 ${mergedCandidates.length} 个。`, "success");
+  closeCustomSourceDialog();
+  return true;
+}
+
+function addCustomSourceURLs(): boolean {
+  const rawInput = customSourceURLInput.value.trim();
+  const parsed = parseCustomSourceURLInput(rawInput);
+  if (!parsed.urls.length) {
+    addToast(parsed.invalid.length
+      ? `没有识别到有效的 HTTP(S) 链接，${parsed.invalid.length} 条内容无法识别。`
+      : "请输入至少一条 HTTP(S) 订阅链接。", "warning");
+    customSourceURLInput.focus();
+    return false;
   }
 
+  const addedCount = addCustomInputSources(parsed.urls, false);
   scheduleSettingsSave();
+  if (parsed.invalid.length) {
+    // Keep unrecognized lines in the editor so a partial batch never silently
+    // discards input. Valid links are committed and won't be added twice when
+    // the user corrects and submits the remaining lines.
+    customSourceURLInput.value = parsed.invalid.join("\n");
+    addToast(`已处理 ${parsed.urls.length} 条链接；还有 ${parsed.invalid.length} 条内容未识别，请检查后继续。`, "warning");
+    return false;
+  }
+  addToast(`已处理 ${parsed.urls.length} 条链接；重复链接会合并为已有来源。`, addedCount ? "success" : "warning");
+  closeCustomSourceDialog();
+  return true;
+}
+
+function addCustomSourceFile(path: string): boolean {
+  const normalized = normalizeCustomInputSource(path);
+  if (!normalized || normalized.kind !== "file") {
+    addToast("选择的内容不是有效的本地文件路径。", "warning");
+    return false;
+  }
+
+  const existed = customInputSources.some(item => item.source.toLocaleLowerCase() === normalized.source.toLocaleLowerCase());
+  addCustomInputSources([normalized.source], false);
+  customSourceFileStatus[normalized.id] = true;
+  renderCDNLibraryOptions();
+  renderProxyIPLibraryOptions();
+  updateCustomSourceDescription();
+  scheduleSettingsSave();
+  addToast(existed ? "该文件来源已存在，已重新选中。" : "本地文件来源已添加。", existed ? "warning" : "success");
   closeCustomSourceDialog();
   return true;
 }
 
 byId<HTMLButtonElement>("applyManualIPSelection").addEventListener("click", () => {
-  addPendingCustomSourceInputs();
+  if (editingManualIP) saveManualIPSourceEdit();
+  else addManualIPSourceCandidates();
 });
 customSourceDialog.addEventListener("click", event => {
   if ((event.target as HTMLElement | null)?.hasAttribute("data-close-custom-source")) closeCustomSourceDialog();
 });
 byId<HTMLButtonElement>("chooseCustomSourceFile").addEventListener("click", async () => {
+  const session = customSourceDialogSession;
   try {
     const path = await ScanService.ChooseInputFile() as string;
-    if (path) {
-      const added = addPendingCustomSourceInputs([path]);
-      if (added) addLog(`已将本地 IP 文件及其他已填写来源一并加入当前模式：${path}`);
-    }
+    if (!path || session !== customSourceDialogSession || customSourceDialog.hidden) return;
+    addCustomSourceFile(path);
   } catch (error) {
     addLog(`打开文件选择器失败：${String(error)}`);
   }
@@ -1775,7 +1849,7 @@ byId<HTMLButtonElement>("addCustomSourceURL").addEventListener("click", () => {
     closeCustomSourceDialog();
     return;
   }
-  addPendingCustomSourceInputs();
+  addCustomSourceURLs();
 });
 
 
@@ -8638,6 +8712,105 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
+async function readTextFromClipboard(): Promise<string | null> {
+  try {
+    const androidBridge = (window as unknown as { wails?: { getClipboardText?: () => string } }).wails;
+    if (androidBridge && typeof androidBridge.getClipboardText === "function") {
+      const value = androidBridge.getClipboardText();
+      if (typeof value === "string" && value.length > 0) return value;
+    }
+  } catch { /* fall through to the browser clipboard API */ }
+
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.readText === "function") {
+      return await navigator.clipboard.readText();
+    }
+  } catch { /* older WebViews may deny clipboard reads */ }
+  return null;
+}
+
+type CustomSourceEditorSelection = { start: number; end: number };
+const customSourceEditorSelections = new WeakMap<HTMLButtonElement, CustomSourceEditorSelection>();
+
+function captureCustomSourceEditorSelection(button: HTMLButtonElement): void {
+  const targetID = button.dataset.customSourceEditorTarget || "";
+  if (targetID !== "directIP" && targetID !== "customSourceURLInput") return;
+  const editor = byId<HTMLTextAreaElement>(targetID);
+  customSourceEditorSelections.set(button, {
+    start: editor.selectionStart,
+    end: editor.selectionEnd,
+  });
+}
+
+customSourceDialog.querySelectorAll<HTMLButtonElement>("[data-custom-source-editor-action]").forEach(button => {
+  // Pointerdown runs before mobile WebViews transfer focus from the textarea
+  // to the toolbar button. Snapshot the selection so Copy/Paste remain exact.
+  button.addEventListener("pointerdown", () => captureCustomSourceEditorSelection(button));
+  button.addEventListener("touchstart", () => captureCustomSourceEditorSelection(button), { passive: true });
+  button.addEventListener("mousedown", event => {
+    captureCustomSourceEditorSelection(button);
+    event.preventDefault();
+  });
+});
+
+customSourceDialog.addEventListener("click", event => {
+  const button = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>("[data-custom-source-editor-action]");
+  if (!button) return;
+  event.preventDefault();
+  event.stopPropagation();
+
+  const targetID = button.dataset.customSourceEditorTarget || "";
+  const editor = targetID === "directIP" || targetID === "customSourceURLInput"
+    ? byId<HTMLTextAreaElement>(targetID)
+    : null;
+  if (!editor) return;
+
+  const savedSelection = customSourceEditorSelections.get(button);
+  const selectionStart = savedSelection?.start ?? editor.selectionStart;
+  const selectionEnd = savedSelection?.end ?? editor.selectionEnd;
+  const action = button.dataset.customSourceEditorAction;
+  if (action === "select-all") {
+    editor.focus();
+    editor.setSelectionRange(0, editor.value.length);
+    return;
+  }
+  if (action === "copy") {
+    const selectedText = editor.value.slice(selectionStart, selectionEnd);
+    const text = selectedText || editor.value;
+    void copyText(text).then(copied => {
+      addToast(copied ? "文本已复制。" : "复制失败。", copied ? "success" : "warning");
+    });
+    return;
+  }
+  if (action === "clear") {
+    editor.value = "";
+    editor.focus();
+    editor.setSelectionRange(0, 0);
+    editor.dispatchEvent(new Event("input", { bubbles: true }));
+    return;
+  }
+  if (action === "paste") {
+    const session = customSourceDialogSession;
+    // Android 10+ may restrict clipboard reads unless the app's text editor
+    // owns focus. Restore both focus and the saved selection before reading.
+    editor.focus();
+    editor.setSelectionRange(selectionStart, selectionEnd);
+    void readTextFromClipboard().then(text => {
+      if (session !== customSourceDialogSession || customSourceDialog.hidden) return;
+      if (text === null) {
+        addToast("无法读取剪贴板，请检查系统剪贴板权限。", "warning");
+        return;
+      }
+      if (!text) {
+        addToast("剪贴板中没有可粘贴的文本。", "warning");
+        return;
+      }
+      editor.setRangeText(text, selectionStart, selectionEnd, "end");
+      editor.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+});
+
 function mihomoCandidatePasses(item: MihomoResult): boolean {
   if (item.baseline || !mihomoLivenessPassed(item)) return false;
   return mihomoLivenessPassed(item);
@@ -8758,7 +8931,7 @@ function readOptions(): ScanOptions {
     inputFiles: taskMode === "cdn" && activeLibraryCategory !== "custom" && selectedLibraryIDs.length > 0 ? [...selectedLibraryIDs] : [],
     inputSources: taskMode === "cdn" && activeLibraryCategory === "custom" ? selectedCustomInputSources().map(item => item.source) : [],
     customSources: [...customInputSources], selectedCustomSourceIDs: [...selectedCustomSourceIDs], libraryCategory: activeLibraryCategory,
-    directIP: value("directIP").trim(), manualIPSelected,
+    directIP: manualIPSourceText.trim(), manualIPSelected,
     sniDomain: value("sniDomain").trim(), httpHost: value("httpHost").trim(), probePath: value("probePath").trim(), tcpAttempts: Number(value("tcpAttempts")), speedTestRounds: Number(value("speedTestRounds")),
     port: firstSelectedDefaultPort(), defaultPorts: selectedDefaultPorts(), customHttpsPorts: [...selectedCustomHTTPSPorts], customHttpsPortStart: Number(value("customHttpsPortStart")) || 0, customHttpsPortEnd: Number(value("customHttpsPortEnd")) || 0, maxThreads: Number(value("maxThreads")),
     speedTestThreads: Number(value("speedTestThreads")), speedLimit: Number(value("speedLimit")),
@@ -9573,7 +9746,7 @@ function updateProxyIPCandidatePresetButtons(): void {
   if (locked || running) setProxyIPCustomPickerOpen(false);
 }
 
-function activateProxyIPCustomSourceView(openDialog = false, focusManualIP = false): void {
+function activateProxyIPCustomSourceView(openDialog = false): void {
   proxyIPUseOptimizedCandidates = false;
   mihomoUseOptimizedCandidates = false;
   mihomoUsePreviousProxyIPCandidates = false;
@@ -9584,7 +9757,7 @@ function activateProxyIPCustomSourceView(openDialog = false, focusManualIP = fal
   updateProxyIPCandidatePresetButtons();
   renderProxyIPLibraryFilters();
   renderProxyIPLibraryOptions();
-  if (openDialog) openCustomSourceDialog({ focusManualIP });
+  if (openDialog) openCustomSourceDialog();
   scheduleSettingsSave();
 }
 
@@ -9689,7 +9862,7 @@ function renderProxyIPLibraryOptions(clearCandidatesOnSelectionChange = false, r
       proxyipLibraryOptions.appendChild(row);
     };
 
-    const manualText = byId<HTMLTextAreaElement>("directIP").value;
+    const manualText = manualIPSourceText;
     const manualCount = parseManualCandidateInput(manualText).length;
     const manualMatches = !query || "手动 ip".includes(query) || manualText.toLocaleLowerCase().includes(query);
     if (manualMatches) {
@@ -9716,9 +9889,8 @@ function renderProxyIPLibraryOptions(clearCandidatesOnSelectionChange = false, r
       editManual.addEventListener("click", event => {
         event.preventDefault();
         event.stopPropagation();
-        selectedProxyIPCustomSourceIDs = Array.from(new Set([...selectedProxyIPCustomSourceIDs, "__manual_ip__"]));
-        activateProxyIPCustomSourceView(true, true);
-        scheduleSettingsSave();
+        setProxyIPCustomPickerOpen(false);
+        openCustomSourceManualIPForEdit();
       });
       manualRow.append(manualLabel, editManual);
       proxyipLibraryOptions.appendChild(manualRow);
@@ -10158,7 +10330,8 @@ function applyDefaults(defaults: ScanOptions) {
     inputFile.value = selectedLibraryIDs[0] || "";
     librarySelectionValue.value = selectedLibraryIDs[0] || "__local";
   }
-  setValue("directIP", defaults.directIP || "");
+  setManualIPSourceText(defaults.directIP || "");
+  directIPDraftInput.value = "";
   manualIPSelected = defaults.manualIPSelected !== undefined ? defaults.manualIPSelected : Boolean((defaults.directIP || "").trim());
   renderLibraryCategoryFilters();
   renderCDNLibraryOptions();
@@ -10313,10 +10486,10 @@ async function loadAppSettings() {
     const legacyProxyCandidates = parseManualCandidateInput(settings.proxyIPCandidates || "");
     if (legacyProxyCandidates.length) {
       const sharedManualCandidates = mergeCandidateInputs(
-        parseManualCandidateInput(byId<HTMLTextAreaElement>("directIP").value),
+        parseManualCandidateInput(manualIPSourceText),
         legacyProxyCandidates,
       );
-      setValue("directIP", sharedManualCandidates.join("\n"));
+      setManualIPSourceText(sharedManualCandidates.join("\n"));
     }
     byId<HTMLTextAreaElement>("mihomoServerFallbackCandidates").value = settings.mihomoServerFallbackCandidates || "";
     byId<HTMLTextAreaElement>("subscriptionInput").value = settings.subscriptionInput || "";
@@ -10669,7 +10842,7 @@ async function readSelectedProxyIPLibraryCandidates(): Promise<{ candidates: str
   const failures: string[] = [];
 
   if (customIDs.includes("__manual_ip__")) {
-    candidates.push(...parseManualCandidateInput(byId<HTMLTextAreaElement>("directIP").value));
+    candidates.push(...parseManualCandidateInput(manualIPSourceText));
   }
 
   const customSources = customInputSources.filter(item => customIDs.includes(item.id)).map(item => item.source);
@@ -10994,6 +11167,20 @@ function updateMihomoModePills(): void {
   byId<HTMLElement>("mihomoModeDescription").textContent = descriptions[mihomoMode];
 }
 
+function syncMihomoCandidateSectionVisibility(): void {
+  const showCandidates = taskMode === "proxyip" || (taskMode === "mihomo" && mihomoMode !== "original");
+  document.querySelectorAll<HTMLElement>(".mihomo-candidate-only").forEach(element => {
+    element.hidden = !showCandidates;
+  });
+  document.querySelectorAll<HTMLElement>(".mihomo-proxyip-server-fallback-only").forEach(element => {
+    element.hidden = !(taskMode === "mihomo" && mihomoMode === "proxyip");
+  });
+  byId<HTMLElement>("mihomoSettings").classList.toggle(
+    "has-candidate-source",
+    taskMode === "mihomo" && mihomoMode !== "original",
+  );
+}
+
 function setMihomoMode(mode: MihomoMode, save = true) {
   const eligibility = mode === "original" ? null : mihomoReplacementEligibility(mode);
   if (mode !== "original" && eligibility?.parsed && eligibility.eligibleCount === 0) {
@@ -11005,14 +11192,7 @@ function setMihomoMode(mode: MihomoMode, save = true) {
   byId<HTMLInputElement>("mihomoModeProxyIP").checked = mode === "proxyip";
   byId<HTMLInputElement>("mihomoModeServer").checked = mode === "server";
   updateMihomoModePills();
-
-  const showCandidates = taskMode === "proxyip" || (taskMode === "mihomo" && mode !== "original");
-  document.querySelectorAll<HTMLElement>(".mihomo-candidate-only").forEach(element => {
-    element.hidden = !showCandidates;
-  });
-  document.querySelectorAll<HTMLElement>(".mihomo-proxyip-server-fallback-only").forEach(element => {
-    element.hidden = !(taskMode === "mihomo" && mode === "proxyip");
-  });
+  syncMihomoCandidateSectionVisibility();
 
   if (taskMode === "mihomo") {
     byId<HTMLElement>("mihomoCandidateHint").textContent = mode === "server"
@@ -12220,12 +12400,10 @@ libraryOptionList.addEventListener("click", event => {
     scheduleSettingsSave();
     return;
   }
-  const focusManualIP = target?.closest<HTMLButtonElement>("[data-focus-direct-ip]");
-  if (focusManualIP) {
+  const editManualIPButton = target?.closest<HTMLButtonElement>("[data-edit-manual-ip]");
+  if (editManualIPButton) {
     setLibraryPickerOpen(false);
-    openCustomSourceDialog({ focusManualIP: true });
-    updateCustomSourceDescription();
-    scheduleSettingsSave();
+    openCustomSourceManualIPForEdit();
     return;
   }
 });
@@ -12256,15 +12434,8 @@ libraryOptionList.addEventListener("change", event => {
   scheduleSettingsSave();
 });
 
-byId<HTMLTextAreaElement>("directIP").addEventListener("input", () => {
-  // Editing is separate from enabling: the explicit "加入当前模式" action
-  // or the list checkbox controls whether manual candidates are scanned.
-  if (activeLibraryCategory === "custom" && !libraryPickerPanel.hidden) renderCDNLibraryOptions();
-  if (taskMode === "proxyip" || taskMode === "mihomo") renderProxyIPLibraryOptions();
-  renderLibraryCategoryFilters();
-  updateCustomSourceDescription();
-  scheduleSettingsSave();
-});
+// Text entered in the dialog is a draft. It does not affect the selected
+// source list or persisted settings until the user confirms Add or Save.
 
 document.addEventListener("click", event => {
   const picker = byId<HTMLElement>("libraryPicker");
@@ -12470,10 +12641,9 @@ proxyipLibraryOptions.addEventListener("click", event => {
     activateProxyIPCustomSourceView(true);
     return;
   }
-  if (target?.closest("[data-focus-direct-ip]")) {
-    selectedProxyIPCustomSourceIDs = Array.from(new Set([...selectedProxyIPCustomSourceIDs, "__manual_ip__"]));
-    activateProxyIPCustomSourceView(true, true);
-    scheduleSettingsSave();
+  if (target?.closest("[data-edit-manual-ip]")) {
+    setProxyIPCustomPickerOpen(false);
+    openCustomSourceManualIPForEdit();
   }
 });
 
@@ -13754,7 +13924,7 @@ function syncMihomoReplacementAvailability() {
     byId<HTMLInputElement>("mihomoModeOriginal").checked = true;
     byId<HTMLInputElement>("mihomoModeProxyIP").checked = false;
     byId<HTMLInputElement>("mihomoModeServer").checked = false;
-    document.querySelectorAll<HTMLElement>(".mihomo-candidate-only").forEach(element => { element.hidden = true; });
+    syncMihomoCandidateSectionVisibility();
   }
   updateMihomoModePills();
 }

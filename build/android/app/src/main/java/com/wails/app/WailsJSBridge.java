@@ -134,6 +134,17 @@ public class WailsJSBridge {
     }
 
     /**
+     * Read plain text through Android ClipboardManager for the custom-source
+     * editor's explicit Paste action. This avoids relying on WebView clipboard
+     * permissions in older Android System WebView versions.
+     */
+    @JavascriptInterface
+    public String getClipboardText() {
+        String value = bridge.getClipboardText();
+        return value != null ? value : "";
+    }
+
+    /**
      * Explicitly dismiss Android's soft keyboard after a WebView dialog closes.
      * A DOM blur alone is not sufficient on every WebView/IME lifecycle path.
      * Called from JavaScript as wails.hideKeyboard().

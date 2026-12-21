@@ -8384,3 +8384,77 @@ html.is-mobile .result-card-footer {
     max-height: calc(var(--custom-source-viewport-height, 100vh) - 14px);
   }
 }
+
+/* Final custom-source editor pass: consistent transactional Add/Edit forms and
+   explicit text tools for mobile WebViews where the native selection menu can
+   be inconsistent. */
+.custom-source-dialog-panels { min-height: 17.4rem; }
+.custom-source-dialog-pane {
+  min-height: 17.4rem;
+  grid-template-rows: 2.9rem 1.55rem 7.6rem 2.25rem;
+}
+.custom-source-editor-toolbar,
+.custom-source-editor-toolbar-placeholder {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 1.55rem;
+  height: 1.55rem;
+}
+.custom-source-editor-toolbar { gap: 0.32rem; }
+.custom-source-editor-toolbar-placeholder { visibility: hidden; }
+.custom-source-editor-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.45rem;
+  min-height: 1.42rem;
+  height: 1.42rem;
+  padding: 0.12rem 0.48rem;
+  border: 1px solid var(--line);
+  border-radius: 0.38rem;
+  background: var(--surface-stage);
+  color: var(--ink);
+  font-size: 0.53rem;
+  font-weight: 650;
+  line-height: 1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.custom-source-editor-tool:active { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent); }
+.custom-source-editor-tool.is-clear { margin-left: auto; color: var(--muted); }
+.custom-source-dialog-tab[hidden],
+.custom-source-dialog-pane[hidden],
+#customSourceDialogTabs[hidden] { display: none !important; }
+.custom-source-dialog-pane > textarea#directIP,
+.custom-source-dialog-pane > textarea#customSourceURLInput {
+  -webkit-user-select: text !important;
+  user-select: text !important;
+  -webkit-touch-callout: default !important;
+  touch-action: pan-y;
+  cursor: text;
+}
+.configuration-panel[data-task-mode="mihomo"] .mihomo-settings.has-candidate-source {
+  padding-bottom: 0.625rem;
+  border-bottom: 1px solid var(--line);
+}
+.configuration-panel[data-task-mode="mihomo"] .mihomo-settings:not(.has-candidate-source) {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+@media (max-width: 640px) {
+  .custom-source-dialog-panels { min-height: 17.4rem; }
+  .custom-source-dialog-pane {
+    min-height: 17.4rem;
+    grid-template-rows: 2.9rem 1.55rem 7.6rem 2.25rem;
+  }
+  .custom-source-editor-toolbar { gap: 0.28rem; }
+  .custom-source-editor-tool {
+    min-width: 2.55rem;
+    min-height: 1.48rem;
+    height: 1.48rem;
+    padding: 0.12rem 0.45rem;
+    font-size: 0.55rem;
+  }
+}
