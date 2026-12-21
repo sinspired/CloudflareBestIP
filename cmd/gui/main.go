@@ -70,9 +70,10 @@ func main() {
 	})
 
 	windowOptions := application.WebviewWindowOptions{
-		Name:  "main",
-		Title: "Cloudflare Best IP",
-		URL:   "/",
+		Name:           "main",
+		Title:          "Cloudflare Best IP",
+		URL:            "/",
+		EnableFileDrop: true,
 	}
 	if isMobile {
 		// Mobile WebViews use the full native screen; CSS handles responsive layout
@@ -91,7 +92,18 @@ func main() {
 		windowOptions.MinHeight = 560
 		windowOptions.BackgroundColour = application.NewRGB(246, 246, 244)
 	}
-	app.Window.NewWithOptions(windowOptions)
+	window := app.Window.NewWithOptions(windowOptions)
+	window.OnWindowEvent(events.Common.WindowFilesDropped, func(event *application.WindowEvent) {
+		files := event.Context().DroppedFiles()
+		details := event.Context().DropTargetDetails()
+		if len(files) == 0 || details.ElementID != "customSourceFileDrop" {
+			return
+		}
+		app.Event.Emit("custom-source:files-dropped", map[string]any{
+			"files":  files,
+			"target": details.ElementID,
+		})
+	})
 	app.Event.On("app:haptic", func(_ *application.CustomEvent) {
 		if isMobile {
 			application.Mobile.Haptic("selection")

@@ -317,7 +317,7 @@ html.is-keyboard-navigation [tabindex]:focus { outline: 2px solid var(--accent);
 .custom-input-source-list { display: flex; flex-wrap: wrap; gap: 0.3125rem; margin-top: 0.375rem; min-width: 0; }
 .custom-input-source-list[hidden] { display: none; }
 .custom-input-source-chip { display: inline-flex; align-items: center; gap: 0.375rem; min-width: 0; max-width: 100%; min-height: 1.625rem; padding: 0.125rem 0.3125rem 0.125rem 0.5rem; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-stage); color: var(--ink); font-size: 0.53125rem; }
-.custom-input-source-chip > span { min-width: 0; max-width: min(34rem, 70vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.custom-input-source-chip > span { min-width: 0; max-width: 70vw; max-width: min(34rem, 70vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .custom-input-source-remove { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; width: 1.0625rem; height: 1.0625rem; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); font-size: 0.875rem; line-height: 1; }
 .custom-input-source-remove:hover { background: var(--surface-hover); color: var(--ink); }
 
@@ -1676,7 +1676,7 @@ html[data-effective-theme="dark"] .subscription-source-card { border-color: rgba
 .subscription-node-card > .subscription-chip-tags { grid-column: 1 / -1; }
 .subscription-node-actions { display: inline-flex; align-items: center; gap: 2px; }
 .subscription-node-pill { display: inline-flex; align-items: center; gap: 0.3125rem; max-width: 100%; min-width: 0; padding: 0.25rem 0.3125rem 0.25rem 0.4375rem; border: 1px solid var(--line); border-radius: 0.5rem; background: var(--surface-inset); }
-.subscription-node-pill-main { min-width: 0; max-width: min(220px, 45vw); gap: 2px; }
+.subscription-node-pill-main { min-width: 0; max-width: 45vw; max-width: min(220px, 45vw); gap: 2px; }
 .subscription-node-pill-main strong { font-size: 0.5rem; }
 .subscription-node-pill .subscription-chip-endpoint { font-size: 0.46875rem; }
 .subscription-node-pill .subscription-node-actions { gap: 2px; }
@@ -1688,7 +1688,7 @@ html[data-effective-theme="dark"] .subscription-source-card { border-color: rgba
   .subscription-source-heading { align-items: stretch; }
   .subscription-node-card { padding: 0.375rem; }
   .subscription-node-pill { width: auto; justify-content: flex-start; }
-  .subscription-node-pill-main { max-width: min(200px, 42vw); }
+  .subscription-node-pill-main { max-width: 42vw; max-width: min(200px, 42vw); }
 }
 .subscription-parse-buttons .button { flex: 0 0 auto; min-height: 1.875rem; padding: 0.3125rem 0.6875rem; font-size: 0.5625rem; }
 
@@ -2451,7 +2451,7 @@ html.no-flex-gap .help-page-footer > * + * { margin-left: 0.75rem; }
 
 /* Dense proxy metadata and mobile list rendering. */
 .subscription-node-metadata { display: block; max-width: 100%; overflow: hidden; color: var(--muted); font: 0.46875rem/1.35 ui-monospace, SFMono-Regular, Consolas, monospace; text-overflow: ellipsis; white-space: nowrap; }
-.subscription-node-pill .subscription-node-metadata { max-width: min(260px, 60vw); font-size: 0.4375rem; }
+.subscription-node-pill .subscription-node-metadata { max-width: 60vw; max-width: min(260px, 60vw); font-size: 0.4375rem; }
 .mihomo-list-node-name { display: grid; grid-gap: 3px; gap: 3px; min-width: 0; }
 .mihomo-list-node-name > span { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mihomo-list-node-meta { display: block; max-width: 28rem; overflow: hidden; color: var(--muted); font: 0.5rem/1.35 ui-monospace, SFMono-Regular, Consolas, monospace; text-overflow: ellipsis; white-space: nowrap; }
@@ -2936,7 +2936,7 @@ html.is-mobile .help-nav-item > * + * { margin-left: 0.375rem; }
   justify-content: center;
   padding: 1rem;
 }
-.custom-source-dialog-backdrop { position: absolute; inset: 0; background: rgb(8 14 23 / 54%); backdrop-filter: blur(3px); }
+.custom-source-dialog-backdrop { position: absolute; inset: 0; background: rgba(8, 14, 23, 0.54); background: rgb(8 14 23 / 54%); backdrop-filter: blur(3px); }
 .custom-source-dialog-panel {
   position: relative;
   z-index: 1;
@@ -3863,9 +3863,15 @@ html.is-mobile .help-nav-item > * + * { margin-left: 0.375rem; }
 .worker-api-info-trigger:focus-visible { outline: 2px solid var(--accent-border); outline-offset: 2px; }
 .worker-api-source-dialog {
   position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   inset: 0;
+  width: calc(100vw - 2rem);
   width: min(27rem, calc(100vw - 2rem));
   max-width: calc(100vw - 2rem);
+  max-height: 78vh;
   max-height: min(78vh, 34rem);
   margin: auto;
   padding: 0.78rem 0.86rem 0.86rem;
@@ -8360,6 +8366,7 @@ html.is-mobile .result-card-field strong {
 html.is-mobile .result-card-field.metric {
   min-height: 3.1rem;
   padding: 0.48rem 0.54rem;
+  border: 1px solid var(--line);
   border: 1px solid color-mix(in srgb, var(--line) 74%, transparent);
   border-radius: 0.64rem;
   background: var(--surface-stage);
@@ -8391,7 +8398,11 @@ html.is-mobile .result-card-footer {
 .custom-source-dialog-panels { min-height: 17.4rem; }
 .custom-source-dialog-pane {
   min-height: 17.4rem;
-  grid-template-rows: 2.9rem 1.55rem 7.6rem 2.25rem;
+  /* Give the editor tools their own breathing room before the textarea. */
+  grid-template-rows: 2.9rem 1.85rem 7.6rem 2.25rem;
+}
+.custom-source-editor-toolbar {
+  align-self: start;
 }
 .custom-source-editor-toolbar,
 .custom-source-editor-toolbar-placeholder {
@@ -8447,7 +8458,7 @@ html.is-mobile .result-card-footer {
   .custom-source-dialog-panels { min-height: 17.4rem; }
   .custom-source-dialog-pane {
     min-height: 17.4rem;
-    grid-template-rows: 2.9rem 1.55rem 7.6rem 2.25rem;
+    grid-template-rows: 2.9rem 1.85rem 7.6rem 2.25rem;
   }
   .custom-source-editor-toolbar { gap: 0.28rem; }
   .custom-source-editor-tool {
@@ -8456,5 +8467,50 @@ html.is-mobile .result-card-footer {
     height: 1.48rem;
     padding: 0.12rem 0.45rem;
     font-size: 0.55rem;
+  }
+}
+
+/* Wails 3 native file-drop feedback for the custom source file panel. */
+.custom-source-file-drop[data-file-drop-target] {
+  cursor: copy;
+  outline: 2px dashed var(--border-strong, var(--border));
+  outline-offset: -5px;
+  transition: background-color .16s ease, outline-color .16s ease, transform .16s ease;
+}
+.custom-source-file-drop.file-drop-target-active {
+  outline-color: var(--accent);
+  background: var(--accent-soft);
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel, transparent));
+  transform: scale(1.01);
+}
+
+
+/* Legacy embedded WebView fallbacks for the latest custom-source controls.
+   CSS Grid keeps using grid-gap (supported by older Android WebViews); these
+   rules replace only Flexbox gap with adjacent margins when flex gap is absent. */
+html.no-flex-gap .custom-source-editor-toolbar {
+  gap: 0;
+}
+html.no-flex-gap .custom-source-editor-toolbar > * + * {
+  margin-left: 0.32rem;
+}
+html.no-flex-gap .custom-source-editor-toolbar > .is-clear {
+  margin-left: auto;
+}
+html.no-flex-gap .custom-source-file-drop {
+  gap: 0;
+}
+html.no-flex-gap .custom-source-file-drop > * + * {
+  margin-left: 0.7rem;
+}
+@media (max-width: 640px) {
+  html.no-flex-gap .custom-source-editor-toolbar > * + * {
+    margin-left: 0.28rem;
+  }
+  html.no-flex-gap .custom-source-file-drop > * + * {
+    margin-left: 0.7rem;
+  }
+  html.no-flex-gap .custom-source-dialog-pane {
+    grid-gap: 0.56rem;
   }
 }

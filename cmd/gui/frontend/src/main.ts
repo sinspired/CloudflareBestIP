@@ -9,19 +9,42 @@ function supportsFlexGap(): boolean {
   const probe = document.createElement("div");
   const first = document.createElement("div");
   const second = document.createElement("div");
+
   probe.style.display = "flex";
-  probe.style.flexDirection = "column";
-  probe.style.rowGap = "1px";
   probe.style.position = "absolute";
+  probe.style.left = "-10000px";
+  probe.style.top = "-10000px";
   probe.style.visibility = "hidden";
-  first.style.height = "1px";
-  second.style.height = "1px";
-  probe.appendChild(first);
-  probe.appendChild(second);
+  probe.style.padding = "0";
+  probe.style.border = "0";
+
+  [first, second].forEach(item => {
+    item.style.flex = "0 0 1px";
+    item.style.width = "1px";
+    item.style.height = "1px";
+    item.style.margin = "0";
+    probe.appendChild(item);
+  });
+
   document.body.appendChild(probe);
-  const supported = probe.scrollHeight === 3;
+
+  // Test both axes. Some embedded engines expose rowGap/columnGap in CSSOM
+  // without actually applying flex gaps during layout.
+  probe.style.flexDirection = "row";
+  probe.style.columnGap = "1px";
+  const firstRow = first.getBoundingClientRect();
+  const secondRow = second.getBoundingClientRect();
+  const supportsColumnGap = secondRow.left - firstRow.right >= 0.5;
+
+  probe.style.flexDirection = "column";
+  probe.style.columnGap = "0";
+  probe.style.rowGap = "1px";
+  const firstColumn = first.getBoundingClientRect();
+  const secondColumn = second.getBoundingClientRect();
+  const supportsRowGap = secondColumn.top - firstColumn.bottom >= 0.5;
+
   document.body.removeChild(probe);
-  return supported;
+  return supportsColumnGap && supportsRowGap;
 }
 
 if (!supportsFlexGap()) document.documentElement.classList.add("no-flex-gap");
@@ -1820,6 +1843,39 @@ byId<HTMLButtonElement>("applyManualIPSelection").addEventListener("click", () =
 customSourceDialog.addEventListener("click", event => {
   if ((event.target as HTMLElement | null)?.hasAttribute("data-close-custom-source")) closeCustomSourceDialog();
 });
+Events.On("custom-source:files-dropped", event => {
+  const payload = eventData<{ files?: string[]; target?: string }>(event);
+  const files = Array.isArray(payload?.files) ? payload.files.filter(path => typeof path === "string" && path.trim()) : [];
+  if (payload?.target !== "customSourceFileDrop" || !files.length) return;
+  if (customSourceDialog.hidden || byId<HTMLElement>("customSourcePanelFile").hidden) {
+    addToast("请先打开自定义来源的本地文件区域，再拖放文件。", "warning");
+    return;
+  }
+
+  const accepted: string[] = [];
+  const rejected: string[] = [];
+  for (const path of files) {
+    const normalized = normalizeCustomInputSource(path);
+    if (!normalized || normalized.kind !== "file") rejected.push(path);
+    else accepted.push(normalized.source);
+  }
+  if (accepted.length) {
+    const unique = [...new Map(accepted.map(path => [path.toLocaleLowerCase(), path])).values()];
+    addCustomInputSources(unique, false);
+    for (const path of unique) {
+      const normalized = normalizeCustomInputSource(path);
+      if (normalized) customSourceFileStatus[normalized.id] = true;
+    }
+    renderCDNLibraryOptions();
+    renderProxyIPLibraryOptions();
+    updateCustomSourceDescription();
+    scheduleSettingsSave();
+    addToast(`已添加 ${unique.length} 个本地文件来源。`, "success");
+  }
+  if (rejected.length) addToast(`${rejected.length} 个文件格式或路径无法识别，已跳过。`, "warning");
+  if (accepted.length) closeCustomSourceDialog();
+});
+
 byId<HTMLButtonElement>("chooseCustomSourceFile").addEventListener("click", async () => {
   const session = customSourceDialogSession;
   try {
