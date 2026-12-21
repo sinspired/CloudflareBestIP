@@ -3,7 +3,7 @@ import './polyfills';
 import { Events, Window } from "@wailsio/runtime";
 import { ScanService } from "../bindings/github.com/sinspired/CloudflareBestIP/internal/scanservice";
 import { markdownToHTML } from "./utils/markdown";
-import { initI18n, t } from "./i18n";
+import { getCurrentLocale, initI18n, t } from "./i18n";
 
 function supportsFlexGap(): boolean {
   const probe = document.createElement("div");
@@ -200,6 +200,7 @@ type MobileNetworkDiagnostics = { mobile: boolean; available: boolean; connected
 type ScanNetworkPreflightRequest = { task: "cdn" | "mihomo" | "proxyip" | "proxyip-route"; speedTest: boolean; warnOnCellular: boolean; diagnostics: MobileNetworkDiagnostics };
 type ScanOptions = {
   networkDiagnostics?: MobileNetworkDiagnostics;
+  locale?: string;
   inputFile: string; inputFiles: string[]; inputSources: string[]; customSources?: CustomInputSource[]; customSourceFileStatus?: Record<string, boolean>; selectedCustomSourceIDs?: string[]; libraryCategory?: CDNLibraryCategory; directIP: string; manualIPSelected?: boolean; port: number; defaultPorts: number[]; customHttpsPorts: number[]; customHttpsPortStart?: number; customHttpsPortEnd?: number; maxThreads: number; speedTestThreads: number;
   speedLimit: number; requestNum: number; enableTLS: boolean; tcpLimit: number; httpLimit: number;
   lossLimit: number; speedTestURL: string; sniDomain: string; httpHost: string; probePath: string; tcpAttempts: number; speedTestRounds: number;
@@ -398,6 +399,9 @@ let settingsReady = false;
 let effectiveTheme: "light" | "dark" = "light";
 let lastSummary: ScanSummary | null = null;
 let lastCompletedCDNSummary: ScanSummary | null = null;
+let activeResultScanMode: ResultMode | null = null;
+let activeRunHadPreviousResults = false;
+let lastRunPreservedPreviousResults = false;
 const useIPv6ExplicitStorageKey = "cloudflare-best-ip.use-ipv6-explicit.v1";
 let useIPv6PreferenceExplicit = false;
 try { useIPv6PreferenceExplicit = window.localStorage.getItem(useIPv6ExplicitStorageKey) === "true"; } catch { /* private browsing may block storage */ }
@@ -2166,6 +2170,41 @@ function setCDNProxyIPButtonState(state: "check" | "recheck" | "loading") {
 
 setCDNProxyIPButtonState("check");
 
+type ResultSummaryOutcome = {
+  results?: unknown[] | null;
+  stopped?: boolean;
+  total?: number;
+  serviceError?: string;
+};
+
+function hasNewResultOutcome(summary: ResultSummaryOutcome): boolean {
+  // Partial rows are useful even when a run is stopped. A completed run with
+  // no passing rows is also a new result and should replace the previous set.
+  return Boolean(summary.results?.length) || (!summary.stopped && !summary.serviceError && (summary.total || 0) > 0);
+}
+
+function beginResultRun(mode: ResultMode, hadPreviousResults: boolean) {
+  activeResultScanMode = mode;
+  activeRunHadPreviousResults = hadPreviousResults;
+  lastRunPreservedPreviousResults = false;
+}
+
+function finishResultRun(mode: ResultMode, preservedPreviousResults = false) {
+  if (activeResultScanMode !== null && activeResultScanMode !== mode) return;
+  lastRunPreservedPreviousResults = preservedPreviousResults;
+  if (activeResultScanMode === mode) {
+    activeResultScanMode = null;
+    activeRunHadPreviousResults = false;
+  }
+}
+
+function finishResultRunWithoutSummary() {
+  if (!activeResultScanMode) return;
+  lastRunPreservedPreviousResults = activeRunHadPreviousResults;
+  activeResultScanMode = null;
+  activeRunHadPreviousResults = false;
+}
+
 function setRunning(next: boolean, preparing = false) {
   running = next;
   updateScanPresetStatus();
@@ -2194,14 +2233,14 @@ function setRunning(next: boolean, preparing = false) {
   resultsWorkspace.classList.toggle("is-stopping", stopping);
   const completed = !next && (taskMode === "cdn" ? lastSummary !== null : taskMode === "proxyip" ? lastProxyIPSummary !== null : lastMihomoSummary !== null);
   const stoppedResult = taskMode === "cdn" ? Boolean(lastSummary && lastSummary.stopped) : taskMode === "proxyip" ? Boolean(lastProxyIPSummary && lastProxyIPSummary.stopped) : Boolean(lastMihomoSummary && lastMihomoSummary.stopped);
-  const finalStopped = completed && stoppedResult;
-  runState.textContent = starting ? "准备中" : stopping ? "正在停止" : next ? "运行中" : completed ? (finalStopped ? "已停止" : "已完成") : "待命";
+  const finalStopped = completed && (stoppedResult || lastRunPreservedPreviousResults);
+  runState.textContent = starting ? "准备中" : stopping ? "正在停止" : next ? "运行中" : completed ? (lastRunPreservedPreviousResults ? "已停止 · 原结果保留" : finalStopped ? "已停止" : "已完成") : "待命";
   runState.classList.toggle("preparing", starting);
   runState.classList.toggle("running", next && !starting && !stopping);
   runState.classList.toggle("stopping", stopping);
   runState.classList.toggle("completed", completed && !finalStopped);
   runState.classList.toggle("stopped", finalStopped);
-  byId<HTMLElement>("dockState").textContent = starting ? "正在准备任务" : stopping ? "正在整理结果" : next ? (taskMode === "proxyip" ? "ProxyIP 检测中" : taskMode === "mihomo" ? "Mihomo 真实代理检测中" : "CDN IP 测速中") : completed ? (finalStopped ? "已停止 · 结果已保留" : "检测完成") : "准备就绪";
+  byId<HTMLElement>("dockState").textContent = starting ? "正在准备任务" : stopping ? "正在整理结果" : next ? (taskMode === "proxyip" ? "ProxyIP 检测中" : taskMode === "mihomo" ? "Mihomo 真实代理检测中" : "CDN IP 测速中") : completed ? (lastRunPreservedPreviousResults ? "已停止 · 原结果保留" : finalStopped ? "已停止 · 结果已保留" : "检测完成") : "准备就绪";
   const elapsed = taskMode === "cdn" ? (lastSummary ? lastSummary.elapsedSeconds : 0) : taskMode === "proxyip" ? (lastProxyIPSummary ? lastProxyIPSummary.elapsedSeconds : 0) : (lastMihomoSummary ? lastMihomoSummary.elapsedSeconds : 0);
   const count = taskMode === "cdn" ? (lastSummary ? lastSummary.results.length : 0) : taskMode === "proxyip" ? (lastProxyIPSummary && lastProxyIPSummary.results ? lastProxyIPSummary.results.length : 0) : (lastMihomoSummary && lastMihomoSummary.results ? lastMihomoSummary.results.length : 0);
   byId<HTMLElement>("dockDetail").textContent = starting ? "正在保存配置并连接检测引擎" : stopping ? "停止后保留已完成的检测结果" : next ? (taskMode === "proxyip" ? "正在请求检测服务探测候选" : taskMode === "mihomo" ? "正在通过 Mihomo 节点访问 Cloudflare / OpenAI / 媒体平台" : "正在执行连接检测与测速") : completed ? `${count} 条检测结果 · ${formatElapsedDuration(elapsed || 0)}` : "配置参数后开始检测";
@@ -3094,7 +3133,7 @@ window.addEventListener("app:locale-changed", refreshLocalizedLogUI);
 
 function addLog(message: string) {
   storeLogMessage(message);
-  if (running && taskMode === "cdn" && lastSummary === null && /正在查询.*(?:运营商|归属|IP\s*信息|IPInfo|ASN)/i.test(message)) {
+  if (running && taskMode === "cdn" && activeResultScanMode === "cdn" && /正在查询.*(?:运营商|归属|IP\s*信息|IPInfo|ASN)/i.test(message)) {
     const title = "IP 归属与运营商查询";
     const dockState = byId<HTMLElement>("dockState");
     dockState.dataset.rawText = title;
@@ -3138,7 +3177,7 @@ function updateProgress(p: ScanProgress) {
     // 运营商查询按真实已完成数量独立显示 0%–100%。批量 API 仍按批次返回进度。
     percent = p.total > 0 ? Math.min(100, Math.round(p.done / p.total * 100)) : 0;
   }
-  if (taskMode === "proxyip" || (taskMode === "cdn" && lastSummary !== null)) {
+  if (taskMode === "proxyip" || (taskMode === "cdn" && activeResultScanMode !== "cdn" && lastSummary !== null)) {
     if (p.phase === "prepare") percent = 0;
     else if (p.phase === "resolve") percent = Math.round(percent * 0.15);
     else if (p.phase === "proxyip") percent = 15 + Math.round(percent * 0.85);
@@ -3173,7 +3212,7 @@ function updateProgress(p: ScanProgress) {
   mobileDockPercent.textContent = `${percent}%`;
   byId<HTMLElement>("dockPercent").textContent = `${percent}%`;
 
-  const isCDNPostProxyCheck = taskMode === "cdn" && lastSummary !== null && (p.phase === "resolve" || p.phase === "proxyip");
+  const isCDNPostProxyCheck = taskMode === "cdn" && activeResultScanMode !== "cdn" && lastSummary !== null && (p.phase === "resolve" || p.phase === "proxyip");
   const phaseTitles: Record<string, string> = {
     prepare: taskMode === "proxyip" ? "准备 ProxyIP 检测任务" : taskMode === "mihomo" ? "准备 Mihomo 检测" : "准备测速任务",
     latency: "TCP / HTTP 延迟检测",
@@ -3237,7 +3276,7 @@ function updateProgress(p: ScanProgress) {
 
   // 仅在各自模式的主检测阶段更新顶部统计，避免 CDN 附带的 ProxyIP 检测或准备阶段覆盖结果计数
   if (taskMode === "cdn") {
-    if (lastSummary === null) {
+    if (activeResultScanMode === "cdn" || lastSummary === null) {
       byId<HTMLElement>("metricQualifiedLimit").hidden = true;
       if (p.phase === "latency") {
         byId<HTMLElement>("metricTotal").textContent = p.total.toLocaleString();
@@ -10595,6 +10634,7 @@ function scheduleSettingsSave() {
 async function startScan() {
   if (running) return;
   const options = readOptions();
+  options.locale = getCurrentLocale();
   const hasSelectedManualIP = activeLibraryCategory !== "custom" ? Boolean(options.directIP) : Boolean(options.manualIPSelected && options.directIP);
   if (!hasSelectedManualIP && !options.inputFile && options.inputFiles.length === 0 && options.inputSources.length === 0) {
     addLog("请至少选择一个 IP 库、勾选自定义来源，或输入需要直接检测的 IP。");
@@ -10607,22 +10647,29 @@ async function startScan() {
     focusMobileControl(invalidOption.id);
     return;
   }
-  lastSummary = null;
+  const hadPreviousResults = lastSummary !== null;
+  beginResultRun("cdn", hadPreviousResults);
   lastScanRequestNum = options.requestNum;
   lastScanDownloadTestAll = options.downloadTestAll;
   byId<HTMLElement>("metricQualifiedLimit").hidden = true;
   setResultMode("cdn");
-  resultFilter.value = "all";
   updateResultActions();
-  setResultCount("等待检测结果", false);
   resetRunLogs();
-  clearChildren(resultBody);
-  setResultSkeleton(true, "loading");
-  byId<HTMLElement>("metricTotal").textContent = "—";
-  byId<HTMLElement>("metricAlive").textContent = "0";
-  byId<HTMLElement>("metricQualified").textContent = "0";
-  setMetricDuration(null);
-  byId<HTMLElement>("metricOutput").textContent = "正在运行";
+  if (hadPreviousResults && lastSummary) {
+    // Keep the previous result visible until this run produces a replacement.
+    resultFilter.value = "all";
+    renderSummary(lastSummary);
+    byId<HTMLElement>("resultHint").textContent = t("当前显示上次结果；本次有新结果后自动替换。");
+  } else {
+    resultFilter.value = "all";
+    setResultCount("等待检测结果", false);
+    setResultSkeleton(true, "loading");
+    byId<HTMLElement>("metricTotal").textContent = "—";
+    byId<HTMLElement>("metricAlive").textContent = "0";
+    byId<HTMLElement>("metricQualified").textContent = "0";
+    setMetricDuration(null);
+    byId<HTMLElement>("metricOutput").textContent = "正在运行";
+  }
   byId<HTMLElement>("dockProgress").style.width = "0%";
   startButton.style.setProperty("--scan-progress", "0%");
   mobileDockPercent.textContent = "0%";
@@ -10636,6 +10683,7 @@ async function startScan() {
     await ScanService.Start(options as Parameters<typeof ScanService.Start>[0]);
     addLog("Go 引擎已接收任务，正在准备 IP 列表。");
   } catch (error) {
+    finishResultRun("cdn", true);
     setRunning(false);
     setMobileTab("config");
     scrollWorkspaceIntoView("config");
@@ -10690,20 +10738,27 @@ async function startProxyIPScan() {
   // work and local route-evidence downloads have completed.
   if (!(await confirmMobileNetworkCaveat("proxyip", false))) return;
   const detectedProvider = detectProxyCheckProvider(endpointURL);
-  lastProxyIPSummary = null;
+  const hadPreviousResults = lastProxyIPSummary !== null;
+  beginResultRun("proxyip", hadPreviousResults);
   updateScanResultImportButton();
   resultSort = null;
   setResultMode("proxyip");
   updateSortHeaders();
-  resultFilter.value = "proxy-valid";
-  setResultCount("等待有效 ProxyIP", false);
   resetRunLogs();
-  setResultSkeleton(true, "loading");
-  byId<HTMLElement>("metricTotal").textContent = "—";
-  byId<HTMLElement>("metricAlive").textContent = "0";
-  byId<HTMLElement>("metricQualified").textContent = "0";
-  setMetricDuration(null);
-  byId<HTMLElement>("metricOutput").textContent = "检测任务准备中";
+  if (hadPreviousResults && lastProxyIPSummary) {
+    resultFilter.value = "proxy-valid";
+    renderProxyIPSummary(lastProxyIPSummary);
+    byId<HTMLElement>("resultHint").textContent = t("当前显示上次结果；本次有新结果后自动替换。");
+  } else {
+    resultFilter.value = "proxy-valid";
+    setResultCount("等待有效 ProxyIP", false);
+    setResultSkeleton(true, "loading");
+    byId<HTMLElement>("metricTotal").textContent = "—";
+    byId<HTMLElement>("metricAlive").textContent = "0";
+    byId<HTMLElement>("metricQualified").textContent = "0";
+    setMetricDuration(null);
+    byId<HTMLElement>("metricOutput").textContent = "检测任务准备中";
+  }
   byId<HTMLElement>("dockProgress").style.width = "0%";
   startButton.style.setProperty("--scan-progress", "0%");
   mobileDockPercent.textContent = "0%";
@@ -10717,9 +10772,10 @@ async function startProxyIPScan() {
   try {
     await saveAppSettings();
     setRunning(true);
-    await ScanService.CheckProxyIPInput(`@start|${JSON.stringify({ endpoint, token, provider: "auto", input, routeTraceEnabled: checked("proxyIPPremiumRouteTraceEnabled") })}`);
+    await ScanService.CheckProxyIPInput(`@start|${JSON.stringify({ endpoint, token, provider: "auto", input, routeTraceEnabled: checked("proxyIPPremiumRouteTraceEnabled"), locale: getCurrentLocale() })}`);
     byId<HTMLElement>("proxyipStatus").textContent = "ProxyIP 检测任务已启动。可使用底部停止按钮取消。";
   } catch (error) {
+    finishResultRun("proxyip", true);
     setRunning(false);
     setMobileTab("config");
     scrollWorkspaceIntoView("config");
@@ -10762,7 +10818,7 @@ async function startCDNProxyIPCheck(automatic = false) {
     const routeTraceIPs = checked("premiumRouteTraceEnabled")
       ? previousCDN.results.filter(item => !item.premiumRouteStatus).map(item => item.ip)
       : [];
-    await ScanService.CheckProxyIPInput(`@start|${JSON.stringify({ endpoint, token, provider: "auto", input: candidates.join("\n"), mode: "cdn", routeTraceIPs, routeTraceEnabled: checked("premiumRouteTraceEnabled") })}`);
+    await ScanService.CheckProxyIPInput(`@start|${JSON.stringify({ endpoint, token, provider: "auto", input: candidates.join("\n"), mode: "cdn", routeTraceIPs, routeTraceEnabled: checked("premiumRouteTraceEnabled"), locale: getCurrentLocale() })}`);
   } catch (error) {
     setRunning(false);
     setCDNProxyIPButtonState("check");
@@ -11012,12 +11068,17 @@ async function startMihomoScan() {
   if (subscriptionParseTimer) clearTimeout(subscriptionParseTimer);
   const needsSubscriptionParse = Boolean(subscription && subscriptionParsedInput !== subscription);
   if (needsSubscriptionParse) {
-    lastMihomoSummary = null;
     setResultMode("mihomo");
-    resultFilter.value = "all";
     resetRunLogs();
-    setResultSkeleton(true, "loading");
-    setResultCount("正在获取并解析订阅", false);
+    if (lastMihomoSummary) {
+      resultFilter.value = "all";
+      renderMihomoSummary(lastMihomoSummary);
+      byId<HTMLElement>("resultHint").textContent = t("当前显示上次结果；本次有新结果后自动替换。");
+    } else {
+      resultFilter.value = "all";
+      setResultSkeleton(true, "loading");
+      setResultCount("正在获取并解析订阅", false);
+    }
     byId<HTMLElement>("dockProgress").style.width = "0%";
     startButton.style.setProperty("--scan-progress", "0%");
     mobileDockPercent.textContent = "0%";
@@ -11085,17 +11146,24 @@ async function startMihomoScan() {
       return;
     }
   }
-  lastMihomoSummary = null;
+  const hadPreviousResults = lastMihomoSummary !== null;
+  beginResultRun("mihomo", hadPreviousResults);
   setResultMode("mihomo");
-  resultFilter.value = "all";
   resetRunLogs();
-  setResultSkeleton(true, "loading");
-  setResultCount("等待 Mihomo 实测", false);
-  byId<HTMLElement>("metricTotal").textContent = "—";
-  byId<HTMLElement>("metricAlive").textContent = "0";
-  byId<HTMLElement>("metricQualified").textContent = "0";
-  setMetricDuration(null);
-  byId<HTMLElement>("metricOutput").textContent = "Mihomo 代理任务准备中";
+  if (hadPreviousResults && lastMihomoSummary) {
+    resultFilter.value = "all";
+    renderMihomoSummary(lastMihomoSummary);
+    byId<HTMLElement>("resultHint").textContent = t("当前显示上次结果；本次有新结果后自动替换。");
+  } else {
+    resultFilter.value = "all";
+    setResultSkeleton(true, "loading");
+    setResultCount("等待 Mihomo 实测", false);
+    byId<HTMLElement>("metricTotal").textContent = "—";
+    byId<HTMLElement>("metricAlive").textContent = "0";
+    byId<HTMLElement>("metricQualified").textContent = "0";
+    setMetricDuration(null);
+    byId<HTMLElement>("metricOutput").textContent = "Mihomo 代理任务准备中";
+  }
   byId<HTMLElement>("dockProgress").style.width = `${mihomoProgressMax}%`;
   startButton.style.setProperty("--scan-progress", `${mihomoProgressMax}%`);
   mobileDockPercent.textContent = `${mihomoProgressMax}%`;
@@ -11109,6 +11177,7 @@ async function startMihomoScan() {
       : "正在解析订阅原始节点并启动真实代理检测…");
   try {
     const options = collectAppSettings();
+    options.locale = getCurrentLocale();
     options.taskMode = "mihomo";
     if (mihomoMode !== "original") options.proxyIPCandidates = replacementCandidates.join("\n");
     if (mihomoMode === "proxyip" && !(options.mihomoServerFallbackCandidates || "").trim()) {
@@ -11132,6 +11201,7 @@ async function startMihomoScan() {
     setRunning(true);
     await ScanService.Start(options as Parameters<typeof ScanService.Start>[0]);
   } catch (error) {
+    finishResultRun("mihomo", true);
     setRunning(false);
     setMobileTab("config");
     scrollWorkspaceIntoView("config");
@@ -13840,6 +13910,7 @@ try {
   });
   Events.On("scan:state", event => {
     const isRunning = Boolean(eventData<{ running: boolean }>(event).running);
+    if (!isRunning) finishResultRunWithoutSummary();
     setRunning(isRunning);
     if (!isRunning && pendingCDNCIDRFallback) {
       const pending = pendingCDNCIDRFallback;
@@ -13886,7 +13957,7 @@ try {
     const message = eventData<{ message: string }>(event).message;
     addLog(`错误：${message}`);
     setMetricOutcomeTone("error");
-    byId<HTMLElement>("metricOutput").textContent = "执行失败";
+    byId<HTMLElement>("metricOutput").textContent = activeRunHadPreviousResults ? t("执行失败 · 原结果已保留") : "执行失败";
     const selectedID = selectedLibraryIDs[0] || "";
     const fallback = cidrFallbackForOptimizedSource(selectedID);
     const isNoPrefilterMatch = message.includes("共享结构化表没有匹配的入口线路候选")
@@ -13903,12 +13974,28 @@ try {
   });
   Events.On("scan:complete", event => {
     const summary = eventData<ScanSummary>(event);
+    const replacePrevious = hasNewResultOutcome(summary);
+    const hadPrevious = lastSummary !== null;
+    finishResultRun("cdn", !replacePrevious && hadPrevious);
+    if (!replacePrevious && hadPrevious) {
+      setRunning(false);
+      addLog(t("本次未产生新结果，已保留上次检测结果。"));
+      byId<HTMLElement>("dockState").textContent = t("已停止 · 原结果保留");
+      byId<HTMLElement>("dockDetail").textContent = t("本次没有可替换的结果，仍显示上次检测数据。");
+      byId<HTMLElement>("resultHint").textContent = t("本次没有新结果，当前仍显示上次检测数据。");
+      activateResultsView(true);
+      return;
+    }
     lastSummary = summary;
+    resultFilter.value = "all";
     if (summary.results?.length) {
       lastCompletedCDNSummary = summary;
       saveCachedCDNCandidates(summary);
-      saveCachedSummary("cdn", summary);
+    } else {
+      lastCompletedCDNSummary = null;
+      try { window.localStorage.removeItem(cachedCDNCandidatesKey); } catch { /* ignore unavailable storage */ }
     }
+    if (replacePrevious) saveCachedSummary("cdn", summary);
     setRunning(false);
     renderSummary(summary);
     const speedNotRun = summary.alive > 0 && summary.results.length > 0 && !summary.results.some(item => item.speedTested);
@@ -13947,6 +14034,20 @@ try {
   });
   Events.On("proxyip:complete", event => {
     const summary = eventData<ProxyIPTaskSummary>(event);
+    if (summary.mode !== "cdn") {
+      const replacePrevious = hasNewResultOutcome(summary);
+      const hadPrevious = lastProxyIPSummary !== null;
+      finishResultRun("proxyip", !replacePrevious && hadPrevious);
+      if (!replacePrevious && hadPrevious) {
+        setRunning(false);
+        addLog(t("本次未产生新结果，已保留上次检测结果。"));
+        byId<HTMLElement>("dockState").textContent = t("已停止 · 原结果保留");
+        byId<HTMLElement>("dockDetail").textContent = t("本次没有可替换的结果，仍显示上次检测数据。");
+        byId<HTMLElement>("resultHint").textContent = t("本次没有新结果，当前仍显示上次检测数据。");
+        activateResultsView(true);
+        return;
+      }
+    }
     if (summary.mode === "cdn" && lastSummary) {
       const resultsByCandidate = new Map((summary.results || []).map(item => [normalizeCandidateKey(item.candidate), item]));
       const routeEvidence = summary.premiumRouteEvidence || {};
@@ -14023,6 +14124,18 @@ try {
   });
   Events.On("mihomo:complete", event => {
     const summary = eventData<MihomoSummary>(event);
+    const replacePrevious = hasNewResultOutcome(summary);
+    const hadPrevious = lastMihomoSummary !== null;
+    finishResultRun("mihomo", !replacePrevious && hadPrevious);
+    if (!replacePrevious && hadPrevious) {
+      setRunning(false);
+      addLog(t("本次未产生新结果，已保留上次检测结果。"));
+      byId<HTMLElement>("dockState").textContent = t("已停止 · 原结果保留");
+      byId<HTMLElement>("dockDetail").textContent = t("本次没有可替换的结果，仍显示上次检测数据。");
+      byId<HTMLElement>("resultHint").textContent = t("本次没有新结果，当前仍显示上次检测数据。");
+      activateResultsView(true);
+      return;
+    }
     saveCachedSummary("mihomo", summary);
     renderMihomoSummary(summary);
     setRunning(false);

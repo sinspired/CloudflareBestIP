@@ -70,6 +70,7 @@ type NetworkPreflightRequest struct {
 
 type ScanOptions struct {
 	NetworkDiagnostics                 *MobileNetworkDiagnostics `json:"networkDiagnostics,omitempty"` // Runtime-only; stripped before settings are persisted.
+	Locale                             string                    `json:"locale,omitempty"`             // Runtime-only; used for native task notifications.
 	InputFile                          string                    `json:"inputFile"`
 	InputFiles                         []string                  `json:"inputFiles,omitempty"`
 	InputSources                       []string                  `json:"inputSources,omitempty"`
@@ -272,7 +273,9 @@ func (s *ScanService) RunLineTrace(ids []string, options engine.LineTraceOptions
 	ctx, cancel := context.WithCancel(context.Background())
 	s.routeCancel = cancel
 	s.routeMu.Unlock()
+	releaseBackground := acquireBackgroundExecution(options.Locale)
 	defer func() {
+		releaseBackground()
 		cancel()
 		s.routeMu.Lock()
 		s.routeCancel = nil
@@ -282,7 +285,12 @@ func (s *ScanService) RunLineTrace(ids []string, options engine.LineTraceOptions
 	if err != nil {
 		return nil, err
 	}
-	return engine.RunLineTracesWithDataDir(ctx, ids, options, dataDir)
+	results, err := engine.RunLineTracesWithDataDir(ctx, ids, options, dataDir)
+	if err == nil && ctx.Err() == nil && len(results) > 0 {
+		title, body := lineTraceCompletionNotification(options.Locale, len(results), engine.CountPremiumRouteTargets(results))
+		s.notifyOS(title, body)
+	}
+	return results, err
 }
 
 // StopLineTrace cancels active Go-native UDP/ICMP route probes.
@@ -1379,8 +1387,9 @@ func (s *ScanService) Start(options ScanOptions) error {
 	s.cancel = cancel
 	s.mu.Unlock()
 
+	releaseBackground := acquireBackgroundExecution(options.Locale)
 	s.emit("scan:state", ScanState{Running: true})
-	go s.run(ctx, options)
+	go s.run(ctx, options, releaseBackground)
 	return nil
 }
 
@@ -1393,7 +1402,10 @@ func (s *ScanService) Stop() {
 	}
 }
 
-func (s *ScanService) run(ctx context.Context, options ScanOptions) {
+func (s *ScanService) run(ctx context.Context, options ScanOptions, releaseBackground func()) {
+	// Keep the native window through the full engine pipeline: ISP enrichment,
+	// result writing and optional route tracing all finish before Run returns.
+	defer releaseBackground()
 	defer func() {
 		s.mu.Lock()
 		s.cancel = nil
@@ -1493,15 +1505,29 @@ func (s *ScanService) run(ctx context.Context, options ScanOptions) {
 		}
 		s.emit("scan:log", ScanLog{Message: message})
 	}
+	finalSummary := toScanSummary(summary)
 	if summary.Total > 0 {
 		title := "CDN IP 测速完成"
 		if summary.Stopped {
 			title = "CDN IP 测速已停止"
 		}
-		body := fmt.Sprintf("检测 %d 个 IP:端口目标，可用 %d 个，达标 %d 个，耗时 %.1f 秒。", summary.Total, summary.Alive, summary.Qualified, summary.ElapsedSeconds)
+		body := fmt.Sprintf("IP:端口 %d 个 · 可用 %d · 达标 %d · %.1f 秒", summary.Total, summary.Alive, summary.Qualified, summary.ElapsedSeconds)
+		if isEnglishNotificationLocale(options.Locale) {
+			title = "CDN IP scan complete"
+			if summary.Stopped {
+				title = "CDN IP scan stopped"
+			}
+			body = fmt.Sprintf("Targets %d · available %d · qualified %d · %.1fs", summary.Total, summary.Alive, summary.Qualified, summary.ElapsedSeconds)
+		}
+		if !summary.Stopped {
+			checked, matched := countPremiumRouteScanResults(finalSummary.Results)
+			if checked > 0 {
+				body = appendPremiumRouteCount(body, options.Locale, matched)
+			}
+		}
 		s.notifyOS(title, body)
 	}
-	s.emit("scan:complete", toScanSummary(summary))
+	s.emit("scan:complete", finalSummary)
 }
 
 var ansiEscape = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]`)
@@ -1886,7 +1912,7 @@ func (s *ScanService) getDefaultProxyIPCandidates() ([]ProxyIPCandidateInfo, err
 	return items, nil
 }
 
-func (s *ScanService) startProxyIPCheck(endpoint, token, provider, input, mode string, routeTraceIPs []string, routeTraceEnabled bool) error {
+func (s *ScanService) startProxyIPCheck(endpoint, token, provider, input, mode string, routeTraceIPs []string, routeTraceEnabled bool, locale string) error {
 	endpoint = strings.TrimSpace(endpoint)
 	if endpoint == "" {
 		endpoint = defaultProxyIPWorkerEndpoint
@@ -1913,10 +1939,11 @@ func (s *ScanService) startProxyIPCheck(endpoint, token, provider, input, mode s
 	s.cancel = cancel
 	s.mu.Unlock()
 
+	releaseBackground := acquireBackgroundExecution(locale)
 	s.emit("scan:state", ScanState{Running: true})
 	checker := edgetunnel.ProxyIPChecker{Endpoint: endpoint, Token: token, Provider: provider}
 	checker.OnNetworkRoute = s.proxyAPINetworkRouteLogger()
-	go s.runProxyIPCheck(ctx, checker, inputs, mode, routeTraceIPs, routeTraceEnabled)
+	go s.runProxyIPCheck(ctx, checker, inputs, mode, routeTraceIPs, routeTraceEnabled, locale, releaseBackground)
 	return nil
 }
 
@@ -1994,11 +2021,12 @@ func (s *ScanService) CheckProxyIPInput(input string) ([]ProxyIPCheckItem, error
 			Mode              string   `json:"mode"`
 			RouteTraceIPs     []string `json:"routeTraceIPs"`
 			RouteTraceEnabled bool     `json:"routeTraceEnabled"`
+			Locale            string   `json:"locale"`
 		}
 		if err := json.Unmarshal([]byte(strings.TrimPrefix(input, "@start|")), &request); err != nil {
 			return nil, fmt.Errorf("ProxyIP 任务参数无效: %w", err)
 		}
-		if err := s.startProxyIPCheck(request.Endpoint, request.Token, request.Provider, request.Input, request.Mode, request.RouteTraceIPs, request.RouteTraceEnabled); err != nil {
+		if err := s.startProxyIPCheck(request.Endpoint, request.Token, request.Provider, request.Input, request.Mode, request.RouteTraceIPs, request.RouteTraceEnabled, request.Locale); err != nil {
 			return nil, err
 		}
 		return nil, nil
@@ -2073,7 +2101,9 @@ func proxyIPExitLogSummary(raw json.RawMessage) string {
 	return strings.Join(parts, " · ")
 }
 
-func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.ProxyIPChecker, inputs []string, mode string, routeTraceIPs []string, routeTraceEnabled bool) {
+func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.ProxyIPChecker, inputs []string, mode string, routeTraceIPs []string, routeTraceEnabled bool, locale string, releaseBackground func()) {
+	// The deferred local CDN and route checks are part of this task as well.
+	defer releaseBackground()
 	started := time.Now()
 	if mode != "cdn" {
 		mode = "proxyip"
@@ -2082,6 +2112,7 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 	checker = checker.DetectAPI(ctx)
 	summary := ProxyIPTaskSummary{Mode: mode, Provider: string(checker.APIProvider()), Results: make([]edgetunnel.ProxyCheckResult, 0)}
 	summary.Total = len(inputs)
+	premiumRouteChecked, premiumRouteMatches := -1, 0
 	defer func() {
 		localProbesAllowed := true
 		routeEvidencePrepared := false
@@ -2146,6 +2177,7 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 					}
 					s.emit("scan:progress", ScanProgress{Phase: "premium-route", Done: done, Total: total, Alive: summary.Success, Qualified: summary.Success, Message: message})
 				})
+				premiumRouteChecked = len(evidence)
 				summary.PremiumRouteEvidence = evidence
 				if diagnostic := engine.PremiumRouteEvidenceDiagnostic(evidence); diagnostic != "" {
 					s.emit("scan:log", ScanLog{Message: diagnostic})
@@ -2174,6 +2206,7 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 						}
 					}
 				}
+				premiumRouteMatches = countPremiumRouteEvidence(evidence)
 				s.emit("scan:log", ScanLog{Message: fmt.Sprintf("线路识别完成：%d/%d 个唯一结果 IP 发现支持的线路 ASN。", len(matchedIPs), len(evidence))})
 			}
 		}
@@ -2191,11 +2224,34 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 			if summary.Stopped {
 				title = "ProxyIP 检测已停止"
 			}
-			cdnSummary := ""
-			if summary.CDNChecked > 0 {
-				cdnSummary = fmt.Sprintf("；本机 CDN 通过 %d/%d", summary.CDNReachable, summary.CDNChecked)
+			body := fmt.Sprintf("有效 %d/%d · 无效 %d · 跳过 %d", summary.Success, summary.Total, summary.Invalid, summary.Skipped)
+			if failures := summary.RuntimeErrors + summary.ResolveErrors; failures > 0 {
+				body += fmt.Sprintf(" · 异常 %d", failures)
 			}
-			body := fmt.Sprintf("候选 %d 个：有效 %d、无效 %d、跳过 %d、探测异常 %d、解析失败 %d%s；耗时 %.1f 秒。", summary.Total, summary.Success, summary.Invalid, summary.Skipped, summary.RuntimeErrors, summary.ResolveErrors, cdnSummary, summary.ElapsedSeconds)
+			if summary.CDNChecked > 0 {
+				body += fmt.Sprintf(" · 本机 CDN %d/%d", summary.CDNReachable, summary.CDNChecked)
+			}
+			body += fmt.Sprintf(" · %.1f 秒", summary.ElapsedSeconds)
+			if isEnglishNotificationLocale(locale) {
+				title = "ProxyIP check complete"
+				if summary.Stopped {
+					title = "ProxyIP check stopped"
+				}
+				body = fmt.Sprintf("Valid %d/%d · invalid %d · skipped %d", summary.Success, summary.Total, summary.Invalid, summary.Skipped)
+				if failures := summary.RuntimeErrors + summary.ResolveErrors; failures > 0 {
+					body += fmt.Sprintf(" · errors %d", failures)
+				}
+				if summary.CDNChecked > 0 {
+					body += fmt.Sprintf(" · local CDN %d/%d", summary.CDNReachable, summary.CDNChecked)
+				}
+				body += fmt.Sprintf(" · %.1fs", summary.ElapsedSeconds)
+			}
+			if !summary.Stopped && premiumRouteChecked > 0 {
+				body = appendPremiumRouteCount(body, locale, premiumRouteMatches)
+			}
+			s.notifyOS(title, body)
+		} else if mode == "cdn" && !summary.Stopped && premiumRouteChecked > 0 {
+			title, body := premiumRouteCompletionNotification(locale, premiumRouteChecked, premiumRouteMatches)
 			s.notifyOS(title, body)
 		}
 		s.mu.Lock()

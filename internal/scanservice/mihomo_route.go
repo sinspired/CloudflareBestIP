@@ -112,9 +112,9 @@ sendLoop:
 // Server replacement traces each injected Server. ProxyIP legs are deduplicated
 // by original configuration plus resolved ProxyIP, then all equal public IPs
 // are collapsed to one traceroute invocation.
-func (s *ScanService) traceMihomoRoutes(ctx context.Context, mode string, tasks []mihomoTask, results []MihomoResult, routeEvidencePrepared bool) {
+func (s *ScanService) traceMihomoRoutes(ctx context.Context, mode string, tasks []mihomoTask, results []MihomoResult, routeEvidencePrepared bool) (checked, matched int) {
 	if s == nil || ctx.Err() != nil || len(results) == 0 {
-		return
+		return 0, 0
 	}
 
 	serverKeys := make([]string, len(results))
@@ -175,7 +175,7 @@ func (s *ScanService) traceMihomoRoutes(ctx context.Context, mode string, tasks 
 
 	if len(allHosts) == 0 {
 		s.emit("scan:log", ScanLog{Message: "Mihomo 线路检测跳过：没有识别到 Server 或 ProxyIP 地址。"})
-		return
+		return 0, 0
 	}
 	resolved := resolveMihomoRouteHosts(ctx, allHosts)
 	if ctx.Err() != nil {
@@ -229,7 +229,11 @@ func (s *ScanService) traceMihomoRoutes(ctx context.Context, mode string, tasks 
 		}
 	}
 	if ctx.Err() != nil {
-		return
+		return 0, 0
+	}
+	if len(evidenceByIP) > 0 {
+		checked = len(evidenceByIP)
+		matched = countPremiumRouteEvidence(evidenceByIP)
 	}
 
 	missingEvidence := func(ip string) *routeinfo.PremiumRouteEvidence {
@@ -257,4 +261,5 @@ func (s *ScanService) traceMihomoRoutes(ctx context.Context, mode string, tasks 
 	if diagnostic := len(serverUnique) + len(proxyUnique); diagnostic > 0 {
 		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("Mihomo 线路识别完成：Server %d 个唯一目标、ProxyIP %d 个唯一目标。", len(serverUnique), len(proxyUnique))})
 	}
+	return checked, matched
 }

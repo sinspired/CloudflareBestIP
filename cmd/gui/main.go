@@ -40,6 +40,7 @@ func init() {
 	application.RegisterEvent[struct{}]("app:update-restart-request")
 	application.RegisterEvent[string]("app:update-action-error")
 	application.RegisterEvent[struct{}]("app:haptic")
+	application.RegisterEvent[map[string]any]("ios:backgroundTask")
 	application.RegisterEvent[map[string]any]("app:custom-source-files-dropped")
 }
 
@@ -96,6 +97,15 @@ func main() {
 		windowOptions.MinHeight = 560
 		windowOptions.BackgroundColour = application.NewRGB(246, 246, 244)
 	}
+	app.Event.On("ios:backgroundTask", func(event *application.CustomEvent) {
+		data, ok := event.Data.(map[string]any)
+		if ok && (data["message"] == "expired" || data["message"] == "finished") {
+			scanservice.MarkBackgroundExecutionExpired()
+			service.Stop()
+			service.StopLineTrace()
+		}
+	})
+
 	mainWindow := app.Window.NewWithOptions(windowOptions)
 	if !isMobile {
 		mainWindow.OnWindowEvent(events.Common.WindowFilesDropped, func(event *application.WindowEvent) {

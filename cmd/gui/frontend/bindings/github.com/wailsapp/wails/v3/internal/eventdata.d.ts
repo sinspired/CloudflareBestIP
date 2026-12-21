@@ -28,6 +28,7 @@ declare module "@wailsio/runtime" {
             "app:update-install-request": {};
             "app:update-restart-request": {};
             "app:update-ui-ready": {};
+            "ios:backgroundTask": { [_ in string]?: any } | null;
             "proxyip:complete": scanservice$0.ProxyIPTaskSummary;
             "scan:complete": scanservice$0.ScanSummary;
             "scan:error": scanservice$0.ScanError;

@@ -59,6 +59,11 @@ export const AppUpdateRestartRequest = "app:update-restart-request";
 export const AppUpdateUiReady = "app:update-ui-ready";
 
 /**
+ * Name of the custom event "ios:backgroundTask".
+ */
+export const IosBackgroundTask = "ios:backgroundTask";
+
+/**
  * Name of the custom event "proxyip:complete".
  */
 export const ProxyipComplete = "proxyip:complete";

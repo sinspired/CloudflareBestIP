@@ -249,6 +249,18 @@ func TestAutoProxyIPDefersRouteTraceOnlyWhenRelayCandidatesExist(t *testing.T) {
 	}
 }
 
+func TestCountPremiumRouteTargetsUsesDistinctTargetsAndPremiumTier(t *testing.T) {
+	results := []LineTraceResult{
+		{Target: LineTestTargetInfo{IP: "203.0.113.1"}, Hops: []LineTraceHop{{TTL: 3, IP: "192.0.2.1", ASN: "AS58807", ReplyKind: "time_exceeded"}}},
+		{Target: LineTestTargetInfo{IP: "203.0.113.1"}, Hops: []LineTraceHop{{TTL: 4, IP: "192.0.2.2", ASN: "AS4809", ReplyKind: "time_exceeded"}}},
+		{Target: LineTestTargetInfo{IP: "203.0.113.2"}, Hops: []LineTraceHop{{TTL: 3, IP: "192.0.2.3", ASN: "AS10099", ReplyKind: "time_exceeded"}}},
+		{Target: LineTestTargetInfo{IP: "203.0.113.3"}, Hops: []LineTraceHop{{TTL: 3, IP: "192.0.2.4", ASN: "AS9929", ReplyKind: "time_exceeded"}, {TTL: 4, IP: "192.0.2.5", ASN: "AS10099", ReplyKind: "time_exceeded"}}},
+	}
+	if got := CountPremiumRouteTargets(results); got != 2 {
+		t.Fatalf("CountPremiumRouteTargets() = %d, want 2", got)
+	}
+}
+
 func TestLineTraceASNIndexLoadsCacheAndUsesLongestPrefix(t *testing.T) {
 	dir := t.TempDir()
 	files := map[string]string{

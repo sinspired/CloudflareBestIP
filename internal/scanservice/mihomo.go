@@ -1444,6 +1444,7 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 	started := time.Now()
 	preflightDeclined := false
 	routeEvidencePrepared := false
+	premiumRouteChecked, premiumRouteMatches := 0, 0
 	summary := MihomoSummary{Mode: options.MihomoMode, Results: make([]MihomoResult, 0)}
 	defer func() {
 		summary.Stopped = preflightDeclined || errors.Is(ctx.Err(), context.Canceled)
@@ -1453,9 +1454,23 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 			if summary.Stopped {
 				title = "Mihomo 实测已停止"
 			}
-			body := fmt.Sprintf("实测 %d 个节点，测活通过 %d 个，传输失败 %d 个，耗时 %.1f 秒。", summary.Total, summary.Success, summary.TransportFailures, summary.ElapsedSeconds)
+			body := fmt.Sprintf("测活通过 %d/%d · 传输失败 %d · %.1f 秒", summary.Success, summary.Total, summary.TransportFailures, summary.ElapsedSeconds)
 			if summary.Mode == "proxyip" {
 				body = fmt.Sprintf("ProxyIP 注入候选测活通过 %d/%d 个，原节点基准通过 %d/%d 个，耗时 %.1f 秒。", summary.CandidateSuccess, summary.CandidateTotal, summary.BaselineSuccess, summary.BaselineTotal, summary.ElapsedSeconds)
+			}
+			if isEnglishNotificationLocale(options.Locale) {
+				title = "Mihomo check complete"
+				if summary.Stopped {
+					title = "Mihomo check stopped"
+				}
+				if summary.Mode == "proxyip" {
+					body = fmt.Sprintf("ProxyIP candidates %d/%d passed · baselines %d/%d passed · %.1fs", summary.CandidateSuccess, summary.CandidateTotal, summary.BaselineSuccess, summary.BaselineTotal, summary.ElapsedSeconds)
+				} else {
+					body = fmt.Sprintf("Nodes %d · passed %d · transport failures %d · %.1fs", summary.Total, summary.Success, summary.TransportFailures, summary.ElapsedSeconds)
+				}
+			}
+			if !summary.Stopped && premiumRouteChecked > 0 {
+				body = appendPremiumRouteCount(body, options.Locale, premiumRouteMatches)
 			}
 			s.notifyOS(title, body)
 		}
@@ -1803,7 +1818,7 @@ feedLoop:
 	close(jobs)
 	wg.Wait()
 	if options.MihomoPremiumRouteTraceEnabled && ctx.Err() == nil {
-		s.traceMihomoRoutes(ctx, mihomoMode, tasks, summary.Results, routeEvidencePrepared)
+		premiumRouteChecked, premiumRouteMatches = s.traceMihomoRoutes(ctx, mihomoMode, tasks, summary.Results, routeEvidencePrepared)
 	}
 	applyMihomoSharedSpeedResults(summary.Results, options.MihomoSpeedTest)
 	if options.MihomoSpeedTest {

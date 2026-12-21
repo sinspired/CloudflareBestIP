@@ -111,6 +111,11 @@ export interface ScanOptions {
      * Runtime-only; stripped before settings are persisted.
      */
     "networkDiagnostics"?: MobileNetworkDiagnostics | null;
+
+    /**
+     * Runtime-only; used for native task notifications.
+     */
+    "locale"?: string;
     "inputFile": string;
     "inputFiles"?: string[] | null;
     "inputSources"?: string[] | null;

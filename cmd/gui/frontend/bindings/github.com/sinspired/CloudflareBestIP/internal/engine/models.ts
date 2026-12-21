@@ -62,6 +62,7 @@ export interface LineTraceOptions {
     "probesPerHop": number;
     "probeTimeout": time$0.Duration;
     "maxConcurrent": number;
+    "locale"?: string;
 }
 
 export interface LineTraceResult {

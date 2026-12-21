@@ -30,6 +30,7 @@ type LineTraceOptions struct {
 	ProbesPerHop  int           `json:"probesPerHop"`
 	ProbeTimeout  time.Duration `json:"probeTimeout"`
 	MaxConcurrent int           `json:"maxConcurrent"`
+	Locale        string        `json:"locale,omitempty"`
 	probePacer    *routeProbePacer
 }
 
@@ -782,6 +783,26 @@ func isPremiumRouteASN(asn string) bool {
 		}
 	}
 	return false
+}
+
+// CountPremiumRouteTargets returns the number of distinct targets whose
+// observed transit path contains a premium-route ASN.
+func CountPremiumRouteTargets(results []LineTraceResult) int {
+	matched := make(map[string]struct{}, len(results))
+	for _, trace := range results {
+		target, err := netip.ParseAddr(strings.TrimSpace(trace.Target.IP))
+		if err != nil {
+			continue
+		}
+		hasCUII := lineTraceHasCUII(trace)
+		for _, hop := range trace.Hops {
+			if isTransitRouteHop(hop, target) && routeTierForASN(hop.ASN, hasCUII) == "premium" {
+				matched[target.Unmap().String()] = struct{}{}
+				break
+			}
+		}
+	}
+	return len(matched)
 }
 
 func lineTraceHasCUII(trace LineTraceResult) bool {
