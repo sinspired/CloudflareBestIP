@@ -1435,6 +1435,9 @@ function syncCustomSourceDialogMode(): void {
     file: customSourceDialogMode === "add",
     url: !editingManual,
   };
+  const tabsContainer = customSourceDialog.querySelector<HTMLElement>(".custom-source-dialog-tabs");
+  const visibleTabCount = Object.values(tabVisibility).filter(Boolean).length;
+  tabsContainer?.classList.toggle("is-single-tab", visibleTabCount === 1);
   for (const button of Array.from(customSourceDialog.querySelectorAll<HTMLButtonElement>("[data-custom-source-tab]"))) {
     const tab = button.dataset.customSourceTab as CustomSourceDialogTab;
     button.hidden = !tabVisibility[tab];
@@ -1507,30 +1510,21 @@ function setCustomSourceDialogTab(tab: CustomSourceDialogTab, focus = false): vo
   }
 }
 
-// Older Android WebViews keep 100vh at the layout viewport when the soft
-// keyboard opens. Track the visual viewport height and vertical offset so the
-// dialog remains inside the actually visible area.
+// Keep the sheet inside the visible viewport when a mobile keyboard opens.
+// The editor itself keeps a stable height; only the sheet becomes scrollable.
 function syncCustomSourceVisualViewport(): void {
   const viewport = window.visualViewport;
   const layoutHeight = Math.max(window.innerHeight || 0, document.documentElement.clientHeight || 0);
-  const viewportHeight = viewport?.height || window.innerHeight || document.documentElement.clientHeight;
-  const viewportTop = viewport?.offsetTop || 0;
+  const viewportHeight = Math.round(viewport?.height || window.innerHeight || document.documentElement.clientHeight || layoutHeight);
+  const viewportTop = Math.max(0, Math.round(viewport?.offsetTop || 0));
   const keyboardOpen = layoutHeight > 0 && viewportHeight < layoutHeight - 120 && viewportHeight < layoutHeight * 0.82;
-  const safeHeight = Math.max(160, Math.round(viewportHeight));
-  const safeTop = Math.max(0, Math.round(viewportTop));
+
   customSourceDialog.classList.toggle("keyboard-open", keyboardOpen);
-  // Set inline geometry as well as CSS custom properties. The inline values
-  // keep older WebViews working even when they lack CSS variable support.
-  customSourceDialog.style.top = `${safeTop}px`;
-  customSourceDialog.style.height = `${safeHeight}px`;
-  customSourceDialog.style.setProperty("--custom-source-viewport-height", `${safeHeight}px`);
-  customSourceDialog.style.setProperty("--custom-source-viewport-top", `${safeTop}px`);
-  const panel = customSourceDialog.querySelector<HTMLElement>(".custom-source-dialog-panel");
-  if (panel) panel.style.maxHeight = `${Math.max(140, safeHeight - 14)}px`;
+  customSourceDialog.style.top = `${keyboardOpen ? viewportTop : 0}px`;
+  customSourceDialog.style.height = `${Math.max(1, viewportHeight)}px`;
 }
 window.addEventListener("resize", syncCustomSourceVisualViewport, { passive: true });
 window.addEventListener("orientationchange", syncCustomSourceVisualViewport, { passive: true });
-window.addEventListener("scroll", syncCustomSourceVisualViewport, { passive: true });
 window.visualViewport?.addEventListener("resize", syncCustomSourceVisualViewport, { passive: true });
 window.visualViewport?.addEventListener("scroll", syncCustomSourceVisualViewport, { passive: true });
 

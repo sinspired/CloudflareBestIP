@@ -76,6 +76,5 @@ export interface LineTraceResult {
     "complete": boolean;
     "status": string;
     "error"?: string;
-    "diagnostics"?: string;
     "providerClaim"?: string[] | null;
 }

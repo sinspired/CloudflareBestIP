@@ -9,8 +9,6 @@ export {
 export type {
     CustomInputSource,
     IPLibraryInfo,
-    MobileNetworkDiagnostics,
-    NetworkPreflightRequest,
     ProxyIPCheckItem,
     ProxyIPProbeInfo,
     ProxyIPResultInfo,
