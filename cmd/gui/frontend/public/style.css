@@ -406,7 +406,8 @@ html.is-keyboard-navigation [tabindex]:focus { outline: 2px solid var(--accent);
 .proxyip-import-actions .button { flex: 1 1 0; min-width: 0; }
 .proxyip-output { margin: 0; padding: 0.5rem 0.5625rem; max-height: 6.5rem; overflow: auto; border: 1px solid var(--line); border-radius: 0.5rem; background: var(--surface-inset); color: var(--muted); font: 0.53125rem/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
 
-.configuration-panel[data-task-mode="mihomo"] .mihomo-settings { display: block; padding-bottom: 0.625rem; border-bottom: 1px solid var(--line); }
+.configuration-panel[data-task-mode="mihomo"] .mihomo-settings { display: block; padding-bottom: 0; border-bottom: 0; }
+.configuration-panel[data-task-mode="mihomo"] .mihomo-settings.has-candidate-source { padding-bottom: 0.625rem; border-bottom: 1px solid var(--line); }
 .configuration-panel[data-task-mode="mihomo"] .mihomo-settings > * + * { margin-top: 0.375rem; }
 #subscriptionInput { min-height: 6.875rem; height: 6.875rem; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.625rem; line-height: 1.5; white-space: pre-wrap; word-break: break-word; -webkit-user-select: text; user-select: text; }
 .mihomo-mode-options { display: grid; grid-template-columns: minmax(0, 1fr); grid-gap: 0.3125rem; gap: 0.3125rem; }
@@ -1931,7 +1932,7 @@ html[data-effective-theme="dark"] .cf-cloud-proxyip { color: #31ae72; }
 .source-picker-trigger:hover { border-color: var(--accent-border); background: var(--surface-hover); }
 .source-picker-trigger[aria-expanded="true"] { border-color: var(--accent-border); background: var(--surface-selected); box-shadow: 0 0 0 2px var(--accent-soft); }
 .source-local-file-button { min-width: max-content; width: auto; height: 1.9rem !important; min-height: 1.9rem !important; padding: 0 0.62rem !important; border-radius: 0.48rem; font-size: 0.59rem !important; line-height: 1; white-space: nowrap; }
-.source-picker-chevron { flex: 0 0 auto; color: var(--muted); transition: transform 0.15s ease; }
+.source-picker-chevron { flex: 0 0 auto; color: var(--muted); font-size: 0.78rem; font-weight: 650; line-height: 1; transition: transform 0.15s ease; margin-top: -4px; }
 .source-picker-trigger[aria-expanded="true"] .source-picker-chevron { transform: rotate(180deg); }
 
 
@@ -4810,60 +4811,7 @@ summary,
 @media (max-width: 640px) {
 }
 
-/* v27: restore explicit custom-source dialog control surfaces and refine list hierarchy. */
-#customSourcePanelManual > #directIP,
-#customSourcePanelURL > #customSourceURLInput {
-  display: block;
-  box-sizing: border-box;
-  width: 100%;
-  min-width: 0;
-  height: 7.6rem;
-  min-height: 7.6rem;
-  max-height: 7.6rem;
-  margin: 0;
-  padding: 0.68rem 0.74rem;
-  border: 1px solid var(--line-strong, var(--line));
-  border-radius: 0.52rem;
-  background-color: var(--surface-inset) !important;
-  color: var(--ink);
-  caret-color: var(--accent);
-  font: 0.66rem/1.55 ui-monospace, SFMono-Regular, Consolas, "Microsoft YaHei", monospace;
-  resize: none;
-  box-shadow: inset 0 1px 2px var(--shadow-soft);
-  -webkit-appearance: none;
-  appearance: none;
-}
-#customSourcePanelManual > #directIP::placeholder,
-#customSourcePanelURL > #customSourceURLInput::placeholder {
-  color: var(--muted);
-  opacity: 0.78;
-}
-#customSourcePanelManual > #directIP:focus,
-#customSourcePanelURL > #customSourceURLInput:focus {
-  border-color: var(--accent);
-  outline: none;
-  box-shadow: 0 0 0 2px var(--accent-soft), inset 0 1px 2px var(--shadow-soft);
-}
-html[data-effective-theme="light"] #customSourcePanelManual > #directIP,
-html[data-effective-theme="light"] #customSourcePanelURL > #customSourceURLInput { color-scheme: light; }
-html[data-effective-theme="dark"] #customSourcePanelManual > #directIP,
-html[data-effective-theme="dark"] #customSourcePanelURL > #customSourceURLInput { color-scheme: dark; }
-.custom-source-file-drop {
-  box-sizing: border-box;
-  min-height: 7.6rem;
-  height: 7.6rem;
-  padding: 0.9rem;
-  border: 1px dashed var(--line-strong, var(--line));
-  border-radius: 0.52rem;
-  background-color: var(--surface-inset) !important;
-  color: var(--muted);
-  box-shadow: inset 0 1px 2px var(--shadow-soft);
-  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
-}
-.custom-source-file-drop > svg { color: var(--accent); opacity: 0.82; }
-.custom-source-file-drop > span { color: var(--ink); font-size: 0.66rem; font-weight: 650; }
-html[data-effective-theme="light"] .custom-source-file-drop { color-scheme: light; }
-html[data-effective-theme="dark"] .custom-source-file-drop { color-scheme: dark; }
+/* Custom-source dialog surfaces are defined together near the end of this file. */
 
 /* Source rows: subtle grouping, legible hierarchy and low-noise icon actions. */
 
@@ -4893,15 +4841,6 @@ html[data-effective-theme="dark"] .custom-source-file-drop { color-scheme: dark;
 
 
 
-@media (max-width: 640px) {
-  #customSourcePanelManual > #directIP,
-  #customSourcePanelURL > #customSourceURLInput,
-  .custom-source-file-drop {
-    height: 7.6rem;
-    min-height: 7.6rem;
-    max-height: 7.6rem;
-  }
-}
 
 /* v28: compact, consistent icon actions and prevent accidental button-label selection. */
 button,
@@ -8119,7 +8058,7 @@ html.no-flex-gap .mobile-network-confirm-actions > * + * { margin-left: 0.5rem; 
   overflow-x: hidden;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--line);
   border-radius: 14px;
   background: var(--surface-card);
   color: var(--ink);
@@ -8181,36 +8120,8 @@ html.no-flex-gap .mobile-network-confirm-actions > * + * { margin-left: 0.5rem; 
   box-shadow: 0 1px 3px rgb(0 0 0 / 8%);
 }
 .custom-source-dialog-tab[hidden] { display: none !important; }
-/* In edit mode only one source type is available: keep its label, remove the segmented-control frame. */
-.custom-source-dialog-tabs.is-single-tab {
-  display: block;
-  width: auto;
-  min-height: 0;
-  margin: 0 0 10px;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-}
-.custom-source-dialog-tabs.is-single-tab .custom-source-dialog-tab,
-.custom-source-dialog-tabs.is-single-tab .custom-source-dialog-tab.active {
-  display: inline-block;
-  width: auto;
-  min-width: 0;
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: var(--muted);
-  box-shadow: none;
-  font-size: 0.64rem;
-  font-weight: 700;
-  line-height: 1.4;
-  text-align: left;
-  cursor: default;
-}
+/* Editing one source type does not need a one-item tab bar. */
+.custom-source-dialog-tabs[hidden] { display: none !important; }
 .custom-source-dialog-panels {
   display: block;
   min-width: 0;
@@ -8231,6 +8142,7 @@ html.no-flex-gap .mobile-network-confirm-actions > * + * { margin-left: 0.5rem; 
   background: var(--surface-stage);
 }
 .custom-source-pane-heading { display: block; margin: 0 0 9px; }
+.custom-source-dialog.is-editing .custom-source-pane-heading { display: none; }
 .custom-source-pane-heading strong { display: block; color: var(--ink); font-size: 0.68rem; line-height: 1.25; font-weight: 720; }
 .custom-source-pane-heading span { display: block; margin: 3px 0 0; color: var(--muted); font-size: 0.55rem; line-height: 1.4; }
 .custom-source-editor-toolbar,
@@ -8276,20 +8188,21 @@ html.no-flex-gap .mobile-network-confirm-actions > * + * { margin-left: 0.5rem; 
 .custom-source-dialog-pane > textarea#customSourceURLInput {
   display: block;
   width: 100%;
-  height: 7.2rem;
-  min-height: 7.2rem;
-  max-height: 7.2rem;
+  height: 7.6rem;
+  min-height: 7.6rem;
+  max-height: 7.6rem;
   margin: 0;
   padding: 10px 11px;
   box-sizing: border-box;
   resize: none;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--line);
   border-radius: 9px;
   background: var(--surface-card);
   color: var(--ink);
   font: inherit;
   font-size: 0.66rem;
   line-height: 1.5;
+  box-shadow: none;
   -webkit-user-select: text;
   user-select: text;
   touch-action: pan-y;
@@ -8299,6 +8212,7 @@ html.no-flex-gap .mobile-network-confirm-actions > * + * { margin-left: 0.5rem; 
 .custom-source-dialog-pane > textarea#customSourceFilePathInput:focus {
   border-color: var(--accent);
   outline: none;
+  box-shadow: 0 0 0 1px var(--accent-soft);
 }
 .custom-source-pane-footer {
   display: flex;
@@ -8332,9 +8246,10 @@ html.no-flex-gap .mobile-network-confirm-actions > * + * { margin-left: 0.5rem; 
   margin: 0 0 10px;
   padding: 10px;
   box-sizing: border-box;
-  border: 1px dashed var(--line-strong);
+  border: 1px dashed var(--line);
   border-radius: 9px;
   background: var(--surface-card);
+  box-shadow: none;
   text-align: center;
 }
 .custom-source-file-drop > * + * { margin-top: 6px; }
@@ -8350,15 +8265,24 @@ html.no-flex-gap .mobile-network-confirm-actions > * + * { margin-left: 0.5rem; 
   padding: 9px 10px;
   box-sizing: border-box;
   resize: none;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--line);
   border-radius: 9px;
   background: var(--surface-card);
   color: var(--ink);
   font: inherit;
   font-size: 0.63rem;
   line-height: 1.45;
+  box-shadow: none;
   -webkit-user-select: text;
   user-select: text;
+}
+/* Light theme: keep the pane softly tinted and make editable/drop surfaces clearly white. */
+html[data-effective-theme="light"] .custom-source-dialog-pane > textarea#directIP,
+html[data-effective-theme="light"] .custom-source-dialog-pane > textarea#customSourceURLInput,
+html[data-effective-theme="light"] .custom-source-dialog-pane > textarea#customSourceFilePathInput,
+html[data-effective-theme="light"] .custom-source-file-drop {
+  background: var(--surface-floating);
+  box-shadow: none;
 }
 @media (max-width: 640px) {
   .custom-source-dialog { align-items: flex-end; padding: 7px; }
@@ -8371,13 +8295,268 @@ html.no-flex-gap .mobile-network-confirm-actions > * + * { margin-left: 0.5rem; 
   .custom-source-dialog.keyboard-open { align-items: flex-end; }
   .custom-source-dialog.keyboard-open .custom-source-dialog-panel { max-height: 100%; }
   .custom-source-dialog-pane { padding: 9px; }
+  .custom-source-editor-toolbar,
+  .custom-source-editor-toolbar-placeholder { height: 32px; min-height: 32px; margin-bottom: 7px; }
+  .custom-source-editor-tools > .custom-source-editor-tool { margin-right: 3px; }
+  .custom-source-editor-tool {
+    min-width: 42px;
+    height: 31px;
+    min-height: 31px;
+    padding: 4px 7px;
+    border-radius: 7px;
+    font-size: 0.58rem;
+  }
   .custom-source-dialog-pane > textarea#directIP,
-  .custom-source-dialog-pane > textarea#customSourceURLInput {
-    height: 7.2rem;
-    min-height: 7.2rem;
-    max-height: 7.2rem;
+  .custom-source-dialog-pane > textarea#customSourceURLInput,
+  .custom-source-file-drop {
+    height: 7.6rem;
+    min-height: 7.6rem;
+    max-height: 7.6rem;
   }
 }
 html.no-flex-gap .custom-source-dialog-heading > * + * { margin-left: 10px; }
 html.no-flex-gap .custom-source-dialog-tabs > * + * { margin-left: 4px; }
 html.no-flex-gap .custom-source-pane-footer > .button + .button { margin-left: 6px; }
+
+/* Final custom-source dialog polish: balanced surfaces, clearer hierarchy and
+   native file selection on mobile (the Wails mobile window has no file-drop API). */
+.custom-source-dialog-backdrop {
+  background: rgb(8 14 23 / 58%);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+}
+.custom-source-dialog-panel {
+  max-width: 36rem;
+  padding: 16px;
+  border-color: var(--line);
+  border-radius: 16px;
+  background: var(--surface-modal);
+  box-shadow: 0 1.4rem 3.8rem rgb(0 0 0 / 28%);
+}
+.custom-source-dialog-heading {
+  align-items: center;
+  margin-bottom: 13px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.custom-source-dialog-heading strong {
+  font-size: 0.9rem;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+.custom-source-dialog-heading p {
+  margin-top: 4px;
+  font-size: 0.61rem;
+  line-height: 1.45;
+}
+.custom-source-dialog-close {
+  width: 32px;
+  height: 32px;
+  border-color: var(--line);
+  background: var(--surface-stage);
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+.custom-source-dialog-close:hover {
+  border-color: var(--line);
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+.custom-source-dialog-tabs {
+  margin-bottom: 12px;
+  padding: 4px;
+  border-radius: 11px;
+  background: var(--surface-stage);
+}
+.custom-source-dialog-tab {
+  min-height: 40px;
+  border-radius: 8px;
+  font-size: 0.64rem;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.custom-source-dialog-tab.active {
+  border-color: var(--line);
+  background: var(--surface-modal);
+  box-shadow: 0 1px 3px rgb(20 28 38 / 7%);
+}
+.custom-source-dialog-pane {
+  padding: 12px;
+  border-color: var(--line);
+  border-radius: 12px;
+  background: var(--surface-stage);
+}
+.custom-source-pane-heading { margin-bottom: 11px; }
+.custom-source-pane-heading strong {
+  font-size: 0.73rem;
+  line-height: 1.3;
+}
+.custom-source-pane-heading span {
+  margin-top: 4px;
+  font-size: 0.59rem;
+  line-height: 1.45;
+}
+.custom-source-editor-toolbar,
+.custom-source-editor-toolbar-placeholder {
+  height: 34px;
+  min-height: 34px;
+  margin-bottom: 7px;
+}
+.custom-source-editor-tool {
+  min-width: 44px;
+  height: 32px;
+  min-height: 32px;
+  padding: 4px 8px;
+  border-color: var(--line);
+  border-radius: 8px;
+  background: var(--surface-card);
+  font-size: 0.6rem;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.custom-source-editor-tool:hover {
+  border-color: var(--line);
+  background: var(--surface-hover);
+}
+.custom-source-dialog-pane > textarea#directIP,
+.custom-source-dialog-pane > textarea#customSourceURLInput,
+.custom-source-dialog-pane > textarea#customSourceFilePathInput {
+  border-color: var(--line);
+  border-radius: 10px;
+  background: var(--surface-card);
+  font-size: 0.67rem;
+  line-height: 1.55;
+  box-shadow: none;
+}
+.custom-source-dialog-pane > textarea#directIP:focus,
+.custom-source-dialog-pane > textarea#customSourceURLInput:focus,
+.custom-source-dialog-pane > textarea#customSourceFilePathInput:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent-soft);
+}
+.custom-source-pane-footer {
+  margin-top: 11px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.custom-source-pane-footer > span {
+  font-size: 0.56rem;
+  line-height: 1.45;
+}
+.custom-source-pane-footer > .button {
+  min-height: 36px;
+  padding: 7px 13px;
+  border-radius: 9px;
+  font-size: 0.61rem;
+  font-weight: 650;
+}
+.custom-source-file-drop {
+  height: 7rem;
+  min-height: 7rem;
+  margin-bottom: 11px;
+  border-color: var(--line);
+  border-radius: 11px;
+  background: var(--surface-card);
+  transition: border-color 140ms ease, background 140ms ease;
+}
+.custom-source-file-drop small { font-size: 0.56rem; }
+html[data-effective-theme="light"] .custom-source-dialog-panel {
+  background: var(--surface-modal);
+}
+html[data-effective-theme="light"] .custom-source-dialog-pane {
+  background: var(--surface-toolbar);
+}
+html[data-effective-theme="light"] .custom-source-dialog-pane > textarea#directIP,
+html[data-effective-theme="light"] .custom-source-dialog-pane > textarea#customSourceURLInput,
+html[data-effective-theme="light"] .custom-source-dialog-pane > textarea#customSourceFilePathInput,
+html[data-effective-theme="light"] .custom-source-file-drop,
+html[data-effective-theme="light"] .custom-source-editor-tool {
+  background: var(--surface-floating);
+}
+html[data-effective-theme="light"] .custom-source-dialog-pane > textarea#directIP,
+html[data-effective-theme="light"] .custom-source-dialog-pane > textarea#customSourceURLInput,
+html[data-effective-theme="light"] .custom-source-dialog-pane > textarea#customSourceFilePathInput {
+  border-color: var(--line);
+}
+html[data-effective-theme="light"] .custom-source-editor-tool:hover {
+  background: var(--surface-hover);
+}
+html.is-desktop .custom-source-file-drop:hover {
+  border-color: var(--accent);
+  background: var(--surface-selected);
+}
+
+/* Mobile uses the native Wails file picker. Do not show a desktop-only drop
+   target or a local absolute-path editor that cannot represent sandbox imports. */
+html.is-mobile .custom-source-file-drop,
+html.is-mobile #customSourcePanelFile .custom-source-editor-toolbar,
+html.is-mobile #customSourcePanelFile #customSourceFilePathInput,
+html.is-mobile #customSourcePanelFile #addCustomSourceFilePaths {
+  display: none !important;
+}
+html.is-mobile #customSourcePanelFile .custom-source-pane-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  margin-top: 12px;
+  padding-top: 12px;
+}
+html.is-mobile #customSourcePanelFile .custom-source-pane-footer > span {
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: 0.6rem;
+  line-height: 1.45;
+}
+html.is-mobile #customSourcePanelFile #chooseCustomSourceFile {
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  border-radius: 10px;
+  font-size: 0.68rem;
+}
+@media (max-width: 640px) {
+  .custom-source-dialog { padding: 7px 7px calc(7px + env(safe-area-inset-bottom, 0px)); }
+  .custom-source-dialog-panel {
+    width: 100%;
+    max-width: none;
+    padding: 14px 13px calc(13px + env(safe-area-inset-bottom, 0px));
+    border-radius: 18px 18px 14px 14px;
+  }
+  .custom-source-dialog-heading { margin-bottom: 11px; padding-bottom: 10px; }
+  .custom-source-dialog-heading strong { font-size: 0.86rem; }
+  .custom-source-dialog-heading p { font-size: 0.59rem; }
+  .custom-source-dialog-tabs { margin-bottom: 10px; }
+  .custom-source-dialog-tab { min-height: 38px; font-size: 0.62rem; }
+  .custom-source-dialog-pane { padding: 10px; }
+  .custom-source-pane-heading { margin-bottom: 9px; }
+  .custom-source-editor-toolbar,
+  .custom-source-editor-toolbar-placeholder { height: 32px; min-height: 32px; margin-bottom: 7px; }
+  .custom-source-editor-tool {
+    min-width: 42px;
+    height: 30px;
+    min-height: 30px;
+    padding: 4px 7px;
+    font-size: 0.57rem;
+  }
+  .custom-source-dialog-pane > textarea#directIP,
+  .custom-source-dialog-pane > textarea#customSourceURLInput {
+    height: 7rem;
+    min-height: 7rem;
+    max-height: 7rem;
+    font-size: 0.65rem;
+  }
+  .custom-source-pane-footer {
+    align-items: stretch;
+    flex-wrap: wrap;
+    margin-top: 10px;
+    padding-top: 9px;
+  }
+  .custom-source-pane-footer > span {
+    flex-basis: 100%;
+    margin: 0 0 8px;
+    font-size: 0.54rem;
+  }
+  .custom-source-pane-footer > .button {
+    min-height: 38px;
+    flex: 1 1 auto;
+  }
+}
+html:not(.is-mobile) .custom-source-file-mobile-note { display: none; }
+html.is-mobile .custom-source-file-desktop-note { display: none; }

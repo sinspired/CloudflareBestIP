@@ -1425,6 +1425,7 @@ function updateCustomSelectionSummary(): void {
 function syncCustomSourceDialogMode(): void {
   const editingManual = customSourceDialogMode === "edit-manual";
   const editingURL = customSourceDialogMode === "edit-url";
+  customSourceDialog.classList.toggle("is-editing", editingManual || editingURL);
   const title = byId<HTMLElement>("customSourceDialogTitle");
   title.textContent = t(editingManual ? "编辑手动 IP" : editingURL ? "编辑订阅链接" : "添加自定义来源");
   const description = customSourceDialog.querySelector<HTMLElement>(".custom-source-dialog-heading p");
@@ -1432,7 +1433,7 @@ function syncCustomSourceDialogMode(): void {
     ? "修改当前手动 IP 列表；保存后立即更新来源。"
     : editingURL
       ? "更新后会同步应用到当前自定义来源。"
-      : "新增内容会追加到已有手动 IP；链接和文件可从其他标签添加。");
+      : "手动 IP、文件和链接可以一起添加。");
 
   const tabVisibility: Record<CustomSourceDialogTab, boolean> = {
     manual: !editingURL,
@@ -1441,7 +1442,7 @@ function syncCustomSourceDialogMode(): void {
   };
   const tabsContainer = customSourceDialog.querySelector<HTMLElement>(".custom-source-dialog-tabs");
   const visibleTabCount = Object.values(tabVisibility).filter(Boolean).length;
-  tabsContainer?.classList.toggle("is-single-tab", visibleTabCount === 1);
+  if (tabsContainer) tabsContainer.hidden = visibleTabCount === 1;
   for (const button of Array.from(customSourceDialog.querySelectorAll<HTMLButtonElement>("[data-custom-source-tab]"))) {
     const tab = button.dataset.customSourceTab as CustomSourceDialogTab;
     button.hidden = !tabVisibility[tab];
@@ -11239,6 +11240,7 @@ function setMihomoMode(mode: MihomoMode, save = true) {
   updateMihomoModePills();
 
   const showCandidates = taskMode === "proxyip" || (taskMode === "mihomo" && mode !== "original");
+  byId<HTMLElement>("mihomoSettings").classList.toggle("has-candidate-source", taskMode === "mihomo" && showCandidates);
   document.querySelectorAll<HTMLElement>(".mihomo-candidate-only").forEach(element => {
     element.hidden = !showCandidates;
   });
@@ -14279,6 +14281,7 @@ function syncMihomoReplacementAvailability() {
     byId<HTMLInputElement>("mihomoModeProxyIP").checked = false;
     byId<HTMLInputElement>("mihomoModeServer").checked = false;
     document.querySelectorAll<HTMLElement>(".mihomo-candidate-only").forEach(element => { element.hidden = true; });
+    byId<HTMLElement>("mihomoSettings").classList.remove("has-candidate-source");
   }
   updateMihomoModePills();
 }

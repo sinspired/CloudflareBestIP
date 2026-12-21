@@ -224,8 +224,8 @@
                   <div class="appearance-row-head"><span>语言</span></div>
                   <div class="theme-mode-segment language-mode-segment" role="group" aria-label="语言">
                     <button type="button" class="theme-mode-chip" data-language-option="auto" aria-pressed="true">自动</button>
-                    <button type="button" class="theme-mode-chip" data-language-option="zh-CN" aria-pressed="false">简体中文</button>
-                    <button type="button" class="theme-mode-chip" data-language-option="en" aria-pressed="false">English</button>
+                    <button type="button" class="theme-mode-chip" data-language-option="zh-CN" data-i18n-skip="true" aria-pressed="false">简体中文</button>
+                    <button type="button" class="theme-mode-chip" data-language-option="en" data-i18n-skip="true" aria-pressed="false">English</button>
                   </div>
                 </div>
                 <div class="appearance-section appearance-font-section">
@@ -1149,7 +1149,7 @@
         <div class="custom-source-dialog-heading">
           <div>
             <strong id="customSourceDialogTitle">添加自定义来源</strong>
-            <p>可填写多种来源；点击任一添加按钮时，会一并加入其他标签中已填写的内容。</p>
+            <p>手动 IP、文件和链接可以一起添加。</p>
           </div>
           <button id="closeCustomSourceDialog" class="custom-source-dialog-close" type="button" aria-label="关闭">×</button>
         </div>
@@ -1181,12 +1181,12 @@
           <section class="custom-source-dialog-pane" id="customSourcePanelFile" role="tabpanel" aria-labelledby="customSourceTabFile" data-custom-source-panel="file" hidden>
             <div class="custom-source-pane-heading">
               <strong>添加本地文件</strong>
-              <span>支持 TXT、CSV、ZIP、CIDR 等地址列表；路径保存在本机。</span>
+              <span>选择本机的 IP 地址列表文件。</span>
             </div>
             <div class="custom-source-file-drop" id="customSourceFileDrop" data-file-drop-target>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8"/></svg>
-              <span>将 IP 地址文件拖到这里，或点击下方选择</span>
-              <small id="customSourceFileDropStatus">支持 TXT、CSV、ZIP、LIST、DAT</small>
+              <span>拖放 IP 文件到此处</span>
+              <small id="customSourceFileDropStatus">支持 TXT、CSV、ZIP、LIST、DAT 等格式</small>
             </div>
             <div class="custom-source-editor-toolbar" role="toolbar" aria-label="本地文件路径文本操作">
               <div class="custom-source-editor-tools">
@@ -1198,7 +1198,7 @@
             </div>
             <textarea id="customSourceFilePathInput" rows="2" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="也可粘贴本机文件路径，每行一个"></textarea>
             <div class="custom-source-pane-footer">
-              <span>拖放、选择文件或粘贴路径；其他标签中的内容也会一并添加。</span>
+              <span class="custom-source-file-desktop-note">也可粘贴本机文件路径，每行一个。</span><span class="custom-source-file-mobile-note">支持常见 IP 地址列表文件格式。</span>
               <button class="button button-primary" id="chooseCustomSourceFile" type="button">选择文件</button>
               <button class="button" id="addCustomSourceFilePaths" type="button">添加路径</button>
             </div>
