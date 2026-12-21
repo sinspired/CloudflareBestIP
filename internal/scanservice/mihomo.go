@@ -25,11 +25,13 @@ import (
 
 	"github.com/sinspired/CloudflareBestIP/internal/cloudflareip"
 	"github.com/sinspired/CloudflareBestIP/internal/edgetunnel"
+	"github.com/sinspired/CloudflareBestIP/internal/engine"
 	"github.com/sinspired/CloudflareBestIP/internal/githubproxy"
 	"github.com/sinspired/CloudflareBestIP/internal/mihomocheck"
 	"github.com/sinspired/CloudflareBestIP/internal/platform"
 	"github.com/sinspired/CloudflareBestIP/internal/routeinfo"
 	"github.com/sinspired/CloudflareBestIP/task"
+	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 const (
@@ -1440,9 +1442,11 @@ func proxyCheckLatencyMS(raw json.RawMessage) (float64, bool) {
 
 func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 	started := time.Now()
+	preflightDeclined := false
+	routeEvidencePrepared := false
 	summary := MihomoSummary{Mode: options.MihomoMode, Results: make([]MihomoResult, 0)}
 	defer func() {
-		summary.Stopped = errors.Is(ctx.Err(), context.Canceled)
+		summary.Stopped = preflightDeclined || errors.Is(ctx.Err(), context.Canceled)
 		summary.ElapsedSeconds = time.Since(started).Seconds()
 		if summary.Total > 0 && summary.ServiceError == "" {
 			title := "Mihomo 实测完成"
@@ -1647,6 +1651,38 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 	for i := range tasks {
 		tasks[i].sharedNonCFExitIPRegistry = exitIPRegistry
 	}
+	if len(tasks) > 0 {
+		if options.MihomoPremiumRouteTraceEnabled && application.System.IsMobile() {
+			routeEvidencePrepared = true
+			dataDir, dataErr := s.applicationDataDir()
+			if dataErr != nil {
+				s.emit("scan:log", ScanLog{Message: "线路识别数据准备跳过：" + dataErr.Error()})
+			} else {
+				cacheWriter := &scanOutputWriter{emit: func(message string) {
+					s.emit("scan:log", ScanLog{Message: message})
+				}}
+				if prepareErr := engine.PreparePremiumRouteEvidenceData(ctx, dataDir, cacheWriter); prepareErr != nil && !errors.Is(prepareErr, context.Canceled) {
+					s.emit("scan:log", ScanLog{Message: "线路识别数据准备未完成：" + prepareErr.Error()})
+				}
+				cacheWriter.Flush()
+			}
+		}
+		if preflightErr := s.waitForMobileNetworkPreflight(ctx, "mihomo", options.MihomoSpeedTest, true); preflightErr != nil {
+			if errors.Is(preflightErr, engine.ErrPreProbeDeclined) {
+				preflightDeclined = true
+				summary.Total = 0
+				summary.CandidateTotal = 0
+				summary.BaselineTotal = 0
+				s.emit("scan:log", ScanLog{Message: "已取消 Mihomo 检测，尚未开始节点探测。"})
+				return
+			}
+			if !errors.Is(preflightErr, context.Canceled) {
+				summary.ServiceError = preflightErr.Error()
+				s.emit("scan:error", ScanError{Message: summary.ServiceError})
+			}
+			return
+		}
+	}
 	speedURLInput := mihomoFirstNonEmpty(options.MihomoSpeedTestURL, options.SpeedTestURL)
 	speedTestURLs, replacedLegacyCloudflareURL := buildMihomoSpeedTestURLs(speedURLInput, options.MihomoSpeedTest)
 	if replacedLegacyCloudflareURL {
@@ -1767,7 +1803,7 @@ feedLoop:
 	close(jobs)
 	wg.Wait()
 	if options.MihomoPremiumRouteTraceEnabled && ctx.Err() == nil {
-		s.traceMihomoRoutes(ctx, mihomoMode, tasks, summary.Results)
+		s.traceMihomoRoutes(ctx, mihomoMode, tasks, summary.Results, routeEvidencePrepared)
 	}
 	applyMihomoSharedSpeedResults(summary.Results, options.MihomoSpeedTest)
 	if options.MihomoSpeedTest {

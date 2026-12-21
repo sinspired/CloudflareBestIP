@@ -204,6 +204,8 @@ CDN 来源分为官方网段盲扫、运营商 CIDR、精品线路 IP:端口、�
 
 线路结果用于识别路径中能够观测到的运营商网络节点，不代表整条连接都由该运营商承载。部分路由器或网络可能不回应探测，因此未检测到线路不等于线路一定不存在。命中一个跳点可作为线路线索，命中多个跳点则是更强的证据；RIPE 复核仅作辅助参考。
 
+默认运行日志只输出逐跳检测汇总，避免大量 IP 的逐目标诊断挤满日志。需要提交故障日志时，可在启动程序前设置环境变量 `CLOUDFLAREBESTIP_TRACE_DEBUG=1`，即可保留并输出每个目标的探测后端、TTL 响应、错误和耗时明细。Windows PowerShell 示例：`$env:CLOUDFLAREBESTIP_TRACE_DEBUG="1"; .\CloudflareBestIP.exe`。
+
 ### 线路与 CIDR 参考项目
 
 - [Raymond520888/ip-Batch-Track](https://github.com/Raymond520888/ip-Batch-Track)：参考其运营商线路与 ASN 映射。

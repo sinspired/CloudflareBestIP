@@ -1037,6 +1037,25 @@
       </div>
     </section>
 
+    <div class="mobile-network-confirm-backdrop" id="mobileNetworkConfirmBackdrop" hidden>
+      <section class="mobile-network-confirm-dialog" id="mobileNetworkConfirmDialog" role="dialog" aria-modal="true" aria-labelledby="mobileNetworkConfirmTitle" aria-describedby="mobileNetworkConfirmMessage">
+        <div class="mobile-network-confirm-heading">
+          <span class="mobile-network-confirm-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2.8 19a1.4 1.4 0 0 0 1.2 2.1h16a1.4 1.4 0 0 0 1.2-2.1L12 3Z"/><path d="M12 9v5m0 3h.01"/></svg>
+          </span>
+          <div class="mobile-network-confirm-heading-copy">
+            <span class="mobile-network-confirm-kicker">网络提醒</span>
+            <h2 id="mobileNetworkConfirmTitle">网络环境提醒</h2>
+          </div>
+        </div>
+        <div class="mobile-network-confirm-message" id="mobileNetworkConfirmMessage"></div>
+        <div class="mobile-network-confirm-actions">
+          <button class="mobile-network-confirm-cancel" id="mobileNetworkConfirmCancel" type="button">取消</button>
+          <button class="mobile-network-confirm-continue" id="mobileNetworkConfirmContinue" type="button">继续检测</button>
+        </div>
+      </section>
+    </div>
+
     <div class="mobile-update-backdrop" id="mobileUpdateBackdrop" hidden>
       <section class="mobile-update-dialog" id="mobileUpdateDialog" role="dialog" aria-modal="true" aria-labelledby="mobileUpdateTitle">
         <div class="mobile-update-heading">
@@ -1130,11 +1149,11 @@
         <div class="custom-source-dialog-heading">
           <div>
             <strong id="customSourceDialogTitle">添加自定义来源</strong>
-            <p>选择对应标签添加手动 IP、本地文件或订阅链接；每次只提交当前标签的内容。</p>
+            <p>可填写多种来源；点击任一添加按钮时，会一并加入其他标签中已填写的内容。</p>
           </div>
           <button id="closeCustomSourceDialog" class="custom-source-dialog-close" type="button" aria-label="关闭">×</button>
         </div>
-        <div class="custom-source-dialog-tabs" id="customSourceDialogTabs" role="tablist" aria-label="自定义来源类型">
+        <div class="custom-source-dialog-tabs" role="tablist" aria-label="自定义来源类型">
           <button class="custom-source-dialog-tab active" type="button" role="tab" id="customSourceTabManual" data-custom-source-tab="manual" aria-selected="true" aria-controls="customSourcePanelManual">手动 IP</button>
           <button class="custom-source-dialog-tab" type="button" role="tab" id="customSourceTabFile" data-custom-source-tab="file" aria-selected="false" aria-controls="customSourcePanelFile" tabindex="-1">本地文件</button>
           <button class="custom-source-dialog-tab" type="button" role="tab" id="customSourceTabURL" data-custom-source-tab="url" aria-selected="false" aria-controls="customSourcePanelURL" tabindex="-1">HTTP(S) 链接</button>
@@ -1142,19 +1161,21 @@
         <div class="custom-source-dialog-panels">
           <section class="custom-source-dialog-pane" id="customSourcePanelManual" role="tabpanel" aria-labelledby="customSourceTabManual" data-custom-source-panel="manual">
             <div class="custom-source-pane-heading">
-              <strong>添加手动 IP</strong>
-              <span>输入要新增的候选；提交时会与已有手动 IP 合并并去重。</span>
+              <strong>添加 IP 候选</strong>
+              <span>支持 IP、IP:端口、IPv6；新内容会追加，不覆盖已有列表。</span>
             </div>
             <div class="custom-source-editor-toolbar" role="toolbar" aria-label="手动 IP 文本操作">
-              <button class="custom-source-editor-tool" type="button" data-custom-source-editor-action="select-all" data-custom-source-editor-target="directIP">全选</button>
-              <button class="custom-source-editor-tool" type="button" data-custom-source-editor-action="copy" data-custom-source-editor-target="directIP">复制</button>
-              <button class="custom-source-editor-tool" type="button" data-custom-source-editor-action="paste" data-custom-source-editor-target="directIP">粘贴</button>
+              <div class="custom-source-editor-tools">
+                <button class="custom-source-editor-tool" type="button" data-custom-source-editor-action="select-all" data-custom-source-editor-target="directIP">全选</button>
+                <button class="custom-source-editor-tool" type="button" data-custom-source-editor-action="copy" data-custom-source-editor-target="directIP">复制</button>
+                <button class="custom-source-editor-tool" type="button" data-custom-source-editor-action="paste" data-custom-source-editor-target="directIP">粘贴</button>
+              </div>
               <button class="custom-source-editor-tool is-clear" type="button" data-custom-source-editor-action="clear" data-custom-source-editor-target="directIP">清空</button>
             </div>
             <textarea id="directIP" name="directIP" rows="6" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="1.1.1.1:443, 1.0.0.1 或每行一个 IP"></textarea>
             <div class="custom-source-pane-footer">
-              <span id="customSourceManualFooterHint">只添加本次输入；已有手动 IP 不会被覆盖。</span>
-              <button class="button button-primary" id="applyManualIPSelection" type="button">添加手动 IP</button>
+              <span>已填写的链接也会一并加入当前模式。</span>
+              <button class="button button-primary" id="applyManualIPSelection" type="button">加入当前模式</button>
             </div>
           </section>
           <section class="custom-source-dialog-pane" id="customSourcePanelFile" role="tabpanel" aria-labelledby="customSourceTabFile" data-custom-source-panel="file" hidden>
@@ -1162,31 +1183,43 @@
               <strong>添加本地文件</strong>
               <span>支持 TXT、CSV、ZIP、CIDR 等地址列表；路径保存在本机。</span>
             </div>
-            <div class="custom-source-editor-toolbar-placeholder" aria-hidden="true"></div>
-            <div class="custom-source-file-drop" id="customSourceFileDrop" data-file-drop-target role="button" tabindex="0" aria-label="拖放 IP 地址文件到此处，或使用下方按钮选择文件">
+            <div class="custom-source-file-drop" id="customSourceFileDrop" data-file-drop-target>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8"/></svg>
-              <span>拖放 IP 地址文件到此处，或点击下方按钮选择</span>
+              <span>将 IP 地址文件拖到这里，或点击下方选择</span>
+              <small id="customSourceFileDropStatus">支持 TXT、CSV、ZIP、LIST、DAT</small>
             </div>
+            <div class="custom-source-editor-toolbar" role="toolbar" aria-label="本地文件路径文本操作">
+              <div class="custom-source-editor-tools">
+                <button class="custom-source-editor-tool" type="button" data-custom-source-editor-action="select-all" data-custom-source-editor-target="customSourceFilePathInput">全选</button>
+                <button class="custom-source-editor-tool" type="button" data-custom-source-editor-action="copy" data-custom-source-editor-target="customSourceFilePathInput">复制</button>
+                <button class="custom-source-editor-tool" type="button" data-custom-source-editor-action="paste" data-custom-source-editor-target="customSourceFilePathInput">粘贴</button>
+              </div>
+              <button class="custom-source-editor-tool is-clear" type="button" data-custom-source-editor-action="clear" data-custom-source-editor-target="customSourceFilePathInput">清空</button>
+            </div>
+            <textarea id="customSourceFilePathInput" rows="2" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="也可粘贴本机文件路径，每行一个"></textarea>
             <div class="custom-source-pane-footer">
-              <span>只添加本次选择的本地文件，不会修改手动 IP 或订阅链接。</span>
-              <button class="button button-primary" id="chooseCustomSourceFile" type="button">选择并添加文件</button>
+              <span>拖放、选择文件或粘贴路径；其他标签中的内容也会一并添加。</span>
+              <button class="button button-primary" id="chooseCustomSourceFile" type="button">选择文件</button>
+              <button class="button" id="addCustomSourceFilePaths" type="button">添加路径</button>
             </div>
           </section>
           <section class="custom-source-dialog-pane" id="customSourcePanelURL" role="tabpanel" aria-labelledby="customSourceTabURL" data-custom-source-panel="url" hidden>
             <div class="custom-source-pane-heading">
               <strong id="customSourceURLHeading">批量添加链接</strong>
-              <span id="customSourceURLHint">每行一条；添加后每条链接都会成为独立来源。</span>
+              <span id="customSourceURLHint">每行一个，也支持空格、逗号或分号分隔。</span>
             </div>
             <div class="custom-source-editor-toolbar" role="toolbar" aria-label="订阅链接文本操作">
-              <button class="custom-source-editor-tool" type="button" data-custom-source-editor-action="select-all" data-custom-source-editor-target="customSourceURLInput">全选</button>
-              <button class="custom-source-editor-tool" type="button" data-custom-source-editor-action="copy" data-custom-source-editor-target="customSourceURLInput">复制</button>
-              <button class="custom-source-editor-tool" type="button" data-custom-source-editor-action="paste" data-custom-source-editor-target="customSourceURLInput">粘贴</button>
+              <div class="custom-source-editor-tools">
+                <button class="custom-source-editor-tool" type="button" data-custom-source-editor-action="select-all" data-custom-source-editor-target="customSourceURLInput">全选</button>
+                <button class="custom-source-editor-tool" type="button" data-custom-source-editor-action="copy" data-custom-source-editor-target="customSourceURLInput">复制</button>
+                <button class="custom-source-editor-tool" type="button" data-custom-source-editor-action="paste" data-custom-source-editor-target="customSourceURLInput">粘贴</button>
+              </div>
               <button class="custom-source-editor-tool is-clear" type="button" data-custom-source-editor-action="clear" data-custom-source-editor-target="customSourceURLInput">清空</button>
             </div>
             <textarea id="customSourceURLInput" rows="6" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="https://example.com/ips.txt&#10;https://example.org/list.csv&#10;example.net/ips.txt"></textarea>
             <div class="custom-source-pane-footer">
-              <span>每条链接会独立添加；已有链接不会被覆盖。</span>
-              <button class="button button-primary" id="addCustomSourceURL" type="button">添加订阅链接</button>
+              <span>已填写的手动 IP 也会一并加入当前模式。</span>
+              <button class="button button-primary" id="addCustomSourceURL" type="button">添加链接</button>
             </div>
           </section>
         </div>

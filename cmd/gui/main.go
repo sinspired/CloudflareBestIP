@@ -27,6 +27,9 @@ func init() {
 	application.RegisterEvent[scanservice.ScanState]("scan:state")
 	application.RegisterEvent[scanservice.ScanError]("scan:error")
 	application.RegisterEvent[scanservice.ScanSummary]("scan:complete")
+	application.RegisterEvent[scanservice.NetworkPreflightRequest]("scan:network-preflight")
+	application.RegisterEvent[struct{}]("scan:network-preflight-continue")
+	application.RegisterEvent[struct{}]("scan:network-preflight-cancel")
 	application.RegisterEvent[scanservice.ProxyIPTaskSummary]("proxyip:complete")
 	application.RegisterEvent[appupdate.MobileInfo]("app:update-available")
 	application.RegisterEvent[struct{}]("app:update-ui-ready")
@@ -37,6 +40,7 @@ func init() {
 	application.RegisterEvent[struct{}]("app:update-restart-request")
 	application.RegisterEvent[string]("app:update-action-error")
 	application.RegisterEvent[struct{}]("app:haptic")
+	application.RegisterEvent[map[string]any]("app:custom-source-files-dropped")
 }
 
 func main() {
@@ -73,7 +77,7 @@ func main() {
 		Name:           "main",
 		Title:          "Cloudflare Best IP",
 		URL:            "/",
-		EnableFileDrop: true,
+		EnableFileDrop: !isMobile,
 	}
 	if isMobile {
 		// Mobile WebViews use the full native screen; CSS handles responsive layout
@@ -92,18 +96,17 @@ func main() {
 		windowOptions.MinHeight = 560
 		windowOptions.BackgroundColour = application.NewRGB(246, 246, 244)
 	}
-	window := app.Window.NewWithOptions(windowOptions)
-	window.OnWindowEvent(events.Common.WindowFilesDropped, func(event *application.WindowEvent) {
-		files := event.Context().DroppedFiles()
-		details := event.Context().DropTargetDetails()
-		if len(files) == 0 || details.ElementID != "customSourceFileDrop" {
-			return
-		}
-		app.Event.Emit("custom-source:files-dropped", map[string]any{
-			"files":  files,
-			"target": details.ElementID,
+	mainWindow := app.Window.NewWithOptions(windowOptions)
+	if !isMobile {
+		mainWindow.OnWindowEvent(events.Common.WindowFilesDropped, func(event *application.WindowEvent) {
+			files := event.Context().DroppedFiles()
+			details := event.Context().DropTargetDetails()
+			if len(files) == 0 || details.ElementID != "customSourceFileDrop" {
+				return
+			}
+			app.Event.Emit("app:custom-source-files-dropped", map[string]any{"files": files})
 		})
-	})
+	}
 	app.Event.On("app:haptic", func(_ *application.CustomEvent) {
 		if isMobile {
 			application.Mobile.Haptic("selection")

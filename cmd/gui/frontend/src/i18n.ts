@@ -50,7 +50,7 @@ const EN: Record<string, string> = {
   "手动输入 HEX 颜色值": "Enter a HEX color",
   "语言": "Language",
   "自动": "Auto",
-  "简体中文": "简体中文",
+  "简体中文": "Chinese (Simplified)",
   "工作区视图": "Workspace view",
   "Wasmer · 内置 OTC API": "Wasmer · built-in OTC API",
   "添加本地文件": "Add local file",
@@ -60,6 +60,13 @@ const EN: Record<string, string> = {
   "文件不存在": "File not found",
   "尚未检查": "Not checked",
   "复制链接": "Copy link",
+  "复制": "Copy",
+  "粘贴": "Paste",
+  "手动 IP 文本操作": "Manual IP text actions",
+  "订阅链接文本操作": "Subscription URL text actions",
+  "文本已复制。": "Text copied.",
+  "无法读取剪贴板，请检查系统剪贴板权限。": "Unable to read the clipboard. Check clipboard permissions.",
+  "剪贴板中没有可粘贴的文本。": "There is no text to paste in the clipboard.",
   "复制所选内容": "Copy selected items",
   "分享所选内容": "Share selected items",
   "已复制所选内容。": "Selected items copied.",
@@ -215,6 +222,126 @@ const EN: Record<string, string> = {
   "打开帮助中心": "Open help center",
   "帮助中心栏目": "Help topics",
   "永远年轻，永远勇敢小白": "Stay curious. Stay bold.",
+  "网络环境提醒": "Network environment notice",
+  "已启用，待填写": "Enabled; waiting for input",
+  "更新已准备就绪": "Update is ready",
+  "更新已停止": "Update stopped",
+  "网络提醒": "NETWORK NOTICE",
+  "继续检测": "Continue scan",
+  "检测到可能的 VPN / TUN 网络环境。": "A possible VPN / TUN network has been detected.",
+  "CDN 探测使用直连。VPN/TUN 仍可能接管流量，导致出口或线路结果不准确。": "CDN probes connect directly. A VPN/TUN may still route the traffic and affect exit or route results.",
+  "VPN/TUN 可能接管节点连接，影响延迟和出口检测。": "A VPN/TUN may route node connections and affect latency and exit checks.",
+  "远程 ProxyIP 检测已完成；本机 CDN 辅助检测和线路追踪仍可能经过 VPN/TUN。": "The remote ProxyIP check is complete. Local CDN checks and route tracing may still pass through the VPN/TUN.",
+  "当前使用移动数据网络，检测会消耗流量。": "Mobile data is in use. Running checks will consume cellular data.",
+  "已启用下载测速，流量消耗可能明显增加。": "Download speed testing is enabled and may use significantly more data.",
+  "是否仍要继续检测？": "Continue with the checks?",
+  "已取消检测，尚未开始候选探测。": "Scan cancelled before candidate probing began.",
+  "已取消 Mihomo 检测，尚未开始节点探测。": "Mihomo check cancelled before node probes began.",
+  "已跳过本机 CDN 辅助检测和线路检测；远程 ProxyIP 检测结果仍会保留。": "Local CDN and route checks were skipped. Remote ProxyIP results are kept.",
+  "线路识别数据准备跳过：": "Route-identification data preparation skipped: ",
+  "线路识别数据准备未完成：": "Route-identification data preparation incomplete: ",
+  "本机线路检测未启动：": "Local route check was not started: ",
+  "线路等级": "Route tier",
+  "线路": "Route",
+  "Server 速度": "Server speed",
+  "取消当前": "Clear current selection",
+  "全选当前": "Select all current items",
+  "取消选择当前筛选结果": "Clear selection of filtered results",
+  "选择当前筛选结果": "Select filtered results",
+  "手动输入": "Manual input",
+  "选择手动 IP": "Select manual IPs",
+  "点击编辑添加 IP 或 IP:端口": "Edit to add IPs or IP:port values",
+  "ProxyIP Server 兜底通过": "ProxyIP Server fallback passed",
+  "线路检测中": "Route detection in progress",
+  "部分可用": "Partially available",
+  "单跳线索（1 个 TTL）": "Single-hop evidence (1 TTL)",
+  "多跳证据（≥2 个 TTL）": "Multi-hop evidence (≥2 TTLs)",
+  "RIPE 吻合": "RIPE match",
+  "RIPE 部分吻合": "Partial RIPE match",
+  "RIPE 冲突": "RIPE conflict",
+  "未复核": "Not rechecked",
+  "普通线路": "Standard route",
+  "测速成功": "Speed test passed",
+  "按地区、Host、出口网络类型、线路、媒体解锁、测速结果及协议筛选": "Filter by region, Host, exit network, route, media availability, speed-test result and protocol",
+  "搜索代理协议": "Search proxy protocols",
+  "搜索线路名称或 ASN（如 CN2、AS4809）": "Search route name or ASN (e.g. CN2, AS4809)",
+  "搜索媒体或解锁状态": "Search media or unlock status",
+  "线路 / ASN": "Route / ASN",
+  "证据数量": "Evidence count",
+  "RIPE 复核": "RIPE verification",
+  "未知协议": "Unknown protocol",
+  "未探测": "Not probed",
+  "精品线路等级": "Premium route tier",
+  "精品线路证据": "Premium route evidence",
+  "命中 TTL 数": "Matched TTLs",
+  "响应 IP 数": "Responding IPs",
+  "RIPE 吻合 TTL 数": "RIPE-matched TTLs",
+  "线路位置（估算）": "Estimated route location",
+  "OTC 分享": "OTC share",
+  "测速源": "Speed-test source",
+  "自定义测速地址": "Custom speed-test URL",
+  "多跳": "Multi-hop",
+  "单跳线索": "Single-hop evidence",
+  "IP 未获取": "IP unavailable",
+  "多网出口": "Multiple network exits",
+  "路径未完成": "Incomplete path",
+  "未命中": "No match",
+  "部分吻合": "Partial match",
+  "复核冲突": "Verification conflict",
+  "非公网跳点": "Non-public hop",
+  "未独立复核": "Not independently verified",
+  "接入侧附近": "Near access edge",
+  "中途承载": "Transit",
+  "多个位置": "Multiple locations",
+  "位置不确定": "Location uncertain",
+  "线路路径": "Route path",
+  "线路识别数据暂不可用": "Route identification data is temporarily unavailable",
+  "线路待检测": "Route detection pending",
+  "代理协议": "Proxy protocol",
+  "节点检测状态": "Node check status",
+  "下载测速成功": "Download speed test passed",
+  "测活": "Liveness",
+  "Trace 观察 IP": "Trace-observed IP",
+  "命中精品线路": "Premium route detected",
+  "有效优选": "Qualified result",
+  "官方边缘 IP": "Official edge IP",
+  "TCP 可达": "TCP reachable",
+  "反代未验证": "Reverse proxy not verified",
+  "线路证据": "Route evidence",
+  "Server 网络类型": "Server network type",
+  "ProxyIP 国家代码": "ProxyIP country code",
+  "ProxyIP 网络类型": "ProxyIP network type",
+  "非Cloudflare出口IP": "Non-Cloudflare exit IP",
+  "非Cloudflare出口国家": "Non-Cloudflare exit country",
+  "非Cloudflare出口国家代码": "Non-Cloudflare exit country code",
+  "非Cloudflare出口网络类型": "Non-Cloudflare exit network type",
+  "非Cloudflare出口ASN": "Non-Cloudflare exit ASN",
+  "非Cloudflare出口网络组织": "Non-Cloudflare exit organization",
+  "非Cloudflare出口情报来源": "Non-Cloudflare exit data source",
+  "非CF IP回显服务": "Non-CF IP echo service",
+  "Cloudflare观察IP": "Cloudflare-observed IP",
+  "Cloudflare国家": "Cloudflare country",
+  "Cloudflare国家代码": "Cloudflare country code",
+  "Cloudflare网络类型": "Cloudflare network type",
+  "Cloudflare网络组织": "Cloudflare organization",
+  "Cloudflare情报来源": "Cloudflare data source",
+  "Server 下载测速状态": "Server download test status",
+  "Server 速度MB/s": "Server speed (MB/s)",
+  "运营商": "Carrier",
+  "搜索文件名、路径或链接…": "Search file name, path or URL…",
+  "搜索自定义来源名称、路径或链接": "Search custom source name, path or URL",
+  "未选择来源": "No source selected",
+  "优选 IP": "Optimized IPs",
+  "上次 ProxyIP 结果": "Previous ProxyIP results",
+  "测速已取消": "Speed test cancelled",
+  "测速通过": "Speed test passed",
+  "没有生成 Mihomo YAML。": "No Mihomo YAML was generated.",
+  "节点识别摘要": "Node identification summary",
+  "展开节点来源说明": "Expand node source details",
+  "节点来源识别说明": "Node source identification details",
+  "收起节点来源说明": "Collapse node source details",
+  "已删除解析节点；文本模式保留原始输入。": "Parsed nodes deleted; the original input is preserved in text mode.",
+  "查看完整参数 / 复制": "View full parameters / copy",
 
   "API 服务": "API service",
   "接口来源信息": "API source information",
@@ -491,6 +618,8 @@ const EN: Record<string, string> = {
   "广电精品": "CBN Premium",
   "多网精品": "Multi-ISP Premium",
   "普通出口": "Standard egress",
+  "标准出口": "Standard egress",
+  "标准出口（非 CF 回显）": "Standard egress (non-CF echo)",
   "移动出口": "CMCC Egress",
   "联通出口": "CU Egress",
   "电信出口": "CT Egress",
@@ -518,6 +647,8 @@ const EN: Record<string, string> = {
   "个 ProxyIP 结果地址（不区分官方/第三方来源）。": " ProxyIP result addresses (official and third-party).",
   "启用 IPv6": "Enable IPv6",
   "关闭下载测速仍执行连通性检测；关闭自动 ProxyIP 可在结果区手动触发。": "Connectivity checks still run when speed testing is disabled. If automatic ProxyIP checking is off, it can be started manually from the results panel.",
+  "CDN 未开启下载测速，自动复用全部可用 IP；开启测速后仅复用达标结果。": "CDN speed testing is disabled, so all available IPs are reused automatically. When speed testing is enabled, only qualified results are reused.",
+  "内置 Wasmer OTC API：中转地址是被测 IP；出口 IP 是探针观察到的公网地址。线路信息显示在各条可用结果中。": "Built-in Wasmer OTC API: The relay endpoint is the tested IP; the exit IP is the public address observed by the probe. Route information is shown in each available result.",
   "开启后允许所选 IP 地址库中的 IPv6 候选参与扫描；关闭时过滤 IPv6。官方 IPv6 网段会自动开启并锁定。": "When enabled, IPv6 candidates from selected libraries are included. When disabled, IPv6 is filtered out. Official IPv6 ranges enable and lock this option automatically.",
   "高级参数": "Advanced parameters",
   "筛选条件、测速地址及 API": "Filters, speed test URL and API",
@@ -721,6 +852,15 @@ const EN: Record<string, string> = {
   // Data types and help page
   "任播网络": "Anycast",
   "机房": "Data center",
+  "机房商宽": "Data center / business broadband",
+  "商宽机房": "Business broadband / data center",
+  "机房 / 商宽": "Data center / business broadband",
+  "机房、商宽": "Data center / business broadband",
+  "机房宽带": "Data-center broadband",
+  "商业宽带": "Business broadband",
+  "企业宽带": "Business broadband",
+  "家宽": "Residential broadband",
+  "家宽 / 住宅": "Residential broadband",
   "移动网络": "Mobile network",
   "VPN 出口": "VPN exit",
   "公开代理": "Public proxy",
@@ -1543,6 +1683,7 @@ const EN: Record<string, string> = {
   "精品线路检测中": "Detecting premium routes",
   "正在分析逐跳响应与 ASN 前缀": "Analyzing hop responses and ASN prefixes",
   "正在准备 BGP 前缀数据并启动 Go 原生逐跳检测": "Preparing BGP prefix data and starting native Go hop-by-hop tracing",
+  "正在执行 Go 原生逐跳检测": "Running native Go hop-by-hop tracing",
   "连通性检测完成": "Connectivity check complete",
   " · 未测速": " · Not speed-tested",
   "尚未生成结果文件": "No result file has been generated yet.",
@@ -1618,13 +1759,164 @@ const EN: Record<string, string> = {
   "检测到输入变化；部分内容尚未构成可解析的订阅。": "Input changed. Some content does not yet form a parseable subscription.",
   "输入已变化；粘贴内容会自动识别，手动输入将在离开输入框后识别。": "Input changed. Pasted content is detected automatically; manually entered content is detected when you leave the input field.",
 
+  // Additional UI labels, result hints and input examples
+  "仅显示测活通过的 ProxyIP 注入节点。Server 下载按来源、协议、Host、UUID、Server 和端口分组，每组最多抽测 3 条有效路径并取平均速度；每个候选独立执行 Trace + Google 204 测活。": "Only ProxyIP injection nodes that pass liveness checks are shown. Server downloads are grouped by source, protocol, Host, UUID, Server and port; up to 3 passing paths per group are sampled and their valid speeds averaged. Each candidate is independently checked with Trace and Google 204.",
+  "仅显示测活通过的 ProxyIP 注入节点。": "Only ProxyIP injection nodes that pass liveness checks are shown.",
+  "Server 下载按来源、协议、Host、UUID、Server 和端口分组": "Server downloads are grouped by source, protocol, Host, UUID, Server and port",
+  "自动测速库": "Automatic speed-test source",
+  "例如 8000": "e.g. 8000",
+  "例如 8100": "e.g. 8100",
+  "共": "Total",
+  "秒": "s",
+  "分": "m",
+  "小时": "h",
+  "毫秒": "ms",
+  "独立 ProxyIP 注入通过": "Independent ProxyIP injections passed",
+  "个原节点测活通过": "original nodes passed liveness checks",
+  "个独立 ProxyIP 注入任务通过": "independent ProxyIP injection tasks passed",
+  "个 Server 替换组合测活通过": "Server replacement combinations passed liveness checks",
+  "当前来源不支持替换，仅检测原节点": "This source does not support replacement; checking original nodes only",
+  "无法读取设备网络状态，请确认 VPN/TUN 是否开启。": "Unable to read network status. Check whether a VPN/TUN is enabled.",
+  "VPN/TUN 可能影响直连检测结果。": "A VPN/TUN may affect direct-probe results.",
+  "网络状态读取失败，无法排除 VPN/TUN 对检测的影响。": "Network status could not be read, so VPN/TUN interference cannot be ruled out.",
+  "TXT：IP:端口#名称 · 显示机房、网络类型、速度和延迟；线路信息显示在各条可用结果中": "TXT: IP:port#name · Shows data center, network type, speed and latency. Route details appear in each available result.",
+  "展示本次逐跳路由：实心小点为普通跳点，灰色标普通出口，主题色标精品线路。": "Show the hop-by-hop route observed in this run: solid dots are regular hops, gray marks the standard egress, and the theme color marks premium routes.",
+  "未取得可探测的 CF 出口地址": "No probeable Cloudflare-side exit address was obtained",
+  "未取得可探测的公网地址": "No probeable public IP address was obtained",
+  "已完成探测，未识别到支持的线路 ASN": "Probing completed; no supported route ASN was identified",
+  "当前没有可复用的 CDN 候选；可选择其他来源。": "There are no reusable CDN candidates; select another source.",
+  "没有匹配的自定义来源。": "No matching custom sources.",
+  "还没有自定义来源，点击 + 添加。": "No custom sources yet. Click + to add one.",
+  "没有可用候选地址，请勾选来源或添加手动 IP。": "No candidate addresses are available. Select a source or add a manual IP.",
+  "快捷来源当前没有可用地址；请先完成对应检测，或关闭上方快捷来源按钮后选择地址库。": "No addresses are available from the quick source. Run the related check first, or turn off the quick-source option and select an IP library.",
+  "入口地址来自快捷来源或所选地址库；自定义地址在添加自定义中管理。": "Entry addresses come from quick sources or the selected IP library. Manage custom addresses under Add custom.",
+  "注入 ProxyIP 出口后检测；订阅少于 10 个节点时逐节点尝试。": "Test after injecting the ProxyIP exit. Subscriptions with fewer than 10 nodes are tested node by node.",
+  "替换入口 IP，生成组合检测；订阅少于 10 个节点时逐节点尝试。": "Replace the entry IP and test each combination. Subscriptions with fewer than 10 nodes are tested node by node.",
+  "手动 ip": "Manual IP",
+  "未识别到可用节点。": "No usable nodes were identified.",
+  "中国移动国际精品骨干": "China Mobile International Premium Backbone",
+  "中国移动普通出口": "China Mobile Standard Egress",
+  "中国电信精品骨干（未区分 GIA/GT）": "China Telecom Premium Backbone (GIA/GT not distinguished)",
+  "中国电信国际专线骨干": "China Telecom International Dedicated Backbone",
+  "中国电信普通国际骨干": "China Telecom Standard International Backbone",
+  "中国联通 A 网精品骨干": "China Unicom A-Network Premium Backbone",
+  "中国联通国际精品互联": "China Unicom Premium International Peering",
+  "中国联通普通国际互联": "China Unicom Standard International Peering",
+  "中国联通普通国际骨干": "China Unicom Standard International Backbone",
+  "中国广电网络出口": "China Broadnet Egress",
+  "中国教育网出口": "CERNET Egress",
+  "中国教育科研网出口": "China Education and Research Network Egress",
+  "中国科技网出口": "CSTNET Egress",
+  "移动国际 CMIN2（AS58807）公告地址段，不保证每个 IP 都提供 CMIN2 专线": "China Mobile International CMIN2 (AS58807) announced prefixes; not every IP is guaranteed to provide a CMIN2 service.",
+  "移动国际 CMI（AS58453）公告地址段，与 CMIN2 分开维护和扫描": "China Mobile International CMI (AS58453) announced prefixes, maintained and scanned separately from CMIN2.",
+  "中国电信 CN2（AS4809）公告地址段，ASN 归属不能区分 GIA、GIA-E 等产品": "China Telecom CN2 (AS4809) announced prefixes. ASN ownership cannot distinguish products such as GIA and GIA-E.",
+  "中国联通 CUII（AS9929）公告地址段，用于筛选该网络的地址候选": "China Unicom CUII (AS9929) announced prefixes, used to filter address candidates on this network.",
+  "中国联通 CUG（AS10099）公告地址段，与 9929 网络分开维护": "China Unicom CUG (AS10099) announced prefixes, maintained separately from the 9929 network.",
+  "DMIT 上游 AS906 公告地址段，不等同于 DMIT 专用 IP 清单": "DMIT upstream AS906 announced prefixes; this is not a list of DMIT-exclusive IPs.",
+  "IT7 Networks（AS25820）公告地址段，与 BandwagonHost 有关联，但不代表全部实例": "IT7 Networks (AS25820) announced prefixes. It is associated with BandwagonHost but does not represent all instances.",
+  "中国电信 AS4812 公告地址段，与 CN2（AS4809）分开扫描": "China Telecom AS4812 announced prefixes, scanned separately from CN2 (AS4809).",
+  "中国电信 163 骨干（AS4134）公告地址段": "China Telecom 163 backbone (AS4134) announced prefixes.",
+  "中国联通 169 骨干（AS4837）公告地址段": "China Unicom 169 backbone (AS4837) announced prefixes.",
+  "中国移动骨干（AS9808）公告地址段，与 CMI、CMIN2 国际网络分开": "China Mobile backbone (AS9808) announced prefixes, separate from CMI and CMIN2 international networks.",
+  "中国教育网 CERNET（AS4538）公告地址段": "CERNET (AS4538) announced prefixes.",
+  "中国科技网 CSTNET（AS7497）公告地址段": "CSTNET (AS7497) announced prefixes.",
+  "当前版本": "Current version",
+  "正在准备更新": "Preparing update",
+  "停止更新": "Stop update",
+  "应用内更新": "In-app update",
+  "关闭此窗口不会清除版本更新提示。": "Closing this window will not clear the update notice.",
+  "可填写多种来源；点击任一添加按钮时，会一并加入其他标签中已填写的内容。": "You can enter multiple sources. Clicking any Add button also includes content entered in the other tabs.",
+  "已填写的链接也会一并加入当前模式。": "Entered links are also included in the current mode.",
+  "支持 TXT、CSV、ZIP、CIDR 等地址列表；路径保存在本机。": "Supports address lists in TXT, CSV, ZIP, CIDR and other formats. Paths are stored locally.",
+  "已填写的手动 IP 和链接也会一并加入当前模式。": "Entered manual IPs and links are also included in the current mode.",
+  "已填写的手动 IP 也会一并加入当前模式。": "Entered manual IPs are also included in the current mode.",
+  "来源已存在。": "This source already exists.",
+  "手动 ip manual": "Manual IP",
+  "还没有来源。添加本地文件、HTTP(S) 链接或手动 IP 后，会显示在这里。": "No sources yet. Add a local file, HTTP(S) URL or manual IP to see it here.",
+  "没有匹配的自定义来源。请调整搜索词。": "No matching custom sources. Try changing the search term.",
+  "请先输入有效 IP 或 IP:端口。": "Enter a valid IP or IP:port first.",
+  "请至少填写手动 IP、HTTP(S) 链接或选择本地文件。": "Enter at least one manual IP or HTTP(S) URL, or select a local file.",
+  "当前没有识别到支持的线路；请先开启线路检测。": "No supported routes were identified. Enable route detection first.",
+  "ChatGPT 网页入口可访问；客户端完整可用性尚未确认": "The ChatGPT web entry point is reachable; full client availability has not been confirmed.",
+  "Gemini 部分可用": "Gemini partially available",
+  "更新失败，请改用浏览器下载。": "The update failed. Download it in a browser instead.",
+  "稍后关闭不会清除更新提示；仍可使用浏览器下载。": "Closing this for now will not clear the update notice. You can still download it in a browser.",
+  "复制 Worker 源码失败": "Failed to copy Worker source code",
+  "可按标签选择内置来源，或在自定义中多选。": "Select built-in sources by tag, or select multiple sources under Custom.",
+  "该节点未能生成分享 URI；仍可复制上方 YAML。": "A share URI could not be generated for this node. You can still copy the YAML above.",
+  "线路检测": "Route detection",
+  "当前连接访问非 CF 回显服务时，对端观察到的公网 IP；目标网站分流不同时，实际出口可能不同。": "The public IP observed by the remote service when the current connection accesses a non-Cloudflare echo endpoint. The actual egress may differ when destination routing rules vary.",
+  "Cloudflare Trace 看到的最终来源 IP；经过多层反代时，不一定等于配置中的 ProxyIP。": "The final source IP observed by Cloudflare Trace. With multiple reverse-proxy layers, it may differ from the configured ProxyIP.",
+  "连接检测通过后才执行逐跳线路检测；线路卡片展示本次观测到的目标网络区段。": "Hop-by-hop route detection runs only after connectivity checks pass. Route cards show the destination network segments observed in this run.",
+  "正在停止…": "Stopping…",
+  "当前更新信息缺少下载地址": "The current update information does not include a download URL",
+  "候选地址为空，请先完成 CDN 优选、上次 ProxyIP 检测，或关闭快捷来源后选择地址库 / 添加自定义 IP。": "The candidate list is empty. Run a CDN scan or ProxyIP check first, or turn off Quick Sources and select a library or add custom IPs.",
+  "检查时发现该版本已不再提供，请改用浏览器下载或稍后重试。": "This release is no longer available. Download it in a browser or try again later.",
+
+  "Cloudflare Trace 实际观察的来源 IP；多层反代时不一定等于配置 ProxyIP": "Source IP observed by Cloudflare Trace; with multiple reverse-proxy layers it may differ from the configured ProxyIP.",
+  "尚未取得 Cloudflare Trace 观察信息": "No Cloudflare Trace observation is available yet.",
+  "通过非 Cloudflare IP 回显服务获取": "Obtained through a non-Cloudflare IP echo service.",
+  "由非 CF IP 回显服务观测；目标分流不同，实际出口可能不同": "Observed by a non-Cloudflare IP echo service; the actual egress may differ depending on destination routing.",
+  "非 Cloudflare 出口网络类型尚未获取": "The non-Cloudflare egress network type has not been obtained.",
+  "未执行下载测速（测速关闭或节点未通过测活门槛）": "Download testing was not run (disabled or the node did not pass liveness checks).",
+  "测速已执行，但未获得有效下载速度": "The speed test ran but did not return a valid download speed.",
+  "下载完成，正在检查文件完整性。": "Download complete. Checking file integrity.",
+  "正在下载当前设备对应的更新文件。": "Downloading the update file for this device.",
+  "正在确认当前可用版本。": "Checking the latest available version.",
+  "正在连接更新源，随后下载并校验当前平台的更新文件。": "Connecting to the update source, then downloading and verifying the update for this platform.",
+  "正在验证更新包及其校验信息。": "Verifying the update package and its checksum.",
+  "更新文件已验证，正在准备替换程序文件。": "The update file is verified. Preparing to replace the application files.",
+  "更新已安全暂存。点击“重启并应用”完成更新。": "The update is safely staged. Select “Restart and apply” to finish.",
+  "更新已停止。版本提示仍会保留，你可以稍后重新尝试。": "The update was stopped. The update notice will remain, and you can try again later.",
+  "稍后再更新也没关系，版本号旁的更新提示会保留。": "You can update later. The update notice will remain next to the version number.",
+  "稍后关闭不会清除更新提示；更新准备完成后，可随时重启并应用。": "Closing this for now will not clear the update notice. Restart and apply after the update is ready.",
+  "更新说明渲染失败，已回退为纯文本": "Could not render the release notes; showing plain text instead.",
+  "等待更新": "Waiting for update",
+  "更新未能完成": "The update could not be completed",
+  "正在准备下载": "Preparing download",
+  "正在下载更新": "Downloading update",
+  "正在校验更新文件": "Verifying update file",
+  "正在准备替换程序": "Preparing to replace the application",
+  "重启并应用": "Restart and apply",
+  "重新开始应用内更新": "Restart in-app update",
+  "当前订阅达到 10 个节点；ProxyIP 仅对识别出的 EdgeTunnel 参数组或 Cloudflare CDN Server 执行。少于 10 个节点时会逐节点尝试支持 Path 注入的节点。Server 替换对少于 10 个节点的订阅逐节点开放。": "This subscription has at least 10 nodes. ProxyIP injection is limited to recognized EdgeTunnel profiles and Cloudflare CDN Servers. With fewer than 10 nodes, supported Path-injection nodes are tried individually. Server replacement is also tried node by node for smaller subscriptions.",
+  "部分来源不具备 ProxyIP 条件：少于 10 个节点的订阅会逐节点尝试支持 Path 注入的节点；较大订阅仅对共享参数组、疑似 EdgeTunnel XHTTP 节点及 Cloudflare CDN Server 尝试注入。": "Some sources do not qualify for ProxyIP injection. Subscriptions with fewer than 10 nodes try supported Path-injection nodes individually; larger subscriptions only try shared profiles, suspected EdgeTunnel XHTTP nodes and Cloudflare CDN Servers.",
+  "移动、电信、联通及云服务商 IP": "China Mobile, Telecom, Unicom and cloud-provider IPs",
+  "按该网络公布的地址段抽样扫描": "Sample-scan the prefixes announced by this network",
+  "大小": "Size",
+  "发布": "Release",
+  "测活原因:": "Liveness check:",
+  "解锁状态:": "Availability:",
+  "配置 ProxyIP:": "Configured ProxyIP:",
+  "节点:": "Node:",
+  "协议/入口:": "Protocol / endpoint:",
+  "Server 下载速度:": "Server download speed:",
+  "云服务商 IP": "Cloud-provider IPs",
 };
 
 let preference: LanguagePreference = "auto";
 let currentLocale: AppLocale = "zh-CN";
 const textStates = new WeakMap<Text, { original: string; rendered: string }>();
 const attributeStates = new WeakMap<Element, Map<string, { original: string; rendered: string }>>();
+const translatedTextSources = new Map<string, string>();
 let applying = false;
+
+function recoverLocalizedSource(value: string): string {
+  if (currentLocale !== "en") return value;
+  const exact = translatedTextSources.get(value);
+  if (exact) return exact;
+  // Some dynamic labels append a count or suffix to a t() result. Recover the
+  // longest translated prefix so the complete label can be re-localized later.
+  let bestTranslation = "";
+  let bestSource = "";
+  for (const [translated, source] of translatedTextSources) {
+    if (translated.length > bestTranslation.length && value.startsWith(translated)) {
+      bestTranslation = translated;
+      bestSource = source;
+    }
+  }
+  return bestTranslation ? bestSource + value.slice(bestTranslation.length) : value;
+}
 
 function detectLocale(): AppLocale {
   const languages = navigator.languages?.length ? navigator.languages : [navigator.language || "en"];
@@ -1645,7 +1937,159 @@ function getPreference(): LanguagePreference {
 }
 
 function translateDynamic(source: string): string | undefined {
-  let match = source.match(/^(?:Cloudflare 官方网段|Cloudflare official ranges)\s*盲扫[（(]IPv4\s*\+\s*IPv6[）)]$/i);
+  // Dynamic labels used by result cards, status badges and tooltips.
+  let match = source.match(/^Server 下载速度[:：]\s*(.*)$/);
+  if (match) return `Server download speed: ${match[1]}`;
+  match = source.match(/^下载速度：(.*)$/);
+  if (match) return `Download speed: ${match[1]}`;
+  match = source.match(/^节点:\s*(.*)$/);
+  if (match) return `Node: ${match[1]}`;
+  match = source.match(/^协议\/入口:\s*(.*)$/);
+  if (match) return `Protocol / endpoint: ${match[1]}`;
+  match = source.match(/^节点测活:\s*(.*)$/);
+  if (match) return `Node liveness: ${match[1]}`;
+  match = source.match(/^回显源\s+(.*)$/);
+  if (match) return `Echo service: ${match[1]}`;
+  match = source.match(/^情报源\s+(.*)$/);
+  if (match) return `IP intelligence source: ${match[1]}`;
+  match = source.match(/^配置 ProxyIP:\s*(.*)$/);
+  if (match) return `Configured ProxyIP: ${match[1]}`;
+  match = source.match(/^解锁状态:\s*(.*)$/);
+  if (match) return `Availability: ${match[1]}`;
+  match = source.match(/^测活原因[:：]\s*(.*)$/);
+  if (match) return `Liveness reason: ${match[1]}`;
+  match = source.match(/^RIPE RIS 起源 ASN 复核：([\d,]+)\/([\d,]+) 处吻合 · (.*)$/);
+  if (match) return `RIPE RIS origin-ASN verification: ${match[1]}/${match[2]} matches · ${match[3]}`;
+  match = source.match(/^加载更多（已显示 ([\d,]+) \/ ([\d,]+) 条）$/);
+  if (match) return `Load more (showing ${match[1]} / ${match[2]})`;
+  match = source.match(/^取值范围为 (.*)$/);
+  if (match) return `Allowed range: ${match[1]}`;
+  match = source.match(/^订阅链接：(.*)$/);
+  if (match) return `Subscription URL: ${match[1]}`;
+  match = source.match(/^文件路径：(.*)$/);
+  if (match) return `File path: ${match[1]}`;
+  match = source.match(/^手动 IP ([\d,]+) 个$/);
+  if (match) return `Manual IPs: ${match[1]}`;
+  match = source.match(/^线路检测 ([\d,]+)\/([\d,]+)$/);
+  if (match) return `Route detection ${match[1]}/${match[2]}`;
+  match = source.match(/^精品线路 \((.*)\)$/);
+  if (match) return `Premium route (${match[1]})`;
+  match = source.match(/^展开 ([\d,]+)$/);
+  if (match) return `Expand ${match[1]}`;
+  match = source.match(/^收起 ([\d,]+)$/);
+  if (match) return `Collapse ${match[1]}`;
+
+  // Dynamic operational messages are rendered in the log drawer and toast UI.
+  // Keep their variable values intact while translating the surrounding text.
+  match = source.match(/^CDN ProxyIP 检测启动失败：(.*)$/);
+  if (match) return `Failed to start the CDN ProxyIP check: ${match[1]}`;
+  match = source.match(/^CDN ProxyIP 检测完成：有效 (\d+) 个、无效 (\d+) 个、异常 (\d+) 个、跳过 (\d+) 个。$/);
+  if (match) return `CDN ProxyIP check complete: ${match[1]} valid, ${match[2]} invalid, ${match[3]} unconfirmed, ${match[4]} skipped.`;
+  match = source.match(/^CDN ProxyIP 检测服务异常：(.*)；无法确认的地址保持未检测。$/);
+  if (match) return `CDN ProxyIP service error: ${match[1]}; unconfirmed addresses remain untested.`;
+  match = source.match(/^ProxyIP 检测完成：([\d,]+)\/([\d,]+) 个候选可用(.*)。$/);
+  if (match) return `ProxyIP check complete: ${match[1]}/${match[2]} candidates available${match[3]}.`;
+  match = source.match(/^ProxyIP 检测已停止：已完成 ([\d,]+)\/([\d,]+) 个候选，其中 ([\d,]+) 个可用；跳过 ([\d,]+) 个官方 IP。(.*)$/);
+  if (match) return `ProxyIP check stopped: ${match[1]}/${match[2]} candidates checked, ${match[3]} available; ${match[4]} official IPs skipped. ${translateText(match[5])}`.trim();
+  match = source.match(/^ProxyIP 检测已完成：([\d,]+)\/([\d,]+) 个候选已返回；可用 ([\d,]+)、无效 ([\d,]+)、跳过 ([\d,]+)、异常 ([\d,]+)、解析失败 ([\d,]+)(.*)$/);
+  if (match) return `ProxyIP check complete: ${match[1]}/${match[2]} candidates returned; ${match[3]} available, ${match[4]} invalid, ${match[5]} skipped, ${match[6]} errors, ${match[7]} resolution failures${translateText(match[8])}`;
+  match = source.match(/^ProxyIP 检测完成：([\d,]+)\/([\d,]+) 个候选可用(.*)$/);
+  if (match) return `ProxyIP check complete: ${match[1]}/${match[2]} candidates available${translateText(match[3])}`;
+  match = source.match(/^地址库读取异常：(.*)。$/);
+  if (match) return `IP library read error: ${match[1]}.`;
+  match = source.match(/^复制 (.+) 失败：剪贴板写入不可用。$/);
+  if (match) return `Failed to copy ${translateText(match[1])}: clipboard writing is unavailable.`;
+  match = source.match(/^复制 Worker 源码失败：(.*)$/);
+  if (match) return `Failed to copy Worker source code: ${match[1]}`;
+  match = source.match(/^复制节点 (.*) 失败；当前 WebView 不支持剪贴板写入$/);
+  if (match) return `Failed to copy node ${match[1]}; this WebView does not support clipboard writing.`;
+  match = source.match(/^完成：([\d,]+)\/([\d,]+) 个可用，([\d,]+) 个达标。$/);
+  if (match) return `Complete: ${match[1]}/${match[2]} available, ${match[3]} qualified.`;
+  match = source.match(/^完成：([\d,]+)\/([\d,]+) 个可用；已关闭下载测速。$/);
+  if (match) return `Complete: ${match[1]}/${match[2]} available; download testing is disabled.`;
+  match = source.match(/^已停止：共检测 ([\d,]+) 个 IP:端口目标，发现 ([\d,]+) 个可用目标，保留 ([\d,]+) 条结果。$/);
+  if (match) return `Stopped: checked ${match[1]} IP:port targets, found ${match[2]} available targets and kept ${match[3]} results.`;
+  match = source.match(/^已切换至 (.*)，即将使用 CIDR 网段抽样重新启动扫描。$/);
+  if (match) return `Switched to ${translateText(match[1])}; restarting with sampled CIDR ranges.`;
+  match = source.match(/^已加入(.*?)另有 ([\d,]+) 个无效链接已跳过。$/);
+  if (match) {
+    const summary = match[1].replace(/^：/, "").replace(/；$/, "").trim();
+    return summary ? `Added ${translateText(summary)}; skipped ${match[2]} invalid links.` : `No valid links were added; skipped ${match[2]} invalid links.`;
+  }
+  match = source.match(/^已加入当前模式：(.*)。$/);
+  if (match) return `Added to the current mode: ${translateText(match[1])}.`;
+  match = source.match(/^已复制 ([\d,]+) 个(选中|可用)节点 YAML$/);
+  if (match) return `Copied YAML for ${match[1]} ${match[2] === "选中" ? "selected" : "available"} nodes`;
+  match = source.match(/^已复制 ([\d,]+) 个入口地址（仅 IP:端口）$/);
+  if (match) return `Copied ${match[1]} entry addresses (IP:port only)`;
+  match = source.match(/^已复制 ([\d,]+) 项完整 Mihomo 节点配置$/);
+  if (match) return `Copied ${match[1]} complete Mihomo node configurations`;
+  match = source.match(/^已复制 ([\d,]+) 项结果$/);
+  if (match) return `Copied ${match[1]} results`;
+  match = source.match(/^已复制节点 (.*)$/);
+  if (match) return `Copied node ${match[1]}`;
+  match = source.match(/^已将本地 IP 文件及其他已填写来源一并加入当前模式：(.*)$/);
+  if (match) return `Added the local IP file and other entered sources to the current mode: ${match[1]}`;
+  match = source.match(/^已暂时将「(.+)」精品线路候选降级（仅本次会话）；可改选 CIDR 网段，或重启后再次尝试。$/);
+  if (match) return `Temporarily downgraded premium-route candidates for “${translateText(match[1])}” for this session. Select a CIDR range or restart to try again.`;
+  match = source.match(/^已更新本地 IP 文件路径：(.*)$/);
+  if (match) return `Updated local IP file path: ${match[1]}`;
+  match = source.match(/^已添加 \/ 选中 ([\d,]+) 个自定义来源。$/);
+  if (match) return `Added / selected ${match[1]} custom sources.`;
+  match = source.match(/^已添加 ([\d,]+) 个端口$/);
+  if (match) return `Added ${match[1]} ports`;
+  match = source.match(/^已添加 ([\d,]+) 个端口；已忽略无效端口：(.*)$/);
+  if (match) return `Added ${match[1]} ports; ignored invalid ports: ${match[2]}`;
+  match = source.match(/^当前 (.*) 优选候选为空，且未配置对应 CIDR 来源；该精品线路已在本次会话暂时降级。$/);
+  if (match) return `The optimized candidates for ${translateText(match[1])} are empty and no matching CIDR source is configured; this premium source has been temporarily downgraded for this session.`;
+  match = source.match(/^打开更新下载链接失败：(.*)$/);
+  if (match) return `Failed to open the update download link: ${match[1]}`;
+  match = source.match(/^打开更新日志链接失败：(.*)$/);
+  if (match) return `Failed to open the release notes: ${match[1]}`;
+  match = source.match(/^更换本地文件失败：(.*)$/);
+  if (match) return `Failed to change the local file: ${match[1]}`;
+  match = source.match(/^更新订阅「(.+)」共享参数失败：(.*)$/);
+  if (match) return `Failed to update shared parameters for subscription “${translateText(match[1])}”: ${match[2]}`;
+  match = source.match(/^有 ([\d,]+) 个来源格式无效，已跳过。$/);
+  if (match) return `Skipped ${match[1]} invalid source formats.`;
+  match = source.match(/^有 ([\d,]+) 个链接无法识别，请检查后重试。$/);
+  if (match) return `Could not recognize ${match[1]} links. Check them and try again.`;
+  match = source.match(/^未手动填写 Server 兜底候选，自动使用上次 CDN 优选结果中排名靠前的 ([\d,]+) 个 IP（仅作为最后一层回退）。$/);
+  if (match) return `No Server fallback candidates were entered. Using the top ${match[1]} IPs from the previous CDN results as a last-resort fallback.`;
+  match = source.match(/^检测 API：(.*)。候选优先级按手动输入、所选地址库排列；实际连通性由远程 ProxyIP 检测服务判定。(.*)$/);
+  if (match) return `Detection API: ${match[1]}. Candidates are prioritized by manual input and selected libraries; reachability is determined by the remote ProxyIP service. ${translateText(match[2])}`.trim();
+  match = source.match(/^检测结果已保存：(.*)$/);
+  if (match) return `Results saved: ${match[1]}`;
+  match = source.match(/^读取内置 IP 库清单失败：(.*)$/);
+  if (match) return `Failed to read the built-in IP library list: ${match[1]}`;
+  match = source.match(/^部分 ProxyIP 来源读取失败：(.*)$/);
+  if (match) return `Some ProxyIP sources could not be read: ${match[1]}`;
+  match = source.match(/^；原节点基准 ([\d,]+)\/([\d,]+)$/);
+  if (match) return `; original-node baseline ${match[1]}/${match[2]}`;
+
+  match = source.match(/^复制所选内容（([\d,]+)）$/);
+  if (match) return `Copy selected items (${match[1]})`;
+  match = source.match(/^分享所选内容（([\d,]+)）$/);
+  if (match) return `Share selected items (${match[1]})`;
+  match = source.match(/^检查自定义文件是否存在失败：(.*)$/);
+  if (match) return `Failed to check whether the custom source file exists: ${match[1]}`;
+  match = source.match(/^独立 ProxyIP 注入通过 (\d+)\/(\d+) · 失败 (\d+) · 未完成 (\d+)(.*)$/);
+  if (match) return `Independent ProxyIP injections passed ${match[1]}/${match[2]} · failed ${match[3]} · incomplete ${match[4]}${match[5]}`;
+  match = source.match(/^(\d+)\/(\d+) 个独立 ProxyIP 注入任务通过$/);
+  if (match) return `${match[1]}/${match[2]} independent ProxyIP injection tasks passed`;
+  match = source.match(/^(\d+)\/(\d+) 个原节点测活通过$/);
+  if (match) return `${match[1]}/${match[2]} original nodes passed liveness checks`;
+  match = source.match(/^共 (\d+) 跳(?: · (.*))?$/);
+  if (match) return `${match[1]} hops${match[2] ? ` · via ${translateText(match[2].replace(/^经/, ""))}` : ""}`;
+  match = source.match(/^(\d+(?:\.\d+)?)秒$/);
+  if (match) return `${match[1]} s`;
+  match = source.match(/^(\d+)小时(\d+分)?(\d+秒)?$/);
+  if (match) return `${match[1]} h${match[2] ? ` ${match[2].replace("分", " m")}` : ""}${match[3] ? ` ${match[3].replace("秒", " s")}` : ""}`;
+  match = source.match(/^(\d+)分(\d+秒)?$/);
+  if (match) return `${match[1]} m${match[2] ? ` ${match[2].replace("秒", " s")}` : ""}`;
+  match = source.match(/^(内置 Wasmer OTC API|自建 CloudflareBestIP Worker|ToiCF Worker|自定义旧版 OTC API|OTC 共享 API)：中转地址是被测 IP；出口 IP 是探针观察到的公网地址。线路信息显示在各条可用结果中。$/);
+  if (match) return `${translateText(match[1])}: The relay endpoint is the tested IP; the exit IP is the public address observed by the probe. Route information is shown in each available result.`;
+  match = source.match(/^(?:Cloudflare 官方网段|Cloudflare official ranges)\s*盲扫[（(]IPv4\s*\+\s*IPv6[）)]$/i);
   if (match) return "Cloudflare official ranges blind scan (IPv4 + IPv6)";
   match = source.match(/^盲扫[（(]IPv4\s*\+\s*IPv6[）)]$/i);
   if (match) return "Blind scan (IPv4 + IPv6)";
@@ -2033,10 +2477,215 @@ function translateDynamic(source: string): string | undefined {
   match = source.match(/^TikTok 页面地区\s+([A-Z-]+)$/i);
   if (match) return `TikTok page region ${match[1]}`;
 
+  // Dynamic UI copy that includes counts, selected view names or runtime values.
+  match = source.match(/^已选择「(.+)」。$/);
+  if (match) return `Selected “${translateText(match[1])}”.`;
+  match = source.match(/^已选择 ([\d,]+) 项：本地文件 ([\d,]+)，链接 ([\d,]+)，手动 IP ([\d,]+)。$/);
+  if (match) return `Selected ${match[1]} items: ${match[2]} local files, ${match[3]} URLs and ${match[4]} manual IPs.`;
+  match = source.match(/^来源总数 ([\d,]+)；本地文件 ([\d,]+)；链接 ([\d,]+)。仅扫描已勾选项目。$/);
+  if (match) return `Sources: ${match[1]} total; ${match[2]} local files; ${match[3]} URLs. Only checked items are scanned.`;
+  match = source.match(/^本地文件\s*([\d,]+)$/);
+  if (match) return `Local files ${match[1]}`;
+  match = source.match(/^链接\s*([\d,]+)$/);
+  if (match) return `URLs ${match[1]}`;
+  match = source.match(/^已选择手动 IP（([\d,]+) 个候选）。$/);
+  if (match) return `Selected manual IPs (${match[1]} candidates).`;
+  match = source.match(/^链接\/文件 ([\d,]+) 项$/);
+  if (match) return `${match[1]} URL / file items`;
+  match = source.match(/^移除自定义 HTTPS 端口 (\d+)$/);
+  if (match) return `Remove custom HTTPS port ${match[1]}`;
+  match = source.match(/^切换到(.+) · (.+)$/);
+  if (match) return `Switch to ${translateText(match[1])} · ${translateText(match[2])}`;
+  match = source.match(/^已查询 ([\d,]+) \/ ([\d,]+) 个节点$/);
+  if (match) return `Queried ${match[1]} / ${match[2]} nodes`;
+  match = source.match(/^测速阶段已完成 · 达标 ([\d,]+) 个 · 进度 100%$/);
+  if (match) return `Speed-test phase complete · ${match[1]} qualified · 100%`;
+  match = source.match(/^按(.+)排序$/);
+  if (match) return `Sort by ${translateText(match[1])}`;
+  match = source.match(/^调整(.+)列宽$/);
+  if (match) return `Resize the ${translateText(match[1])} column`;
+  match = source.match(/^仅设置(.+)视图显示的信息；切换视图后可单独配置另一组字段。$/);
+  if (match) return `Configure visible fields for the ${translateText(match[1])} view only. The other view can be configured separately.`;
+  match = source.match(/^当前为(.+)视图，切换到(.+)视图$/);
+  if (match) return `Currently showing ${translateText(match[1])} view; switch to ${translateText(match[2])} view`;
+  match = source.match(/^当前：(.+)视图 · 点击切换到(.+)视图$/);
+  if (match) return `Current: ${translateText(match[1])} view · click to switch to ${translateText(match[2])}`;
+  match = source.match(/^观测到(.+)精品线路 (.+)，共命中 ([\d,]+) 跳$/);
+  if (match) return `${translateText(match[1])} premium route observed: ${translateText(match[2])}; matched ${match[3]} hops`;
+  match = source.match(/^路径共 ([\d,]+) 跳(.*)$/);
+  if (match) return `Route: ${match[1]} hops${translateText(match[2])}`;
+  match = source.match(/^，第 ([\d,]+) 跳抵达目标$/);
+  if (match) return `; destination reached at hop ${match[1]}`;
+  match = source.match(/^即将开放(.+)$/);
+  if (match) return `Coming soon: ${translateText(match[1])}`;
+  match = source.match(/^地区不支持(.+)$/);
+  if (match) return `Not available in ${translateText(match[1])}`;
+  match = source.match(/^地区 (.+)$/);
+  if (match) return `Region ${match[1]}`;
+  match = source.match(/^未通过(.+)$/);
+  if (match) return `Failed: ${translateText(match[1])}`;
+  match = source.match(/^自动识别（(.+)）$/);
+  if (match) return `Auto-detected (${translateText(match[1])})`;
+  match = source.match(/^等 ([\d,]+) 项$/);
+  if (match) return `and ${match[1]} more`;
+  match = source.match(/^探测异常 ([\d,]+) · 解析失败 ([\d,]+)$/);
+  if (match) return `${match[1]} probe errors · ${match[2]} parse failures`;
+  match = source.match(/^解析失败 ([\d,]+)$/);
+  if (match) return `${match[1]} parse failures`;
+  match = source.match(/^未发现可用 ProxyIP。候选 ([\d,]+) 个 · 无效 ([\d,]+) 个 · 官方 IP ([\d,]+) 个 · 异常\/未检测 ([\d,]+) 个；可切换筛选查看详情。$/);
+  if (match) return `No usable ProxyIP found. ${match[1]} candidates · ${match[2]} invalid · ${match[3]} official IPs · ${match[4]} errors / unchecked. Change the filters to inspect details.`;
+  match = source.match(/^可用 ([\d,]+) · 无效 ([\d,]+) · 跳过 ([\d,]+) · 异常\/未检测 ([\d,]+)$/);
+  if (match) return `${match[1]} available · ${match[2]} invalid · ${match[3]} skipped · ${match[4]} errors / unchecked`;
+  match = source.match(/^已达到优选数量上限（([\d,]+) 个），测速提前结束$/);
+  if (match) return `Preferred-result limit reached (${match[1]}); speed testing ended early`;
+  match = source.match(/^已达优选上限（([\d,]+)）$/);
+  if (match) return `Preferred-result limit reached (${match[1]})`;
+  match = source.match(/^URI 复制失败：当前筛选后的 ([\d,]+) 个检测结果中，没有包含 shareURI 的节点。请检查后端任务构建及结果回传；详情见日志。$/);
+  if (match) return `URI copy failed: none of the ${match[1]} filtered results contains a shareURI. Check backend task construction and result delivery; see the log for details.`;
+  match = source.match(/^数据源：(.*)$/);
+  if (match) return `Data source: ${translateText(match[1])}`;
+  match = source.match(/^手动候选 ([\d,]+) 个优先，随后尝试「(.+)」中的 ([\d,]+) 个地址。$/);
+  if (match) return `${match[1]} manual candidates are prioritized, then ${match[3]} addresses from “${translateText(match[2])}” are tried.`;
+  match = source.match(/^直接使用所选地址库「(.+)」中的 ([\d,]+) 个地址。$/);
+  if (match) return `Using ${match[2]} addresses directly from “${translateText(match[1])}”.`;
+  match = source.match(/^正在检测 ([\d,]+) 个 CDN 地址的反代能力$/);
+  if (match) return `Checking reverse-proxy capability for ${match[1]} CDN addresses`;
+  match = source.match(/^自定义来源：(.*)$/);
+  if (match) return `Custom sources: ${translateText(match[1])}`;
+  match = source.match(/^补充 ([\d,]+) 个$/);
+  if (match) return `Add ${match[1]} more`;
+  match = source.match(/^手动候选 ([\d,]+) 个优先；补充 ([\d,]+) 个；地址库读取失败，已仅使用手动候选：(.*)$/);
+  if (match) return `${match[1]} manual candidates prioritized; ${match[2]} supplemental candidates. Library read failed, so only manual candidates are used: ${match[3]}`;
+  match = source.match(/^使用「(.+)」补充 ([\d,]+) 个$/);
+  if (match) return `Using “${translateText(match[1])}” to add ${match[2]} candidates`;
+  match = source.match(/^手动候选 ([\d,]+) 个优先；使用「(.+)」补充 ([\d,]+) 个$/);
+  if (match) return `${match[1]} manual candidates prioritized; adding ${match[3]} from “${translateText(match[2])}”`;
+  match = source.match(/^手动候选 ([\d,]+) 个优先；使用「(.+)」补充 ([\d,]+) 个；地址库读取失败，已仅使用手动候选：(.*)$/);
+  if (match) return `${match[1]} manual candidates prioritized; ${match[3]} from “${translateText(match[2])}” were supplemental. Library read failed, so only manual candidates are used: ${match[4]}`;
+  match = source.match(/^手动候选 ([\d,]+) 个优先；使用「(.+)」；地址库读取失败，已仅使用手动候选：(.*)$/);
+  if (match) return `${match[1]} manual candidates prioritized from manual input. The library “${translateText(match[2])}” could not be read: ${match[3]}`;
+  match = source.match(/^已识别 ([\d,]+) 个节点，正在准备真实代理检测…$/);
+  if (match) return `Recognized ${match[1]} nodes; preparing live proxy checks…`;
+  match = source.match(/^已准备 ([\d,]+) 个候选，正在校验检测参数…$/);
+  if (match) return `Prepared ${match[1]} candidates; validating scan options…`;
+  match = source.match(/^当前(系统|浅色|深色)，点击切换主题$/);
+  if (match) return `Current theme: ${match[1] === "系统" ? "System" : match[1] === "浅色" ? "Light" : "Dark"}, click to switch`;
+  match = source.match(/^当前主题色：(.*)$/);
+  if (match) return `Current accent color: ${translateText(match[1])}`;
+  match = source.match(/^ChatGPT 状态：(.*)$/);
+  if (match) return `ChatGPT status: ${translateText(match[1])}`;
+  match = source.match(/^非 Cloudflare 出口 IP 情报来源：(.*)$/);
+  if (match) return `Non-Cloudflare egress IP intelligence source: ${translateText(match[1])}`;
+  match = source.match(/^没有生成注入任务；原节点基准通过 ([\d,]+)\/([\d,]+)$/);
+  if (match) return `No injection tasks were generated; ${match[1]} / ${match[2]} original-node baselines passed`;
+  match = source.match(/^已测试 ([\d,]+) 个注入任务；原节点基准通过 ([\d,]+)\/([\d,]+)，但没有 ProxyIP 替换结果通过。请查看日志中的 Trace、Google 204 和备用候选失败原因。$/);
+  if (match) return `Tested ${match[1]} injection tasks; ${match[2]} / ${match[3]} original-node baselines passed, but no ProxyIP replacement passed. See Trace, Google 204 and fallback-candidate failures in the log.`;
+  match = source.match(/^没有符合当前多维筛选条件的节点；可以清除部分筛选条件后重试。$/);
+  if (match) return `No nodes match the current filters. Clear some filters and try again.`;
+  match = source.match(/^发现新版本 (.*)，点击查看更新信息$/);
+  if (match) return `New version ${match[1]} found · click to view update details`;
+  match = source.match(/^发现 (.*)，点击查看更新信息$/);
+  if (match) return `Found ${match[1]} · click to view update details`;
+  match = source.match(/^当前 (.*)$/);
+  if (match) return `Current ${translateText(match[1])}`;
+  match = source.match(/^请求重启失败：(.*)$/);
+  if (match) return `Restart request failed: ${match[1]}`;
+  match = source.match(/^无法启动应用内更新：(.*)$/);
+  if (match) return `Could not start the in-app updater: ${match[1]}`;
+  match = source.match(/^停止更新失败：(.*)$/);
+  if (match) return `Failed to stop the update: ${match[1]}`;
+  match = source.match(/^应用内更新操作失败。$/);
+  if (match) return "The in-app update operation failed.";
+  match = source.match(/^重启操作未能完成：(.*)$/);
+  if (match) return `The restart operation could not be completed: ${match[1]}`;
+  match = source.match(/^请检查网络连接，或改用浏览器下载。$/);
+  if (match) return "Check your network connection or download it in a browser.";
+  match = source.match(/^架构$/);
+  if (match) return "Architecture";
+  match = source.match(/^当前「(.+)」没有可用的 IP:端口候选。可以改用「(.+)」CIDR 网段进行抽样扫描。$/);
+  if (match) return `No available IP:port candidates for “${translateText(match[1])}”. You can sample-scan CIDR ranges from “${translateText(match[2])}” instead.`;
+  match = source.match(/^有效 ([\d,]+) · 无效 ([\d,]+) · 异常 ([\d,]+) · 跳过 ([\d,]+) · (.*)$/);
+  if (match) return `${match[1]} valid · ${match[2]} invalid · ${match[3]} errors · ${match[4]} skipped · ${translateText(match[5])}`;
+  match = source.match(/^ProxyIP：有效 ([\d,]+) \/ 无效 ([\d,]+) \/ 异常 ([\d,]+) \/ 跳过 ([\d,]+)$/);
+  if (match) return `ProxyIP: ${match[1]} valid / ${match[2]} invalid / ${match[3]} errors / ${match[4]} skipped`;
+  match = source.match(/^；本机 CDN 通过 ([\d,]+)\/([\d,]+)$/);
+  if (match) return `; local CDN passed ${match[1]} / ${match[2]}`;
+  match = source.match(/^ · 跳过 ([\d,]+)$/);
+  if (match) return ` · ${match[1]} skipped`;
+  match = source.match(/^ · 探测异常 ([\d,]+)$/);
+  if (match) return ` · ${match[1]} probe errors`;
+  match = source.match(/^ · 解析失败 ([\d,]+)$/);
+  if (match) return ` · ${match[1]} parse failures`;
+  match = source.match(/^ · CDN 通过 ([\d,]+)\/([\d,]+)$/);
+  if (match) return ` · CDN passed ${match[1]} / ${match[2]}`;
+  match = source.match(/^可用 ([\d,]+) · 无效 ([\d,]+) · 跳过 ([\d,]+) · 异常 ([\d,]+) · 解析失败 ([\d,]+)$/);
+  if (match) return `${match[1]} available · ${match[2]} invalid · ${match[3]} skipped · ${match[4]} errors · ${match[5]} parse failures`;
+  match = source.match(/^检测完成：可用 ([\d,]+)、无效 ([\d,]+)、跳过官方 IP ([\d,]+)、探测异常 ([\d,]+)、解析失败 ([\d,]+)；异常项未计为无效(.*)。$/);
+  if (match) return `Check complete: ${match[1]} available, ${match[2]} invalid, ${match[3]} official IPs skipped, ${match[4]} probe errors, ${match[5]} parse failures; errors are not counted as invalid${translateText(match[6])}.`;
+  match = source.match(/^无法解析 API 地址（原始值：(.*)；规范化后：(.*)）：(.*)$/);
+  if (match) return `Could not parse API URL (raw: ${match[1]}; normalized: ${match[2]}): ${match[3]}`;
+  match = source.match(/^API 地址缺少有效域名（当前值：(.*)），请填写例如 (.*)$/);
+  if (match) return `The API URL has no valid hostname (current: ${match[1]}). Enter a hostname such as ${match[2]}`;
+  match = source.match(/^API 域名中含有空格（当前值：(.*)）$/);
+  if (match) return `The API hostname contains spaces (current: ${match[1]})`;
+  match = source.match(/^读取源码失败（HTTP (\d+)）$/);
+  if (match) return `Failed to read source (HTTP ${match[1]})`;
+  match = source.match(/^已识别 ([\d,]+) 个节点 · ([\d,]+) 个来源(.*)$/);
+  if (match) return `Recognized ${match[1]} nodes · ${match[2]} sources${translateText(match[3])}`;
+  match = source.match(/^复制 (.+)$/);
+  if (match) return `Copy ${translateText(match[1])}`;
+  match = source.match(/^复制当前节点的 (.+)$/);
+  if (match) return `Copy this node's ${translateText(match[1])}`;
+  match = source.match(/^当前节点没有可复制的 (.+)$/);
+  if (match) return `This node has no ${translateText(match[1])} to copy`;
+  match = source.match(/^小型订阅 · ([\d,]+) 个节点逐一尝试替换$/);
+  if (match) return `Small subscription · try replacement on each of ${match[1]} nodes`;
+  match = source.match(/^已添加 ([\d,]+) 个节点；文本模式保留原始输入。$/);
+  if (match) return `Added ${match[1]} nodes; raw input is preserved in text mode.`;
+  match = source.match(/^当前内容解析出 ([\d,]+) 个节点，无法同步单节点编辑格式$/);
+  if (match) return `The current content parsed into ${match[1]} nodes; it cannot be synchronized with the single-node edit format.`;
+  match = source.match(/^编辑节点 · (.*)$/);
+  if (match) return `Edit node · ${translateText(match[1])}`;
+  match = source.match(/^编辑内容应当只包含一个节点，当前解析出 ([\d,]+) 个$/);
+  if (match) return `The edited content must contain one node; ${match[1]} were parsed.`;
+  match = source.match(/^已更新本地解析节点；文本模式保留原始输入：(.*)$/);
+  if (match) return `Updated the locally parsed node; raw input is preserved in text mode: ${match[1]}`;
+  match = source.match(/^解析失败：(.*)$/);
+  if (match) return `Parsing failed: ${match[1]}`;
+
   // Source picker labels and hints are often composed at runtime (for example,
   // "Cloudflare 官方 · IP 列表 · 上游候选"). Translate these known UI fragments
   // as well as standalone dictionary entries so embedded labels are localized.
   const fragments: Array<[string, string]> = [
+    ["普通出口（非 CF 回显）", "Standard egress (non-Cloudflare echo)"],
+    ["使用 CF 侧出口 IP", "using the Cloudflare-side exit IP"],
+    ["CF 侧出口", "Cloudflare-side egress"],
+    ["CF侧出口", "Cloudflare-side egress"],
+    ["标准出口", "Standard egress"],
+    ["普通出口", "Standard egress"],
+    ["网络类型", "Network type"],
+    ["中转地址", "Relay address"],
+    ["自动测速库", "Automatic speed-test source"],
+    ["线路信息显示在各条可用结果中", "Route details appear in each available result"],
+    ["显示机房、网络类型、速度和延迟", "shows data center, network type, speed and latency"],
+    ["仅跳过 Cloudflare 官方公布网段", "only Cloudflare-published ranges are skipped"],
+    ["未抵达目标", "target not reached"],
+    ["未观测到精品线路", "no premium route was observed"],
+    ["未识别到支持的线路 ASN", "no supported route ASN was identified"],
+    ["与", " and "],
+    ["中国移动国际精品骨干", "China Mobile International Premium Backbone"],
+    ["中国移动普通出口", "China Mobile Standard Egress"],
+    ["中国电信精品骨干（未区分 GIA/GT）", "China Telecom Premium Backbone (GIA/GT not distinguished)"],
+    ["中国电信国际专线骨干", "China Telecom International Dedicated Backbone"],
+    ["中国电信普通国际骨干", "China Telecom Standard International Backbone"],
+    ["中国联通 A 网精品骨干", "China Unicom A-Network Premium Backbone"],
+    ["中国联通国际精品互联", "China Unicom Premium International Peering"],
+    ["中国联通普通国际互联", "China Unicom Standard International Peering"],
+    ["中国联通普通国际骨干", "China Unicom Standard International Backbone"],
+    ["中国广电网络出口", "China Broadnet Egress"],
+    ["中国教育网出口", "CERNET Egress"],
+    ["中国教育科研网出口", "China Education and Research Network Egress"],
+    ["中国科技网出口", "CSTNET Egress"],
     ["运营商 CIDR 大样本盲扫", "Large-sample carrier CIDR blind scan"],
     ["已应用推荐参数", "Recommended settings applied"],
     ["[测活通过]", "[Liveness passed]"],
@@ -2060,6 +2709,23 @@ function translateDynamic(source: string): string | undefined {
     ["[下载测速完成]", "[Server download test complete]"],
     ["[下载测速失败]", "[Server download test failed]"],
     ["双栈", "Dual-stack"],
+    ["机房商宽", "Data center / business broadband"],
+    ["商宽机房", "Business broadband / data center"],
+    ["机房 / 商宽", "Data center / business broadband"],
+    ["机房、商宽", "Data center / business broadband"],
+    ["机房宽带", "Data-center broadband"],
+    ["商业宽带", "Business broadband"],
+    ["企业宽带", "Business broadband"],
+    ["机房", "Data center"],
+    ["商宽", "Business broadband"],
+    ["移动网络", "Mobile network"],
+    ["住宅拨号", "Residential dial-up"],
+    ["住宅", "Residential"],
+    ["VPN 出口", "VPN exit"],
+    ["公开代理", "Public proxy"],
+    ["Tor 出口", "Tor exit"],
+    ["卫星网络", "Satellite network"],
+    ["任播网络", "Anycast"],
     ["仅 IPv4", "IPv4 only"],
     ["仅 IPv6", "IPv6 only"],
     ["耗时未知", "Latency unknown"],
@@ -2144,11 +2810,11 @@ function visitText(node: Text) {
   if (shouldSkipText(node)) return;
   let state = textStates.get(node);
   if (!state) {
-    state = { original: node.data, rendered: node.data };
+    state = { original: recoverLocalizedSource(node.data), rendered: node.data };
     textStates.set(node, state);
   } else if (node.data !== state.rendered) {
     // Application code has replaced this text node since the previous locale pass.
-    state.original = node.data;
+    state.original = recoverLocalizedSource(node.data);
     state.rendered = node.data;
   }
   if (!state.original.trim()) {
@@ -2180,10 +2846,10 @@ function visitAttributes(element: Element) {
     const current = element.getAttribute(attr) || "";
     let state = states.get(attr);
     if (!state) {
-      state = { original: current, rendered: current };
+      state = { original: recoverLocalizedSource(current), rendered: current };
       states.set(attr, state);
     } else if (current !== state.rendered) {
-      state.original = current;
+      state.original = recoverLocalizedSource(current);
       state.rendered = current;
     }
     const next = translateText(state.original);
@@ -2205,6 +2871,33 @@ function walk(root: Node) {
   const element = root instanceof Element ? root : null;
   if (element) visitAttributes(element);
   for (const child of Array.from(root.childNodes)) walk(child);
+}
+
+// App controls and result cards are frequently created or updated after the
+// initial locale pass. Observe those mutations so late-rendered text and
+// translatable attributes use the selected language without requiring a tab
+// switch or a component-specific refresh hook.
+let dynamicI18nObserver: MutationObserver | null = null;
+function observeDynamicI18n() {
+  if (dynamicI18nObserver || typeof MutationObserver === "undefined" || !document.documentElement) return;
+  dynamicI18nObserver = new MutationObserver(records => {
+    for (const record of records) {
+      if (record.type === "childList") {
+        for (const added of Array.from(record.addedNodes)) walk(added);
+      } else if (record.type === "characterData") {
+        visitText(record.target as Text);
+      } else if (record.type === "attributes" && record.target instanceof Element) {
+        visitAttributes(record.target);
+      }
+    }
+  });
+  dynamicI18nObserver.observe(document.documentElement, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    attributes: true,
+    attributeFilter: [...TRANSLATABLE_ATTRIBUTES],
+  });
 }
 
 function syncLanguageControls() {
@@ -2231,7 +2924,15 @@ export function getCurrentLocale(): AppLocale {
 }
 
 export function t(source: string): string {
-  return translateText(source);
+  const translated = translateText(source);
+  if (currentLocale === "en" && translated !== source) {
+    translatedTextSources.set(translated, source);
+    if (translatedTextSources.size > 4096) {
+      const oldest = translatedTextSources.keys().next().value;
+      if (oldest !== undefined) translatedTextSources.delete(oldest);
+    }
+  }
+  return translated;
 }
 
 export function applyLocale() {
@@ -2248,6 +2949,7 @@ export function applyLocale() {
 export function initI18n() {
   preference = getPreference();
   applyLocale();
+  observeDynamicI18n();
 
   document.querySelectorAll<HTMLButtonElement>("[data-language-option]").forEach(button => {
     button.addEventListener("click", () => {

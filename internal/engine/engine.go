@@ -244,7 +244,19 @@ var (
 	totalCandidates          int
 )
 
+var ErrPreProbeDeclined = errors.New("pre-probe confirmation declined")
+
+// Run executes a scan without a UI pre-probe gate. CLI callers keep this
+// behavior; GUI callers can use RunWithPreProbeGate to pause after all source
+// files and optional route evidence have been prepared, but before probing.
 func Run(ctx context.Context, opts Options, writer io.Writer, onProgress func(Progress)) (Summary, error) {
+	return RunWithPreProbeGate(ctx, opts, writer, onProgress, nil)
+}
+
+// RunWithPreProbeGate prepares and loads all selected scan inputs first, then
+// invokes gate immediately before the first candidate network probe. A gate
+// may return ErrPreProbeDeclined to end the scan without probing candidates.
+func RunWithPreProbeGate(ctx context.Context, opts Options, writer io.Writer, onProgress func(Progress), gate func(context.Context) error) (Summary, error) {
 	runMu.Lock()
 	defer runMu.Unlock()
 	if ctx == nil {
@@ -309,8 +321,8 @@ func Run(ctx context.Context, opts Options, writer io.Writer, onProgress func(Pr
 	outputCreated = false
 	unqualifiedOutputCreated = false
 	emitProgress(Progress{Phase: "prepare", Message: "正在准备测速任务"})
-	err := run()
-	stopped := errors.Is(err, context.Canceled)
+	err := run(gate)
+	stopped := errors.Is(err, context.Canceled) || errors.Is(err, ErrPreProbeDeclined)
 	outputFile := ""
 	if outputCreated {
 		outputFile = config.OutputFile
@@ -1323,7 +1335,8 @@ type location struct {
 	City   string  `json:"city"`
 }
 
-func run() error {
+func run(preProbeGate func(context.Context) error) error {
+	routeEvidencePrepared := false
 	if err := runCtx.Err(); err != nil {
 		return err
 	}
@@ -1481,6 +1494,18 @@ func run() error {
 			jobs = limited
 		}
 	}
+	// Load optional route-evidence datasets while the user's current network
+	// proxy/VPN is still available. The UI confirmation is deliberately placed
+	// after all source preparation and immediately before direct candidate probes.
+	if config.PremiumRouteTraceEnabled && preProbeGate != nil {
+		ensureASNPrefixCaches(routeEvidenceASNCacheLibraries(), config.DataDir)
+		routeEvidencePrepared = true
+	}
+	if preProbeGate != nil {
+		if err := preProbeGate(runCtx); err != nil {
+			return err
+		}
+	}
 	totalCandidates = len(jobs)
 	uniqueIPs := uniqueProbeIPCount(jobs)
 
@@ -1505,7 +1530,7 @@ func run() error {
 		if deferPremiumRoute {
 			printf("已启用 ProxyIP 检测：线路检测延后至 ProxyIP 检测完成后执行，避免重复追踪。\n")
 		} else {
-			totalResultChan = tracePremiumRouteResults(runCtx, totalResultChan, config.DataDir)
+			totalResultChan = tracePremiumRouteResults(runCtx, totalResultChan, config.DataDir, routeEvidencePrepared)
 		}
 	}
 	if config.Interactive && strings.TrimSpace(config.DirectIP) == "" {

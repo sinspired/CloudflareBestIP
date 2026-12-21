@@ -112,7 +112,7 @@ sendLoop:
 // Server replacement traces each injected Server. ProxyIP legs are deduplicated
 // by original configuration plus resolved ProxyIP, then all equal public IPs
 // are collapsed to one traceroute invocation.
-func (s *ScanService) traceMihomoRoutes(ctx context.Context, mode string, tasks []mihomoTask, results []MihomoResult) {
+func (s *ScanService) traceMihomoRoutes(ctx context.Context, mode string, tasks []mihomoTask, results []MihomoResult, routeEvidencePrepared bool) {
 	if s == nil || ctx.Err() != nil || len(results) == 0 {
 		return
 	}
@@ -212,8 +212,12 @@ func (s *ScanService) traceMihomoRoutes(ctx context.Context, mode string, tasks 
 		if err != nil {
 			s.emit("scan:log", ScanLog{Message: "Mihomo 线路检测跳过：" + err.Error()})
 		} else {
-			evidenceByIP = engine.TracePremiumRouteIPs(ctx, ips, dataDir, func(done, total int) {
-				message := "正在准备 BGP 前缀数据并启动 Go 原生逐跳检测"
+			traceRouteIPs := engine.TracePremiumRouteIPs
+			if routeEvidencePrepared {
+				traceRouteIPs = engine.TracePremiumRouteIPsWithPreparedData
+			}
+			evidenceByIP = traceRouteIPs(ctx, ips, dataDir, func(done, total int) {
+				message := "正在执行 Go 原生逐跳检测"
 				if done > 0 {
 					message = fmt.Sprintf("Mihomo 线路检测 %d/%d", done, total)
 				}

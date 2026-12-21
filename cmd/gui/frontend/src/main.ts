@@ -9,42 +9,19 @@ function supportsFlexGap(): boolean {
   const probe = document.createElement("div");
   const first = document.createElement("div");
   const second = document.createElement("div");
-
   probe.style.display = "flex";
-  probe.style.position = "absolute";
-  probe.style.left = "-10000px";
-  probe.style.top = "-10000px";
-  probe.style.visibility = "hidden";
-  probe.style.padding = "0";
-  probe.style.border = "0";
-
-  [first, second].forEach(item => {
-    item.style.flex = "0 0 1px";
-    item.style.width = "1px";
-    item.style.height = "1px";
-    item.style.margin = "0";
-    probe.appendChild(item);
-  });
-
-  document.body.appendChild(probe);
-
-  // Test both axes. Some embedded engines expose rowGap/columnGap in CSSOM
-  // without actually applying flex gaps during layout.
-  probe.style.flexDirection = "row";
-  probe.style.columnGap = "1px";
-  const firstRow = first.getBoundingClientRect();
-  const secondRow = second.getBoundingClientRect();
-  const supportsColumnGap = secondRow.left - firstRow.right >= 0.5;
-
   probe.style.flexDirection = "column";
-  probe.style.columnGap = "0";
   probe.style.rowGap = "1px";
-  const firstColumn = first.getBoundingClientRect();
-  const secondColumn = second.getBoundingClientRect();
-  const supportsRowGap = secondColumn.top - firstColumn.bottom >= 0.5;
-
+  probe.style.position = "absolute";
+  probe.style.visibility = "hidden";
+  first.style.height = "1px";
+  second.style.height = "1px";
+  probe.appendChild(first);
+  probe.appendChild(second);
+  document.body.appendChild(probe);
+  const supported = probe.scrollHeight === 3;
   document.body.removeChild(probe);
-  return supportsColumnGap && supportsRowGap;
+  return supported;
 }
 
 if (!supportsFlexGap()) document.documentElement.classList.add("no-flex-gap");
@@ -53,9 +30,8 @@ if (!supportsFlexGap()) document.documentElement.classList.add("no-flex-gap");
 initI18n();
 
 const isTouchMac = navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
-const isAndroidRuntime = /Android/i.test(navigator.userAgent);
 const isIOSRuntime = /iPhone|iPad|iPod/i.test(navigator.userAgent) || isTouchMac;
-const isMobileRuntime = isAndroidRuntime || isIOSRuntime;
+const isMobileRuntime = /Android/i.test(navigator.userAgent) || isIOSRuntime;
 const isWindowsDesktop = /Windows NT/i.test(navigator.userAgent) && !isMobileRuntime;
 document.documentElement.classList.toggle("is-mobile", isMobileRuntime);
 document.documentElement.classList.toggle("is-ios", isIOSRuntime);
@@ -220,7 +196,10 @@ type ScanSummary = {
 };
 type CDNLibraryCategory = "cidr" | "optimized" | "tri-network" | "community" | "custom";
 type CustomInputSource = { id: string; source: string; kind: "file" | "url" };
+type MobileNetworkDiagnostics = { mobile: boolean; available: boolean; connected: boolean; type: string; vpnLikely: boolean; interfaces?: string[] | null };
+type ScanNetworkPreflightRequest = { task: "cdn" | "mihomo" | "proxyip" | "proxyip-route"; speedTest: boolean; warnOnCellular: boolean; diagnostics: MobileNetworkDiagnostics };
 type ScanOptions = {
+  networkDiagnostics?: MobileNetworkDiagnostics;
   inputFile: string; inputFiles: string[]; inputSources: string[]; customSources?: CustomInputSource[]; customSourceFileStatus?: Record<string, boolean>; selectedCustomSourceIDs?: string[]; libraryCategory?: CDNLibraryCategory; directIP: string; manualIPSelected?: boolean; port: number; defaultPorts: number[]; customHttpsPorts: number[]; customHttpsPortStart?: number; customHttpsPortEnd?: number; maxThreads: number; speedTestThreads: number;
   speedLimit: number; requestNum: number; enableTLS: boolean; tcpLimit: number; httpLimit: number;
   lossLimit: number; speedTestURL: string; sniDomain: string; httpHost: string; probePath: string; tcpAttempts: number; speedTestRounds: number;
@@ -307,10 +286,6 @@ let libraries: IPLibraryInfo[] = [];
 let selectedLibraryIDs: string[] = ["cidr-blind-scan-bundle"];
 let activeLibraryCategory: CDNLibraryCategory = "cidr";
 let manualIPSelected = false;
-// Manual IP candidates are committed configuration state. The textarea in the
-// custom-source dialog is only a draft and is committed explicitly, so Add and
-// Edit have predictable, non-destructive semantics.
-let manualIPSourceText = "";
 const librarySelectionStorageKey = "cloudflare-best-ip.library-selection-by-category.v1";
 const activeLibraryCategoryStorageKey = "cloudflare-best-ip.active-library-category.v1";
 const libraryPickerStateStorageKey = "cloudflare-best-ip.library-picker-state.v1";
@@ -724,111 +699,15 @@ if (customSourceDialog.parentElement !== document.body) {
   document.body.appendChild(customSourceDialog);
 }
 const customSourceURLInput = byId<HTMLTextAreaElement>("customSourceURLInput");
-const directIPDraftInput = byId<HTMLTextAreaElement>("directIP");
-
-function setManualIPSourceText(rawValue: string): void {
-  manualIPSourceText = rawValue;
-}
-
-let customSourceNativeKeyboardVisible = false;
-let customSourceNativeKeyboardHeight = 0;
-let customSourceViewportBaselineHeight = Math.max(1, window.visualViewport?.height ?? window.innerHeight);
-
-function currentCustomSourceViewportHeight(): number {
-  return Math.max(1, window.visualViewport?.height ?? window.innerHeight);
-}
-
-function syncCustomSourceDialogViewport(): void {
-  if (customSourceDialog.hidden) return;
-
-  const viewport = window.visualViewport;
-  const top = Math.max(0, viewport?.offsetTop ?? 0);
-  const currentHeight = currentCustomSourceViewportHeight();
-  if (!customSourceNativeKeyboardVisible) {
-    // Keep the largest unobstructed viewport seen during this orientation.
-    // Some Android WebViews dispatch resize before the native IME visibility
-    // event; a high-water mark prevents that early resize from becoming the
-    // new baseline and hiding the keyboard inset from our calculation.
-    customSourceViewportBaselineHeight = Math.max(customSourceViewportBaselineHeight, currentHeight);
-  }
-
-  let visibleHeight = currentHeight;
-  if (customSourceNativeKeyboardVisible && customSourceNativeKeyboardHeight > 0) {
-    const scale = Math.max(1, window.devicePixelRatio || 1);
-    const imeHeightCSS = customSourceNativeKeyboardHeight / scale;
-    const alreadyResized = Math.max(0, customSourceViewportBaselineHeight - currentHeight);
-
-    // Prefer visualViewport/adjustResize when it already accounts for most of
-    // the IME. The small remaining difference is commonly the navigation bar,
-    // not extra keyboard coverage. When WebView does not resize, use native
-    // WindowInsets as the fallback source of truth.
-    const residualInset = alreadyResized >= imeHeightCSS * 0.75
-      ? 0
-      : Math.max(0, imeHeightCSS - alreadyResized);
-    visibleHeight = Math.max(1, currentHeight - residualInset);
-  }
-
-  customSourceDialog.style.setProperty("--custom-source-viewport-top", `${top}px`);
-  customSourceDialog.style.setProperty("--custom-source-viewport-height", `${visibleHeight}px`);
-}
-
-window.addEventListener("resize", syncCustomSourceDialogViewport);
-window.addEventListener("orientationchange", () => {
-  window.setTimeout(() => {
-    customSourceViewportBaselineHeight = currentCustomSourceViewportHeight();
-    syncCustomSourceDialogViewport();
-  }, 350);
-});
-if (window.visualViewport) {
-  window.visualViewport.addEventListener("resize", syncCustomSourceDialogViewport);
-  window.visualViewport.addEventListener("scroll", syncCustomSourceDialogViewport);
-}
-
-// Android exposes accurate IME insets even on vendor WebViews whose
-// visualViewport implementation does not consistently shrink with the
-// keyboard. The bridge already provides this watcher; enable it and use it as
-// a fallback without double-counting adjustResize/visualViewport changes.
-if (isAndroidRuntime) {
-  const androidKeyboardBridge = (window as unknown as {
-    wails?: { setKeyboardWatch?: (enabled: boolean) => void };
-  }).wails;
-
-  Events.On("common:keyboard", event => {
-    let payload: unknown = event;
-    if (payload && typeof payload === "object" && "data" in payload) {
-      payload = (payload as { data: unknown }).data;
-    }
-    if (typeof payload === "string") {
-      try { payload = JSON.parse(payload) as unknown; } catch { return; }
-    }
-    if (!payload || typeof payload !== "object") return;
-
-    const state = payload as { visible?: unknown; height?: unknown };
-    customSourceNativeKeyboardVisible = state.visible === true;
-    customSourceNativeKeyboardHeight = typeof state.height === "number" && Number.isFinite(state.height)
-      ? Math.max(0, state.height)
-      : 0;
-    if (!customSourceNativeKeyboardVisible) {
-      customSourceViewportBaselineHeight = Math.max(
-        customSourceViewportBaselineHeight,
-        currentCustomSourceViewportHeight(),
-      );
-    }
-    syncCustomSourceDialogViewport();
-  });
-
-  try { androidKeyboardBridge?.setKeyboardWatch?.(true); } catch (error) {
-    console.warn("启用 Android 输入法高度监听失败", error);
-  }
-}
-
 type CustomSourceDialogTab = "manual" | "file" | "url";
+type CustomSourceDialogMode = "add" | "edit-manual" | "edit-url";
 let activeCustomSourceDialogTab: CustomSourceDialogTab = "manual";
 let customSourceDialogReturnFocus: HTMLElement | null = null;
 let customSourceDialogSession = 0;
-let customSourceDialogFocusTimer: number | null = null;
+let customSourceDialogMode: CustomSourceDialogMode = "add";
+let customSourceManualBaseline = "";
+let customSourceURLBaseline = "";
 let editingCustomSourceID: string | null = null;
-let editingManualIP = false;
 let customSourceFileStatus: Record<string, boolean> = {};
 let customSourceStatusRefreshAt = 0;
 let customSourceStatusRefreshPromise: Promise<void> | null = null;
@@ -854,57 +733,6 @@ function customInputSourceCopyValue(source: CustomInputSource): string {
   // Copy/share the same decoded URL shown in the custom-source list. decodeURI
   // preserves reserved URL delimiters, unlike decodeURIComponent on the full URL.
   return source.kind === "url" ? customInputSourceDetails(source) : source.source.trim();
-}
-
-function isTextEntryElement(element: HTMLElement | null): boolean {
-  if (!element) return false;
-  if (element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement) return true;
-  if (element instanceof HTMLInputElement) {
-    return !["button", "checkbox", "color", "file", "hidden", "image", "radio", "range", "reset", "submit"]
-      .includes(element.type.toLowerCase());
-  }
-  return element.isContentEditable || element.getAttribute("role") === "textbox";
-}
-
-function cancelCustomSourceDialogFocus(): void {
-  if (customSourceDialogFocusTimer === null) return;
-  window.clearTimeout(customSourceDialogFocusTimer);
-  customSourceDialogFocusTimer = null;
-}
-
-function scheduleCustomSourceDialogFocus(target: HTMLElement): void {
-  cancelCustomSourceDialogFocus();
-  const session = customSourceDialogSession;
-  customSourceDialogFocusTimer = window.setTimeout(() => {
-    customSourceDialogFocusTimer = null;
-    if (session !== customSourceDialogSession || customSourceDialog.hidden || !target.isConnected) return;
-    target.focus();
-  }, 0);
-}
-
-function requestAndroidSoftKeyboardHide(dialogState: "open" | "closed", session: number): void {
-  if (!isAndroidRuntime) return;
-  const androidBridge = (window as unknown as { wails?: { hideKeyboard?: () => void } }).wails;
-  if (typeof androidBridge?.hideKeyboard !== "function") return;
-
-  const shouldRetry = () => {
-    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const activeIsEditor = isTextEntryElement(active);
-    const activeIsInsideDialog = Boolean(active && customSourceDialog.contains(active));
-    const userHasFocusedAnotherEditor = activeIsEditor
-      && (dialogState === "open" ? activeIsInsideDialog : !activeIsInsideDialog);
-    return session === customSourceDialogSession
-      && customSourceDialog.hidden === (dialogState === "closed")
-      && !userHasFocusedAnotherEditor;
-  };
-
-  // The first request handles the normal case. A single guarded retry covers
-  // Android's first-IME-show timing race without hiding a keyboard the user
-  // has since opened in another text field.
-  androidBridge.hideKeyboard();
-  window.setTimeout(() => {
-    if (shouldRetry()) androidBridge.hideKeyboard?.();
-  }, 250);
 }
 
 function customSourceFileStatusLabel(source: CustomInputSource): string {
@@ -953,8 +781,12 @@ function createCustomSourceActionButton(source: CustomInputSource, action: "edit
 function createCustomSourceActions(source: CustomInputSource): HTMLElement {
   const actions = document.createElement("div");
   actions.className = "custom-source-row-actions";
-  // Keep only the two actions relevant to this row. Bulk copy/share live in the footer.
-  actions.appendChild(createCustomSourceActionButton(source, source.kind === "url" ? "edit" : "replace"));
+  // URL sources can be edited in place. Local files have no editable text
+  // representation in this dialog, so do not show a misleading edit icon;
+  // users can remove the path and add the replacement file instead.
+  if (source.kind === "url") {
+    actions.appendChild(createCustomSourceActionButton(source, "edit"));
+  }
   actions.appendChild(createCustomSourceActionButton(source, "remove"));
   return actions;
 }
@@ -1002,7 +834,7 @@ function selectedCustomSourcePayload(scope: CustomSourceSelectionScope): Selecte
   const selectedIDs = new Set(scope === "cdn" ? selectedCustomSourceIDs : selectedProxyIPCustomSourceIDs);
   const manualRequested = scope === "cdn" ? manualIPSelected : selectedIDs.has("__manual_ip__");
   const selectedSources = customInputSources.filter(source => selectedIDs.has(source.id));
-  const directIPText = manualIPSourceText.trim();
+  const directIPText = byId<HTMLTextAreaElement>("directIP").value.trim();
   const manualText = manualRequested ? directIPText : "";
   const manualSelected = Boolean(manualRequested && manualText);
   const copyValues = [
@@ -1208,7 +1040,7 @@ function createManualIPEditButton(): HTMLButtonElement {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "custom-source-manual-edit";
-  button.dataset.editManualIp = "true";
+  button.dataset.focusDirectIp = "true";
   button.title = t("编辑手动 IP");
   button.setAttribute("aria-label", t("编辑手动 IP"));
   button.innerHTML = customSourceActionSVG("edit");
@@ -1376,7 +1208,7 @@ function updateCustomSourceDescription() {
     const localCount = customInputSources.filter(item => item.kind === "file").length;
     const linkCount = customInputSources.filter(item => item.kind === "url").length;
     const selectedCount = selectedCustomInputSources().length + (manualIPSelected ? 1 : 0);
-    const directValue = manualIPSourceText.trim();
+    const directValue = byId<HTMLTextAreaElement>("directIP").value.trim();
     const manualStatus = manualIPSelected ? (directValue ? "已启用" : "已启用，待填写") : "未启用";
     sourceDescription.textContent = `已选择 ${selectedCount} 项：本地文件 ${selectedCustomInputSources().filter(item => item.kind === "file").length}，链接 ${selectedCustomInputSources().filter(item => item.kind === "url").length}，手动 IP ${manualStatus}。`;
     sourceDescription.title = `来源总数 ${customInputSources.length}；本地文件 ${localCount}；链接 ${linkCount}。仅扫描已勾选项目。`;
@@ -1466,7 +1298,7 @@ function renderCustomLibraryOptions(): void {
     || `${customInputSourceLabel(source)} ${customInputSourceDetails(source)}`.toLocaleLowerCase().includes(query);
   const localFiles = allLocalFiles.filter(matchesQuery);
   const links = allLinks.filter(matchesQuery);
-  const directIPText = manualIPSourceText.trim();
+  const directIPText = byId<HTMLTextAreaElement>("directIP").value.trim();
   const manualMatches = !query || "手动 ip manual".includes(query) || directIPText.toLocaleLowerCase().includes(query);
   clearChildren(libraryOptionList);
 
@@ -1498,7 +1330,8 @@ function renderCustomLibraryOptions(): void {
       event.preventDefault();
       event.stopPropagation();
       setLibraryPickerOpen(false);
-      openCustomSourceManualIPForEdit();
+      openCustomSourceDialog("edit-manual");
+      updateCustomSourceDescription();
     });
     manualLabel.append(manualCheckbox, createCustomSourceCheckboxUI(), manualCopy);
     manualRow.append(manualLabel, editManual);
@@ -1586,98 +1419,77 @@ function updateCustomSelectionSummary(): void {
 }
 
 function syncCustomSourceDialogMode(): void {
-  const editingURL = Boolean(editingCustomSourceID);
-  const editingManual = editingManualIP;
-  byId<HTMLElement>("customSourceDialogTitle").textContent = t(
-    editingURL ? "编辑订阅链接" : editingManual ? "编辑手动 IP" : "添加自定义来源",
-  );
+  const editingManual = customSourceDialogMode === "edit-manual";
+  const editingURL = customSourceDialogMode === "edit-url";
+  const title = byId<HTMLElement>("customSourceDialogTitle");
+  title.textContent = t(editingManual ? "编辑手动 IP" : editingURL ? "编辑订阅链接" : "添加自定义来源");
   const description = customSourceDialog.querySelector<HTMLElement>(".custom-source-dialog-heading p");
-  if (description) description.textContent = t(editingURL
-    ? "只修改当前这条订阅链接，不会影响其他来源。"
-    : editingManual
-      ? "这里显示完整的手动 IP 列表；保存会整体替换原列表，不会追加。"
-      : "每个标签只提交当前类型：手动 IP 合并去重，链接逐条添加，本地文件单独添加；已有来源不会被覆盖。");
+  if (description) description.textContent = t(editingManual
+    ? "修改当前手动 IP 列表；保存后立即更新来源。"
+    : editingURL
+      ? "更新后会同步应用到当前自定义来源。"
+      : "新增内容会追加到已有手动 IP；链接和文件可从其他标签添加。");
+
+  const tabVisibility: Record<CustomSourceDialogTab, boolean> = {
+    manual: !editingURL,
+    file: customSourceDialogMode === "add",
+    url: !editingManual,
+  };
+  for (const button of Array.from(customSourceDialog.querySelectorAll<HTMLButtonElement>("[data-custom-source-tab]"))) {
+    const tab = button.dataset.customSourceTab as CustomSourceDialogTab;
+    button.hidden = !tabVisibility[tab];
+  }
+  for (const panel of Array.from(customSourceDialog.querySelectorAll<HTMLElement>("[data-custom-source-panel]"))) {
+    const tab = panel.dataset.customSourcePanel as CustomSourceDialogTab;
+    if (!tabVisibility[tab]) panel.hidden = true;
+  }
+
   const manualHeading = customSourceDialog.querySelector<HTMLElement>("#customSourcePanelManual .custom-source-pane-heading strong");
   const manualHint = customSourceDialog.querySelector<HTMLElement>("#customSourcePanelManual .custom-source-pane-heading span");
-  const manualFooterHint = byId<HTMLElement>("customSourceManualFooterHint");
+  if (manualHeading) manualHeading.textContent = t(editingManual ? "编辑 IP 候选" : "添加 IP 候选");
+  if (manualHint) manualHint.textContent = t(editingManual
+    ? "修改或删除现有 IP、IP:端口；保存后替换原列表。"
+    : "支持 IP、IP:端口、IPv6；新内容会追加，不覆盖已有列表。");
+  byId<HTMLButtonElement>("applyManualIPSelection").textContent = t(editingManual ? "保存 IP 修改" : "加入当前模式");
+
   const urlHeading = byId<HTMLElement>("customSourceURLHeading");
   const urlHint = byId<HTMLElement>("customSourceURLHint");
-  if (manualHeading) manualHeading.textContent = t(editingManual ? "编辑手动 IP 列表" : "添加手动 IP");
-  if (manualHint) manualHint.textContent = t(editingManual
-    ? "保存时以当前文本为准，删除的 IP 会从列表中移除。"
-    : "输入要新增的候选；提交时会与已有手动 IP 合并并去重。");
-  if (manualFooterHint) manualFooterHint.textContent = t(editingManual
-    ? "保存将替换完整手动 IP 列表。"
-    : "只添加本次输入；已有手动 IP 不会被覆盖。");
   if (urlHeading) urlHeading.textContent = t(editingURL ? "编辑订阅链接" : "批量添加链接");
-  if (urlHint) urlHint.textContent = t(editingURL
-    ? "修改后只更新当前这条链接；其他链接及勾选状态不变。"
-    : "每行一条；添加后每条链接都会成为独立来源。");
-  byId<HTMLButtonElement>("applyManualIPSelection").textContent = t(editingManual ? "保存手动 IP 列表" : "添加手动 IP");
-  byId<HTMLButtonElement>("addCustomSourceURL").textContent = t(editingURL ? "保存链接" : "添加订阅链接");
-  byId<HTMLButtonElement>("chooseCustomSourceFile").textContent = t("选择并添加文件");
-  byId<HTMLElement>("customSourceDialogTabs").hidden = editingURL || editingManual;
-  for (const button of Array.from(customSourceDialog.querySelectorAll<HTMLButtonElement>("[data-custom-source-tab]"))) {
-    const tab = button.dataset.customSourceTab;
-    button.hidden = (editingManual && tab !== "manual") || (editingURL && tab !== "url");
-  }
-}
+  if (urlHint) urlHint.textContent = t(editingURL ? "修改链接地址后保存；原有勾选状态会保留。" : "每行一个，也支持空格、逗号或分号分隔。");
+  byId<HTMLButtonElement>("addCustomSourceURL").textContent = t(editingURL ? "保存修改" : "添加链接");
+  const modeTarget = taskMode === "cdn" ? "CDN IP 库" : taskMode === "proxyip" ? "ProxyIP IP 库" : "Mihomo IP 库";
+  byId<HTMLButtonElement>("applyManualIPSelection").textContent = t(editingManual ? "保存 IP 修改" : `添加到 ${modeTarget}`);
+  byId<HTMLButtonElement>("addCustomSourceURL").textContent = t(editingURL ? "保存修改" : `添加链接到 ${modeTarget}`);
+  byId<HTMLButtonElement>("addCustomSourceFilePaths").textContent = t(`添加路径到 ${modeTarget}`);
 
-function prepareCustomSourceDialogFocus(): void {
-  const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  if (isMobileRuntime) {
-    // A touch can move DOM focus to its button while Android's IME remains
-    // visible. Native keyboard dismissal below handles that state separately.
-    if (active && isTextEntryElement(active)) active.blur();
-    customSourceDialogReturnFocus = null;
-    return;
-  }
-  customSourceDialogReturnFocus = active;
-}
-
-function beginCustomSourceDialogSession(): number {
-  cancelCustomSourceDialogFocus();
-  customSourceDialogSession += 1;
-  prepareCustomSourceDialogFocus();
-  return customSourceDialogSession;
+  byId<HTMLButtonElement>("customSourceTabManual").disabled = editingURL;
+  byId<HTMLButtonElement>("customSourceTabFile").disabled = editingManual || editingURL;
+  byId<HTMLButtonElement>("customSourceTabURL").disabled = editingManual;
 }
 
 function openCustomSourceURLForEdit(sourceID: string): void {
   const source = customInputSources.find(item => item.id === sourceID && item.kind === "url");
   if (!source) return;
-  const session = beginCustomSourceDialogSession();
+  customSourceDialogSession += 1;
+  customSourceDialogReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  customSourceDialogMode = "edit-url";
   editingCustomSourceID = sourceID;
-  editingManualIP = false;
+  customSourceManualBaseline = byId<HTMLTextAreaElement>("directIP").value;
+  customSourceURLBaseline = customSourceURLInput.value;
   customSourceDialog.hidden = false;
-  syncCustomSourceDialogViewport();
-  directIPDraftInput.value = "";
   customSourceURLInput.value = customInputSourceDetails(source);
   syncCustomSourceDialogMode();
   setCustomSourceDialogTab("url", false);
-  // Desktop users benefit from automatic focus. On mobile, keep the IME
-  // closed until the user explicitly taps the URL field.
-  if (isMobileRuntime) requestAndroidSoftKeyboardHide("open", session);
-  else scheduleCustomSourceDialogFocus(customSourceURLInput);
-}
-
-function openCustomSourceManualIPForEdit(): void {
-  beginCustomSourceDialogSession();
-  editingCustomSourceID = null;
-  editingManualIP = true;
-  customSourceDialog.hidden = false;
-  syncCustomSourceDialogViewport();
-  directIPDraftInput.value = manualIPSourceText;
-  customSourceURLInput.value = "";
-  syncCustomSourceDialogMode();
-  setCustomSourceDialogTab("manual", false);
-  // Editing this aggregate source is an explicit text action, so retain the
-  // expected focus/keyboard behavior on mobile and desktop.
-  scheduleCustomSourceDialogFocus(directIPDraftInput);
+  syncCustomSourceVisualViewport();
+  window.setTimeout(() => {
+    customSourceURLInput.focus();
+    syncCustomSourceVisualViewport();
+  }, 0);
 }
 
 function setCustomSourceDialogTab(tab: CustomSourceDialogTab, focus = false): void {
-  if (editingCustomSourceID && tab !== "url") tab = "url";
-  if (editingManualIP && tab !== "manual") tab = "manual";
+  if (customSourceDialogMode === "edit-url" && tab !== "url") tab = "url";
+  if (customSourceDialogMode === "edit-manual" && tab !== "manual") tab = "manual";
   activeCustomSourceDialogTab = tab;
   for (const button of Array.from(customSourceDialog.querySelectorAll<HTMLButtonElement>("[data-custom-source-tab]"))) {
     const active = button.dataset.customSourceTab === tab;
@@ -1689,67 +1501,93 @@ function setCustomSourceDialogTab(tab: CustomSourceDialogTab, focus = false): vo
     panel.hidden = panel.dataset.customSourcePanel !== tab;
   }
   if (focus) {
-    const target = tab === "manual" ? directIPDraftInput
+    const target = tab === "manual" ? byId<HTMLTextAreaElement>("directIP")
       : tab === "url" ? customSourceURLInput : byId<HTMLButtonElement>("chooseCustomSourceFile");
-    scheduleCustomSourceDialogFocus(target);
+    window.setTimeout(() => target.focus(), 0);
   }
 }
 
-function openCustomSourceDialog(): void {
-  const session = beginCustomSourceDialogSession();
+// Older Android WebViews keep 100vh at the layout viewport when the soft
+// keyboard opens. Track the visual viewport height and vertical offset so the
+// dialog remains inside the actually visible area.
+function syncCustomSourceVisualViewport(): void {
+  const viewport = window.visualViewport;
+  const layoutHeight = Math.max(window.innerHeight || 0, document.documentElement.clientHeight || 0);
+  const viewportHeight = viewport?.height || window.innerHeight || document.documentElement.clientHeight;
+  const viewportTop = viewport?.offsetTop || 0;
+  const keyboardOpen = layoutHeight > 0 && viewportHeight < layoutHeight - 120 && viewportHeight < layoutHeight * 0.82;
+  const safeHeight = Math.max(160, Math.round(viewportHeight));
+  const safeTop = Math.max(0, Math.round(viewportTop));
+  customSourceDialog.classList.toggle("keyboard-open", keyboardOpen);
+  // Set inline geometry as well as CSS custom properties. The inline values
+  // keep older WebViews working even when they lack CSS variable support.
+  customSourceDialog.style.top = `${safeTop}px`;
+  customSourceDialog.style.height = `${safeHeight}px`;
+  customSourceDialog.style.setProperty("--custom-source-viewport-height", `${safeHeight}px`);
+  customSourceDialog.style.setProperty("--custom-source-viewport-top", `${safeTop}px`);
+  const panel = customSourceDialog.querySelector<HTMLElement>(".custom-source-dialog-panel");
+  if (panel) panel.style.maxHeight = `${Math.max(140, safeHeight - 14)}px`;
+}
+window.addEventListener("resize", syncCustomSourceVisualViewport, { passive: true });
+window.addEventListener("orientationchange", syncCustomSourceVisualViewport, { passive: true });
+window.addEventListener("scroll", syncCustomSourceVisualViewport, { passive: true });
+window.visualViewport?.addEventListener("resize", syncCustomSourceVisualViewport, { passive: true });
+window.visualViewport?.addEventListener("scroll", syncCustomSourceVisualViewport, { passive: true });
+
+function openCustomSourceDialog(mode: "add" | "edit-manual" = "add"): void {
+  customSourceDialogSession += 1;
+  customSourceDialogReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  customSourceDialogMode = mode;
   editingCustomSourceID = null;
-  editingManualIP = false;
+  customSourceManualBaseline = byId<HTMLTextAreaElement>("directIP").value;
+  customSourceURLBaseline = customSourceURLInput.value;
+  if (mode === "add") {
+    // The add form is a draft. Existing manual IPs stay in the baseline and
+    // are merged only when the user confirms the new entries.
+    byId<HTMLTextAreaElement>("directIP").value = "";
+    customSourceURLInput.value = "";
+    byId<HTMLTextAreaElement>("customSourceFilePathInput").value = "";
+  } else {
+    customSourceURLInput.value = "";
+  }
   customSourceDialog.hidden = false;
-  syncCustomSourceDialogViewport();
-  directIPDraftInput.value = "";
-  customSourceURLInput.value = "";
   syncCustomSourceDialogMode();
   setCustomSourceDialogTab("manual", false);
-
-  if (isMobileRuntime) {
-    // Add/file actions must not inherit an IME left visible by a previous field,
-    // even if the browser has already moved DOM focus to a button.
-    requestAndroidSoftKeyboardHide("open", session);
-  } else {
-    scheduleCustomSourceDialogFocus(directIPDraftInput);
-  }
-  void refreshCustomSourceFileStatuses(true);
+  syncCustomSourceVisualViewport();
+  window.setTimeout(() => {
+    const input = byId<HTMLTextAreaElement>("directIP");
+    input.focus();
+    input.scrollIntoView({ block: "nearest" });
+    syncCustomSourceVisualViewport();
+  }, 0);
+  if (mode === "add") void refreshCustomSourceFileStatuses(true);
 }
 
-function closeCustomSourceDialog(): void {
-  cancelCustomSourceDialogFocus();
+function closeCustomSourceDialog(committed = false): void {
+  const manualInput = byId<HTMLTextAreaElement>("directIP");
+  const previousManualValue = manualInput.value;
+  if (!committed) {
+    if (customSourceDialogMode === "add" || customSourceDialogMode === "edit-manual") {
+      manualInput.value = customSourceManualBaseline;
+    }
+    customSourceURLInput.value = customSourceURLBaseline;
+  }
   customSourceDialogSession += 1;
-  const session = customSourceDialogSession;
-
-  // Blur every editor in the sheet, not just activeElement: WebView taps may
-  // move DOM focus to the close button while the native IME is still attached.
-  for (const editor of Array.from(customSourceDialog.querySelectorAll<HTMLElement>(
-    'input, textarea, select, [contenteditable="true"], [role="textbox"]',
-  ))) {
-    if (isTextEntryElement(editor)) editor.blur();
-  }
-
   customSourceDialog.hidden = true;
+  customSourceDialogMode = "add";
   editingCustomSourceID = null;
-  editingManualIP = false;
-  directIPDraftInput.value = "";
-  customSourceURLInput.value = "";
   syncCustomSourceDialogMode();
-  if (!isMobileRuntime) {
-    const returnTarget = customSourceDialogReturnFocus?.isConnected
-      ? customSourceDialogReturnFocus
-      : libraryPickerTrigger;
-    returnTarget.focus();
+  if (!committed && previousManualValue !== manualInput.value) {
+    manualInput.dispatchEvent(new Event("input", { bubbles: true }));
   }
+  const returnTarget = customSourceDialogReturnFocus?.isConnected ? customSourceDialogReturnFocus : libraryPickerTrigger;
+  returnTarget?.focus();
   customSourceDialogReturnFocus = null;
-
-  // A guarded native retry covers the first IME animation without affecting
-  // a new text field that the user may focus after closing this sheet.
-  requestAndroidSoftKeyboardHide("closed", session);
+  syncCustomSourceVisualViewport();
 }
 
 byId<HTMLButtonElement>("chooseFile").addEventListener("click", () => openCustomSourceDialog());
-byId<HTMLButtonElement>("closeCustomSourceDialog").addEventListener("click", closeCustomSourceDialog);
+byId<HTMLButtonElement>("closeCustomSourceDialog").addEventListener("click", () => closeCustomSourceDialog());
 customSourceDialog.querySelectorAll<HTMLButtonElement>("[data-custom-source-tab]").forEach(button => {
   button.addEventListener("click", () => {
     const tab = button.dataset.customSourceTab as CustomSourceDialogTab | undefined;
@@ -1758,9 +1596,8 @@ customSourceDialog.querySelectorAll<HTMLButtonElement>("[data-custom-source-tab]
   button.addEventListener("keydown", event => {
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
     event.preventDefault();
-    const tabs: CustomSourceDialogTab[] = editingCustomSourceID
-      ? ["url"]
-      : editingManualIP ? ["manual"] : ["manual", "file", "url"];
+    const tabs: CustomSourceDialogTab[] = customSourceDialogMode === "edit-url" ? ["url"]
+      : customSourceDialogMode === "edit-manual" ? ["manual"] : ["manual", "file", "url"];
     const direction = event.key === "ArrowRight" ? 1 : -1;
     const current = tabs.indexOf(activeCustomSourceDialogTab);
     const next = tabs[(current + direction + tabs.length) % tabs.length];
@@ -1818,147 +1655,137 @@ function selectManualCustomSourceForCurrentMode(candidateCount: number): void {
   proxyipLibraryStatus.textContent = `已选择手动 IP（${candidateCount} 个候选）。`;
 }
 
-function refreshManualIPSourceViews(): void {
-  renderLibraryCategoryFilters();
-  renderCDNLibraryOptions();
-  renderProxyIPLibraryOptions();
-  setLibraryPickerSummary();
-  updateCustomSourceDescription();
-  updateProxyIPCandidatePresetButtons();
-  scheduleSettingsSave();
+type PendingCustomSourceInputs = {
+  manualText: string;
+  manualCandidates: string[];
+  urls: string[];
+  invalidURLs: string[];
+  filePaths: string[];
+};
+
+function collectPendingCustomSourceInputs(manualInput: string, urlInput: string, extraFilePaths: string[] = []): PendingCustomSourceInputs {
+  const parsedURLs = parseCustomSourceURLInput(urlInput);
+  return {
+    manualText: manualInput.trim(),
+    manualCandidates: parseManualCandidateInput(manualInput),
+    urls: parsedURLs.urls,
+    invalidURLs: parsedURLs.invalid,
+    filePaths: extraFilePaths.map(path => path.trim()).filter(Boolean),
+  };
 }
 
-function saveManualIPSourceEdit(): void {
-  const nextCandidates = parseManualCandidateInput(directIPDraftInput.value);
-  setManualIPSourceText(nextCandidates.join("\n"));
+/**
+ * All add actions share one commit path. A tab only controls which input panel
+ * is visible; it must not limit which populated input fields are committed.
+ */
+function addPendingCustomSourceInputs(extraFilePaths: string[] = []): boolean {
+  const isManualEdit = customSourceDialogMode === "edit-manual";
+  const isAddMode = customSourceDialogMode === "add";
+  const pending = collectPendingCustomSourceInputs(
+    byId<HTMLTextAreaElement>("directIP").value,
+    customSourceURLInput.value,
+    extraFilePaths,
+  );
+  const manualCandidates = pending.manualCandidates;
+  const parsedURLs = { urls: pending.urls, invalid: pending.invalidURLs };
+  const filePaths = pending.filePaths;
+  const sourceInputs = [...parsedURLs.urls, ...filePaths];
 
-  if (!nextCandidates.length) {
-    // An empty saved editor means the aggregate manual source was cleared.
+  if (isManualEdit && !pending.manualText && !sourceInputs.length) {
+    // An empty save in edit mode is an intentional clear operation.
+    byId<HTMLTextAreaElement>("directIP").value = "";
+    manualIPSelected = false;
+    selectedProxyIPCustomSourceIDs = selectedProxyIPCustomSourceIDs.filter(id => id !== "__manual_ip__");
+    refreshCustomSourceViews();
+    addToast("手动 IP 列表已清空。", "success");
+    closeCustomSourceDialog(true);
+    return true;
+  }
+
+  if (!manualCandidates.length && !sourceInputs.length) {
+    if (parsedURLs.invalid.length) {
+      addToast(`有 ${parsedURLs.invalid.length} 个链接无法识别，请检查后重试。`, "warning");
+      customSourceURLInput.focus();
+    } else if (pending.manualText) {
+      addToast("请先输入有效 IP 或 IP:端口。", "warning");
+      byId<HTMLTextAreaElement>("directIP").focus();
+    } else {
+      addToast("请至少填写手动 IP、HTTP(S) 链接或选择本地文件。", "warning");
+      (activeCustomSourceDialogTab === "url" ? customSourceURLInput : byId<HTMLTextAreaElement>("directIP")).focus();
+    }
+    return false;
+  }
+
+  const baselineCandidates = parseManualCandidateInput(customSourceManualBaseline);
+  const combinedManualCandidates = isManualEdit
+    ? manualCandidates
+    : mergeCandidateInputs(baselineCandidates, manualCandidates);
+  const newlyAddedManualCount = isManualEdit ? manualCandidates.length : Math.max(0, combinedManualCandidates.length - baselineCandidates.length);
+  const manualInput = byId<HTMLTextAreaElement>("directIP");
+  if (isManualEdit) {
+    manualInput.value = pending.manualText;
+  } else if (isAddMode) {
+    manualInput.value = manualCandidates.length ? combinedManualCandidates.join("\n") : customSourceManualBaseline;
+  }
+
+  const addedSourceCount = sourceInputs.length ? addCustomInputSources(sourceInputs, false) : 0;
+  for (const path of filePaths) {
+    const normalized = normalizeCustomInputSource(path);
+    if (normalized?.kind === "file") customSourceFileStatus[normalized.id] = true;
+  }
+  if (filePaths.length) {
+    renderCDNLibraryOptions();
+    renderProxyIPLibraryOptions();
+  }
+  if (manualCandidates.length) {
+    selectManualCustomSourceForCurrentMode(manualCandidates.length);
+  } else if (isManualEdit && !combinedManualCandidates.length) {
     manualIPSelected = false;
     selectedProxyIPCustomSourceIDs = selectedProxyIPCustomSourceIDs.filter(id => id !== "__manual_ip__");
   }
 
-  refreshManualIPSourceViews();
-  addToast(nextCandidates.length
-    ? `手动 IP 列表已更新，共 ${nextCandidates.length} 个候选。`
-    : "手动 IP 列表已清空。", "success");
-  closeCustomSourceDialog();
-}
-
-function addManualIPSourceCandidates(): boolean {
-  const rawInput = directIPDraftInput.value.trim();
-  const candidates = parseManualCandidateInput(rawInput);
-  if (!candidates.length) {
-    addToast(rawInput ? "没有识别到有效 IP 或 IP:端口，请检查输入。" : "请输入要添加的 IP 或 IP:端口。", "warning");
-    directIPDraftInput.focus();
-    return false;
+  const summary: string[] = [];
+  if (newlyAddedManualCount) summary.push(`手动 IP ${newlyAddedManualCount} 个`);
+  if (addedSourceCount) summary.push(`链接/文件 ${addedSourceCount} 项`);
+  if (parsedURLs.invalid.length) {
+    addToast(`已加入${summary.length ? `：${summary.join("，")}；` : ""}另有 ${parsedURLs.invalid.length} 个无效链接已跳过。`, "warning");
+  } else if (isManualEdit) {
+    addToast(`手动 IP 列表已更新，共 ${manualCandidates.length} 个候选。`, "success");
+  } else if (!summary.length) {
+    addToast("没有新增内容，原有来源保持不变。", "warning");
+  } else {
+    addToast(`已加入当前模式：${summary.join("，")}。`, "success");
   }
 
-  const previousCandidates = parseManualCandidateInput(manualIPSourceText);
-  const mergedCandidates = mergeCandidateInputs(previousCandidates, candidates);
-  const addedCount = mergedCandidates.length - previousCandidates.length;
-  setManualIPSourceText(mergedCandidates.join("\n"));
-  selectManualCustomSourceForCurrentMode(mergedCandidates.length);
-  refreshManualIPSourceViews();
-
-  addToast(addedCount
-    ? `已新增 ${addedCount} 个手动 IP，当前共 ${mergedCandidates.length} 个。`
-    : `输入的 IP 均已存在，当前共 ${mergedCandidates.length} 个。`, "success");
-  closeCustomSourceDialog();
-  return true;
-}
-
-function addCustomSourceURLs(): boolean {
-  const rawInput = customSourceURLInput.value.trim();
-  const parsed = parseCustomSourceURLInput(rawInput);
-  if (!parsed.urls.length) {
-    addToast(parsed.invalid.length
-      ? `没有识别到有效的 HTTP(S) 链接，${parsed.invalid.length} 条内容无法识别。`
-      : "请输入至少一条 HTTP(S) 订阅链接。", "warning");
-    customSourceURLInput.focus();
-    return false;
-  }
-
-  const addedCount = addCustomInputSources(parsed.urls, false);
   scheduleSettingsSave();
-  if (parsed.invalid.length) {
-    // Keep unrecognized lines in the editor so a partial batch never silently
-    // discards input. Valid links are committed and won't be added twice when
-    // the user corrects and submits the remaining lines.
-    customSourceURLInput.value = parsed.invalid.join("\n");
-    addToast(`已处理 ${parsed.urls.length} 条链接；还有 ${parsed.invalid.length} 条内容未识别，请检查后继续。`, "warning");
-    return false;
-  }
-  addToast(`已处理 ${parsed.urls.length} 条链接；重复链接会合并为已有来源。`, addedCount ? "success" : "warning");
-  closeCustomSourceDialog();
-  return true;
-}
-
-function addCustomSourceFile(path: string): boolean {
-  const normalized = normalizeCustomInputSource(path);
-  if (!normalized || normalized.kind !== "file") {
-    addToast("选择的内容不是有效的本地文件路径。", "warning");
-    return false;
-  }
-
-  const existed = customInputSources.some(item => item.source.toLocaleLowerCase() === normalized.source.toLocaleLowerCase());
-  addCustomInputSources([normalized.source], false);
-  customSourceFileStatus[normalized.id] = true;
-  renderCDNLibraryOptions();
-  renderProxyIPLibraryOptions();
-  updateCustomSourceDescription();
-  scheduleSettingsSave();
-  addToast(existed ? "该文件来源已存在，已重新选中。" : "本地文件来源已添加。", existed ? "warning" : "success");
-  closeCustomSourceDialog();
+  customSourceURLInput.value = "";
+  closeCustomSourceDialog(true);
   return true;
 }
 
 byId<HTMLButtonElement>("applyManualIPSelection").addEventListener("click", () => {
-  if (editingManualIP) saveManualIPSourceEdit();
-  else addManualIPSourceCandidates();
+  addPendingCustomSourceInputs();
 });
 customSourceDialog.addEventListener("click", event => {
   if ((event.target as HTMLElement | null)?.hasAttribute("data-close-custom-source")) closeCustomSourceDialog();
 });
-Events.On("custom-source:files-dropped", event => {
-  const payload = eventData<{ files?: string[]; target?: string }>(event);
-  const files = Array.isArray(payload?.files) ? payload.files.filter(path => typeof path === "string" && path.trim()) : [];
-  if (payload?.target !== "customSourceFileDrop" || !files.length) return;
-  if (customSourceDialog.hidden || byId<HTMLElement>("customSourcePanelFile").hidden) {
-    addToast("请先打开自定义来源的本地文件区域，再拖放文件。", "warning");
+byId<HTMLButtonElement>("addCustomSourceFilePaths").addEventListener("click", () => {
+  const paths = byId<HTMLTextAreaElement>("customSourceFilePathInput").value
+    .split(/[\r\n]+/).map(value => value.trim()).filter(Boolean);
+  if (!paths.length) {
+    addToast("请先粘贴本机文件路径，或使用选择文件按钮。", "warning");
     return;
   }
-
-  const accepted: string[] = [];
-  const rejected: string[] = [];
-  for (const path of files) {
-    const normalized = normalizeCustomInputSource(path);
-    if (!normalized || normalized.kind !== "file") rejected.push(path);
-    else accepted.push(normalized.source);
-  }
-  if (accepted.length) {
-    const unique = [...new Map(accepted.map(path => [path.toLocaleLowerCase(), path])).values()];
-    addCustomInputSources(unique, false);
-    for (const path of unique) {
-      const normalized = normalizeCustomInputSource(path);
-      if (normalized) customSourceFileStatus[normalized.id] = true;
-    }
-    renderCDNLibraryOptions();
-    renderProxyIPLibraryOptions();
-    updateCustomSourceDescription();
-    scheduleSettingsSave();
-    addToast(`已添加 ${unique.length} 个本地文件来源。`, "success");
-  }
-  if (rejected.length) addToast(`${rejected.length} 个文件格式或路径无法识别，已跳过。`, "warning");
-  if (accepted.length) closeCustomSourceDialog();
+  const added = addPendingCustomSourceInputs(paths);
+  if (added) byId<HTMLTextAreaElement>("customSourceFilePathInput").value = "";
 });
-
 byId<HTMLButtonElement>("chooseCustomSourceFile").addEventListener("click", async () => {
-  const session = customSourceDialogSession;
   try {
     const path = await ScanService.ChooseInputFile() as string;
-    if (!path || session !== customSourceDialogSession || customSourceDialog.hidden) return;
-    addCustomSourceFile(path);
+    if (path) {
+      const added = addPendingCustomSourceInputs([path]);
+      if (added) addLog(`已将本地 IP 文件及其他已填写来源一并加入当前模式：${path}`);
+    }
   } catch (error) {
     addLog(`打开文件选择器失败：${String(error)}`);
   }
@@ -1979,10 +1806,11 @@ byId<HTMLButtonElement>("addCustomSourceURL").addEventListener("click", () => {
     }
     const updated = replaceCustomInputSource(editingCustomSourceID, replacement);
     addToast(updated ? t("订阅链接已更新。") : t("该链接已存在，已合并重复来源。"), updated ? "success" : "warning");
-    closeCustomSourceDialog();
+    customSourceURLInput.value = "";
+    closeCustomSourceDialog(true);
     return;
   }
-  addCustomSourceURLs();
+  addPendingCustomSourceInputs();
 });
 
 
@@ -4430,6 +4258,8 @@ function rerenderFilteredResults() {
   else updateResultActions();
 }
 
+window.addEventListener("app:locale-changed", rerenderFilteredResults);
+
 function normalizeCandidateKey(value: string): string {
   return value.trim().replace(/^\[([^\]]+)\]:(\d+)$/, "$1:$2").toLowerCase();
 }
@@ -6693,7 +6523,7 @@ function appendMihomoRouteSummary(container: HTMLElement, item: MihomoResult): v
     const heading = document.createElement("div");
     heading.className = "mihomo-route-summary-heading";
     const caption = document.createElement("small");
-    caption.textContent = t(label);
+    caption.textContent = label;
     heading.appendChild(caption);
     if (auxiliary) {
       const meta = document.createElement("span");
@@ -6836,7 +6666,7 @@ function appendMihomoHostField(container: HTMLElement, host: string, label = "Ho
   const toggle = document.createElement("button");
   toggle.type = "button";
   toggle.className = "mihomo-identity-host-toggle";
-  toggle.setAttribute("aria-label", t(`展开 ${label}`));
+  toggle.setAttribute("aria-label", `展开 ${label}`);
   toggle.setAttribute("aria-expanded", "false");
   toggle.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 5.75 4.5 4.5 4.5-4.5"></path></svg>';
   content.appendChild(toggle);
@@ -6878,7 +6708,7 @@ function appendMihomoHostField(container: HTMLElement, host: string, label = "Ho
     const expanded = field.classList.toggle("is-expanded");
     field.classList.toggle("has-overflow", expanded);
     toggle.setAttribute("aria-expanded", String(expanded));
-    toggle.setAttribute("aria-label", t(expanded ? `收起 ${label}` : `展开 ${label}`));
+    toggle.setAttribute("aria-label", expanded ? `收起 ${label}` : `展开 ${label}`);
     if (!expanded) scheduleOverflowUpdate();
   });
 
@@ -7816,7 +7646,7 @@ function appendMihomoTagStrip(item: MihomoResult): HTMLElement | null {
   if (!visibleTags.length) return null;
   const strip = document.createElement("div");
   strip.className = "result-card-tags mihomo-result-brand-tags";
-  strip.setAttribute("aria-label", t("已解锁服务"));
+  strip.setAttribute("aria-label", "已解锁服务");
   for (const tag of visibleTags) {
     const isYouTube = tag.brand === "youtube";
     const isNoPremium = isYouTube && youtubeState === "no-premium";
@@ -8053,7 +7883,7 @@ function createMihomoTransportDetails(item: MihomoResult): HTMLElement {
   const container = document.createElement("div");
   container.className = "mihomo-transport-params";
   if (!entries.length) {
-    container.textContent = t("无额外参数");
+    container.textContent = "无额外参数";
     return container;
   }
 
@@ -8080,7 +7910,7 @@ function createMihomoTransportDetails(item: MihomoResult): HTMLElement {
       const toggle = document.createElement("button");
       toggle.type = "button";
       toggle.className = "mihomo-transport-params-toggle";
-      toggle.setAttribute("aria-label", t("展开参数"));
+      toggle.setAttribute("aria-label", "展开参数");
       toggle.setAttribute("aria-expanded", "false");
       toggle.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 5.75 4.5 4.5 4.5-4.5"></path></svg>';
       toggle.addEventListener("click", event => {
@@ -8088,7 +7918,7 @@ function createMihomoTransportDetails(item: MihomoResult): HTMLElement {
         const expanded = container.classList.toggle("is-expanded");
         container.classList.toggle("is-collapsed", !expanded);
         toggle.setAttribute("aria-expanded", String(expanded));
-        toggle.setAttribute("aria-label", t(expanded ? "收起参数" : "展开参数"));
+        toggle.setAttribute("aria-label", expanded ? "收起参数" : "展开参数");
       });
       value.appendChild(toggle);
     }
@@ -8263,16 +8093,16 @@ function renderMihomoCard(item: MihomoResult, container: ParentNode = resultCard
   const normalRoute = document.createElement("section");
   normalRoute.className = "mihomo-route-detail-group";
   const normalTitle = document.createElement("strong");
-  normalTitle.textContent = t("普通出口（非 CF 回显）");
+  normalTitle.textContent = "普通出口（非 CF 回显）";
   normalTitle.title = "当前连接访问非 CF 回显服务时，对端观察到的公网 IP；目标网站分流不同时，实际出口可能不同。";
   normalRoute.appendChild(normalTitle);
   const normalGrid = document.createElement("div");
   normalGrid.className = "mihomo-route-detail-grid";
   appendCardField(normalGrid, "出口 IP", item.nonCFExitIP || "未获取");
-  appendCardField(normalGrid, t("IP 回显服务"), item.nonCFExitProbeSource || "未获取");
+  appendCardField(normalGrid, "IP 回显服务", item.nonCFExitProbeSource || "未获取");
   appendCardField(normalGrid, "国家 / 地区", mihomoExitCountryText(item));
   appendCardField(normalGrid, "网络类型", item.nonCFExitNetworkType || "未获取");
-  appendCardField(normalGrid, t("IP 情报来源"), item.nonCFExitIPInfoSource || "未获取");
+  appendCardField(normalGrid, "IP 情报来源", item.nonCFExitIPInfoSource || "未获取");
   appendCardField(normalGrid, "ASN", item.nonCFExitASN || "未获取");
   appendCardField(normalGrid, "网络组织", item.nonCFExitOrg || "未获取", "wide");
   normalRoute.appendChild(normalGrid);
@@ -8281,7 +8111,7 @@ function renderMihomoCard(item: MihomoResult, container: ParentNode = resultCard
   const cfRoute = document.createElement("section");
   cfRoute.className = "mihomo-route-detail-group";
   const cfTitle = document.createElement("strong");
-  cfTitle.textContent = t("CF 侧出口（Trace 实际观察）");
+  cfTitle.textContent = "CF 侧出口（Trace 实际观察）";
   cfTitle.title = "Cloudflare Trace 看到的最终来源 IP；经过多层反代时，不一定等于配置中的 ProxyIP。";
   cfRoute.appendChild(cfTitle);
   const cfGrid = document.createElement("div");
@@ -8292,7 +8122,7 @@ function renderMihomoCard(item: MihomoResult, container: ParentNode = resultCard
   appendCardField(cfGrid, "Cloudflare POP", item.cfColo || "—");
   appendCardField(cfGrid, "ASN", item.cfExitASN || "未获取");
   appendCardField(cfGrid, "网络组织", item.cfExitOrg || "未获取", "wide");
-  appendCardField(cfGrid, t("IP 情报来源"), mihomoExitNetworkSourceText(item), "wide");
+  appendCardField(cfGrid, "IP 情报来源", mihomoExitNetworkSourceText(item), "wide");
   cfRoute.appendChild(cfGrid);
   ipDetailsBody.appendChild(cfRoute);
   ipDetails.append(ipDetailsSummary, ipDetailsBody);
@@ -8867,17 +8697,13 @@ const customSourceEditorSelections = new WeakMap<HTMLButtonElement, CustomSource
 
 function captureCustomSourceEditorSelection(button: HTMLButtonElement): void {
   const targetID = button.dataset.customSourceEditorTarget || "";
-  if (targetID !== "directIP" && targetID !== "customSourceURLInput") return;
+  if (targetID !== "directIP" && targetID !== "customSourceURLInput" && targetID !== "customSourceFilePathInput") return;
   const editor = byId<HTMLTextAreaElement>(targetID);
-  customSourceEditorSelections.set(button, {
-    start: editor.selectionStart,
-    end: editor.selectionEnd,
-  });
+  customSourceEditorSelections.set(button, { start: editor.selectionStart, end: editor.selectionEnd });
 }
 
 customSourceDialog.querySelectorAll<HTMLButtonElement>("[data-custom-source-editor-action]").forEach(button => {
-  // Pointerdown runs before mobile WebViews transfer focus from the textarea
-  // to the toolbar button. Snapshot the selection so Copy/Paste remain exact.
+  // Capture before mobile WebViews move focus away from the textarea.
   button.addEventListener("pointerdown", () => captureCustomSourceEditorSelection(button));
   button.addEventListener("touchstart", () => captureCustomSourceEditorSelection(button), { passive: true });
   button.addEventListener("mousedown", event => {
@@ -8893,7 +8719,7 @@ customSourceDialog.addEventListener("click", event => {
   event.stopPropagation();
 
   const targetID = button.dataset.customSourceEditorTarget || "";
-  const editor = targetID === "directIP" || targetID === "customSourceURLInput"
+  const editor = targetID === "directIP" || targetID === "customSourceURLInput" || targetID === "customSourceFilePathInput"
     ? byId<HTMLTextAreaElement>(targetID)
     : null;
   if (!editor) return;
@@ -8924,8 +8750,6 @@ customSourceDialog.addEventListener("click", event => {
   }
   if (action === "paste") {
     const session = customSourceDialogSession;
-    // Android 10+ may restrict clipboard reads unless the app's text editor
-    // owns focus. Restore both focus and the saved selection before reading.
     editor.focus();
     editor.setSelectionRange(selectionStart, selectionEnd);
     void readTextFromClipboard().then(text => {
@@ -9064,7 +8888,7 @@ function readOptions(): ScanOptions {
     inputFiles: taskMode === "cdn" && activeLibraryCategory !== "custom" && selectedLibraryIDs.length > 0 ? [...selectedLibraryIDs] : [],
     inputSources: taskMode === "cdn" && activeLibraryCategory === "custom" ? selectedCustomInputSources().map(item => item.source) : [],
     customSources: [...customInputSources], selectedCustomSourceIDs: [...selectedCustomSourceIDs], libraryCategory: activeLibraryCategory,
-    directIP: manualIPSourceText.trim(), manualIPSelected,
+    directIP: value("directIP").trim(), manualIPSelected,
     sniDomain: value("sniDomain").trim(), httpHost: value("httpHost").trim(), probePath: value("probePath").trim(), tcpAttempts: Number(value("tcpAttempts")), speedTestRounds: Number(value("speedTestRounds")),
     port: firstSelectedDefaultPort(), defaultPorts: selectedDefaultPorts(), customHttpsPorts: [...selectedCustomHTTPSPorts], customHttpsPortStart: Number(value("customHttpsPortStart")) || 0, customHttpsPortEnd: Number(value("customHttpsPortEnd")) || 0, maxThreads: Number(value("maxThreads")),
     speedTestThreads: Number(value("speedTestThreads")), speedLimit: Number(value("speedLimit")),
@@ -9995,7 +9819,7 @@ function renderProxyIPLibraryOptions(clearCandidatesOnSelectionChange = false, r
       proxyipLibraryOptions.appendChild(row);
     };
 
-    const manualText = manualIPSourceText;
+    const manualText = byId<HTMLTextAreaElement>("directIP").value;
     const manualCount = parseManualCandidateInput(manualText).length;
     const manualMatches = !query || "手动 ip".includes(query) || manualText.toLocaleLowerCase().includes(query);
     if (manualMatches) {
@@ -10022,8 +9846,9 @@ function renderProxyIPLibraryOptions(clearCandidatesOnSelectionChange = false, r
       editManual.addEventListener("click", event => {
         event.preventDefault();
         event.stopPropagation();
-        setProxyIPCustomPickerOpen(false);
-        openCustomSourceManualIPForEdit();
+        selectedProxyIPCustomSourceIDs = Array.from(new Set([...selectedProxyIPCustomSourceIDs, "__manual_ip__"]));
+        activateProxyIPCustomSourceView(false);
+        openCustomSourceDialog("edit-manual");
       });
       manualRow.append(manualLabel, editManual);
       proxyipLibraryOptions.appendChild(manualRow);
@@ -10463,8 +10288,7 @@ function applyDefaults(defaults: ScanOptions) {
     inputFile.value = selectedLibraryIDs[0] || "";
     librarySelectionValue.value = selectedLibraryIDs[0] || "__local";
   }
-  setManualIPSourceText(defaults.directIP || "");
-  directIPDraftInput.value = "";
+  setValue("directIP", defaults.directIP || "");
   manualIPSelected = defaults.manualIPSelected !== undefined ? defaults.manualIPSelected : Boolean((defaults.directIP || "").trim());
   renderLibraryCategoryFilters();
   renderCDNLibraryOptions();
@@ -10619,10 +10443,10 @@ async function loadAppSettings() {
     const legacyProxyCandidates = parseManualCandidateInput(settings.proxyIPCandidates || "");
     if (legacyProxyCandidates.length) {
       const sharedManualCandidates = mergeCandidateInputs(
-        parseManualCandidateInput(manualIPSourceText),
+        parseManualCandidateInput(byId<HTMLTextAreaElement>("directIP").value),
         legacyProxyCandidates,
       );
-      setManualIPSourceText(sharedManualCandidates.join("\n"));
+      setValue("directIP", sharedManualCandidates.join("\n"));
     }
     byId<HTMLTextAreaElement>("mihomoServerFallbackCandidates").value = settings.mihomoServerFallbackCandidates || "";
     byId<HTMLTextAreaElement>("subscriptionInput").value = settings.subscriptionInput || "";
@@ -10833,6 +10657,10 @@ async function startProxyIPScan() {
     addLog("候选地址为空，请先完成 CDN 优选、上次 ProxyIP 检测，或关闭快捷来源后选择地址库 / 添加自定义 IP。");
     return;
   }
+  // The remote ProxyIP API may rely on the current system proxy. Warn about
+  // mobile-data usage now, but defer any VPN/TUN warning until after the API
+  // work and local route-evidence downloads have completed.
+  if (!(await confirmMobileNetworkCaveat("proxyip", false))) return;
   const detectedProvider = detectProxyCheckProvider(endpointURL);
   lastProxyIPSummary = null;
   updateScanResultImportButton();
@@ -10975,7 +10803,7 @@ async function readSelectedProxyIPLibraryCandidates(): Promise<{ candidates: str
   const failures: string[] = [];
 
   if (customIDs.includes("__manual_ip__")) {
-    candidates.push(...parseManualCandidateInput(manualIPSourceText));
+    candidates.push(...parseManualCandidateInput(byId<HTMLTextAreaElement>("directIP").value));
   }
 
   const customSources = customInputSources.filter(item => customIDs.includes(item.id)).map(item => item.source);
@@ -11300,20 +11128,6 @@ function updateMihomoModePills(): void {
   byId<HTMLElement>("mihomoModeDescription").textContent = descriptions[mihomoMode];
 }
 
-function syncMihomoCandidateSectionVisibility(): void {
-  const showCandidates = taskMode === "proxyip" || (taskMode === "mihomo" && mihomoMode !== "original");
-  document.querySelectorAll<HTMLElement>(".mihomo-candidate-only").forEach(element => {
-    element.hidden = !showCandidates;
-  });
-  document.querySelectorAll<HTMLElement>(".mihomo-proxyip-server-fallback-only").forEach(element => {
-    element.hidden = !(taskMode === "mihomo" && mihomoMode === "proxyip");
-  });
-  byId<HTMLElement>("mihomoSettings").classList.toggle(
-    "has-candidate-source",
-    taskMode === "mihomo" && mihomoMode !== "original",
-  );
-}
-
 function setMihomoMode(mode: MihomoMode, save = true) {
   const eligibility = mode === "original" ? null : mihomoReplacementEligibility(mode);
   if (mode !== "original" && eligibility?.parsed && eligibility.eligibleCount === 0) {
@@ -11325,7 +11139,14 @@ function setMihomoMode(mode: MihomoMode, save = true) {
   byId<HTMLInputElement>("mihomoModeProxyIP").checked = mode === "proxyip";
   byId<HTMLInputElement>("mihomoModeServer").checked = mode === "server";
   updateMihomoModePills();
-  syncMihomoCandidateSectionVisibility();
+
+  const showCandidates = taskMode === "proxyip" || (taskMode === "mihomo" && mode !== "original");
+  document.querySelectorAll<HTMLElement>(".mihomo-candidate-only").forEach(element => {
+    element.hidden = !showCandidates;
+  });
+  document.querySelectorAll<HTMLElement>(".mihomo-proxyip-server-fallback-only").forEach(element => {
+    element.hidden = !(taskMode === "mihomo" && mode === "proxyip");
+  });
 
   if (taskMode === "mihomo") {
     byId<HTMLElement>("mihomoCandidateHint").textContent = mode === "server"
@@ -12533,10 +12354,11 @@ libraryOptionList.addEventListener("click", event => {
     scheduleSettingsSave();
     return;
   }
-  const editManualIPButton = target?.closest<HTMLButtonElement>("[data-edit-manual-ip]");
-  if (editManualIPButton) {
+  const focusManualIP = target?.closest<HTMLButtonElement>("[data-focus-direct-ip]");
+  if (focusManualIP) {
     setLibraryPickerOpen(false);
-    openCustomSourceManualIPForEdit();
+    openCustomSourceDialog("edit-manual");
+    updateCustomSourceDescription();
     return;
   }
 });
@@ -12567,8 +12389,15 @@ libraryOptionList.addEventListener("change", event => {
   scheduleSettingsSave();
 });
 
-// Text entered in the dialog is a draft. It does not affect the selected
-// source list or persisted settings until the user confirms Add or Save.
+byId<HTMLTextAreaElement>("directIP").addEventListener("input", () => {
+  // Editing is separate from enabling: the explicit "加入当前模式" action
+  // or the list checkbox controls whether manual candidates are scanned.
+  if (activeLibraryCategory === "custom" && !libraryPickerPanel.hidden) renderCDNLibraryOptions();
+  if (taskMode === "proxyip" || taskMode === "mihomo") renderProxyIPLibraryOptions();
+  renderLibraryCategoryFilters();
+  updateCustomSourceDescription();
+  if (customSourceDialog.hidden) scheduleSettingsSave();
+});
 
 document.addEventListener("click", event => {
   const picker = byId<HTMLElement>("libraryPicker");
@@ -12774,9 +12603,10 @@ proxyipLibraryOptions.addEventListener("click", event => {
     activateProxyIPCustomSourceView(true);
     return;
   }
-  if (target?.closest("[data-edit-manual-ip]")) {
-    setProxyIPCustomPickerOpen(false);
-    openCustomSourceManualIPForEdit();
+  if (target?.closest("[data-focus-direct-ip]")) {
+    selectedProxyIPCustomSourceIDs = Array.from(new Set([...selectedProxyIPCustomSourceIDs, "__manual_ip__"]));
+    activateProxyIPCustomSourceView(false);
+    openCustomSourceDialog("edit-manual");
   }
 });
 
@@ -12800,11 +12630,15 @@ proxyipLibraryOptions.addEventListener("change", event => {
 // Built-in ProxyIP/Mihomo sources use the original native single-select; only Custom uses checkboxes.
 
 startButton.addEventListener("click", () => {
+  triggerHapticFeedback("selection");
   if (taskMode === "proxyip") void startProxyIPScan();
   else if (taskMode === "mihomo") void startMihomoScan();
   else void startScan();
 });
-byId<HTMLButtonElement>("checkCdnProxyIPButton").addEventListener("click", () => void startCDNProxyIPCheck());
+byId<HTMLButtonElement>("checkCdnProxyIPButton").addEventListener("click", () => {
+  triggerHapticFeedback("selection");
+  void startCDNProxyIPCheck();
+});
 form.noValidate = true;
 form.addEventListener("input", scheduleSettingsSave);
 form.addEventListener("change", scheduleSettingsSave);
@@ -12823,6 +12657,7 @@ byId<HTMLInputElement>("mihomoModeServer").addEventListener("change", () => setM
 
 stopButton.addEventListener("click", async () => {
   if (!running || stopping) return;
+  triggerHapticFeedback("selection");
   stopping = true;
   setRunning(true);
   addLog("已请求停止，正在等待当前检测任务收尾并整理已完成结果…");
@@ -13212,7 +13047,7 @@ function renderMihomoSummary(summary: MihomoSummary) {
   byId<HTMLElement>("resultHint").textContent = mode === "proxyip"
     ? sourceOnlyRun
       ? "当前来源没有符合条件的 ProxyIP 替换任务；原节点只保留统计数据，不显示在结果列表。"
-      : "这里只显示测活通过的 ProxyIP 注入节点。Server 下载按订阅来源、协议、Host、UUID、Server 和端口分组；每组最多抽测 3 条通过测活的路径，并对有效样本取平均。每个候选仍独立执行 Trace + Google 204 测活。"
+      : "仅显示测活通过的 ProxyIP 注入节点。Server 下载按来源、协议、Host、UUID、Server 和端口分组，每组最多抽测 3 条有效路径并取平均速度；每个候选独立执行 Trace + Google 204 测活。"
     : "测活通过后继续测速和平台检测；出口 IP 信息仅供参考。";
   if (noAliveNodes) {
     // Failed-only batches do not add noise as individual cards/rows. Reuse the
@@ -13328,9 +13163,215 @@ cdnLineFallbackBackdrop?.addEventListener("click", event => {
   if (event.target === cdnLineFallbackBackdrop) closeCDNLineFallback(false);
 });
 
-const triggerUpdateHaptic = () => {
-  try { void Events.Emit("app:haptic", {}).catch(() => undefined); } catch { /* desktop/runtime fallback */ }
-};
+const triggerUpdateHaptic = () => triggerHapticFeedback("selection");
+
+let mobileNetworkConfirmResolver: ((accepted: boolean) => void) | null = null;
+let mobileNetworkConfirmReturnFocus: HTMLElement | null = null;
+let mobileNetworkConfirmTimeout: number | undefined;
+const mobileNetworkConfirmBackdrop = byId<HTMLElement>("mobileNetworkConfirmBackdrop");
+const mobileNetworkConfirmMessage = byId<HTMLElement>("mobileNetworkConfirmMessage");
+const mobileNetworkConfirmCancel = byId<HTMLButtonElement>("mobileNetworkConfirmCancel");
+const mobileNetworkConfirmContinue = byId<HTMLButtonElement>("mobileNetworkConfirmContinue");
+if (mobileNetworkConfirmBackdrop && mobileNetworkConfirmBackdrop.parentElement !== document.body) {
+  document.body.appendChild(mobileNetworkConfirmBackdrop);
+}
+let networkPreflightActive = false;
+let lastObservedMobileVPNAt = 0;
+
+function finishMobileNetworkConfirm(accepted: boolean): void {
+  // Always settle an outstanding Promise, even if another UI path has already
+  // hidden the backdrop. An unresolved Promise would keep the preflight lock
+  // active and suppress every subsequent warning on older WebViews.
+  const resolve = mobileNetworkConfirmResolver;
+  mobileNetworkConfirmResolver = null;
+  if (mobileNetworkConfirmTimeout !== undefined) {
+    window.clearTimeout(mobileNetworkConfirmTimeout);
+    mobileNetworkConfirmTimeout = undefined;
+  }
+  if (mobileNetworkConfirmBackdrop) mobileNetworkConfirmBackdrop.hidden = true;
+  const returnFocus = mobileNetworkConfirmReturnFocus && document.documentElement.contains(mobileNetworkConfirmReturnFocus)
+    ? mobileNetworkConfirmReturnFocus
+    : null;
+  mobileNetworkConfirmReturnFocus = null;
+  // Release the preflight gate at the same time as the user's choice. The
+  // async caller also clears it in finally; this synchronous release protects
+  // old WebViews whose Promise continuation may be delayed or interrupted.
+  networkPreflightActive = false;
+  // Resolve before returning focus so a focus failure or legacy WebView quirk
+  // can never leave the awaiting scan start suspended.
+  resolve?.(accepted);
+  if (returnFocus) {
+    try { returnFocus.focus(); } catch { /* Some legacy WebViews reject focus during layout. */ }
+  }
+}
+
+function showMobileNetworkConfirm(lines: string[]): Promise<boolean> {
+  if (!mobileNetworkConfirmBackdrop || !mobileNetworkConfirmMessage || !mobileNetworkConfirmCancel) {
+    throw new Error("Mobile network confirmation dialog markup is unavailable");
+  }
+  if (mobileNetworkConfirmResolver) finishMobileNetworkConfirm(false);
+  mobileNetworkConfirmReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  // Use APIs supported by older Android System WebView versions. The
+  // replaceChildren polyfill also covers third-party components that need it.
+  while (mobileNetworkConfirmMessage.firstChild) {
+    mobileNetworkConfirmMessage.removeChild(mobileNetworkConfirmMessage.firstChild);
+  }
+  for (const line of lines) {
+    const paragraph = document.createElement("p");
+    paragraph.textContent = t(line);
+    mobileNetworkConfirmMessage.appendChild(paragraph);
+  }
+  return new Promise(resolve => {
+    // Install the resolver before making the dialog visible so an immediate
+    // tap/back action cannot race ahead of Promise initialization.
+    mobileNetworkConfirmResolver = resolve;
+    mobileNetworkConfirmBackdrop.hidden = false;
+    // Safety release for WebViews that swallow a tap or Android back action.
+    mobileNetworkConfirmTimeout = window.setTimeout(() => finishMobileNetworkConfirm(false), 120000);
+    window.setTimeout(() => {
+      if (!mobileNetworkConfirmBackdrop.hidden && mobileNetworkConfirmResolver === resolve) {
+        try { mobileNetworkConfirmCancel.focus(); } catch { /* Focus is optional. */ }
+      }
+    }, 0);
+  });
+}
+
+mobileNetworkConfirmCancel?.addEventListener("click", () => {
+  triggerHapticFeedback("selection");
+  finishMobileNetworkConfirm(false);
+});
+mobileNetworkConfirmContinue?.addEventListener("click", () => {
+  triggerHapticFeedback("selection");
+  finishMobileNetworkConfirm(true);
+});
+mobileNetworkConfirmBackdrop?.addEventListener("click", event => {
+  if (event.target === mobileNetworkConfirmBackdrop) finishMobileNetworkConfirm(false);
+});
+document.addEventListener("keydown", event => {
+  if (!mobileNetworkConfirmBackdrop || mobileNetworkConfirmBackdrop.hidden) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    finishMobileNetworkConfirm(false);
+  } else if (event.key === "Tab") {
+    const active = document.activeElement;
+    if (event.shiftKey && active === mobileNetworkConfirmCancel) {
+      event.preventDefault();
+      mobileNetworkConfirmContinue?.focus();
+    } else if (!event.shiftKey && active === mobileNetworkConfirmContinue) {
+      event.preventDefault();
+      mobileNetworkConfirmCancel?.focus();
+    }
+  }
+});
+
+let lastHapticAt = 0;
+function triggerHapticFeedback(kind: "selection" | "impact" | "notification" = "selection") {
+  if (!isMobileRuntime) return;
+  const now = Date.now();
+  if (now - lastHapticAt < 90) return;
+  lastHapticAt = now;
+  try { void Events.Emit("app:haptic", {}).catch(() => undefined); } catch { /* Haptics are optional. */ }
+}
+
+async function confirmMobileNetworkCaveat(
+  task: "cdn" | "mihomo" | "proxyip" | "proxyip-route",
+  speedTest: boolean,
+  suppliedDiagnostics?: MobileNetworkDiagnostics | null,
+  warnOnCellular = true,
+): Promise<boolean> {
+  // Both desktop and mobile must check active VPN/TUN adapters before local probes.
+  // A desktop diagnostic payload has mobile=false; that must not disable the
+  // VPN/TUN warning on Windows and other desktop platforms.
+  const mobileRuntime = isMobileRuntime || suppliedDiagnostics?.mobile === true;
+  if (networkPreflightActive) return false;
+  networkPreflightActive = true;
+  try {
+    let diagnostics: MobileNetworkDiagnostics | null = suppliedDiagnostics || null;
+    let nativeMobile = diagnostics?.mobile === true;
+    let diagnosticsTimeout: number | undefined;
+    if (!diagnostics) {
+      try {
+        // ProxyIP's remote API still uses the current system proxy. Its mobile
+        // data warning is checked before that request; VPN/TUN warnings for
+        // local probes are sent by Go after remote work and data downloads.
+        const defaults = await Promise.race<ScanOptions | null>([
+          ScanService.GetDefaults() as Promise<ScanOptions>,
+          new Promise<null>(resolve => {
+            diagnosticsTimeout = window.setTimeout(() => resolve(null), 4000);
+          }),
+        ]);
+        if (defaults) {
+          diagnostics = defaults.networkDiagnostics || null;
+          nativeMobile = diagnostics?.mobile === true;
+        } else {
+          nativeMobile = isMobileRuntime;
+        }
+      } catch {
+        // Still warn on mobile when native diagnostics are unavailable.
+        nativeMobile = isMobileRuntime;
+      } finally {
+        if (diagnosticsTimeout !== undefined) window.clearTimeout(diagnosticsTimeout);
+      }
+    }
+    const vpnSignal = diagnostics?.vpnLikely === true || diagnostics?.type === "vpn";
+    if (!nativeMobile && !isMobileRuntime && !vpnSignal) return true;
+
+    if (!diagnostics || diagnostics.available !== true) {
+      // Do not block desktop scans when adapter inspection is unavailable.
+      if ((!mobileRuntime && !vpnSignal) || task === "proxyip") return true;
+      return await showMobileNetworkConfirm([
+        "无法读取设备网络状态。",
+        "请检查 VPN/TUN 是否开启；隧道可能影响检测结果。",
+        "是否仍要继续？",
+      ]);
+    }
+
+    const cellular = warnOnCellular && diagnostics.type === "cellular";
+    if (vpnSignal) lastObservedMobileVPNAt = Date.now();
+    // A few Android ROMs briefly omit TRANSPORT_VPN from consecutive network
+    // snapshots. Retain a recent positive signal for 20 seconds so cancelling
+    // the first warning does not make the next immediate launch miss it.
+    const recentlyObservedVPN = Date.now() - lastObservedMobileVPNAt <= 20000;
+    const vpn = (vpnSignal || recentlyObservedVPN) && task !== "proxyip";
+    if (!cellular && !vpn) return true;
+
+    const lines: string[] = [];
+    if (vpn) {
+      lines.push("检测到活动的 VPN / TUN 网卡。");
+      const adapters = Array.isArray(diagnostics.interfaces) ? diagnostics.interfaces.filter(Boolean) : [];
+      if (adapters.length) lines.push(`需留意的隧道网卡：${adapters.join("、")}`);
+      lines.push("隧道可能接管检测流量，使出口 IP、延迟和路由跳数反映 VPN 路径，而非本机网络路径。");
+      lines.push("建议暂时关闭该 VPN/TUN，或确认检测目标未经过隧道。");
+    }
+    if (cellular) {
+      lines.push("当前使用移动数据网络，检测会消耗流量。");
+      if (speedTest) lines.push("已启用下载测速，流量消耗可能明显增加。");
+    }
+    lines.push("仍要继续检测吗？");
+    return await showMobileNetworkConfirm(lines);
+  } catch {
+    // If the UI can still render, make the diagnostic limitation visible.
+    // Do not silently bypass the preflight on mobile.
+    if (mobileRuntime) {
+      const fallbackLines = [
+        "网络状态读取失败，无法排除 VPN/TUN 对检测的影响。",
+        "是否仍要继续检测？",
+      ];
+      try {
+        return await showMobileNetworkConfirm(fallbackLines);
+      } catch (dialogError) {
+        // Emergency-only fallback for WebViews where the custom dialog itself
+        // cannot render. Prefer the in-app dialog whenever it is available.
+        console.warn("移动网络提醒弹窗无法显示，回退到系统确认框", dialogError);
+        try { return window.confirm(fallbackLines.map(line => t(line)).join("\n\n")); }
+        catch { return false; }
+      }
+    }
+    return true;
+  } finally {
+    networkPreflightActive = false;
+  }
+}
 
 function renderDesktopUpdaterProgress() {
   if (!desktopUpdateProgressEl || isMobileRuntime) return;
@@ -13723,6 +13764,15 @@ try {
           : "稍后关闭不会清除更新提示；仍可使用浏览器下载。";
     }
   });
+  Events.On("app:custom-source-files-dropped", event => {
+    const payload = eventData<{ files?: string[] }>(event);
+    const files = Array.isArray(payload?.files) ? payload.files.filter(path => typeof path === "string" && path.trim()) : [];
+    if (!files.length || customSourceDialog.hidden || activeCustomSourceDialogTab !== "file") return;
+    const status = byId<HTMLElement>("customSourceFileDropStatus");
+    if (status) status.textContent = `已接收 ${files.length} 个文件，正在导入…`;
+    const committed = addPendingCustomSourceInputs(files);
+    if (status) status.textContent = committed ? `已导入 ${files.length} 个文件` : "支持 TXT、CSV、ZIP、LIST、DAT";
+  });
   Events.On("app:update-available", event => {
     const info = eventData<AppUpdateInfo>(event);
     if (!info || !info.hasUpdate) return;
@@ -13734,6 +13784,23 @@ try {
     }
   });
   void Events.Emit("app:update-ui-ready", {});
+  Events.On("scan:network-preflight", event => {
+    const request = eventData<ScanNetworkPreflightRequest>(event);
+    void confirmMobileNetworkCaveat(
+      request.task,
+      request.speedTest,
+      request.diagnostics,
+      request.warnOnCellular,
+    ).then(accepted => {
+      try {
+        if (accepted) void Events.Emit("scan:network-preflight-continue", {}).catch(() => undefined);
+        else void Events.Emit("scan:network-preflight-cancel", {}).catch(() => undefined);
+      } catch { /* Go's preflight timeout will safely skip local probing. */ }
+    }).catch(() => {
+      try { void Events.Emit("scan:network-preflight-cancel", {}).catch(() => undefined); }
+      catch { /* Go's preflight timeout will safely skip local probing. */ }
+    });
+  });
   Events.On("scan:state", event => {
     const isRunning = Boolean(eventData<{ running: boolean }>(event).running);
     setRunning(isRunning);
@@ -13808,12 +13875,14 @@ try {
     setRunning(false);
     renderSummary(summary);
     const speedNotRun = summary.alive > 0 && summary.results.length > 0 && !summary.results.some(item => item.speedTested);
-    addLog(summary.stopped
-      ? `已停止：共检测 ${summary.total} 个 IP:端口目标，发现 ${summary.alive} 个可用目标，保留 ${summary.results.length} 条结果。`
-      : speedNotRun
-        ? `完成：${summary.alive}/${summary.total} 个可用；已关闭下载测速。`
-        : `完成：${summary.alive}/${summary.total} 个可用，${summary.qualified} 个达标。`);
-    byId<HTMLElement>("dockState").textContent = summary.stopped ? "已停止 · 结果已保留" : speedNotRun ? "连通性检测完成" : "测速完成";
+    addLog(summary.stopped && summary.total === 0
+      ? "已取消检测，尚未开始候选探测。"
+      : summary.stopped
+        ? `已停止：共检测 ${summary.total} 个 IP:端口目标，发现 ${summary.alive} 个可用目标，保留 ${summary.results.length} 条结果。`
+        : speedNotRun
+          ? `完成：${summary.alive}/${summary.total} 个可用；已关闭下载测速。`
+          : `完成：${summary.alive}/${summary.total} 个可用，${summary.qualified} 个达标。`);
+    byId<HTMLElement>("dockState").textContent = summary.stopped && summary.total === 0 ? "已取消 · 未开始检测" : summary.stopped ? "已停止 · 结果已保留" : speedNotRun ? "连通性检测完成" : "测速完成";
     byId<HTMLElement>("dockDetail").textContent = `${summary.results.length} 条结果 · ${formatElapsedDuration(summary.elapsedSeconds)}${speedNotRun ? " · 未测速" : ""}`;
     byId<HTMLElement>("metricOutput").textContent = summary.outputFile || "尚未生成结果文件";
     if (!summary.stopped) updateProgress({ phase: "complete", done: 1, total: 1, alive: summary.alive, qualified: summary.qualified });
@@ -13922,12 +13991,14 @@ try {
     setRunning(false);
     const candSuccess = summary.candidateSuccess !== undefined ? summary.candidateSuccess : summary.success;
     const candTotal = summary.candidateTotal !== undefined ? summary.candidateTotal : summary.total;
-    addLog(summary.stopped
-      ? `Mihomo 实测已停止：完成 ${summary.results.length}/${summary.total} 项；测活通过 ${candSuccess}/${candTotal}。`
-      : summary.mode === "proxyip"
-        ? `Mihomo ProxyIP 注入实测完成：测活通过 ${summary.candidateSuccess || 0}/${summary.candidateTotal || 0}；未通过 ${summary.candidateRejected || 0}；未完成 ${summary.candidateUntested || 0}。`
-        : `Mihomo 实测完成：测活通过 ${candSuccess}/${candTotal}${summary.baselineTotal ? `；原节点基准 ${summary.baselineSuccess || 0}/${summary.baselineTotal}` : ""}；测活失败 ${summary.transportFailures || 0} 项（已跳过后续检测）。`);
-    byId<HTMLElement>("dockState").textContent = summary.stopped ? "已停止 · 结果已保留" : "Mihomo 实测完成";
+    addLog(summary.stopped && summary.total === 0
+      ? "已取消 Mihomo 检测，尚未开始节点探测。"
+      : summary.stopped
+        ? `Mihomo 实测已停止：完成 ${summary.results.length}/${summary.total} 项；测活通过 ${candSuccess}/${candTotal}。`
+        : summary.mode === "proxyip"
+          ? `Mihomo ProxyIP 注入实测完成：测活通过 ${summary.candidateSuccess || 0}/${summary.candidateTotal || 0}；未通过 ${summary.candidateRejected || 0}；未完成 ${summary.candidateUntested || 0}。`
+          : `Mihomo 实测完成：测活通过 ${candSuccess}/${candTotal}${summary.baselineTotal ? `；原节点基准 ${summary.baselineSuccess || 0}/${summary.baselineTotal}` : ""}；测活失败 ${summary.transportFailures || 0} 项（已跳过后续检测）。`);
+    byId<HTMLElement>("dockState").textContent = summary.stopped && summary.total === 0 ? "已取消 · 未开始检测" : summary.stopped ? "已停止 · 结果已保留" : "Mihomo 实测完成";
     byId<HTMLElement>("dockDetail").textContent = `${summary.results.length} 个节点 · ${formatElapsedDuration(summary.elapsedSeconds)}`;
     byId<HTMLElement>("metricOutput").textContent = summary.serviceError || "Mihomo 实测完成";
     byId<HTMLElement>("dockProgress").style.width = "100%";
@@ -14057,7 +14128,7 @@ function syncMihomoReplacementAvailability() {
     byId<HTMLInputElement>("mihomoModeOriginal").checked = true;
     byId<HTMLInputElement>("mihomoModeProxyIP").checked = false;
     byId<HTMLInputElement>("mihomoModeServer").checked = false;
-    syncMihomoCandidateSectionVisibility();
+    document.querySelectorAll<HTMLElement>(".mihomo-candidate-only").forEach(element => { element.hidden = true; });
   }
   updateMihomoModePills();
 }

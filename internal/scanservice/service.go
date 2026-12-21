@@ -42,78 +42,105 @@ type IPLibraryInfo struct {
 
 const maxPortRangeProbeTargets int64 = 1_000_000
 
+// MobileNetworkDiagnostics is collected by the native Go service so older
+// WebViews do not depend on a JavaScript-to-Go event round-trip.
+type networkInterfaceDetails struct {
+	Description string
+	IsTunnel    bool
+}
+
+type MobileNetworkDiagnostics struct {
+	Mobile     bool     `json:"mobile"`
+	Available  bool     `json:"available"`
+	Connected  bool     `json:"connected"`
+	Type       string   `json:"type"`
+	VPNLikely  bool     `json:"vpnLikely"`
+	Interfaces []string `json:"interfaces,omitempty"`
+}
+
+// NetworkPreflightRequest is emitted after task resources are prepared and
+// before local candidate probes begin. The frontend presents the mobile-only
+// confirmation and replies on one of the paired decision events.
+type NetworkPreflightRequest struct {
+	Task           string                   `json:"task"`
+	SpeedTest      bool                     `json:"speedTest"`
+	WarnOnCellular bool                     `json:"warnOnCellular"`
+	Diagnostics    MobileNetworkDiagnostics `json:"diagnostics"`
+}
+
 type ScanOptions struct {
-	InputFile                          string              `json:"inputFile"`
-	InputFiles                         []string            `json:"inputFiles,omitempty"`
-	InputSources                       []string            `json:"inputSources,omitempty"`
-	CustomSources                      []CustomInputSource `json:"customSources,omitempty"`
-	CustomSourceFileStatus             map[string]bool     `json:"customSourceFileStatus,omitempty"` // Runtime-only file availability, omitted when persisting settings.
-	SelectedCustomSourceIDs            []string            `json:"selectedCustomSourceIDs"`
-	LibraryCategory                    string              `json:"libraryCategory,omitempty"`
-	DirectIP                           string              `json:"directIP"`
-	ManualIPSelected                   bool                `json:"manualIPSelected"`
-	Port                               int                 `json:"port"` // Legacy single-port fallback for older settings and library import paths.
-	DefaultPorts                       []int               `json:"defaultPorts"`
-	CustomHTTPSPorts                   []int               `json:"customHttpsPorts"`
-	CustomHTTPSPortStart               int                 `json:"customHttpsPortStart"`
-	CustomHTTPSPortEnd                 int                 `json:"customHttpsPortEnd"`
-	MaxThreads                         int                 `json:"maxThreads"`
-	SpeedTestThreads                   int                 `json:"speedTestThreads"`
-	SpeedLimit                         float64             `json:"speedLimit"`
-	RequestNum                         int                 `json:"requestNum"`
-	EnableTLS                          bool                `json:"enableTLS"`
-	TCPLimit                           int                 `json:"tcpLimit"`
-	HTTPLimit                          int                 `json:"httpLimit"`
-	LossLimit                          float64             `json:"lossLimit"`
-	SpeedTestURL                       string              `json:"speedTestURL"`
-	SNIDomain                          string              `json:"sniDomain"`
-	HTTPHost                           string              `json:"httpHost"`
-	ProbePath                          string              `json:"probePath"`
-	TCPAttempts                        int                 `json:"tcpAttempts"`
-	SpeedTestRounds                    int                 `json:"speedTestRounds"`
-	MultipleNum                        float64             `json:"multipleNum"`
-	Countries                          string              `json:"countries"`
-	ExcludedCountries                  string              `json:"excludedCountries"`
-	CIDRSamples                        int                 `json:"cidrSamples"`
-	MaxCandidates                      int                 `json:"maxCandidates"`
-	DownloadTestAll                    bool                `json:"downloadTestAll"`
-	DownloadTestEnabled                bool                `json:"downloadTestEnabled"`
-	PremiumRouteTraceEnabled           bool                `json:"premiumRouteTraceEnabled"`
-	ProxyIPPremiumRouteTraceEnabled    bool                `json:"proxyIPPremiumRouteTraceEnabled"`
-	MihomoPremiumRouteTraceEnabled     bool                `json:"mihomoPremiumRouteTraceEnabled"`
-	AutoProxyIPCheck                   bool                `json:"autoProxyIPCheck"`
-	UseIPv6                            bool                `json:"useIPv6"`
-	IPInfoAPIKey                       string              `json:"ipInfoAPIKey"`
-	IPInfoAPIKeyProxyCheck             string              `json:"ipInfoAPIKeyProxyCheck"`
-	IPInfoAPIKeyIPLocate               string              `json:"ipInfoAPIKeyIPLocate"`
-	IPInfoAPIKeyIPData                 string              `json:"ipInfoAPIKeyIPData"`
-	WorkerEndpoint                     string              `json:"workerEndpoint"`
-	WorkerToken                        string              `json:"workerToken"`
-	WorkerProvider                     string              `json:"workerProvider"`
-	WorkerAPIChoice                    string              `json:"workerAPIChoice"`
-	ProxyIPCandidates                  string              `json:"proxyIPCandidates"`
-	MihomoServerFallbackCandidates     string              `json:"mihomoServerFallbackCandidates,omitempty"`
-	SubscriptionInput                  string              `json:"subscriptionInput"`
-	MihomoSubscriptionState            string              `json:"mihomoSubscriptionState,omitempty"`
-	MihomoSubscriptionGroups           string              `json:"mihomoSubscriptionGroups,omitempty"`
-	ProxyIPLibrary                     string              `json:"proxyIPLibrary"`
-	ProxyIPLibraryIDs                  []string            `json:"proxyIPLibraryIDs,omitempty"`
-	ProxyIPCustomSourceIDs             []string            `json:"proxyIPCustomSourceIDs,omitempty"`
-	ProxyIPLibraryTag                  string              `json:"proxyIPLibraryTag,omitempty"`
-	ProxyIPUseOptimizedCandidates      bool                `json:"proxyIPUseOptimizedCandidates"`
-	MihomoUseOptimizedCandidates       bool                `json:"mihomoUseOptimizedCandidates"`
-	MihomoUsePreviousProxyIPCandidates bool                `json:"mihomoUsePreviousProxyIPCandidates"`
-	TaskMode                           string              `json:"taskMode"`
-	MihomoMediaCheck                   bool                `json:"mihomoMediaCheck"`
-	MihomoSpeedTest                    bool                `json:"mihomoSpeedTest"`
-	MihomoSpeedTestURL                 string              `json:"mihomoSpeedTestURL"`
-	MihomoSpeedConcurrency             int                 `json:"mihomoSpeedConcurrency"`
-	MihomoLivenessTimeoutMS            int                 `json:"mihomoLivenessTimeoutMs"`
-	MihomoSpeedTimeoutMS               int                 `json:"mihomoSpeedTimeoutMs"`
-	MihomoSpeedMaxBytesMB              int                 `json:"mihomoSpeedMaxBytesMB"`
-	MihomoMode                         string              `json:"mihomoMode"`
-	MihomoConcurrency                  int                 `json:"mihomoConcurrency"`
-	StatusBarTheme                     string              `json:"statusBarTheme"`
+	NetworkDiagnostics                 *MobileNetworkDiagnostics `json:"networkDiagnostics,omitempty"` // Runtime-only; stripped before settings are persisted.
+	InputFile                          string                    `json:"inputFile"`
+	InputFiles                         []string                  `json:"inputFiles,omitempty"`
+	InputSources                       []string                  `json:"inputSources,omitempty"`
+	CustomSources                      []CustomInputSource       `json:"customSources,omitempty"`
+	CustomSourceFileStatus             map[string]bool           `json:"customSourceFileStatus,omitempty"` // Runtime-only file availability, omitted when persisting settings.
+	SelectedCustomSourceIDs            []string                  `json:"selectedCustomSourceIDs"`
+	LibraryCategory                    string                    `json:"libraryCategory,omitempty"`
+	DirectIP                           string                    `json:"directIP"`
+	ManualIPSelected                   bool                      `json:"manualIPSelected"`
+	Port                               int                       `json:"port"` // Legacy single-port fallback for older settings and library import paths.
+	DefaultPorts                       []int                     `json:"defaultPorts"`
+	CustomHTTPSPorts                   []int                     `json:"customHttpsPorts"`
+	CustomHTTPSPortStart               int                       `json:"customHttpsPortStart"`
+	CustomHTTPSPortEnd                 int                       `json:"customHttpsPortEnd"`
+	MaxThreads                         int                       `json:"maxThreads"`
+	SpeedTestThreads                   int                       `json:"speedTestThreads"`
+	SpeedLimit                         float64                   `json:"speedLimit"`
+	RequestNum                         int                       `json:"requestNum"`
+	EnableTLS                          bool                      `json:"enableTLS"`
+	TCPLimit                           int                       `json:"tcpLimit"`
+	HTTPLimit                          int                       `json:"httpLimit"`
+	LossLimit                          float64                   `json:"lossLimit"`
+	SpeedTestURL                       string                    `json:"speedTestURL"`
+	SNIDomain                          string                    `json:"sniDomain"`
+	HTTPHost                           string                    `json:"httpHost"`
+	ProbePath                          string                    `json:"probePath"`
+	TCPAttempts                        int                       `json:"tcpAttempts"`
+	SpeedTestRounds                    int                       `json:"speedTestRounds"`
+	MultipleNum                        float64                   `json:"multipleNum"`
+	Countries                          string                    `json:"countries"`
+	ExcludedCountries                  string                    `json:"excludedCountries"`
+	CIDRSamples                        int                       `json:"cidrSamples"`
+	MaxCandidates                      int                       `json:"maxCandidates"`
+	DownloadTestAll                    bool                      `json:"downloadTestAll"`
+	DownloadTestEnabled                bool                      `json:"downloadTestEnabled"`
+	PremiumRouteTraceEnabled           bool                      `json:"premiumRouteTraceEnabled"`
+	ProxyIPPremiumRouteTraceEnabled    bool                      `json:"proxyIPPremiumRouteTraceEnabled"`
+	MihomoPremiumRouteTraceEnabled     bool                      `json:"mihomoPremiumRouteTraceEnabled"`
+	AutoProxyIPCheck                   bool                      `json:"autoProxyIPCheck"`
+	UseIPv6                            bool                      `json:"useIPv6"`
+	IPInfoAPIKey                       string                    `json:"ipInfoAPIKey"`
+	IPInfoAPIKeyProxyCheck             string                    `json:"ipInfoAPIKeyProxyCheck"`
+	IPInfoAPIKeyIPLocate               string                    `json:"ipInfoAPIKeyIPLocate"`
+	IPInfoAPIKeyIPData                 string                    `json:"ipInfoAPIKeyIPData"`
+	WorkerEndpoint                     string                    `json:"workerEndpoint"`
+	WorkerToken                        string                    `json:"workerToken"`
+	WorkerProvider                     string                    `json:"workerProvider"`
+	WorkerAPIChoice                    string                    `json:"workerAPIChoice"`
+	ProxyIPCandidates                  string                    `json:"proxyIPCandidates"`
+	MihomoServerFallbackCandidates     string                    `json:"mihomoServerFallbackCandidates,omitempty"`
+	SubscriptionInput                  string                    `json:"subscriptionInput"`
+	MihomoSubscriptionState            string                    `json:"mihomoSubscriptionState,omitempty"`
+	MihomoSubscriptionGroups           string                    `json:"mihomoSubscriptionGroups,omitempty"`
+	ProxyIPLibrary                     string                    `json:"proxyIPLibrary"`
+	ProxyIPLibraryIDs                  []string                  `json:"proxyIPLibraryIDs,omitempty"`
+	ProxyIPCustomSourceIDs             []string                  `json:"proxyIPCustomSourceIDs,omitempty"`
+	ProxyIPLibraryTag                  string                    `json:"proxyIPLibraryTag,omitempty"`
+	ProxyIPUseOptimizedCandidates      bool                      `json:"proxyIPUseOptimizedCandidates"`
+	MihomoUseOptimizedCandidates       bool                      `json:"mihomoUseOptimizedCandidates"`
+	MihomoUsePreviousProxyIPCandidates bool                      `json:"mihomoUsePreviousProxyIPCandidates"`
+	TaskMode                           string                    `json:"taskMode"`
+	MihomoMediaCheck                   bool                      `json:"mihomoMediaCheck"`
+	MihomoSpeedTest                    bool                      `json:"mihomoSpeedTest"`
+	MihomoSpeedTestURL                 string                    `json:"mihomoSpeedTestURL"`
+	MihomoSpeedConcurrency             int                       `json:"mihomoSpeedConcurrency"`
+	MihomoLivenessTimeoutMS            int                       `json:"mihomoLivenessTimeoutMs"`
+	MihomoSpeedTimeoutMS               int                       `json:"mihomoSpeedTimeoutMs"`
+	MihomoSpeedMaxBytesMB              int                       `json:"mihomoSpeedMaxBytesMB"`
+	MihomoMode                         string                    `json:"mihomoMode"`
+	MihomoConcurrency                  int                       `json:"mihomoConcurrency"`
+	StatusBarTheme                     string                    `json:"statusBarTheme"`
 }
 
 // CustomInputSource is a persisted user-managed scan source. InputSources
@@ -199,13 +226,17 @@ type ScanError struct {
 }
 
 type ScanService struct {
-	appProvider func() *application.App
-	notify      func(title, body string)
-	mu          sync.Mutex
-	settingsMu  sync.Mutex
-	cancel      context.CancelFunc
-	routeMu     sync.Mutex
-	routeCancel context.CancelFunc
+	appProvider          func() *application.App
+	notify               func(title, body string)
+	mu                   sync.Mutex
+	settingsMu           sync.Mutex
+	cancel               context.CancelFunc
+	routeMu              sync.Mutex
+	routeCancel          context.CancelFunc
+	preflightEventsOnce  sync.Once
+	preflightEventsReady bool
+	preflightMu          sync.Mutex
+	preflightDecision    chan bool
 }
 
 func New(appProvider func() *application.App, notifier ...func(title, body string)) *ScanService {
@@ -356,6 +387,90 @@ func (s *ScanService) emit(event string, data any) {
 	}
 }
 
+func (s *ScanService) ensureNetworkPreflightEvents() bool {
+	s.preflightEventsOnce.Do(func() {
+		if s == nil || s.appProvider == nil {
+			return
+		}
+		app := s.appProvider()
+		if app == nil || app.Event == nil {
+			return
+		}
+		app.Event.On("scan:network-preflight-continue", func(_ *application.CustomEvent) {
+			s.resolveNetworkPreflight(true)
+		})
+		app.Event.On("scan:network-preflight-cancel", func(_ *application.CustomEvent) {
+			s.resolveNetworkPreflight(false)
+		})
+		s.preflightEventsReady = true
+	})
+	return s.preflightEventsReady
+}
+
+func (s *ScanService) resolveNetworkPreflight(accepted bool) {
+	s.preflightMu.Lock()
+	decision := s.preflightDecision
+	if decision != nil {
+		s.preflightDecision = nil
+	}
+	s.preflightMu.Unlock()
+	if decision != nil {
+		select {
+		case decision <- accepted:
+		default:
+		}
+	}
+}
+
+// waitForMobileNetworkPreflight pauses local direct probes until the user
+// accepts the VPN/TUN or mobile-data warning. It is called only after all
+// required downloads and task preparation have completed.
+func (s *ScanService) waitForMobileNetworkPreflight(ctx context.Context, task string, speedTest, warnOnCellular bool) error {
+	diagnostics := collectMobileNetworkDiagnostics()
+	cellular := diagnostics.Mobile && warnOnCellular && diagnostics.Type == "cellular"
+	vpn := diagnostics.VPNLikely || diagnostics.Type == "vpn"
+	if !diagnostics.Mobile && !vpn {
+		return nil
+	}
+	if diagnostics.Available && !cellular && !vpn {
+		return nil
+	}
+	if !s.ensureNetworkPreflightEvents() {
+		return errors.New("无法打开网络环境确认窗口")
+	}
+	decision := make(chan bool, 1)
+	s.preflightMu.Lock()
+	if s.preflightDecision != nil {
+		s.preflightMu.Unlock()
+		return errors.New("已有网络确认窗口正在等待响应")
+	}
+	s.preflightDecision = decision
+	s.preflightMu.Unlock()
+	defer func() {
+		s.preflightMu.Lock()
+		if s.preflightDecision == decision {
+			s.preflightDecision = nil
+		}
+		s.preflightMu.Unlock()
+	}()
+	s.emit("scan:network-preflight", NetworkPreflightRequest{
+		Task: task, SpeedTest: speedTest, WarnOnCellular: warnOnCellular, Diagnostics: diagnostics,
+	})
+	timer := time.NewTimer(120 * time.Second)
+	defer timer.Stop()
+	select {
+	case accepted := <-decision:
+		if accepted {
+			return nil
+		}
+		return engine.ErrPreProbeDeclined
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return engine.ErrPreProbeDeclined
+	}
+}
+
 func (s *ScanService) CopyToClipboard(text string) bool {
 	if text == "" {
 		s.emit("scan:log", ScanLog{Message: "[复制调试] 拒绝复制空内容。"})
@@ -418,7 +533,7 @@ func (s *ScanService) ChooseInputFile() (string, error) {
 	}
 	return app.Dialog.OpenFile().
 		SetTitle("选择 IP 地址文件").
-		AddFilter("IP 地址文件", "*.txt;*.zip;*.list;*.dat").
+		AddFilter("IP 地址文件", "*.txt;*.csv;*.zip;*.list;*.dat;*.json;*.yaml;*.yml;*.gz").
 		AddFilter("所有文件", "*.*").
 		PromptForSingleSelection()
 }
@@ -876,10 +991,11 @@ func (s *ScanService) saveSettings(settings ScanOptions) error {
 	if len(settings.ProxyIPCandidates) > 2<<20 || len(settings.SubscriptionInput) > 4<<20 || len(settings.MihomoSubscriptionState) > 6<<20 || len(settings.MihomoServerFallbackCandidates) > maxMihomoServerFallbackInputBytes {
 		return errors.New("ProxyIP 候选超过 2 MiB、订阅内容超过 4 MiB、节点状态超过 6 MiB 或 Server 兜底候选超过 16 KiB")
 	}
-	// Subscription groups and local-file availability are runtime-only data.
-	// Do not persist expanded payloads or stale filesystem checks in settings.
+	// Subscription groups, local-file availability and mobile network diagnostics
+	// are runtime-only data. Do not persist expanded payloads or stale checks.
 	settings.MihomoSubscriptionGroups = ""
 	settings.CustomSourceFileStatus = nil
+	settings.NetworkDiagnostics = nil
 	s.settingsMu.Lock()
 	defer s.settingsMu.Unlock()
 	path, err := s.settingsFilePath()
@@ -1025,7 +1141,10 @@ func (s *ScanService) defaultScanOptions() ScanOptions {
 func (s *ScanService) GetDefaults() ScanOptions {
 	settings, err := s.loadSettings()
 	if err != nil {
-		return s.defaultScanOptions()
+		defaults := s.defaultScanOptions()
+		diagnostics := collectMobileNetworkDiagnostics()
+		defaults.NetworkDiagnostics = &diagnostics
+		return defaults
 	}
 	// Return live local-file availability alongside persisted custom sources.
 	// This field is stripped by saveSettings and is never stored as stale state.
@@ -1038,7 +1157,123 @@ func (s *ScanService) GetDefaults() ScanOptions {
 		fileStatus[source.ID] = statErr == nil && info.Mode().IsRegular()
 	}
 	settings.CustomSourceFileStatus = fileStatus
+	diagnostics := collectMobileNetworkDiagnostics()
+	settings.NetworkDiagnostics = &diagnostics
 	return settings
+}
+
+func isLikelyVPNInterface(name string) bool {
+	name = strings.ToLower(strings.TrimSpace(name))
+	for _, prefix := range []string{"tun", "tap", "wg", "utun", "ppp", "ipsec", "vpn"} {
+		if strings.HasPrefix(name, prefix) {
+			return true
+		}
+	}
+	// Windows adapter FriendlyName and driver Description are both checked.
+	// VPN clients often expose names such as "sing-tun Tunnel", "Wintun",
+	// or "WireGuard Tunnel" instead of tun0/tunX.
+	for _, marker := range []string{"vpn", "tun", "wireguard", "wintun", "tailscale", "zerotier"} {
+		if strings.Contains(name, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+// isLikelyVPNAdapter also considers native interface metadata. On Windows,
+// net.Interfaces maps IF_TYPE_TUNNEL and IF_TYPE_PPP to FlagPointToPoint, so
+// this remains a useful TUN/VPN signal even if adapter names are localized or
+// the optional driver-description lookup is unavailable.
+func isLikelyVPNAdapter(name, description string, isTunnel, pointToPoint bool) bool {
+	return isTunnel || pointToPoint || isLikelyVPNInterface(name) || isLikelyVPNInterface(description)
+}
+
+func applyMobileNetworkStatus(raw string, result *MobileNetworkDiagnostics) {
+	if result == nil || strings.TrimSpace(raw) == "" {
+		return
+	}
+	var status struct {
+		Available       *bool  `json:"available"`
+		Connected       bool   `json:"connected"`
+		Type            string `json:"type"`
+		VPN             bool   `json:"vpn"`
+		IsVPN           bool   `json:"isVpn"`
+		VPNLikely       bool   `json:"vpnLikely"`
+		HasVPNTransport bool   `json:"hasVpnTransport"`
+	}
+	if json.Unmarshal([]byte(raw), &status) != nil {
+		return
+	}
+	// Older native bridges omit "available"; treat their non-empty valid JSON
+	// as available. Newer bridge code explicitly reports failures as false.
+	if status.Available != nil && !*status.Available {
+		return
+	}
+	result.Available = true
+	result.Connected = status.Connected
+	result.Type = strings.ToLower(strings.TrimSpace(status.Type))
+	result.VPNLikely = status.VPN || status.IsVPN || status.VPNLikely || status.HasVPNTransport || strings.Contains(result.Type, "vpn")
+}
+
+func collectMobileNetworkDiagnostics() (result MobileNetworkDiagnostics) {
+	result.Mobile = application.System.IsMobile()
+
+	// Android's native bridge reports NetworkCapabilities.TRANSPORT_VPN.
+	// Desktop platforms use active adapter names as a best-effort VPN/TUN
+	// signal; this deliberately does not claim that every VPN adapter routes
+	// the scan targets.
+	if result.Mobile {
+		func() {
+			defer func() { _ = recover() }()
+			applyMobileNetworkStatus(application.Mobile.NetworkJSON(), &result)
+		}()
+	}
+
+	seen := make(map[string]bool)
+	interfaceDetails := platformNetworkInterfaceDetails()
+	addInterface := func(name string, up, pointToPoint bool) {
+		name = strings.TrimSpace(name)
+		if name == "" || seen[name] || !up {
+			return
+		}
+		seen[name] = true
+		details := interfaceDetails[name]
+		description := strings.TrimSpace(details.Description)
+		if isLikelyVPNAdapter(name, description, details.IsTunnel, pointToPoint) {
+			result.VPNLikely = true
+			display := name
+			if description != "" && !strings.EqualFold(description, name) {
+				display += "（" + description + "）"
+			}
+			result.Interfaces = append(result.Interfaces, display+"（已启用）")
+		}
+	}
+	if interfaces, err := net.Interfaces(); err == nil {
+		if !result.Mobile {
+			result.Available = true
+		}
+		for _, iface := range interfaces {
+			up := iface.Flags&net.FlagUp != 0
+			if !result.Mobile && up && iface.Flags&net.FlagLoopback == 0 {
+				result.Connected = true
+			}
+			addInterface(iface.Name, up, iface.Flags&net.FlagPointToPoint != 0)
+		}
+	}
+	if result.Mobile {
+		if entries, err := os.ReadDir("/sys/class/net"); err == nil {
+			for _, entry := range entries {
+				addInterface(entry.Name(), true, false)
+			}
+		}
+	}
+	if !result.Mobile && result.VPNLikely {
+		result.Type = "vpn"
+	} else if !result.Mobile && result.Connected {
+		result.Type = "ethernet"
+	}
+	sort.Strings(result.Interfaces)
+	return result
 }
 
 // validateCDNSourceSelection validates the IP-library selection used by the
@@ -1231,21 +1466,32 @@ func (s *ScanService) run(ctx context.Context, options ScanOptions) {
 	}}
 	lastProgressAt := time.Time{}
 	lastPhase := ""
-	summary, err := engine.Run(ctx, o, writer, func(progress engine.Progress) {
+	// Run the preflight on every platform. Active Windows TUN adapters can
+	// capture the same local probe traffic as mobile VPN transports. The
+	// preflight only pauses when a VPN/TUN signal or a mobile-data warning is
+	// present; ordinary desktop network connections pass through immediately.
+	preProbeGate := func(preflightCtx context.Context) error {
+		return s.waitForMobileNetworkPreflight(preflightCtx, "cdn", options.DownloadTestEnabled, true)
+	}
+	summary, err := engine.RunWithPreProbeGate(ctx, o, writer, func(progress engine.Progress) {
 		now := time.Now()
 		if progress.Phase != lastPhase || progress.Done == progress.Total || now.Sub(lastProgressAt) >= 100*time.Millisecond {
 			lastPhase = progress.Phase
 			lastProgressAt = now
 			s.emit("scan:progress", ScanProgress{Phase: progress.Phase, Done: progress.Done, Total: progress.Total, Alive: progress.Alive, Qualified: progress.Qualified, Message: progress.Message})
 		}
-	})
+	}, preProbeGate)
 	writer.Flush()
-	if err != nil && !errors.Is(err, context.Canceled) {
+	if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, engine.ErrPreProbeDeclined) {
 		s.emit("scan:error", ScanError{Message: err.Error()})
 		return
 	}
 	if summary.Stopped {
-		s.emit("scan:log", ScanLog{Message: "测速已停止，已整理此前完成的检测结果"})
+		message := "测速已停止，已整理此前完成的检测结果"
+		if errors.Is(err, engine.ErrPreProbeDeclined) && summary.Total == 0 {
+			message = "已取消检测，尚未开始候选探测。"
+		}
+		s.emit("scan:log", ScanLog{Message: message})
 	}
 	if summary.Total > 0 {
 		title := "CDN IP 测速完成"
@@ -1837,58 +2083,98 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 	summary := ProxyIPTaskSummary{Mode: mode, Provider: string(checker.APIProvider()), Results: make([]edgetunnel.ProxyCheckResult, 0)}
 	summary.Total = len(inputs)
 	defer func() {
-		if mode == "proxyip" && ctx.Err() == nil && len(summary.Results) > 0 {
+		localProbesAllowed := true
+		routeEvidencePrepared := false
+		var traceIPs []string
+		if ctx.Err() == nil && routeTraceEnabled {
+			traceIPs = collectProxyIPRouteTargets(mode, routeTraceIPs, summary.Results)
+		}
+		// ProxyIP API checks use the configured HTTP proxy and must finish before
+		// asking the user to change VPN/TUN routing. Only the subsequent local
+		// CDN helper and native route probes are gated.
+		needsLocalProbe := (mode == "proxyip" && len(summary.Results) > 0) || len(traceIPs) > 0
+		if ctx.Err() == nil && needsLocalProbe {
+			if len(traceIPs) > 0 && application.System.IsMobile() {
+				routeEvidencePrepared = true
+				dataDir, dataErr := s.applicationDataDir()
+				if dataErr != nil {
+					s.emit("scan:log", ScanLog{Message: "线路识别数据准备跳过：" + dataErr.Error()})
+				} else {
+					cacheWriter := &scanOutputWriter{emit: func(message string) {
+						s.emit("scan:log", ScanLog{Message: message})
+					}}
+					if prepareErr := engine.PreparePremiumRouteEvidenceData(ctx, dataDir, cacheWriter); prepareErr != nil && !errors.Is(prepareErr, context.Canceled) {
+						s.emit("scan:log", ScanLog{Message: "线路识别数据准备未完成：" + prepareErr.Error()})
+					}
+					cacheWriter.Flush()
+				}
+			}
+			preflightTask := "cdn"
+			if len(traceIPs) > 0 {
+				preflightTask = "proxyip-route"
+			}
+			if preflightErr := s.waitForMobileNetworkPreflight(ctx, preflightTask, false, false); preflightErr != nil {
+				localProbesAllowed = false
+				if errors.Is(preflightErr, engine.ErrPreProbeDeclined) {
+					s.emit("scan:log", ScanLog{Message: "已跳过本机 CDN 辅助检测和线路检测；远程 ProxyIP 检测结果仍会保留。"})
+				} else if !errors.Is(preflightErr, context.Canceled) {
+					s.emit("scan:log", ScanLog{Message: "本机线路检测未启动：" + preflightErr.Error()})
+				}
+			}
+		}
+		if localProbesAllowed && mode == "proxyip" && ctx.Err() == nil && len(summary.Results) > 0 {
 			summary.CDNChecked, summary.CDNReachable = s.checkProxyIPCDN(ctx, summary.Results)
 		}
 		// Automatic CDN follow-up traces the union of the CDN result set and
 		// successful API-resolved ProxyIP candidates here, once, after ProxyIP
 		// detection. Literal IPs are deduplicated before workers are started.
 		// Standalone ProxyIP mode traces only valid API results.
-		if ctx.Err() == nil && routeTraceEnabled {
-			traceIPs := collectProxyIPRouteTargets(mode, routeTraceIPs, summary.Results)
-			if len(traceIPs) > 0 {
-				s.emit("scan:log", ScanLog{Message: fmt.Sprintf("开始线路检测：%d 个唯一结果 IP（Go 原生逐跳探测）。", len(traceIPs))})
-				dataDir, dataErr := s.applicationDataDir()
-				if dataErr != nil {
-					s.emit("scan:log", ScanLog{Message: "线路检测跳过：" + dataErr.Error()})
-				} else {
-					evidence := engine.TracePremiumRouteIPs(ctx, traceIPs, dataDir, func(done, total int) {
-						message := "正在准备 BGP 前缀数据并启动 Go 原生逐跳检测"
-						if done > 0 {
-							message = fmt.Sprintf("线路检测 %d/%d", done, total)
-						}
-						s.emit("scan:progress", ScanProgress{Phase: "premium-route", Done: done, Total: total, Alive: summary.Success, Qualified: summary.Success, Message: message})
-					})
-					summary.PremiumRouteEvidence = evidence
-					if diagnostic := engine.PremiumRouteEvidenceDiagnostic(evidence); diagnostic != "" {
-						s.emit("scan:log", ScanLog{Message: diagnostic})
+		if localProbesAllowed && ctx.Err() == nil && len(traceIPs) > 0 {
+			s.emit("scan:log", ScanLog{Message: fmt.Sprintf("开始线路检测：%d 个唯一结果 IP（Go 原生逐跳探测）。", len(traceIPs))})
+			dataDir, dataErr := s.applicationDataDir()
+			if dataErr != nil {
+				s.emit("scan:log", ScanLog{Message: "线路检测跳过：" + dataErr.Error()})
+			} else {
+				traceRouteIPs := engine.TracePremiumRouteIPs
+				if routeEvidencePrepared {
+					traceRouteIPs = engine.TracePremiumRouteIPsWithPreparedData
+				}
+				evidence := traceRouteIPs(ctx, traceIPs, dataDir, func(done, total int) {
+					message := "正在执行 Go 原生逐跳检测"
+					if done > 0 {
+						message = fmt.Sprintf("线路检测 %d/%d", done, total)
 					}
-					matchedIPs := make(map[string]struct{})
-					for i := range summary.Results {
-						if ip := proxyIPRouteTarget(summary.Results[i]); ip != "" {
-							if route, ok := evidence[ip]; ok {
-								summary.Results[i].PremiumRouteStatus = route.Status
-								summary.Results[i].PremiumRouteReached = route.Reached
-								summary.Results[i].PremiumRouteError = route.Error
-								summary.Results[i].PremiumRouteASNDataReady = route.ASNDataReady
-								summary.Results[i].PremiumRouteEvidenceLevel = route.EvidenceLevel
-								summary.Results[i].PremiumRouteVerification = route.Verification
-								summary.Results[i].PremiumRoutePosition = route.Position
-								summary.Results[i].PremiumRouteDestinationTTL = route.DestinationTTL
-								summary.Results[i].PremiumRouteMatchedTTLCount = route.MatchedTTLCount
-								summary.Results[i].PremiumRouteMatchedResponders = route.MatchedResponderCount
-								summary.Results[i].PremiumRouteRIPEConfirmedTTLs = route.RIPEConfirmedTTLCount
-								summary.Results[i].PremiumRouteSegments = append([]routeinfo.PremiumRouteSegment(nil), route.Segments...)
-								summary.Results[i].PremiumRouteHopDetails = append([]routeinfo.PremiumRouteHop(nil), route.HopDetails...)
-								summary.Results[i].PremiumRouteMaxHops = route.MaxHops
-								if len(route.Segments) > 0 {
-									matchedIPs[ip] = struct{}{}
-								}
+					s.emit("scan:progress", ScanProgress{Phase: "premium-route", Done: done, Total: total, Alive: summary.Success, Qualified: summary.Success, Message: message})
+				})
+				summary.PremiumRouteEvidence = evidence
+				if diagnostic := engine.PremiumRouteEvidenceDiagnostic(evidence); diagnostic != "" {
+					s.emit("scan:log", ScanLog{Message: diagnostic})
+				}
+				matchedIPs := make(map[string]struct{})
+				for i := range summary.Results {
+					if ip := proxyIPRouteTarget(summary.Results[i]); ip != "" {
+						if route, ok := evidence[ip]; ok {
+							summary.Results[i].PremiumRouteStatus = route.Status
+							summary.Results[i].PremiumRouteReached = route.Reached
+							summary.Results[i].PremiumRouteError = route.Error
+							summary.Results[i].PremiumRouteASNDataReady = route.ASNDataReady
+							summary.Results[i].PremiumRouteEvidenceLevel = route.EvidenceLevel
+							summary.Results[i].PremiumRouteVerification = route.Verification
+							summary.Results[i].PremiumRoutePosition = route.Position
+							summary.Results[i].PremiumRouteDestinationTTL = route.DestinationTTL
+							summary.Results[i].PremiumRouteMatchedTTLCount = route.MatchedTTLCount
+							summary.Results[i].PremiumRouteMatchedResponders = route.MatchedResponderCount
+							summary.Results[i].PremiumRouteRIPEConfirmedTTLs = route.RIPEConfirmedTTLCount
+							summary.Results[i].PremiumRouteSegments = append([]routeinfo.PremiumRouteSegment(nil), route.Segments...)
+							summary.Results[i].PremiumRouteHopDetails = append([]routeinfo.PremiumRouteHop(nil), route.HopDetails...)
+							summary.Results[i].PremiumRouteMaxHops = route.MaxHops
+							if len(route.Segments) > 0 {
+								matchedIPs[ip] = struct{}{}
 							}
 						}
 					}
-					s.emit("scan:log", ScanLog{Message: fmt.Sprintf("线路识别完成：%d/%d 个唯一结果 IP 发现支持的线路 ASN。", len(matchedIPs), len(evidence))})
 				}
+				s.emit("scan:log", ScanLog{Message: fmt.Sprintf("线路识别完成：%d/%d 个唯一结果 IP 发现支持的线路 ASN。", len(matchedIPs), len(evidence))})
 			}
 		}
 		summary.Stopped = errors.Is(ctx.Err(), context.Canceled)

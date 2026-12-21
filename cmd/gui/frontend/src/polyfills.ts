@@ -115,3 +115,24 @@ if (typeof String.prototype.matchAll !== 'function') {
     },
   });
 }
+
+// ParentNode.replaceChildren is missing in older Android System WebView builds.
+// Keep this compatibility shim centralized so UI code can use the standard API.
+const parentNodePrototypes: Array<{ replaceChildren?: (...nodes: Array<Node | string>) => void }> = [];
+if (typeof Element !== 'undefined') parentNodePrototypes.push(Element.prototype);
+if (typeof Document !== 'undefined') parentNodePrototypes.push(Document.prototype);
+if (typeof DocumentFragment !== 'undefined') parentNodePrototypes.push(DocumentFragment.prototype);
+
+for (const prototype of parentNodePrototypes) {
+  if (typeof prototype.replaceChildren === 'function') continue;
+  Object.defineProperty(prototype, 'replaceChildren', {
+    configurable: true,
+    writable: true,
+    value: function (this: ParentNode, ...nodes: Array<Node | string>): void {
+      while (this.firstChild) this.removeChild(this.firstChild);
+      for (const node of nodes) {
+        this.appendChild(node instanceof Node ? node : document.createTextNode(String(node)));
+      }
+    },
+  });
+}

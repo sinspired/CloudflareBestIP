@@ -24,6 +24,8 @@ const (
 )
 
 // checkProxyIPCDN verifies each candidate independently from the local device.
+// Proxy:nil intentionally bypasses Go HTTP proxy settings, but cannot bypass an
+// OS-level Android VPN/TUN route; the mobile UI warns when such a route is likely.
 // It reuses the CDN scanner's speed.cloudflare.com Trace endpoint and SNI,
 // but skips repeated TCP sampling, latency thresholds, and download testing.
 // This result is informational and must not replace the remote ProxyIP verdict.

@@ -9,6 +9,11 @@ import type {} from "../github.com/wailsapp/wails/v3/internal/eventdata.js";
 import "../github.com/wailsapp/wails/v3/internal/eventcreate.js";
 
 /**
+ * Name of the custom event "app:custom-source-files-dropped".
+ */
+export const AppCustomSourceFilesDropped = "app:custom-source-files-dropped";
+
+/**
  * Name of the custom event "app:haptic".
  */
 export const AppHaptic = "app:haptic";
@@ -72,6 +77,21 @@ export const ScanError = "scan:error";
  * Name of the custom event "scan:log".
  */
 export const ScanLog = "scan:log";
+
+/**
+ * Name of the custom event "scan:network-preflight".
+ */
+export const ScanNetworkPreflight = "scan:network-preflight";
+
+/**
+ * Name of the custom event "scan:network-preflight-cancel".
+ */
+export const ScanNetworkPreflightCancel = "scan:network-preflight-cancel";
+
+/**
+ * Name of the custom event "scan:network-preflight-continue".
+ */
+export const ScanNetworkPreflightContinue = "scan:network-preflight-continue";
 
 /**
  * Name of the custom event "scan:progress".

@@ -26,15 +26,15 @@
 结果卡片显示线路标签、ASN 和 TTL 区间，下方路径条按观测顺序展示精品线路及普通出口。筛选按「线路等级」和「线路 / ASN」组织，可选择「精品线路」「普通线路」，也可搜索 CMIN2、CN2、9929、AS9929、CERNET2 等名称或 ASN；不再使用「国际运营商承载段」等难以判断线路质量的阶段标签。
 ## 探测方式
 
-使用应用内 Go 原生逐跳探测，不调用 `traceroute`、`mtr`、`ping` 等系统命令，也不依赖额外安装程序。当前最多探测 32 跳，每跳发送 3 个样本，样本间隔 50 ms，每跳总预算约 900 ms，最多并发探测 32 个目标 IP，并通过全局探测速率上限控制发包节奏。Linux / Android 把 900 ms 作为该 TTL 的共享响应窗口；Windows 将预算分配到每个同步 ICMP API 调用。相同 IP 在一次任务中只探测一次，多个结果项复用同一份证据。即使连续多个 TTL 没有响应，也会继续探测到最大跳数或收到明确的目标到达响应；部分网络会屏蔽中间路由器的 TTL 超时报文，但仍允许更远跳点或目标响应，不能仅凭连续静默判断后续路径不可达。
+正常路径使用应用内 Go 原生逐跳探测，不依赖额外安装程序。当前最多探测 32 跳，每跳发送 3 个样本，样本间隔 50 ms，每跳总预算约 900 ms，最多并发探测 32 个目标 IP，并通过全局探测速率上限控制发包节奏。Linux / Android 把 900 ms 作为该 TTL 的共享响应窗口；Windows 将预算分配到每个同步 ICMP API 调用。相同 IP 在一次任务中只探测一次，多个结果项复用同一份证据。即使连续多个 TTL 没有响应，也会继续探测到最大跳数或收到明确的目标到达响应；部分网络会屏蔽中间路由器的 TTL 超时报文，但仍允许更远跳点或目标响应，不能仅凭连续静默判断后续路径不可达。
 
 各平台使用不同的 Go 原生收包方式：
 
 - Linux / Android：优先使用 UDP socket 的 `IP_RECVERR` / `IPV6_RECVERR` 错误队列接收内核关联的 ICMP 错误，不需要 `CAP_NET_RAW`。若内核不支持错误队列，才回退到原始 ICMP socket；回退失败会同时报告两种错误。
-- Windows：使用 IP Helper 的 `IcmpSendEcho` / `Icmp6SendEcho2`，由 Windows 网络栈返回 TTL/HopLimit 超时报文中的路由器地址，不创建原始 IP socket，也不启动外部命令。Windows 防火墙或网络策略仍可能过滤 ICMP。
+- Windows：常规探测使用 IP Helper 的 `IcmpSendEcho` / `Icmp6SendEcho2`，由 Windows 网络栈返回 TTL/HopLimit 超时报文中的路由器地址，不创建原始 IP socket。若公网目标在 TTL=1 就被报告为到达，程序会调用系统自带的 `tracert.exe` 做一次独立复核；若复核找到中间路由器且到达目标，则采用复核路径；若只找到中间路由器但未收到目标响应，则同时保留复核跳点和原生 API 的 TTL=1 目标响应，并标记两者差异；若未找到中间路由器，则保留原结果并把命令输出、退出状态和逐跳 API 响应写入诊断日志。Windows 防火墙或网络策略仍可能过滤 ICMP。
 - macOS / iOS：使用非特权 `SOCK_DGRAM` ICMP / ICMPv6 socket 接收逐跳响应，并通过 Go UDP socket 设置 TTL / HopLimit；沙盒、系统版本和网络策略仍需真机验证。只有未实现专用后端的平台才保留通用原始 ICMP 回退。
 
-该设计沿用 NTrace 的多样本、逐跳和并发控制思路，但不依赖 NTrace 可执行文件。不同平台的探测报文类型存在差异：Linux / Android 使用 UDP 探测，Windows 使用 ICMP Echo 探测，因此路径观测仍可能受防火墙、路由器 ICMP 策略、MPLS 和 ECMP 影响。未收到跳点响应不等于目标不可达，也不改变 CDN 测活、ProxyIP 检测或测速结果。
+该设计沿用 NTrace 的多样本、逐跳和并发控制思路，但不依赖 NTrace 可执行文件。不同平台的探测报文类型存在差异：Linux / Android 使用 UDP 探测，Windows 使用 ICMP Echo 探测，因此路径观测仍可能受防火墙、路由器 ICMP 策略、MPLS 和 ECMP 影响。每个目标会记录平台、架构、探测后端、TTL、每次探测的响应类型、响应地址和 API 错误码；Windows 触发独立复核时还会记录 `tracert.exe` 输出摘要。未收到跳点响应不等于目标不可达，也不改变 CDN 测活、ProxyIP 检测或测速结果。
 
 ## BGP 前缀数据
 

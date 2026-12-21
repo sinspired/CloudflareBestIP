@@ -680,8 +680,9 @@ type proxyCheckHTTPRoute struct {
 	transport *http.Transport
 }
 
-// ProxyIP API calls may use the desktop system proxy. The transports are
-// intentionally separate from the direct-only CDN, DNS and Mihomo clients.
+// ProxyIP API calls may use the desktop system proxy and then fall back to
+// environment proxy / direct. This is an API-control-plane request, not a local
+// candidate probe. Keep it separate from direct-only CDN, DNS and Mihomo probes.
 var proxyCheckHTTPRoutes = []proxyCheckHTTPRoute{
 	{name: "系统代理", transport: newProxyCheckTransport(ieproxy.GetProxyFunc())},
 	{name: "环境变量代理", transport: newProxyCheckTransport(http.ProxyFromEnvironment)},

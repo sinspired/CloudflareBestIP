@@ -3,11 +3,15 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"fmt"
 	"net"
 	"net/netip"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -87,12 +91,13 @@ func traceUDPIPv4(ctx context.Context, target netip.Addr, opts LineTraceOptions)
 	}
 	defer procIcmpClose.Call(handle)
 
-	return traceWindowsICMPEcho(ctx, target, opts, func(ttl, timeoutMS int) (LineTraceHop, uint32, bool, error) {
+	hops, reached, traceErr := traceWindowsICMPEcho(ctx, target, opts, func(ttl, timeoutMS int) (LineTraceHop, uint32, bool, error) {
 		if err := opts.probePacer.Wait(ctx); err != nil {
 			return LineTraceHop{}, 0, false, err
 		}
 		return sendWindowsICMPEcho4(handle, target, ttl, timeoutMS)
 	})
+	return verifyWindowsTraceWithTracert(ctx, target, opts, hops, reached, traceErr)
 }
 
 func traceUDPIPv6(ctx context.Context, target netip.Addr, opts LineTraceOptions) ([]LineTraceHop, bool, error) {
@@ -117,12 +122,242 @@ func traceUDPIPv6(ctx context.Context, target netip.Addr, opts LineTraceOptions)
 	source := windowsSockaddrFromUDPAddr(local)
 	_ = udpConn.Close()
 
-	return traceWindowsICMPEcho(ctx, target, opts, func(ttl, timeoutMS int) (LineTraceHop, uint32, bool, error) {
+	hops, reached, traceErr := traceWindowsICMPEcho(ctx, target, opts, func(ttl, timeoutMS int) (LineTraceHop, uint32, bool, error) {
 		if err := opts.probePacer.Wait(ctx); err != nil {
 			return LineTraceHop{}, 0, false, err
 		}
 		return sendWindowsICMPEcho6(handle, source, target, ttl, timeoutMS)
 	})
+	return verifyWindowsTraceWithTracert(ctx, target, opts, hops, reached, traceErr)
+}
+
+// A public target reported as reached at TTL=1 is unusual on an ordinary
+// routed Internet connection. Verify that specific case with Windows' own
+// TRACERT implementation before trusting it as a complete one-hop route.
+// This is a secondary check only; ordinary traces continue to use IP Helper.
+func verifyWindowsTraceWithTracert(ctx context.Context, target netip.Addr, opts LineTraceOptions, hops []LineTraceHop, reached bool, traceErr error) ([]LineTraceHop, bool, error) {
+	if traceErr != nil || !reached || !windowsTraceReachedAtTTL1(hops, target) || !isRIPEResourceIP(target.WithZone("").String()) {
+		return hops, reached, traceErr
+	}
+
+	fallbackHops, fallbackReached, fallbackDetail, fallbackErr := traceWindowsSystemTracert(ctx, target, opts)
+	if fallbackErr == nil {
+		foundTransit := windowsTraceHasTransitHop(fallbackHops, target)
+		reachedAfterFirstHop := windowsTraceReachedAfterTTL1(fallbackHops, target)
+		if reachedAfterFirstHop || (fallbackReached && foundTransit) {
+			for i := range fallbackHops {
+				fallbackHops[i].ReplyDetail = strings.TrimSpace("Windows tracert.exe secondary verification; " + fallbackHops[i].ReplyDetail)
+			}
+			return fallbackHops, true, nil
+		}
+		if foundTransit {
+			for i := range fallbackHops {
+				fallbackHops[i].ReplyDetail = strings.TrimSpace("Windows tracert.exe secondary verification; " + fallbackHops[i].ReplyDetail)
+			}
+			// TRACERT may reveal intermediate routers but fail to receive the
+			// final echo reply. Keep those route observations without discarding
+			// the native IP Helper destination response that triggered this check.
+			merged := mergeWindowsTracertWithNativeDestinationEvidence(fallbackHops, hops, target)
+			return merged, true, nil
+		}
+	}
+
+	// Keep the original API result but make the second probe's evidence
+	// visible in the per-hop diagnostic line; do not silently claim validation.
+	if len(hops) > 0 {
+		detail := "Windows tracert.exe secondary verification did not find an intermediate hop"
+		if fallbackDetail != "" {
+			detail += "; " + fallbackDetail
+		}
+		if fallbackErr != nil {
+			detail += "; error=" + fallbackErr.Error()
+		}
+		hops[len(hops)-1].ReplyDetail = strings.TrimSpace(hops[len(hops)-1].ReplyDetail + "; " + detail)
+	}
+	return hops, reached, nil
+}
+
+func windowsTraceReachedAtTTL1(hops []LineTraceHop, target netip.Addr) bool {
+	for _, hop := range hops {
+		if hop.TTL != 1 || !hop.Destination || strings.TrimSpace(hop.IP) == "" {
+			continue
+		}
+		addr, err := netip.ParseAddr(strings.TrimSpace(hop.IP))
+		return err == nil && addr.WithZone("").Unmap() == target.WithZone("").Unmap()
+	}
+	return false
+}
+
+func windowsTraceReachedAfterTTL1(hops []LineTraceHop, target netip.Addr) bool {
+	for _, hop := range hops {
+		if hop.TTL <= 1 || !hop.Destination || strings.TrimSpace(hop.IP) == "" {
+			continue
+		}
+		addr, err := netip.ParseAddr(strings.TrimSpace(hop.IP))
+		if err == nil && addr.WithZone("").Unmap() == target.WithZone("").Unmap() {
+			return true
+		}
+	}
+	return false
+}
+
+func windowsTraceHasTransitHop(hops []LineTraceHop, target netip.Addr) bool {
+	for _, hop := range hops {
+		if hop.IP == "" || hop.TimedOut || hop.ReplyKind == "unreachable" || hop.ReplyKind == "unexpected" {
+			continue
+		}
+		addr, err := netip.ParseAddr(strings.TrimSpace(hop.IP))
+		if err == nil && addr.WithZone("").Unmap() != target.WithZone("").Unmap() {
+			return true
+		}
+	}
+	return false
+}
+
+func mergeWindowsTracertWithNativeDestinationEvidence(fallbackHops, nativeHops []LineTraceHop, target netip.Addr) []LineTraceHop {
+	merged := append([]LineTraceHop(nil), fallbackHops...)
+	for _, nativeHop := range nativeHops {
+		if nativeHop.TTL != 1 || !nativeHop.Destination || strings.TrimSpace(nativeHop.IP) == "" {
+			continue
+		}
+		addr, err := netip.ParseAddr(strings.TrimSpace(nativeHop.IP))
+		if err != nil || addr.WithZone("").Unmap() != target.WithZone("").Unmap() {
+			continue
+		}
+		nativeHop.ReplyDetail = strings.TrimSpace("IP Helper reported destination at TTL=1; Windows tracert.exe found transit hops but did not reach the target; " + nativeHop.ReplyDetail)
+		insertAt := len(merged)
+		for index, existing := range merged {
+			if existing.TTL > nativeHop.TTL {
+				insertAt = index
+				break
+			}
+		}
+		merged = append(merged, LineTraceHop{})
+		copy(merged[insertAt+1:], merged[insertAt:])
+		merged[insertAt] = nativeHop
+		break // one destination record is sufficient; probes are deduplicated by the native tracer
+	}
+	return merged
+}
+
+func traceWindowsSystemTracert(ctx context.Context, target netip.Addr, opts LineTraceOptions) ([]LineTraceHop, bool, string, error) {
+	// Resolve the executable from the Windows system directory instead of
+	// searching PATH first; a PATH entry must not be able to replace the
+	// system diagnostic command.
+	systemRoot := strings.TrimSpace(os.Getenv("SystemRoot"))
+	if systemRoot == "" {
+		systemRoot = strings.TrimSpace(os.Getenv("WINDIR"))
+	}
+	tracertPath := ""
+	if systemRoot != "" {
+		candidate := filepath.Join(systemRoot, "System32", "tracert.exe")
+		if info, statErr := os.Stat(candidate); statErr == nil && !info.IsDir() {
+			tracertPath = candidate
+		}
+	}
+	if tracertPath == "" {
+		return nil, false, "Windows system tracert.exe not found under SystemRoot/System32", fmt.Errorf("找不到 Windows 系统 tracert.exe")
+	}
+
+	maxHops := opts.MaxHops
+	if maxHops <= 0 {
+		maxHops = 30
+	}
+	waitMS := int(opts.ProbeTimeout / time.Duration(normalizedProbesPerHop(opts.ProbesPerHop)) / time.Millisecond)
+	if waitMS < 150 {
+		waitMS = 150
+	}
+	if waitMS > 1000 {
+		waitMS = 1000
+	}
+	familyFlag := "-4"
+	if target.Is6() {
+		familyFlag = "-6"
+	}
+	cmd := exec.CommandContext(ctx, tracertPath,
+		"-d", familyFlag,
+		"-h", strconv.Itoa(maxHops),
+		"-w", strconv.Itoa(waitMS),
+		target.WithZone("").String(),
+	)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	output, runErr := cmd.Output()
+	if ctx.Err() != nil {
+		return nil, false, "tracert.exe cancelled", ctx.Err()
+	}
+
+	hops, reached := parseWindowsTracertOutput(string(output), target, maxHops)
+	stdoutDetail := compactWindowsTraceText(string(output), 900)
+	stderrDetail := compactWindowsTraceText(stderr.String(), 300)
+	detail := fmt.Sprintf("tracert.exe path=%s wait=%dms output=%q", tracertPath, waitMS, stdoutDetail)
+	if stderrDetail != "" {
+		detail += fmt.Sprintf(" stderr=%q", stderrDetail)
+	}
+	if runErr != nil {
+		detail += fmt.Sprintf(" exit=%v", runErr)
+	}
+	if len(hops) == 0 && runErr != nil {
+		return nil, false, detail, runErr
+	}
+	return hops, reached, detail, nil
+}
+
+func parseWindowsTracertOutput(output string, target netip.Addr, maxHops int) ([]LineTraceHop, bool) {
+	if maxHops <= 0 {
+		maxHops = 30
+	}
+	hops := make([]LineTraceHop, 0, maxHops)
+	reached := false
+	for _, rawLine := range strings.Split(output, "\n") {
+		line := strings.TrimSpace(strings.TrimSuffix(rawLine, "\r"))
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		ttlToken := strings.Trim(fields[0], ":.,")
+		ttl, err := strconv.Atoi(ttlToken)
+		if err != nil || ttl < 1 || ttl > maxHops {
+			continue
+		}
+
+		var responder netip.Addr
+		for _, token := range fields[1:] {
+			candidate := strings.Trim(token, "[](){}<>,;:")
+			if addr, parseErr := netip.ParseAddr(candidate); parseErr == nil {
+				responder = addr
+				break
+			}
+		}
+		lowerLine := strings.ToLower(line)
+		unreachable := strings.Contains(lowerLine, "unreachable") || strings.Contains(line, "不可达") || strings.Contains(line, "无法访问")
+		if responder.IsValid() {
+			hop := LineTraceHop{TTL: ttl, IP: responder.String(), ReplyKind: "time_exceeded"}
+			if unreachable {
+				hop.ReplyKind = "unreachable"
+			} else if responder.WithZone("").Unmap() == target.WithZone("").Unmap() {
+				hop.ReplyKind = "destination"
+				hop.Destination = true
+				reached = true
+			}
+			hops = append(hops, hop)
+		} else {
+			hops = append(hops, LineTraceHop{TTL: ttl, TimedOut: true, ReplyKind: "timeout", ReplyDetail: "tracert.exe received no address for this TTL"})
+		}
+		if reached {
+			break
+		}
+	}
+	return hops, reached
+}
+
+func compactWindowsTraceText(value string, limit int) string {
+	value = strings.Join(strings.Fields(value), " ")
+	if limit > 0 && len(value) > limit {
+		value = value[:limit] + "…"
+	}
+	return value
 }
 
 func windowsSockaddrFromUDPAddr(addr *net.UDPAddr) windowsSockaddrIn6 {
@@ -184,6 +419,7 @@ func traceWindowsICMPEcho(ctx context.Context, target netip.Addr, opts LineTrace
 		}
 		observed := make([]LineTraceHop, 0, probeCount)
 		seen := make(map[string]struct{}, probeCount)
+		probeDiagnostics := make([]string, 0, probeCount)
 		reached := false
 		for probeIndex := 0; probeIndex < probeCount; probeIndex++ {
 			if err := ctx.Err(); err != nil {
@@ -203,30 +439,40 @@ func traceWindowsICMPEcho(ctx context.Context, target netip.Addr, opts LineTrace
 				return hops, false, err
 			}
 			if !received || strings.TrimSpace(hop.IP) == "" {
+				detail := strings.TrimSpace(hop.ReplyDetail)
+				if detail == "" {
+					detail = fmt.Sprintf("status=%d no responder", status)
+				}
+				probeDiagnostics = append(probeDiagnostics, fmt.Sprintf("probe%d=no-reply(%s)", probeIndex+1, detail))
 				continue
 			}
 			hop.TTL = ttl
 			hop.ProbeIndex = probeIndex + 1
 			hop.TimedOut = false
+			apiReplyDetail := strings.TrimSpace(hop.ReplyDetail)
 			replyAddr, parseErr := netip.ParseAddr(strings.TrimSpace(hop.IP))
 			switch status {
 			case windowsIPTTLExpiredTransit:
 				hop.ReplyKind = "time_exceeded"
-				hop.ReplyDetail = "Windows IP_STATUS=IP_TTL_EXPIRED_TRANSIT(11013)"
+				hop.ReplyDetail = fmt.Sprintf("Windows IP_STATUS=IP_TTL_EXPIRED_TRANSIT(11013) requestedTTL=%d", ttl)
 			case windowsIPSuccess:
 				if parseErr == nil && replyAddr.Unmap() == target.Unmap() {
 					hop.ReplyKind = "destination"
-					hop.ReplyDetail = "Windows IP_STATUS=IP_SUCCESS(0)"
+					hop.ReplyDetail = fmt.Sprintf("Windows IP_STATUS=IP_SUCCESS(0) requestedTTL=%d", ttl)
 					hop.Destination = true
 					reached = true
 				} else {
 					hop.ReplyKind = "unexpected"
-					hop.ReplyDetail = fmt.Sprintf("IP_SUCCESS returned non-target address %s", hop.IP)
+					hop.ReplyDetail = fmt.Sprintf("IP_SUCCESS returned non-target address %s requestedTTL=%d", hop.IP, ttl)
 				}
 			default:
 				hop.ReplyKind = "unreachable"
-				hop.ReplyDetail = fmt.Sprintf("Windows IP_STATUS=%d (%s)", status, windowsIPStatusName(status))
+				hop.ReplyDetail = fmt.Sprintf("Windows IP_STATUS=%d (%s) requestedTTL=%d", status, windowsIPStatusName(status), ttl)
 			}
+			if apiReplyDetail != "" {
+				hop.ReplyDetail += "; " + apiReplyDetail
+			}
+			probeDiagnostics = append(probeDiagnostics, fmt.Sprintf("probe%d=%s status=%d responder=%s", probeIndex+1, hop.ReplyKind, status, hop.IP))
 			key := hop.IP + "/" + hop.ReplyKind
 			if _, duplicate := seen[key]; !duplicate {
 				seen[key] = struct{}{}
@@ -234,8 +480,9 @@ func traceWindowsICMPEcho(ctx context.Context, target netip.Addr, opts LineTrace
 			}
 		}
 		if len(observed) == 0 {
-			hops = append(hops, LineTraceHop{TTL: ttl, TimedOut: true})
+			hops = append(hops, LineTraceHop{TTL: ttl, TimedOut: true, ReplyKind: "timeout", ReplyDetail: strings.Join(probeDiagnostics, " | ")})
 		} else {
+			observed[0].ReplyDetail += "; probes=[" + strings.Join(probeDiagnostics, " | ") + "]"
 			hops = append(hops, observed...)
 		}
 		if reached {
@@ -258,6 +505,17 @@ func isWindowsICMPNoReplyError(err error) bool {
 	// and malformed-request statuses are not silently relabelled as timeout.
 	code := uint32(errno)
 	return code == 0 || code == windowsIPReqTimedOut || code == 10060 // WSAETIMEDOUT
+}
+
+func windowsLastErrorCode(err error) uint32 {
+	if errno, ok := err.(syscall.Errno); ok {
+		return uint32(errno)
+	}
+	return 0
+}
+
+func windowsICMPNoReplyDetail(api string, ttl int, err error) string {
+	return fmt.Sprintf("%s requestedTTL=%d replyCount=0 GetLastError=%d (%v)", api, ttl, windowsLastErrorCode(err), err)
 }
 
 func windowsIPStatusName(status uint32) string {
@@ -319,18 +577,18 @@ func sendWindowsICMPEcho4(handle uintptr, target netip.Addr, ttl, timeoutMS int)
 	runtime.KeepAlive(replyBuffer)
 	if count == 0 {
 		if isWindowsICMPNoReplyError(callErr) {
-			return LineTraceHop{}, windowsIPReqTimedOut, false, nil
+			return LineTraceHop{ReplyDetail: windowsICMPNoReplyDetail("IcmpSendEcho", ttl, callErr)}, windowsIPReqTimedOut, false, nil
 		}
-		return LineTraceHop{}, 0, false, fmt.Errorf("Windows IcmpSendEcho 调用失败: %w", callErr)
+		return LineTraceHop{}, 0, false, fmt.Errorf("Windows IcmpSendEcho requestedTTL=%d replyCount=0 GetLastError=%d: %w", ttl, windowsLastErrorCode(callErr), callErr)
 	}
 	reply := (*windowsICMPEchoReply32)(unsafe.Pointer(&replyBuffer[0]))
 	var ipBytes [4]byte
 	binary.LittleEndian.PutUint32(ipBytes[:], reply.Address)
 	hopIP := netip.AddrFrom4(ipBytes)
 	if reply.Address == 0 {
-		return LineTraceHop{}, reply.Status, false, nil
+		return LineTraceHop{ReplyDetail: fmt.Sprintf("IcmpSendEcho replyCount=%d requestedTTL=%d replyAddress=0 status=%d", count, ttl, reply.Status)}, reply.Status, false, nil
 	}
-	return LineTraceHop{IP: hopIP.String(), RTTMillis: float64(reply.RoundTripTime)}, reply.Status, true, nil
+	return LineTraceHop{IP: hopIP.String(), RTTMillis: float64(reply.RoundTripTime), ReplyDetail: fmt.Sprintf("IcmpSendEcho replyCount=%d", count)}, reply.Status, true, nil
 }
 
 func sendWindowsICMPEcho6(handle uintptr, source windowsSockaddrIn6, target netip.Addr, ttl, timeoutMS int) (LineTraceHop, uint32, bool, error) {
@@ -366,9 +624,9 @@ func sendWindowsICMPEcho6(handle uintptr, source windowsSockaddrIn6, target neti
 	runtime.KeepAlive(replyBuffer)
 	if count == 0 {
 		if isWindowsICMPNoReplyError(callErr) {
-			return LineTraceHop{}, windowsIPReqTimedOut, false, nil
+			return LineTraceHop{ReplyDetail: windowsICMPNoReplyDetail("Icmp6SendEcho2", ttl, callErr)}, windowsIPReqTimedOut, false, nil
 		}
-		return LineTraceHop{}, 0, false, fmt.Errorf("Windows Icmp6SendEcho2 调用失败: %w", callErr)
+		return LineTraceHop{}, 0, false, fmt.Errorf("Windows Icmp6SendEcho2 requestedHopLimit=%d replyCount=0 GetLastError=%d: %w", ttl, windowsLastErrorCode(callErr), callErr)
 	}
 	reply := (*windowsICMPv6EchoReply)(unsafe.Pointer(&replyBuffer[0]))
 	hopIP := netip.AddrFrom16(reply.Address.Address)
@@ -377,7 +635,7 @@ func sendWindowsICMPEcho6(handle uintptr, source windowsSockaddrIn6, target neti
 		hopIP = hopIP.WithZone(strconv.FormatUint(uint64(scopeID), 10))
 	}
 	if !hopIP.IsValid() || hopIP.IsUnspecified() {
-		return LineTraceHop{}, reply.Status, false, nil
+		return LineTraceHop{ReplyDetail: fmt.Sprintf("Icmp6SendEcho2 replyCount=%d requestedHopLimit=%d invalidReply status=%d", count, ttl, reply.Status)}, reply.Status, false, nil
 	}
-	return LineTraceHop{IP: hopIP.String(), RTTMillis: float64(reply.RoundTripTime)}, reply.Status, true, nil
+	return LineTraceHop{IP: hopIP.String(), RTTMillis: float64(reply.RoundTripTime), ReplyDetail: fmt.Sprintf("Icmp6SendEcho2 replyCount=%d", count)}, reply.Status, true, nil
 }

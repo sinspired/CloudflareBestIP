@@ -33,6 +33,27 @@ export interface IPLibraryInfo {
     "maxAgeMinutes": number;
 }
 
+export interface MobileNetworkDiagnostics {
+    "mobile": boolean;
+    "available": boolean;
+    "connected": boolean;
+    "type": string;
+    "vpnLikely": boolean;
+    "interfaces"?: string[] | null;
+}
+
+/**
+ * NetworkPreflightRequest is emitted after task resources are prepared and
+ * before local candidate probes begin. The frontend presents the mobile-only
+ * confirmation and replies on one of the paired decision events.
+ */
+export interface NetworkPreflightRequest {
+    "task": string;
+    "speedTest": boolean;
+    "warnOnCellular": boolean;
+    "diagnostics": MobileNetworkDiagnostics;
+}
+
 export interface ProxyIPCheckItem {
     "source": string;
     "candidate": string;
@@ -86,6 +107,10 @@ export interface ScanLog {
 }
 
 export interface ScanOptions {
+    /**
+     * Runtime-only; stripped before settings are persisted.
+     */
+    "networkDiagnostics"?: MobileNetworkDiagnostics | null;
     "inputFile": string;
     "inputFiles"?: string[] | null;
     "inputSources"?: string[] | null;

@@ -6,9 +6,11 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/netip"
 	"os"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -66,6 +68,7 @@ type LineTraceResult struct {
 	Complete          bool               `json:"complete"`
 	Status            string             `json:"status"`
 	Error             string             `json:"error,omitempty"`
+	Diagnostics       string             `json:"diagnostics,omitempty"`
 	ProviderClaim     []string           `json:"providerClaim,omitempty"`
 }
 
@@ -221,6 +224,43 @@ func traceOneTarget(parent context.Context, target lineTestTarget, opts LineTrac
 	}
 	result.Hops = hops
 	result.Reached = reached
+	// Keep enough platform/probe context in the serialized result to explain
+	// desktop-vs-Android differences without requiring a debugger.
+	var observed []string
+	for _, hop := range hops {
+		switch {
+		case hop.TimedOut:
+			detail := strings.TrimSpace(hop.ReplyDetail)
+			if detail != "" {
+				observed = append(observed, fmt.Sprintf("TTL%d=timeout(%s)", hop.TTL, detail))
+			} else {
+				observed = append(observed, fmt.Sprintf("TTL%d=timeout", hop.TTL))
+			}
+		case hop.IP != "":
+			kind := hop.ReplyKind
+			if kind == "" {
+				kind = "unclassified"
+			}
+			detail := strings.TrimSpace(hop.ReplyDetail)
+			if detail != "" {
+				observed = append(observed, fmt.Sprintf("TTL%d=%s(%s:%s)", hop.TTL, hop.IP, kind, detail))
+			} else {
+				observed = append(observed, fmt.Sprintf("TTL%d=%s(%s)", hop.TTL, hop.IP, kind))
+			}
+		}
+	}
+	backend := "udp-icmp"
+	switch runtime.GOOS {
+	case "windows":
+		backend = "windows-iphelper-icmp-echo"
+	case "linux", "android":
+		backend = "udp-error-queue"
+	case "darwin", "ios":
+		backend = "udp-icmp-datagram"
+	}
+	result.Diagnostics = fmt.Sprintf("platform=%s/%s backend=%s family=%s probesPerHop=%d maxHops=%d probeTimeout=%s observedHops=%d reached=%t path=[%s]",
+		runtime.GOOS, runtime.GOARCH, backend, map[bool]string{true: "IPv4", false: "IPv6"}[targetAddr.Is4()],
+		probeCount, opts.MaxHops, opts.ProbeTimeout, len(hops), reached, strings.Join(observed, ","))
 	for i := range result.Hops {
 		hop := &result.Hops[i]
 		if !isTransitRouteHop(*hop, targetAddr) {
@@ -677,6 +717,34 @@ var routeEvidenceASNs = []string{
 	"AS4134", "AS4837", "AS4538", "AS23910", "AS23911", "AS24348", "AS7497", "AS7641",
 }
 
+// PreparePremiumRouteEvidenceData refreshes the BGP prefix datasets used by
+// premium-route identification before a caller switches network routes for
+// direct probing. It uses the same cache files and proxy/fallback downloader
+// as the subsequent route trace.
+func PreparePremiumRouteEvidenceData(ctx context.Context, dataDir string, writer io.Writer) error {
+	runMu.Lock()
+	defer runMu.Unlock()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	previousConfig, previousOutput, previousRunCtx := config, output, runCtx
+	config.DataDir = dataDir
+	if writer == nil {
+		output = io.Discard
+	} else {
+		output = writer
+	}
+	runCtx = ctx
+	defer func() {
+		config, output, runCtx = previousConfig, previousOutput, previousRunCtx
+	}()
+	ensureASNPrefixCaches(routeEvidenceASNCacheLibraries(), dataDir)
+	return ctx.Err()
+}
+
 func routeEvidenceASNCacheLibraries() []ipLibrary {
 	libraries := make([]ipLibrary, 0, len(routeEvidenceASNs))
 	for _, asn := range routeEvidenceASNs {
@@ -738,6 +806,17 @@ const (
 // ProxyIP result. The scan source and Cloudflare ownership are irrelevant: the
 // route detector only needs a target IP. onProgress is called after each IP.
 func TracePremiumRouteIPs(ctx context.Context, ips []string, dataDir string, onProgress func(done, total int)) map[string]routeinfo.PremiumRouteEvidence {
+	return tracePremiumRouteIPs(ctx, ips, dataDir, true, onProgress)
+}
+
+// TracePremiumRouteIPsWithPreparedData uses the route-evidence cache already
+// prepared before the mobile network confirmation. It deliberately avoids a
+// second refresh after the user may have changed VPN/TUN routing.
+func TracePremiumRouteIPsWithPreparedData(ctx context.Context, ips []string, dataDir string, onProgress func(done, total int)) map[string]routeinfo.PremiumRouteEvidence {
+	return tracePremiumRouteIPs(ctx, ips, dataDir, false, onProgress)
+}
+
+func tracePremiumRouteIPs(ctx context.Context, ips []string, dataDir string, refreshASNData bool, onProgress func(done, total int)) map[string]routeinfo.PremiumRouteEvidence {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -767,7 +846,9 @@ func TracePremiumRouteIPs(ctx context.Context, ips []string, dataDir string, onP
 		onProgress(0, len(unique))
 	}
 
-	ensureASNPrefixCaches(routeEvidenceASNCacheLibraries(), dataDir)
+	if refreshASNData {
+		ensureASNPrefixCaches(routeEvidenceASNCacheLibraries(), dataDir)
+	}
 	if ctx.Err() != nil {
 		return results
 	}
@@ -833,7 +914,33 @@ func TracePremiumRouteIPs(ctx context.Context, ips []string, dataDir string, onP
 	verifyRouteHopOriginsWithRIPE(ripeCtx, traces, dataDir)
 	cancelRIPE()
 
-	// Detailed per-hop debug logging is temporarily disabled.
+	// Detailed per-target diagnostics remain available for support sessions.
+	// Normal logs show only an aggregate to avoid flooding the user-facing log.
+	debugTrace := strings.EqualFold(strings.TrimSpace(os.Getenv("CLOUDFLAREBESTIP_TRACE_DEBUG")), "1") || strings.EqualFold(strings.TrimSpace(os.Getenv("CLOUDFLAREBESTIP_TRACE_DEBUG")), "true")
+	if debugTrace {
+		for _, trace := range traces {
+			if trace.Target.IP == "" {
+				continue
+			}
+			printf("[逐跳探测调试] %s · %s · 状态=%s · 耗时=%dms\n", trace.Target.IP, trace.Diagnostics, trace.Status, trace.DurationMS)
+			if trace.Error != "" {
+				printf("[逐跳探测错误] %s · %s\n", trace.Target.IP, trace.Error)
+			}
+		}
+	} else {
+		reached, incomplete, failed := 0, 0, 0
+		for _, trace := range traces {
+			switch trace.Status {
+			case "reached":
+				reached++
+			case "incomplete":
+				incomplete++
+			default:
+				failed++
+			}
+		}
+		printf("逐跳探测完成：目标 %d · 到达目标 %d · 路径不完整 %d · 未完成/失败 %d。详细探测记录可通过 CLOUDFLAREBESTIP_TRACE_DEBUG=1 启用。\n", len(traces), reached, incomplete, failed)
+	}
 
 	for i, trace := range traces {
 		if trace.Status == "" {
@@ -1274,7 +1381,7 @@ func shouldDeferPremiumRouteTrace(routeTraceEnabled, autoProxyIPCheck bool, cand
 	return routeTraceEnabled && autoProxyIPCheck && hasNonOfficialCloudflareRouteCandidate(candidates)
 }
 
-func tracePremiumRouteResults(ctx context.Context, candidates []latencyTestResult, dataDir string) []latencyTestResult {
+func tracePremiumRouteResults(ctx context.Context, candidates []latencyTestResult, dataDir string, routeEvidencePrepared bool) []latencyTestResult {
 	if len(candidates) == 0 {
 		return candidates
 	}
@@ -1289,13 +1396,17 @@ func tracePremiumRouteResults(ctx context.Context, candidates []latencyTestResul
 	printf("开始线路检测：%d 个唯一结果 IP；同时识别精品线路和普通出口（含教育网、科技网及广电）。\n", uniqueCount)
 	progressAt := time.Time{}
 	var progressMu sync.Mutex
-	evidence := TracePremiumRouteIPs(ctx, ips, dataDir, func(done, total int) {
+	traceIPs := TracePremiumRouteIPs
+	if routeEvidencePrepared {
+		traceIPs = TracePremiumRouteIPsWithPreparedData
+	}
+	evidence := traceIPs(ctx, ips, dataDir, func(done, total int) {
 		progressMu.Lock()
 		defer progressMu.Unlock()
 		now := time.Now()
 		if done == 0 || done == total || now.Sub(progressAt) >= 500*time.Millisecond {
 			progressAt = now
-			message := "正在准备 BGP 前缀数据并启动 Go 原生逐跳检测"
+			message := "正在执行 Go 原生逐跳检测"
 			if done > 0 {
 				message = fmt.Sprintf("线路检测 %d/%d", done, total)
 			}

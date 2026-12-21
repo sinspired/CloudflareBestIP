@@ -305,6 +305,8 @@ func CreateClientWithDialTimeout(ctx context.Context, mapping map[string]any, di
 	transport := &http.Transport{
 		// Never inherit HTTP_PROXY / HTTPS_PROXY for a proxy-node probe.
 		// Every request must enter through the Mihomo adapter below.
+		// The node probe dials the selected node directly; it must not inherit the
+		// system HTTP proxy. An OS VPN/TUN can still route the socket underneath.
 		Proxy:       nil,
 		DialContext: dialViaMihomo,
 		// XHTTP / SplitHTTP already provide their own HTTP-based carrier. Do not
