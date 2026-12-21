@@ -1379,6 +1379,9 @@ func (s *ScanService) Start(options ScanOptions) error {
 	s.cancel = cancel
 	s.mu.Unlock()
 
+	// Start the native foreground service while the Activity is still visible.
+	// It remains active through VPN/TUN preflight, probing and traffic tests.
+	startForegroundService()
 	s.emit("scan:state", ScanState{Running: true})
 	go s.run(ctx, options)
 	return nil
@@ -1395,6 +1398,7 @@ func (s *ScanService) Stop() {
 
 func (s *ScanService) run(ctx context.Context, options ScanOptions) {
 	defer func() {
+		stopForegroundService()
 		s.mu.Lock()
 		s.cancel = nil
 		s.mu.Unlock()
@@ -1913,6 +1917,7 @@ func (s *ScanService) startProxyIPCheck(endpoint, token, provider, input, mode s
 	s.cancel = cancel
 	s.mu.Unlock()
 
+	startForegroundService()
 	s.emit("scan:state", ScanState{Running: true})
 	checker := edgetunnel.ProxyIPChecker{Endpoint: endpoint, Token: token, Provider: provider}
 	checker.OnNetworkRoute = s.proxyAPINetworkRouteLogger()
@@ -2198,6 +2203,7 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 			body := fmt.Sprintf("候选 %d 个：有效 %d、无效 %d、跳过 %d、探测异常 %d、解析失败 %d%s；耗时 %.1f 秒。", summary.Total, summary.Success, summary.Invalid, summary.Skipped, summary.RuntimeErrors, summary.ResolveErrors, cdnSummary, summary.ElapsedSeconds)
 			s.notifyOS(title, body)
 		}
+		stopForegroundService()
 		s.mu.Lock()
 		s.cancel = nil
 		s.mu.Unlock()

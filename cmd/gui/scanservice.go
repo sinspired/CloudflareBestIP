@@ -185,6 +185,9 @@ func (s *ScanService) Start(options ScanOptions) error {
 	s.cancel = cancel
 	s.mu.Unlock()
 
+	// 检测任务从这里开始进入运行态。Android 前台服务必须在 Activity
+	// 仍处于前台时启动，之后即使 WebView/Activity 进入后台也可继续运行。
+	startScanForegroundService()
 	s.app.Event.Emit("scan:state", ScanState{Running: true})
 	go s.run(ctx, options)
 	return nil
@@ -201,6 +204,10 @@ func (s *ScanService) Stop() {
 
 func (s *ScanService) run(ctx context.Context, options ScanOptions) {
 	defer func() {
+		// engine.Run 返回意味着 VPN/TUN 环境探测、连通性检测及流量测速
+		// 等本次检测流程均已结束（包括错误或 context.Canceled）。
+		// 在清除运行状态前关闭前台服务，避免通知残留。
+		stopScanForegroundService()
 		s.mu.Lock()
 		s.cancel = nil
 		s.mu.Unlock()
