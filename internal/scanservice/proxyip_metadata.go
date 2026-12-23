@@ -14,6 +14,8 @@ import (
 	"github.com/sinspired/CloudflareBestIP/task"
 )
 
+const proxyIPMetadataConcurrency = 8
+
 type proxyIPExitProbe struct {
 	Exit map[string]json.RawMessage `json:"exit"`
 }
@@ -70,7 +72,7 @@ func (s *ScanService) enrichProxyIPMetadata(
 	}
 	jobs := make(chan string)
 	resultsCh := make(chan lookupResult, len(addresses))
-	workers := min(4, len(addresses))
+	workers := min(proxyIPMetadataConcurrency, len(addresses))
 	var wg sync.WaitGroup
 	for range workers {
 		wg.Add(1)

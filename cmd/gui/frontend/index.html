@@ -629,6 +629,17 @@
                       </div>
                     </section>
 
+                    <section class="advanced-settings-section advanced-settings-section-concurrency full">
+                      <div class="advanced-settings-section-heading"><strong>并发控制</strong><span>更高并发会增加网络负载</span></div>
+                      <div class="field-grid">
+                        <div class="field-group">
+                          <label for="premiumRouteConcurrency">线路检测并发</label>
+                          <input id="premiumRouteConcurrency" name="premiumRouteConcurrency" type="number" min="1" max="256" step="1" />
+                          <p class="field-hint">同时执行逐跳探测的 IP 数量；默认 64，最高 256。探测速率随并发提升，并封顶 800 包/秒；并发越高，对本机网络和路由器的压力越大。</p>
+                        </div>
+                      </div>
+                    </section>
+
                     <section class="advanced-settings-section advanced-settings-section-speed full">
                       <div class="advanced-settings-section-heading"><strong>测速文件</strong><span>可使用自建 Worker</span></div>
                       <div class="field-group"><label for="speedTestURL">测速文件地址</label><input id="speedTestURL" name="speedTestURL" type="text" />

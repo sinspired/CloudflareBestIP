@@ -16,10 +16,11 @@ import (
 )
 
 const (
-	mihomoIPInfoConcurrency  = 6
-	mihomoIPInfoTimeout      = 25 * time.Second
-	mihomoIPLookupTimeout    = 24 * time.Second
-	mihomoEndpointDNSTimeout = 3 * time.Second
+	mihomoIPInfoConcurrency      = 8
+	mihomoExitIPProbeConcurrency = 6
+	mihomoIPInfoTimeout          = 25 * time.Second
+	mihomoIPLookupTimeout        = 24 * time.Second
+	mihomoEndpointDNSTimeout     = 3 * time.Second
 )
 
 type mihomoIPLookup struct {

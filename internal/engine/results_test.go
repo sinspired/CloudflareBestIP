@@ -1122,6 +1122,12 @@ func TestGetCachedIPTagOnlyUsesExistingIPMetadata(t *testing.T) {
 	}
 }
 
+func TestISPEnrichmentConcurrencyDefault(t *testing.T) {
+	if ispEnrichmentConcurrency != 8 {
+		t.Fatalf("ISP enrichment concurrency = %d, want 8", ispEnrichmentConcurrency)
+	}
+}
+
 func TestChooseISPEnrichmentTargetsWithoutSpeedTestUsesAllBelow100AndCapsAt100(t *testing.T) {
 	makeAlive := func(count int) []latencyTestResult {
 		items := make([]latencyTestResult, count)

@@ -201,7 +201,7 @@ type ScanNetworkPreflightRequest = { task: "cdn" | "mihomo" | "proxyip" | "proxy
 type ScanOptions = {
   networkDiagnostics?: MobileNetworkDiagnostics;
   locale?: string;
-  inputFile: string; inputFiles: string[]; inputSources: string[]; customSources?: CustomInputSource[]; customSourceFileStatus?: Record<string, boolean>; selectedCustomSourceIDs?: string[]; libraryCategory?: CDNLibraryCategory; directIP: string; manualIPSelected?: boolean; port: number; defaultPorts: number[]; customHttpsPorts: number[]; customHttpsPortStart?: number; customHttpsPortEnd?: number; maxThreads: number; speedTestThreads: number;
+  inputFile: string; inputFiles: string[]; inputSources: string[]; customSources?: CustomInputSource[]; customSourceFileStatus?: Record<string, boolean>; selectedCustomSourceIDs?: string[]; libraryCategory?: CDNLibraryCategory; directIP: string; manualIPSelected?: boolean; port: number; defaultPorts: number[]; customHttpsPorts: number[]; customHttpsPortStart?: number; customHttpsPortEnd?: number; maxThreads: number; speedTestThreads: number; premiumRouteConcurrency: number;
   speedLimit: number; requestNum: number; enableTLS: boolean; tcpLimit: number; httpLimit: number;
   lossLimit: number; speedTestURL: string; sniDomain: string; httpHost: string; probePath: string; tcpAttempts: number; speedTestRounds: number;
   multipleNum: number; countries: string; excludedCountries: string; cidrSamples: number; maxCandidates: number;
@@ -683,7 +683,7 @@ const legacyMihomoSpeedTestURLs = new Set([
 
 const fallbackOptions: ScanOptions = {
   inputFile: "cidr-blind-scan-bundle", inputFiles: ["cidr-blind-scan-bundle"], inputSources: [], directIP: "", manualIPSelected: false, port: 443, defaultPorts: [443], customHttpsPorts: [], maxThreads: 1000,
-  speedTestThreads: 10, speedLimit: 1, requestNum: 100, enableTLS: true,
+  speedTestThreads: 10, premiumRouteConcurrency: 64, speedLimit: 1, requestNum: 100, enableTLS: true,
   tcpLimit: 2000, httpLimit: 9999, lossLimit: 0.5,
   speedTestURL: "speed.cloudflare.com/__down?bytes=200000000", sniDomain: "", httpHost: "", probePath: "", tcpAttempts: 2, speedTestRounds: 1,
   multipleNum: 1, countries: "", excludedCountries: "", cidrSamples: 64, maxCandidates: 5000,
@@ -1966,6 +1966,10 @@ function syncCDNTestOptionsUI() {
   const enabled = checked("downloadTestEnabled");
   const controls = ["speedTestThreads", "speedLimit", "requestNum", "speedTestRounds", "multipleNum", "speedTestURL", "downloadTestAll"];
   for (const id of controls) byId<HTMLInputElement>(id).disabled = running || !enabled;
+  const routeDetectionEnabled = checked("premiumRouteTraceEnabled")
+    || checked("proxyIPPremiumRouteTraceEnabled")
+    || checked("mihomoPremiumRouteTraceEnabled");
+  byId<HTMLInputElement>("premiumRouteConcurrency").disabled = running || !routeDetectionEnabled;
   byId<HTMLInputElement>("downloadTestEnabled").disabled = running;
   byId<HTMLInputElement>("autoProxyIPCheck").disabled = running;
 }
@@ -1976,7 +1980,10 @@ byId<HTMLInputElement>("downloadTestEnabled").addEventListener("change", () => {
   scheduleSettingsSave();
 });
 byId<HTMLInputElement>("autoProxyIPCheck").addEventListener("change", scheduleSettingsSave);
-byId<HTMLInputElement>("premiumRouteTraceEnabled").addEventListener("change", scheduleSettingsSave);
+byId<HTMLInputElement>("premiumRouteTraceEnabled").addEventListener("change", () => { syncCDNTestOptionsUI(); scheduleSettingsSave(); });
+for (const id of ["proxyIPPremiumRouteTraceEnabled", "mihomoPremiumRouteTraceEnabled"]) {
+  byId<HTMLInputElement>(id).addEventListener("change", syncCDNTestOptionsUI);
+}
 byId<HTMLInputElement>("useIPv6").addEventListener("change", () => {
   if (!officialIPv6CIDRSelected()) {
     useIPv6Preference = checked("useIPv6");
@@ -2122,6 +2129,7 @@ function firstInvalidCDNOption(): { id: string; label: string; reason: string } 
   const rules: Array<{ id: string; label: string; min: number; max?: number; integer?: boolean; exclusiveMin?: boolean }> = [
     { id: "maxThreads", label: "延迟并发", min: 1, integer: true },
     { id: "speedTestThreads", label: "测速并发", min: 1, integer: true },
+    { id: "premiumRouteConcurrency", label: "线路检测并发", min: 1, max: 256, integer: true },
     { id: "speedLimit", label: "最低速度", min: 0 },
     { id: "requestNum", label: "优选数量", min: 1, integer: true },
     { id: "maxCandidates", label: "候选 IP 总数上限", min: 0, integer: true },
@@ -2138,6 +2146,7 @@ function firstInvalidCDNOption(): { id: string; label: string; reason: string } 
   }
   for (const rule of rules) {
     if (!checked("downloadTestEnabled") && ["speedTestThreads", "speedLimit", "requestNum", "speedTestRounds", "multipleNum"].includes(rule.id)) continue;
+    if (!checked("premiumRouteTraceEnabled") && rule.id === "premiumRouteConcurrency") continue;
     const raw = value(rule.id).trim();
     const blankMeansZero = rule.min === 0 && !rule.exclusiveMin;
     const number = raw === "" && blankMeansZero ? 0 : Number(raw);
@@ -9266,7 +9275,7 @@ function readOptions(): ScanOptions {
     directIP: value("directIP").trim(), manualIPSelected,
     sniDomain: value("sniDomain").trim(), httpHost: value("httpHost").trim(), probePath: value("probePath").trim(), tcpAttempts: Number(value("tcpAttempts")), speedTestRounds: Number(value("speedTestRounds")),
     port: firstSelectedDefaultPort(), defaultPorts: selectedDefaultPorts(), customHttpsPorts: [...selectedCustomHTTPSPorts], customHttpsPortStart: Number(value("customHttpsPortStart")) || 0, customHttpsPortEnd: Number(value("customHttpsPortEnd")) || 0, maxThreads: Number(value("maxThreads")),
-    speedTestThreads: Number(value("speedTestThreads")), speedLimit: Number(value("speedLimit")),
+    speedTestThreads: Number(value("speedTestThreads")), premiumRouteConcurrency: Number(value("premiumRouteConcurrency")), speedLimit: Number(value("speedLimit")),
     requestNum: Number(value("requestNum")), enableTLS: checked("enableTLS"),
     tcpLimit: Number(value("tcpLimit")), httpLimit: Number(value("httpLimit")),
     lossLimit: Number(value("lossLimit")), speedTestURL: value("speedTestURL").trim(),
@@ -10535,7 +10544,7 @@ async function loadLibraries() {
   }
 }
 function applyDefaults(defaults: ScanOptions) {
-  const keys: Array<keyof ScanOptions> = ["maxThreads", "speedTestThreads", "speedLimit", "requestNum", "sniDomain", "httpHost", "probePath", "tcpAttempts", "speedTestRounds", "tcpLimit", "httpLimit", "lossLimit", "speedTestURL", "multipleNum", "cidrSamples", "maxCandidates", "countries", "excludedCountries", "ipInfoAPIKey", "ipInfoAPIKeyProxyCheck", "ipInfoAPIKeyIPLocate", "ipInfoAPIKeyIPData"];
+  const keys: Array<keyof ScanOptions> = ["maxThreads", "speedTestThreads", "premiumRouteConcurrency", "speedLimit", "requestNum", "sniDomain", "httpHost", "probePath", "tcpAttempts", "speedTestRounds", "tcpLimit", "httpLimit", "lossLimit", "speedTestURL", "multipleNum", "cidrSamples", "maxCandidates", "countries", "excludedCountries", "ipInfoAPIKey", "ipInfoAPIKeyProxyCheck", "ipInfoAPIKeyIPLocate", "ipInfoAPIKeyIPData"];
   for (const key of keys) {
     const val = defaults[key] !== undefined && defaults[key] !== null ? defaults[key] : fallbackOptions[key];
     setValue(key, val as string | number);

@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/sinspired/CloudflareBestIP/internal/engine"
 )
 
 func TestDefaultMihomoTimeoutAndDownloadLimit(t *testing.T) {
@@ -296,6 +298,9 @@ func TestDefaultsIncludeZeroConfigurationProxyIP(t *testing.T) {
 	if settings.SpeedTestThreads != 10 {
 		t.Fatalf("default speed-test concurrency = %d, want 10", settings.SpeedTestThreads)
 	}
+	if settings.PremiumRouteConcurrency != engine.DefaultPremiumRouteConcurrency {
+		t.Fatalf("default route concurrency = %d, want %d", settings.PremiumRouteConcurrency, engine.DefaultPremiumRouteConcurrency)
+	}
 	if settings.WorkerEndpoint == "" {
 		t.Fatal("default Worker endpoint is empty")
 	}
@@ -343,6 +348,7 @@ func TestSavedConcurrencyValuesAlwaysRemainUserControlled(t *testing.T) {
 		// only on their numeric values matching an older built-in default.
 		userSettings.MaxThreads = 200
 		userSettings.SpeedTestThreads = 1
+		userSettings.PremiumRouteConcurrency = 96
 		payload, err := json.Marshal(userSettings)
 		if err != nil {
 			t.Fatal(err)
@@ -355,8 +361,8 @@ func TestSavedConcurrencyValuesAlwaysRemainUserControlled(t *testing.T) {
 		}
 
 		loaded := New(nil).GetDefaults()
-		if loaded.MaxThreads != 200 || loaded.SpeedTestThreads != 1 {
-			t.Fatalf("saved concurrency = latency %d / speed %d, want 200 / 1", loaded.MaxThreads, loaded.SpeedTestThreads)
+		if loaded.MaxThreads != 200 || loaded.SpeedTestThreads != 1 || loaded.PremiumRouteConcurrency != 96 {
+			t.Fatalf("saved concurrency = latency %d / speed %d / route %d, want 200 / 1 / 96", loaded.MaxThreads, loaded.SpeedTestThreads, loaded.PremiumRouteConcurrency)
 		}
 	})
 
@@ -377,6 +383,7 @@ func TestSavedConcurrencyValuesAlwaysRemainUserControlled(t *testing.T) {
 		}
 		delete(fields, "maxThreads")
 		delete(fields, "speedTestThreads")
+		delete(fields, "premiumRouteConcurrency")
 		payload, err = json.Marshal(fields)
 		if err != nil {
 			t.Fatal(err)
@@ -389,8 +396,8 @@ func TestSavedConcurrencyValuesAlwaysRemainUserControlled(t *testing.T) {
 		}
 
 		loaded := New(nil).GetDefaults()
-		if loaded.MaxThreads != 1000 || loaded.SpeedTestThreads != 10 {
-			t.Fatalf("missing-field defaults = latency %d / speed %d, want 1000 / 10", loaded.MaxThreads, loaded.SpeedTestThreads)
+		if loaded.MaxThreads != 1000 || loaded.SpeedTestThreads != 10 || loaded.PremiumRouteConcurrency != engine.DefaultPremiumRouteConcurrency {
+			t.Fatalf("missing-field defaults = latency %d / speed %d / route %d, want 1000 / 10 / %d", loaded.MaxThreads, loaded.SpeedTestThreads, loaded.PremiumRouteConcurrency, engine.DefaultPremiumRouteConcurrency)
 		}
 	})
 
@@ -403,6 +410,7 @@ func TestSavedConcurrencyValuesAlwaysRemainUserControlled(t *testing.T) {
 		custom := service.defaultScanOptions()
 		custom.MaxThreads = 360
 		custom.SpeedTestThreads = 8
+		custom.PremiumRouteConcurrency = 128
 		payload, err := json.Marshal(custom)
 		if err != nil {
 			t.Fatal(err)
@@ -415,8 +423,8 @@ func TestSavedConcurrencyValuesAlwaysRemainUserControlled(t *testing.T) {
 		}
 
 		loaded := New(nil).GetDefaults()
-		if loaded.MaxThreads != 360 || loaded.SpeedTestThreads != 8 {
-			t.Fatalf("custom concurrency changed to latency %d / speed %d, want 360 / 8", loaded.MaxThreads, loaded.SpeedTestThreads)
+		if loaded.MaxThreads != 360 || loaded.SpeedTestThreads != 8 || loaded.PremiumRouteConcurrency != 128 {
+			t.Fatalf("custom concurrency changed to latency %d / speed %d / route %d, want 360 / 8 / 128", loaded.MaxThreads, loaded.SpeedTestThreads, loaded.PremiumRouteConcurrency)
 		}
 	})
 }

@@ -1196,7 +1196,10 @@ func chooseISPEnrichmentTargets(speedTestEnabled bool, qualifiedResults []speedT
 	return selectISPEnrichmentTargets(nil, aliveResults, ispNoSpeedEnrichmentLimit)
 }
 
-const ispEnrichmentTimeout = 12 * time.Second
+const (
+	ispEnrichmentTimeout     = 12 * time.Second
+	ispEnrichmentConcurrency = 8
+)
 
 // enrichTopISPInfo only queries addresses selected by chooseISPEnrichmentTargets.
 // IP metadata is optional and must not stall the scan pipeline for the full
@@ -1226,7 +1229,7 @@ func enrichTopISPInfo(ctx context.Context) {
 	} else if len(selectISPEnrichmentTargets(nil, totalResultChan, 0)) < ispNoSpeedEnrichmentLimit {
 		strategy = "未测速：可用 IP 少于 100 个，全部查询"
 	}
-	printf("正在查询 %d 个候选 IP 的运营商信息（%s；免费接口默认启用，API Key 可补充 VPN、代理等分类）\n", len(targets), strategy)
+	printf("正在查询 %d 个候选 IP 的运营商信息（%s；逐 IP 回退查询并发上限 %d；免费接口默认启用，API Key 可补充 VPN、代理等分类）\n", len(targets), strategy, ispEnrichmentConcurrency)
 	var queried atomic.Int32
 	var progressMu sync.Mutex
 	total := len(targets)
@@ -1291,7 +1294,7 @@ func enrichTopISPInfo(ctx context.Context) {
 	}
 
 	jobs := make(chan string)
-	workers := min(4, len(targets))
+	workers := min(ispEnrichmentConcurrency, len(targets))
 	var wg sync.WaitGroup
 	for range workers {
 		wg.Add(1)

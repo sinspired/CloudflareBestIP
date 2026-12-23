@@ -219,8 +219,35 @@ func TestPremiumRouteProbeCountDefaultsToThreeAndIsBounded(t *testing.T) {
 	if got := normalizedProbesPerHop(99); got != 10 {
 		t.Fatalf("probe count upper bound = %d, want 10", got)
 	}
-	if goTraceProbeInterval != 50*time.Millisecond || premiumRouteProbeTimeout != 900*time.Millisecond || premiumRouteMaxHops != 32 || premiumRouteMaxConcurrent != 32 {
+	if goTraceProbeInterval != 50*time.Millisecond || premiumRouteProbeTimeout != 900*time.Millisecond || premiumRouteMaxHops != 32 || premiumRouteMaxConcurrent != DefaultPremiumRouteConcurrency {
 		t.Fatalf("unexpected bounded route defaults: interval=%s timeout=%s hops=%d concurrency=%d", goTraceProbeInterval, premiumRouteProbeTimeout, premiumRouteMaxHops, premiumRouteMaxConcurrent)
+	}
+}
+
+func TestPremiumRouteProbeRateScalesWithConcurrencyAndIsCapped(t *testing.T) {
+	if got := normalizePremiumRouteConcurrency(0); got != DefaultPremiumRouteConcurrency {
+		t.Fatalf("zero route concurrency normalizes to %d, want default %d", got, DefaultPremiumRouteConcurrency)
+	}
+	if got := normalizePremiumRouteConcurrency(MaxPremiumRouteConcurrency + 1); got != MaxPremiumRouteConcurrency {
+		t.Fatalf("route concurrency upper bound = %d, want %d", got, MaxPremiumRouteConcurrency)
+	}
+	tests := []struct {
+		concurrency int
+		want        int
+	}{
+		{concurrency: 0, want: 320},
+		{concurrency: 1, want: 50},
+		{concurrency: 10, want: 50},
+		{concurrency: 32, want: 160},
+		{concurrency: 64, want: 320},
+		{concurrency: 128, want: 640},
+		{concurrency: 256, want: 800},
+		{concurrency: 512, want: 800},
+	}
+	for _, test := range tests {
+		if got := premiumRouteProbeRateForConcurrency(test.concurrency); got != test.want {
+			t.Errorf("premiumRouteProbeRateForConcurrency(%d) = %d, want %d", test.concurrency, got, test.want)
+		}
 	}
 }
 

@@ -150,15 +150,15 @@ func RunLineTracesWithDataDir(ctx context.Context, ids []string, opts LineTraceO
 		opts.ProbeTimeout = 10 * time.Second
 	}
 	if opts.MaxConcurrent <= 0 {
-		opts.MaxConcurrent = 32
+		opts.MaxConcurrent = DefaultPremiumRouteConcurrency
 	}
-	if opts.MaxConcurrent > 32 {
-		opts.MaxConcurrent = 32
+	if opts.MaxConcurrent > MaxPremiumRouteConcurrency {
+		opts.MaxConcurrent = MaxPremiumRouteConcurrency
 	}
 	if opts.probePacer == nil {
-		// Manual route scans share the same aggregate packet budget as automatic
-		// scans; MaxConcurrent bounds tasks, while the pacer bounds actual probes.
-		opts.probePacer = newRouteProbePacer(premiumRouteProbeRate)
+		// Keep the probe stream paced as concurrency rises. The aggregate rate
+		// scales with the worker setting but is capped to protect local routers.
+		opts.probePacer = newRouteProbePacer(premiumRouteProbeRateForConcurrency(opts.MaxConcurrent))
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -819,25 +819,52 @@ const (
 	premiumRouteMaxHops       = 32
 	premiumRouteProbesPerHop  = 3
 	premiumRouteProbeTimeout  = 900 * time.Millisecond
-	premiumRouteMaxConcurrent = 32
-	premiumRouteProbeRate     = 150 // aggregate probes/sec across all targets; avoids ICMP bursts
+	premiumRouteMaxConcurrent = DefaultPremiumRouteConcurrency
+	premiumRouteProbeRate     = 150 // Legacy rate for the short automatic candidate sampler.
+	premiumRouteMinProbeRate  = 50
+	premiumRouteMaxProbeRate  = 800
+	premiumRouteRatePerWorker = 5
 )
+
+func normalizePremiumRouteConcurrency(value int) int {
+	if value <= 0 {
+		return DefaultPremiumRouteConcurrency
+	}
+	return min(value, MaxPremiumRouteConcurrency)
+}
+
+func premiumRouteProbeRateForConcurrency(concurrency int) int {
+	workers := normalizePremiumRouteConcurrency(concurrency)
+	return min(premiumRouteMaxProbeRate, max(premiumRouteMinProbeRate, workers*premiumRouteRatePerWorker))
+}
 
 // TracePremiumRouteIPs probes every unique literal IP supplied by a CDN or
 // ProxyIP result. The scan source and Cloudflare ownership are irrelevant: the
 // route detector only needs a target IP. onProgress is called after each IP.
 func TracePremiumRouteIPs(ctx context.Context, ips []string, dataDir string, onProgress func(done, total int)) map[string]routeinfo.PremiumRouteEvidence {
-	return tracePremiumRouteIPs(ctx, ips, dataDir, true, onProgress)
+	return TracePremiumRouteIPsWithConcurrency(ctx, ips, dataDir, DefaultPremiumRouteConcurrency, onProgress)
+}
+
+// TracePremiumRouteIPsWithConcurrency performs automatic result route tracing
+// with a caller-controlled worker limit and a bounded aggregate probe rate.
+func TracePremiumRouteIPsWithConcurrency(ctx context.Context, ips []string, dataDir string, maxConcurrent int, onProgress func(done, total int)) map[string]routeinfo.PremiumRouteEvidence {
+	return tracePremiumRouteIPs(ctx, ips, dataDir, true, maxConcurrent, onProgress)
 }
 
 // TracePremiumRouteIPsWithPreparedData uses the route-evidence cache already
 // prepared before the mobile network confirmation. It deliberately avoids a
 // second refresh after the user may have changed VPN/TUN routing.
 func TracePremiumRouteIPsWithPreparedData(ctx context.Context, ips []string, dataDir string, onProgress func(done, total int)) map[string]routeinfo.PremiumRouteEvidence {
-	return tracePremiumRouteIPs(ctx, ips, dataDir, false, onProgress)
+	return TracePremiumRouteIPsWithPreparedDataAndConcurrency(ctx, ips, dataDir, DefaultPremiumRouteConcurrency, onProgress)
 }
 
-func tracePremiumRouteIPs(ctx context.Context, ips []string, dataDir string, refreshASNData bool, onProgress func(done, total int)) map[string]routeinfo.PremiumRouteEvidence {
+// TracePremiumRouteIPsWithPreparedDataAndConcurrency reuses prepared BGP data
+// while applying the selected route worker count.
+func TracePremiumRouteIPsWithPreparedDataAndConcurrency(ctx context.Context, ips []string, dataDir string, maxConcurrent int, onProgress func(done, total int)) map[string]routeinfo.PremiumRouteEvidence {
+	return tracePremiumRouteIPs(ctx, ips, dataDir, false, maxConcurrent, onProgress)
+}
+
+func tracePremiumRouteIPs(ctx context.Context, ips []string, dataDir string, refreshASNData bool, maxConcurrent int, onProgress func(done, total int)) map[string]routeinfo.PremiumRouteEvidence {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -880,10 +907,11 @@ func tracePremiumRouteIPs(ctx context.Context, ips []string, dataDir string, ref
 		targets[i] = lineTestTarget{ID: "result-" + ip, Name: ip, IP: ip, Provider: "扫描结果", Source: "本机 Go 原生逐跳探测"}
 	}
 	traces := make([]LineTraceResult, len(targets))
-	opts := LineTraceOptions{MaxHops: premiumRouteMaxHops, ProbesPerHop: premiumRouteProbesPerHop, ProbeTimeout: premiumRouteProbeTimeout, MaxConcurrent: premiumRouteMaxConcurrent}
-	opts.probePacer = newRouteProbePacer(premiumRouteProbeRate)
+	opts := LineTraceOptions{MaxHops: premiumRouteMaxHops, ProbesPerHop: premiumRouteProbesPerHop, ProbeTimeout: premiumRouteProbeTimeout, MaxConcurrent: normalizePremiumRouteConcurrency(maxConcurrent)}
+	probeRate := premiumRouteProbeRateForConcurrency(opts.MaxConcurrent)
+	opts.probePacer = newRouteProbePacer(probeRate)
 	workerCount := min(opts.MaxConcurrent, len(targets))
-	printf("逐跳探测调度：目标 %d · worker %d · 全局探测速率上限 %d 包/秒 · 每跳 %d 次探测 · 单跳等待 %s · 最大 TTL %d。\n", len(targets), workerCount, premiumRouteProbeRate, opts.ProbesPerHop, opts.ProbeTimeout, opts.MaxHops)
+	printf("逐跳探测调度：目标 %d · worker %d/%d · 全局探测速率上限 %d 包/秒 · 每跳 %d 次探测 · 单跳等待 %s · 最大 TTL %d。\n", len(targets), workerCount, opts.MaxConcurrent, probeRate, opts.ProbesPerHop, opts.ProbeTimeout, opts.MaxHops)
 	jobs := make(chan int)
 	var wg sync.WaitGroup
 	var progressMu sync.Mutex
@@ -1402,7 +1430,7 @@ func shouldDeferPremiumRouteTrace(routeTraceEnabled, autoProxyIPCheck bool, cand
 	return routeTraceEnabled && autoProxyIPCheck && hasNonOfficialCloudflareRouteCandidate(candidates)
 }
 
-func tracePremiumRouteResults(ctx context.Context, candidates []latencyTestResult, dataDir string, routeEvidencePrepared bool) []latencyTestResult {
+func tracePremiumRouteResults(ctx context.Context, candidates []latencyTestResult, dataDir string, routeEvidencePrepared bool, maxConcurrent int) []latencyTestResult {
 	if len(candidates) == 0 {
 		return candidates
 	}
@@ -1417,11 +1445,11 @@ func tracePremiumRouteResults(ctx context.Context, candidates []latencyTestResul
 	printf("开始线路检测：%d 个唯一结果 IP；同时识别精品线路和普通出口（含教育网、科技网及广电）。\n", uniqueCount)
 	progressAt := time.Time{}
 	var progressMu sync.Mutex
-	traceIPs := TracePremiumRouteIPs
+	traceIPs := TracePremiumRouteIPsWithConcurrency
 	if routeEvidencePrepared {
-		traceIPs = TracePremiumRouteIPsWithPreparedData
+		traceIPs = TracePremiumRouteIPsWithPreparedDataAndConcurrency
 	}
-	evidence := traceIPs(ctx, ips, dataDir, func(done, total int) {
+	evidence := traceIPs(ctx, ips, dataDir, maxConcurrent, func(done, total int) {
 		progressMu.Lock()
 		defer progressMu.Unlock()
 		now := time.Now()

@@ -1588,7 +1588,7 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 	speedConcurrency := normalizeMihomoSpeedConcurrency(options.MihomoSpeedConcurrency)
 	runtimeLimits := normalizeMihomoRuntimeLimits(options)
 	speedLimit := make(chan struct{}, speedConcurrency)
-	exitIPLimit := make(chan struct{}, mihomoIPInfoConcurrency)
+	exitIPLimit := make(chan struct{}, mihomoExitIPProbeConcurrency)
 	s.emit("scan:progress", ScanProgress{Phase: "mihomo-parse", Done: 0, Total: len(inputGroups), Message: fmt.Sprintf("正在解析 %d 个订阅来源", len(inputGroups))})
 	tasks, notes, err := buildMihomoTasksForGroupsWithProgress(inputGroups, candidates, mihomoMode, func(done, total int, source string) {
 		message := fmt.Sprintf("正在解析并识别节点 %d/%d", done, total)
@@ -1799,7 +1799,7 @@ feedLoop:
 	close(jobs)
 	wg.Wait()
 	if options.MihomoPremiumRouteTraceEnabled && ctx.Err() == nil {
-		premiumRouteChecked, premiumRouteMatches = s.traceMihomoRoutes(ctx, mihomoMode, tasks, summary.Results, routeEvidencePrepared)
+		premiumRouteChecked, premiumRouteMatches = s.traceMihomoRoutes(ctx, mihomoMode, tasks, summary.Results, routeEvidencePrepared, options.PremiumRouteConcurrency)
 	}
 	applyMihomoSharedSpeedResults(summary.Results, options.MihomoSpeedTest)
 	if options.MihomoSpeedTest {

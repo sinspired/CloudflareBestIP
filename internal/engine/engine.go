@@ -25,6 +25,14 @@ import (
 	"github.com/sinspired/CloudflareBestIP/task"
 )
 
+const (
+	// DefaultPremiumRouteConcurrency is the default number of IP route traces
+	// allowed to run concurrently during automatic result enrichment.
+	DefaultPremiumRouteConcurrency = 64
+	// MaxPremiumRouteConcurrency bounds automatic and manual route trace workers.
+	MaxPremiumRouteConcurrency = 256
+)
+
 type Options struct {
 	// DataDir is the writable application data directory. Empty keeps the CLI/desktop working-directory behavior.
 	DataDir                       string
@@ -38,6 +46,7 @@ type Options struct {
 	CustomHTTPSPorts              []int
 	MaxThreads                    int
 	SpeedTestThreads              int
+	PremiumRouteConcurrency       int
 	SpeedLimit                    float64
 	SpeedTestURL                  string
 	SNIDomain                     string
@@ -154,7 +163,7 @@ func tempRootDir() string {
 func DefaultOptions() Options {
 	return Options{
 		File: cidrBlindScanBundleID, OutputFile: "result.csv", DefaultPort: 443,
-		MaxThreads: 1000, SpeedTestThreads: 10, SpeedLimit: 1,
+		MaxThreads: 1000, SpeedTestThreads: 10, PremiumRouteConcurrency: DefaultPremiumRouteConcurrency, SpeedLimit: 1,
 		SpeedTestURL: "speed.cloudflare.com/__down?bytes=200000000", EnableTLS: true,
 		// Two TCP preflight samples are enough to avoid one-off connection
 		// failures while keeping the stricter TLS/HTTP Cloudflare response check
@@ -1530,7 +1539,7 @@ func run(preProbeGate func(context.Context) error) error {
 		if deferPremiumRoute {
 			printf("已启用 ProxyIP 检测：线路检测延后至 ProxyIP 检测完成后执行，避免重复追踪。\n")
 		} else {
-			totalResultChan = tracePremiumRouteResults(runCtx, totalResultChan, config.DataDir, routeEvidencePrepared)
+			totalResultChan = tracePremiumRouteResults(runCtx, totalResultChan, config.DataDir, routeEvidencePrepared, config.PremiumRouteConcurrency)
 		}
 	}
 	if config.Interactive && strings.TrimSpace(config.DirectIP) == "" {
@@ -1559,6 +1568,13 @@ func validateFlags() error {
 	}
 	if config.SpeedTestThreads < 0 {
 		return errors.New("-speedtest 不能小于 0")
+	}
+	if config.PremiumRouteConcurrency <= 0 {
+		config.PremiumRouteConcurrency = DefaultPremiumRouteConcurrency
+	}
+	if config.PremiumRouteConcurrency > MaxPremiumRouteConcurrency {
+		config.PremiumRouteConcurrency = MaxPremiumRouteConcurrency
+		printf("线路检测并发超过安全上限，已限制为 %d\n", MaxPremiumRouteConcurrency)
 	}
 	if config.RequestNum < 1 {
 		return errors.New("-num 必须大于 0")
