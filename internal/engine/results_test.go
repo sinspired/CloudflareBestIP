@@ -1251,3 +1251,15 @@ func TestRouteEvidencePreferredRanksObservedTargetASNBeforeLatency(t *testing.T)
 		t.Fatal("nonmatching candidate must not outrank target-ASN route evidence")
 	}
 }
+
+func TestUsesDefaultCloudflareTraceProbe(t *testing.T) {
+	if !usesDefaultCloudflareTraceProbe(DefaultOptions()) {
+		t.Fatal("the default HTTPS CDN probe should be reusable as Cloudflare Trace evidence")
+	}
+	if usesDefaultCloudflareTraceProbe(Options{EnableTLS: false}) {
+		t.Fatal("an HTTP-only CDN probe must not be reused as HTTPS Trace evidence")
+	}
+	if usesDefaultCloudflareTraceProbe(Options{EnableTLS: true, SNIDomain: "example.com"}) {
+		t.Fatal("a custom SNI probe must not be reused as Cloudflare Trace evidence")
+	}
+}

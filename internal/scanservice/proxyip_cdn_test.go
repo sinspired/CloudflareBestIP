@@ -36,6 +36,16 @@ func TestProxyIPCDNAddress(t *testing.T) {
 	}
 }
 
+func TestParseProxyIPCloudflareTrace(t *testing.T) {
+	got, err := parseProxyIPCloudflareTrace([]byte("fl=123\nuag=Mozilla/5.0 (test)\nip=1.1.1.1\nloc=US\ncolo=SJC\n"))
+	if err != nil {
+		t.Fatalf("parseProxyIPCloudflareTrace: %v", err)
+	}
+	if got.ExitIP != "1.1.1.1" || got.Country != "US" || got.Colo != "SJC" {
+		t.Fatalf("unexpected parsed trace: %+v", got)
+	}
+}
+
 func TestFetchProxyIPCloudflareTrace(t *testing.T) {
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.URL.Path != "/cdn-cgi/trace" || r.Host != "speed.cloudflare.com" {
@@ -45,7 +55,7 @@ func TestFetchProxyIPCloudflareTrace(t *testing.T) {
 			t.Errorf("unexpected User-Agent: %q", r.Header.Get("User-Agent"))
 		}
 		w.Header().Set("Content-Type", "text/plain")
-		_, _ = w.Write([]byte("fl=123\nuag=Mozilla/5.0 (test)\nip=192.0.2.10\ncolo=NRT\n"))
+		_, _ = w.Write([]byte("fl=123\nuag=Mozilla/5.0 (test)\nip=1.1.1.1\ncolo=NRT\n"))
 	}))
 	defer server.Close()
 
@@ -78,8 +88,8 @@ func TestFetchProxyIPCloudflareTraceRejectsInvalidResponse(t *testing.T) {
 		body string
 	}{
 		{name: "wrong status", code: http.StatusForbidden, body: "blocked"},
-		{name: "missing user agent marker", code: http.StatusOK, body: "colo=NRT\nip=192.0.2.1\n"},
-		{name: "invalid colo", code: http.StatusOK, body: "uag=Mozilla/5.0\ncolo=1234\n"},
+		{name: "missing user agent marker", code: http.StatusOK, body: "colo=NRT\nip=1.1.1.1\n"},
+		{name: "invalid colo", code: http.StatusOK, body: "uag=Mozilla/5.0\nip=1.1.1.1\ncolo=1234\n"},
 	}
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {

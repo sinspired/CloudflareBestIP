@@ -51,6 +51,7 @@ type ProxyCheckResult struct {
 	Colo                          string                          `json:"colo"`
 	Message                       string                          `json:"message"`
 	Kind                          string                          `json:"kind,omitempty"`
+	ProbeSource                   string                          `json:"probe_source,omitempty"`
 	AlsoYouxuan                   *bool                           `json:"alsoYouxuan,omitempty"`
 	TimeStamp                     string                          `json:"timeStamp"`
 	Timestamp                     string                          `json:"timestamp"` // compatibility with older deployments

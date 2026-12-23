@@ -90,6 +90,10 @@ export interface ProxyIPTaskSummary {
     "skipped": number;
     "runtimeErrors": number;
     "resolveErrors": number;
+    "localChecked": number;
+    "localSuccess": number;
+    "workerFallback": number;
+    "workerFallbackSuccess": number;
     "cdnChecked": number;
     "cdnReachable": number;
     "elapsedSeconds": number;
@@ -141,6 +145,9 @@ export interface ScanOptions {
     "customHttpsPortEnd": number;
     "maxThreads": number;
     "speedTestThreads": number;
+    "premiumRouteConcurrency": number;
+    "ipInfoConcurrency": number;
+    "proxyIPLocalConcurrency": number;
     "speedLimit": number;
     "requestNum": number;
     "enableTLS": boolean;
@@ -257,9 +264,11 @@ export interface ScanSummary {
     "alive": number;
     "qualified": number;
     "speedTestEnabled": boolean;
+    "proxyIPTraceCompatible"?: boolean;
     "outputFile": string;
     "elapsedSeconds": number;
     "results": ScanResult[] | null;
+    "serviceError"?: string;
 }
 
 export interface SubscriptionInfo {

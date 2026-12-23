@@ -22,8 +22,9 @@ import (
 const (
 	DefaultIPv4ProbeHost  = "ipv4.090227.xyz"
 	DefaultIPv6ProbeHost  = "ipv6.090227.xyz"
-	defaultProbeTimeout   = 4 * time.Second
+	defaultProbeTimeout   = 10 * time.Second
 	defaultProbeReadLimit = 64 * 1024
+	defaultProbeUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 )
 
 // ProxyIPProbeResult describes one protocol-family probe. A successful result
@@ -140,8 +141,19 @@ func CheckProxyIP(ctx context.Context, candidate string, config ProxyIPProbeConf
 		result.InferredStack = "unknown"
 	}
 	result.Success = v4.OK || v6.OK
-	// Match the upstream metric: average the TCP connect times of both probes.
-	result.ResponseTime = (v4.ConnectTime + v6.ConnectTime) / 2
+	// Match the Worker metric: average only successful family probes. A timed-out
+	// second family must not inflate the displayed latency of a usable relay.
+	var successfulConnectTime time.Duration
+	var successfulProbes int
+	for _, probe := range []ProxyIPProbeResult{v4, v6} {
+		if probe.OK && probe.ConnectTime > 0 {
+			successfulConnectTime += probe.ConnectTime
+			successfulProbes++
+		}
+	}
+	if successfulProbes > 0 {
+		result.ResponseTime = successfulConnectTime / time.Duration(successfulProbes)
+	}
 	if !result.Success {
 		return result, fmt.Errorf("ProxyIP %s failed both exit probes: IPv4: %s; IPv6: %s", endpoint, v4.Error, v6.Error)
 	}
@@ -150,17 +162,21 @@ func CheckProxyIP(ctx context.Context, candidate string, config ProxyIPProbeConf
 
 func runProxyIPProbe(ctx context.Context, endpoint, probeHost, family string, config ProxyIPProbeConfig) ProxyIPProbeResult {
 	result := ProxyIPProbeResult{Family: family}
-	stageCtx, cancel := context.WithTimeout(ctx, config.Timeout)
-	defer cancel()
-
+	dialCtx, cancelDial := context.WithTimeout(ctx, config.Timeout)
 	started := time.Now()
-	conn, err := config.Dialer.DialContext(stageCtx, "tcp", endpoint)
+	conn, err := config.Dialer.DialContext(dialCtx, "tcp", endpoint)
+	cancelDial()
 	result.ConnectTime = time.Since(started)
 	if err != nil {
 		result.Error = "tcp connect: " + err.Error()
 		return result
 	}
 	defer conn.Close()
+
+	// Match the Worker: give TCP connect, TLS handshake, and HTTP response
+	// independent budgets instead of sharing one end-to-end deadline.
+	tlsCtx, cancelTLS := context.WithTimeout(ctx, config.Timeout)
+	defer cancelTLS()
 	_ = conn.SetDeadline(time.Now().Add(config.Timeout))
 
 	// The upstream Worker intentionally ignores chain/date validation but
@@ -171,7 +187,7 @@ func runProxyIPProbe(ctx context.Context, endpoint, probeHost, family string, co
 		InsecureSkipVerify: true, //nolint:gosec -- VerifyHostname below is intentional.
 		MinVersion:         tls.VersionTLS12,
 	})
-	if err := tlsConn.HandshakeContext(stageCtx); err != nil {
+	if err := tlsConn.HandshakeContext(tlsCtx); err != nil {
 		result.TLSHandshake = time.Since(started)
 		result.Error = "tls handshake: " + err.Error()
 		return result
@@ -184,12 +200,16 @@ func runProxyIPProbe(ctx context.Context, endpoint, probeHost, family string, co
 		}
 	}
 
+	httpCtx, cancelHTTP := context.WithTimeout(ctx, config.Timeout)
+	defer cancelHTTP()
+	_ = conn.SetDeadline(time.Now().Add(config.Timeout))
 	started = time.Now()
-	request, _ := http.NewRequestWithContext(stageCtx, http.MethodGet, "https://"+probeHost+"/", nil)
+	request, _ := http.NewRequestWithContext(httpCtx, http.MethodGet, "https://"+probeHost+"/", nil)
 	request.Header.Set("Host", probeHost)
 	request.Header.Set("Accept", "application/json, text/plain, */*")
 	request.Header.Set("Accept-Language", "en-US,en;q=0.9")
-	request.Header.Set("User-Agent", "Mozilla/5.0 (compatible; CloudflareBestIP/1.0)")
+	request.Header.Set("User-Agent", defaultProbeUserAgent)
+	request.Header.Set("Accept-Encoding", "identity")
 	request.Close = true
 	if err := request.Write(tlsConn); err != nil {
 		result.HTTPTime = time.Since(started)
@@ -209,40 +229,109 @@ func runProxyIPProbe(ctx context.Context, endpoint, probeHost, family string, co
 		return result
 	}
 	var payload struct {
-		IP             string `json:"ip"`
-		IPAddress      string `json:"ipAddress"`
-		IPType         string `json:"ipType"`
-		Country        string `json:"country"`
-		City           string `json:"city"`
-		ASN            string `json:"asn"`
-		ASOrganization string `json:"asOrganization"`
-		Colo           string `json:"colo"`
+		IP             string          `json:"ip"`
+		IPAddress      string          `json:"ipAddress"`
+		IPType         string          `json:"ipType"`
+		Country        string          `json:"country"`
+		City           string          `json:"city"`
+		ASN            json.RawMessage `json:"asn"`
+		ASOrganization string          `json:"asOrganization"`
+		Colo           string          `json:"colo"`
 	}
 	if err := json.NewDecoder(io.LimitReader(response.Body, config.ReadLimit)).Decode(&payload); err != nil {
 		result.Error = "decode probe JSON: " + err.Error()
 		return result
 	}
-	result.ExitIP = payload.IP
-	if result.ExitIP == "" {
-		result.ExitIP = payload.IPAddress
+	exitIP := strings.TrimSpace(payload.IP)
+	if exitIP == "" {
+		exitIP = strings.TrimSpace(payload.IPAddress)
 	}
-	if result.ExitIP == "" {
-		result.Error = "probe JSON missing exit IP"
+	parsed, valid := parseGloballyRoutableProbeIP(exitIP)
+	if !valid {
+		result.Error = "probe JSON missing a valid public exit IP"
 		return result
 	}
-	if parsed, err := netip.ParseAddr(result.ExitIP); err == nil {
-		if parsed.Is4() {
-			result.ExitIPType = "ipv4"
-		} else {
-			result.ExitIPType = "ipv6"
-		}
+	result.ExitIP = parsed.String()
+	if parsed.Is4() {
+		result.ExitIPType = "ipv4"
 	} else {
-		result.ExitIPType = strings.ToLower(payload.IPType)
+		result.ExitIPType = "ipv6"
 	}
 	result.ExitCountry, result.ExitCity = payload.Country, payload.City
-	result.ExitASN, result.ExitOrg, result.ExitColo = payload.ASN, payload.ASOrganization, payload.Colo
+	result.ExitASN = jsonScalarText(payload.ASN)
+	result.ExitOrg, result.ExitColo = payload.ASOrganization, payload.Colo
 	result.OK = true
 	return result
+}
+
+// parseGloballyRoutableProbeIP mirrors the Worker's exit-IP validation. The
+// family is inferred from the address itself rather than trusting an optional
+// ipType field supplied by the probe endpoint.
+var (
+	probeIPv4ReservedPrefixes = mustProbePrefixes(
+		"0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8",
+		"169.254.0.0/16", "172.16.0.0/12", "192.0.0.0/24", "192.0.2.0/24",
+		"192.88.99.0/24", "192.168.0.0/16", "198.18.0.0/15", "198.51.100.0/24",
+		"203.0.113.0/24", "224.0.0.0/4", "240.0.0.0/4",
+	)
+	probeIPv6ReservedPrefixes = mustProbePrefixes(
+		"2001::/23", "2001:2::/48", "2001:10::/28", "2001:20::/28",
+		"2001:db8::/32", "2002::/16", "3fff::/16",
+	)
+	probeIPv6GlobalPrefix = netip.MustParsePrefix("2000::/3")
+)
+
+func mustProbePrefixes(raw ...string) []netip.Prefix {
+	prefixes := make([]netip.Prefix, 0, len(raw))
+	for _, value := range raw {
+		prefixes = append(prefixes, netip.MustParsePrefix(value))
+	}
+	return prefixes
+}
+
+func parseGloballyRoutableProbeIP(value string) (netip.Addr, bool) {
+	addr, err := netip.ParseAddr(strings.TrimSpace(value))
+	if err != nil {
+		return netip.Addr{}, false
+	}
+	addr = addr.Unmap()
+	if !addr.IsGlobalUnicast() || addr.IsPrivate() || addr.IsLoopback() || addr.IsLinkLocalUnicast() || addr.IsMulticast() || addr.IsUnspecified() {
+		return netip.Addr{}, false
+	}
+	if addr.Is4() {
+		for _, prefix := range probeIPv4ReservedPrefixes {
+			if prefix.Contains(addr) {
+				return netip.Addr{}, false
+			}
+		}
+		return addr, true
+	}
+	if !probeIPv6GlobalPrefix.Contains(addr) {
+		return netip.Addr{}, false
+	}
+	for _, prefix := range probeIPv6ReservedPrefixes {
+		if prefix.Contains(addr) {
+			return netip.Addr{}, false
+		}
+	}
+	return addr, true
+}
+
+// jsonScalarText accepts API fields represented as either JSON strings or
+// numbers. Probe providers have returned both forms for ASN over time.
+func jsonScalarText(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	text := strings.TrimSpace(string(raw))
+	if text == "" || text == "null" {
+		return ""
+	}
+	var value string
+	if err := json.Unmarshal(raw, &value); err == nil {
+		return strings.TrimSpace(value)
+	}
+	return strings.Trim(text, `"`)
 }
 
 func normalizeProbeCandidate(candidate string) (string, error) {

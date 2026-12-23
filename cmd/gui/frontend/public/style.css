@@ -764,13 +764,16 @@ html.is-column-resizing, html.is-column-resizing * { cursor: col-resize !importa
 .result-row-copy svg { width: 0.8125rem; height: 0.8125rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .table-wrap tbody tr[data-result-key]:hover .result-row-copy, .result-row-copy:focus-visible, .result-row-copy.copied { opacity: 1; pointer-events: auto; }
 
-.cf-ip-badge { display: inline-flex; align-items: center; justify-content: center; width: 1rem; height: 0.75rem; flex: 0 0 1rem; position: relative; vertical-align: middle; }
+.cf-ip-badge { display: inline-flex; align-items: center; justify-content: center; width: 1rem; height: 0.75rem; flex: 0 0 1rem; position: relative; vertical-align: middle; isolation: isolate; }
 .cf-cloud-icon { display: block; width: 1rem; height: 0.75rem; flex: 0 0 1rem; }
 .cf-ip-badge.official { color: #f38020; }
 .cf-ip-badge.nonofficial { color: var(--muted); }
 .cf-ip-badge.nonofficial .cf-cloud-icon { opacity: 0.55; }
 .cf-ip-badge.unknown { color: var(--muted); }
 .cf-ip-badge.unknown .cf-cloud-icon { opacity: 0.30; }
+.cf-cloud-check { position: absolute; z-index: 2; top: -2px; right: -3px; width: 10px; height: 10px; color: var(--success); filter: drop-shadow(0 0 1px var(--surface-card)); }
+.cf-cloud-proxyip { position: absolute; z-index: 3; top: -2px; right: -3px; width: 10px; height: 10px; color: #168a59; filter: drop-shadow(0 1px 1px var(--surface-card)); }
+html[data-effective-theme="dark"] .cf-cloud-proxyip { color: #31ae72; }
 
 .proxyip-state-text { display: inline-flex; align-items: center; justify-content: center; min-width: 1.75rem; padding: 2px 5px; border-radius: 5px; background: var(--surface-stage); color: var(--muted); font-size: 0.5625rem; font-weight: 650; line-height: 1.35; white-space: nowrap; }
 .proxyip-state-text.valid { background: var(--success-soft); color: var(--success); }
@@ -1907,10 +1910,6 @@ html:not([data-effective-theme="dark"]) .subscription-node-card { background: va
 .no-flex-gap .subscription-editor-tabs > * + * { margin-left: 3px; }
 .no-flex-gap .subscription-editor-actions > * + * { margin-left: 7px; }
 
-.cf-ip-badge { position: relative; isolation: isolate; }
-.cf-cloud-check { position: absolute; z-index: 2; top: -2px; right: -3px; width: 10px; height: 10px; color: var(--success); filter: drop-shadow(0 0 1px var(--surface-card)); }
-.cf-cloud-proxyip { position: absolute; z-index: 3; top: -2px; right: -3px; width: 10px; height: 10px; color: #168a59; filter: drop-shadow(0 1px 1px var(--surface-card)); }
-html[data-effective-theme="dark"] .cf-cloud-proxyip { color: #31ae72; }
 @media (max-width: 760px) {
   html.is-mobile .result-toolbar-group-view, html.is-mobile .result-toolbar-group-filter, html.is-mobile .result-toolbar-group-actions,
   html.no-flex-gap.is-mobile .result-toolbar-group-view, html.no-flex-gap.is-mobile .result-toolbar-group-filter, html.no-flex-gap.is-mobile .result-toolbar-group-actions { align-self: center; min-height: 2rem; }

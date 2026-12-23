@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/json"
 	"encoding/pem"
 	"fmt"
 	"math/big"
@@ -18,6 +19,27 @@ import (
 	"testing"
 	"time"
 )
+
+func TestJSONScalarTextAcceptsStringNumberAndNull(t *testing.T) {
+	tests := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{name: "quoted string", raw: `"AS13335"`, want: "AS13335"},
+		{name: "numeric ASN", raw: `13335`, want: "13335"},
+		{name: "null", raw: `null`, want: ""},
+		{name: "missing", raw: ``, want: ""},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := jsonScalarText(json.RawMessage(test.raw))
+			if got != test.want {
+				t.Fatalf("jsonScalarText(%q) = %q, want %q", test.raw, got, test.want)
+			}
+		})
+	}
+}
 
 func TestNormalizeProbeCandidate(t *testing.T) {
 	tests := []struct{ input, want string }{
@@ -94,12 +116,22 @@ func TestCheckProxyIPAgainstLocalTLSProbe(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("User-Agent") != defaultProbeUserAgent {
+			t.Errorf("unexpected probe User-Agent: %q", r.Header.Get("User-Agent"))
+		}
+		if r.Header.Get("Accept-Encoding") != "identity" {
+			t.Errorf("unexpected Accept-Encoding: %q", r.Header.Get("Accept-Encoding"))
+		}
+		if r.Header.Get("Accept-Language") != "en-US,en;q=0.9" {
+			t.Errorf("unexpected Accept-Language: %q", r.Header.Get("Accept-Language"))
+		}
 		w.Header().Set("Content-Type", "application/json")
 		if strings.EqualFold(r.Host, DefaultIPv6ProbeHost) {
-			fmt.Fprint(w, `{"ip":"2001:db8::2","ipType":"ipv6"}`)
+			// Some probe responses encode ASN as a string; others return a JSON number.
+			fmt.Fprint(w, `{"ip":"2606:4700:4700::1111","ipType":"ipv6","asn":"AS13335"}`)
 			return
 		}
-		fmt.Fprint(w, `{"ip":"203.0.113.2","ipType":"ipv4"}`)
+		fmt.Fprint(w, `{"ip":"8.8.8.8","ipType":"ipv4","asn":13335}`)
 	})}
 	go func() {
 		_ = server.Serve(tls.NewListener(listener, &tls.Config{Certificates: []tls.Certificate{cert}}))
@@ -116,6 +148,12 @@ func TestCheckProxyIPAgainstLocalTLSProbe(t *testing.T) {
 	}
 	if !result.Success || !result.SupportsIPv4 || !result.SupportsIPv6 || !result.DualStack {
 		t.Fatalf("unexpected probe result: %+v", result)
+	}
+	if got := result.ProbeResults["ipv4"].ExitASN; got != "13335" {
+		t.Fatalf("numeric ASN was not decoded: got %q", got)
+	}
+	if got := result.ProbeResults["ipv6"].ExitASN; got != "AS13335" {
+		t.Fatalf("string ASN was not decoded: got %q", got)
 	}
 }
 
@@ -158,5 +196,20 @@ func TestResolveProxyCandidatesHonorsTPPortMarker(t *testing.T) {
 	got, err := ResolveProxyCandidates(context.Background(), "proxy.tp8443.example", resolver)
 	if err != nil || len(got) != 1 || got[0] != "203.0.113.8:8443" {
 		t.Fatalf("ResolveProxyCandidates() = %#v, %v", got, err)
+	}
+}
+
+func TestParseGloballyRoutableProbeIP(t *testing.T) {
+	valid := []string{"8.8.8.8", "2606:4700:4700::1111", "::ffff:8.8.8.8"}
+	for _, value := range valid {
+		if addr, ok := parseGloballyRoutableProbeIP(value); !ok || !addr.IsGlobalUnicast() {
+			t.Errorf("parseGloballyRoutableProbeIP(%q) = %v, %v; want public IP", value, addr, ok)
+		}
+	}
+	invalid := []string{"", "not-an-ip", "127.0.0.1", "10.0.0.1", "203.0.113.2", "2001:db8::2", "::1"}
+	for _, value := range invalid {
+		if addr, ok := parseGloballyRoutableProbeIP(value); ok {
+			t.Errorf("parseGloballyRoutableProbeIP(%q) unexpectedly accepted %v", value, addr)
+		}
 	}
 }

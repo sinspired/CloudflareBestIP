@@ -232,15 +232,23 @@ type Result struct {
 	Qualified                     bool                            `json:"qualified"`
 }
 
+// usesDefaultCloudflareTraceProbe reports whether CDN scan results can be
+// reused as ProxyIP Trace evidence. A custom SNI changes the HTTP target and
+// therefore cannot stand in for a Cloudflare Trace result.
+func usesDefaultCloudflareTraceProbe(options Options) bool {
+	return options.EnableTLS && strings.TrimSpace(options.SNIDomain) == ""
+}
+
 type Summary struct {
-	Stopped          bool     `json:"stopped"`
-	Total            int      `json:"total"`
-	Alive            int      `json:"alive"`
-	Qualified        int      `json:"qualified"`
-	SpeedTestEnabled bool     `json:"speedTestEnabled"`
-	OutputFile       string   `json:"outputFile"`
-	ElapsedSeconds   float64  `json:"elapsedSeconds"`
-	Results          []Result `json:"results"`
+	Stopped                bool     `json:"stopped"`
+	Total                  int      `json:"total"`
+	Alive                  int      `json:"alive"`
+	Qualified              int      `json:"qualified"`
+	SpeedTestEnabled       bool     `json:"speedTestEnabled"`
+	ProxyIPTraceCompatible bool     `json:"proxyIPTraceCompatible,omitempty"`
+	OutputFile             string   `json:"outputFile"`
+	ElapsedSeconds         float64  `json:"elapsedSeconds"`
+	Results                []Result `json:"results"`
 }
 
 var (
@@ -349,7 +357,12 @@ func RunWithPreProbeGate(ctx context.Context, opts Options, writer io.Writer, on
 	} else if unqualifiedOutputCreated {
 		outputFile = dataPath("result_Unqualified.csv")
 	}
-	summary := Summary{Stopped: stopped, Total: totalCandidates, Alive: countAlive, Qualified: len(completedQualified), SpeedTestEnabled: config.SpeedTestThreads > 0, OutputFile: outputFile, ElapsedSeconds: time.Since(startTime).Seconds()}
+	summary := Summary{
+		Stopped: stopped, Total: totalCandidates, Alive: countAlive, Qualified: len(completedQualified),
+		SpeedTestEnabled:       config.SpeedTestThreads > 0,
+		ProxyIPTraceCompatible: usesDefaultCloudflareTraceProbe(config),
+		OutputFile:             outputFile, ElapsedSeconds: time.Since(startTime).Seconds(),
+	}
 	measured := make(map[string]speedTestResult, len(completedSpeedResults))
 	for _, item := range completedSpeedResults {
 		measured[item.ip+":"+strconv.Itoa(item.port)] = item

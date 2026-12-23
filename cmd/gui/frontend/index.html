@@ -361,6 +361,11 @@
                     <label class="toggle"><input id="proxyIPPremiumRouteTraceEnabled" type="checkbox" /><span></span><b>检测精品线路</b></label>
                   </div>
                 </div>
+                <div class="field-group proxyip-local-concurrency-setting">
+                  <label for="proxyIPLocalConcurrency">Go 本地检测并发 <em>1–512</em></label>
+                  <input id="proxyIPLocalConcurrency" type="number" min="1" max="512" step="1" value="128" />
+                  <p class="field-hint">控制本地 Trace 和 IPv4/IPv6 探测的候选并发；默认 128，最高 512。第二阶段每个候选会并行发起两路连接。</p>
+                </div>
                 <section class="mihomo-settings" id="mihomoSettings" hidden>
                   <div class="field-group"><div class="subscription-field-heading"><label class="subscription-field-title" for="subscriptionInput">Mihomo 订阅 / 节点配置</label><button class="subscription-view-toggle" id="subscriptionViewToggle" type="button" aria-label="切换到卡片模式" title="切换到卡片模式"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg></button></div><div class="subscription-input-stage" id="subscriptionInputStage"><textarea
                       id="subscriptionInput" rows="6" wrap="soft" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off"
@@ -560,7 +565,6 @@
                   <label class="toggle"><input id="downloadTestEnabled" name="downloadTestEnabled" type="checkbox" checked /><span></span><b>下载测速</b></label>
                   <label class="toggle"><input id="downloadTestAll" name="downloadTestAll"
                       type="checkbox" /><span></span><b>全部有效 IP 测速</b></label>
-                  <label class="toggle"><input id="autoProxyIPCheck" name="autoProxyIPCheck" type="checkbox" checked /><span></span><b>检测 ProxyIP</b></label>
                   <label class="toggle"><input id="premiumRouteTraceEnabled" name="premiumRouteTraceEnabled" type="checkbox" /><span></span><b>检测精品线路</b></label>
                 </div>
 
@@ -641,6 +645,11 @@
                           <label for="ipInfoConcurrency">运营商信息查询并发</label>
                           <input id="ipInfoConcurrency" name="ipInfoConcurrency" type="number" min="1" max="64" step="1" />
                           <p class="field-hint">控制 CDN、ProxyIP 和 Mihomo 的 IP 情报查询并发；ipapi.is Key 仍按每批最多 100 个 IP 批量请求。默认 12，最高 64。并发越高通常越快，但更容易触发第三方接口限流。</p>
+                        </div>
+                        <div class="field-group">
+                          <label for="cdnProxyIPLocalConcurrency">Go 本地检测并发</label>
+                          <input id="cdnProxyIPLocalConcurrency" name="proxyIPLocalConcurrency" type="number" min="1" max="512" step="1" value="128" />
+                          <p class="field-hint">控制本地 Trace 和 IPv4/IPv6 探测的候选并发；默认 128，最高 512。第二阶段每个候选会并行发起两路连接。</p>
                         </div>
                       </div>
                     </section>
@@ -762,7 +771,7 @@
                             </details>
                           </div>
                           <div class="result-toolbar-group result-toolbar-group-actions" id="resultToolbarActions">
-                            <button id="checkCdnProxyIPButton" type="button" hidden>检测 ProxyIP</button>
+                            <button id="checkCdnProxyIPButton" type="button" hidden>验证未确认项</button>
                             <details class="result-export-menu" id="resultExportMenu">
                               <summary aria-label="复制与下载" title="复制与下载"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span>导出</span><svg class="result-export-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></summary>
                               <div class="result-export-menu-panel">

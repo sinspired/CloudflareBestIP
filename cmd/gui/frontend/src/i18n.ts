@@ -602,6 +602,8 @@ const EN: Record<string, string> = {
   "测速并发数": "Speed-test concurrency",
   "下载测速并发": "Download test concurrency",
   "线路检测并发": "Route detection concurrency",
+  "Go 本地检测并发": "Local Go probe concurrency",
+  "控制本地 Trace 和 IPv4/IPv6 探测的候选并发；默认 128，最高 512。第二阶段每个候选会并行发起两路连接。": "Controls candidate concurrency for local Trace and IPv4/IPv6 probes. Default: 128; maximum: 512. Each candidate launches two parallel connections in the second stage.",
   "运营商信息查询并发": "IP information lookup concurrency",
   "运营商信息查询并发无效：请输入 1–64 之间的整数。": "Invalid IP information lookup concurrency. Enter an integer between 1 and 64.",
   "同时执行下载测速的任务数；并发越高，瞬时带宽占用越大。": "Number of download tests running at once. Higher concurrency increases peak bandwidth usage.",
@@ -702,7 +704,6 @@ const EN: Record<string, string> = {
   "TLS 检测": "TLS check",
   "下载测速": "Download speed test",
   "全部有效 IP 测速": "DL-test all valid IPs",
-  "检测 ProxyIP": "Check ProxyIP",
   "检测精品线路": "Detect premium routes",
   "开启后会对 CDN 与 ProxyIP 结果逐跳探测，识别 CMIN2、联通 9929、CN2。需要系统允许 ICMP；部分系统需要管理员权限，且会增加检测耗时。未命中不代表路径一定不经过。": "When enabled, CDN and ProxyIP results are tracerouted hop by hop to identify CMIN2, Unicom 9929 and CN2. ICMP must be permitted; some systems require administrator privileges. This adds scan time. No match does not prove the route avoids these networks.",
   "精品线路": "Premium route",
@@ -760,7 +761,6 @@ const EN: Record<string, string> = {
   "精品线路检测完成：命中 ": "Premium-route detection complete: found ",
   "个 ProxyIP 结果地址（不区分官方/第三方来源）。": " ProxyIP result addresses (official and third-party).",
   "启用 IPv6": "Enable IPv6",
-  "关闭下载测速仍执行连通性检测；关闭自动 ProxyIP 可在结果区手动触发。": "Connectivity checks still run when speed testing is disabled. If automatic ProxyIP checking is off, it can be started manually from the results panel.",
   "CDN 未开启下载测速，自动复用全部可用 IP；开启测速后仅复用达标结果。": "CDN speed testing is disabled, so all available IPs are reused automatically. When speed testing is enabled, only qualified results are reused.",
   "内置 Wasmer OTC API：中转地址是被测 IP；出口 IP 是探针观察到的公网地址。线路信息显示在各条可用结果中。": "Built-in Wasmer OTC API: The relay endpoint is the tested IP; the exit IP is the public address observed by the probe. Route information is shown in each available result.",
   "开启后允许所选 IP 地址库中的 IPv6 候选参与扫描；关闭时过滤 IPv6。官方 IPv6 网段会自动开启并锁定。": "When enabled, IPv6 candidates from selected libraries are included. When disabled, IPv6 is filtered out. Official IPv6 ranges enable and lock this option automatically.",
@@ -1223,8 +1223,11 @@ const EN: Record<string, string> = {
   "不小于": "at least",
   "必须是整数": "Must be an integer",
   "检测中": "Checking",
-  "重新检测 ProxyIP": "Check ProxyIP again",
-  "正在检测 ProxyIP": "Checking ProxyIP",
+  "验证未确认项": "Verify unconfirmed items",
+  "验证中": "Verifying",
+  "重新验证尚未确认的 ProxyIP": "Recheck unconfirmed ProxyIP candidates",
+  "正在验证 ProxyIP": "Verifying ProxyIP candidates",
+  "仅验证尚未通过默认 Cloudflare Trace 的候选": "Only checks candidates not already confirmed by the default Cloudflare Trace.",
   "检测任务正在准备，启动后可停止": "The scan is being prepared. It can be stopped after it starts.",
   "正在停止并整理已完成结果": "Stopping and collecting completed results",
   "停止检测": "Stop scan",
@@ -1383,6 +1386,19 @@ const EN: Record<string, string> = {
   "反代可用": "ProxyIP valid",
   "反代无效": "ProxyIP invalid",
   "反代未检测": "ProxyIP not checked",
+  "默认 Cloudflare Trace 已通过；无需重复进行 ProxyIP 连通性检测": "The default Cloudflare Trace has passed; no separate ProxyIP connectivity check is needed.",
+  "本条结果没有通过 HTTPS Trace 确认": "This result was not confirmed by HTTPS Trace.",
+  "当前 CDN 使用自定义 SNI 或非 HTTPS 探测，不能据此确认 ProxyIP": "The current CDN scan uses a custom SNI or non-HTTPS probe, so it cannot confirm ProxyIP availability.",
+  "本机 Cloudflare Trace": "Local Cloudflare Trace",
+  "Trace 未确认": "Trace not confirmed",
+  "本地 Trace": "Local Trace",
+  "IPv4/IPv6 复核": "IPv4/IPv6 recheck",
+  "复用 CDN 扫描": "Reused CDN scan",
+  "Go 本地 Trace": "Local Go Trace",
+  "Go 本地 IPv4/IPv6 探针": "Local Go IPv4/IPv6 probes",
+  "在线 API 兜底": "Online API fallback",
+  "官方 IP 跳过": "Official IP skipped",
+  "本机网络（无 Worker POP）": "Local network (no Worker POP)",
   "官方边缘 IP，跳过反代检测": "Official edge IP; ProxyIP check skipped",
   "仅 YT Premium 可用": "YouTube Premium supported only",
   "仅 YT Premium 不支持": "YouTube Premium unsupported only",
@@ -1804,8 +1820,20 @@ const EN: Record<string, string> = {
   "Cloudflare 官方公布的 CDN 网段不作为第三方 ProxyIP 中转候选": "Cloudflare's published CDN ranges are not used as third-party ProxyIP relay candidates.",
   "非 Cloudflare 官方 CDN 网段，等待 ProxyIP 检测": "Not in Cloudflare's official CDN ranges; awaiting ProxyIP check",
   "网段归属未知，仍执行 ProxyIP 检测": "Range ownership is unknown; ProxyIP check will still run.",
-  "已关闭扫描完成后自动检测 ProxyIP；可在结果区手动启动检测。": "Automatic ProxyIP checking after scans is disabled. You can start it manually in the results panel.",
   "Cloudflare 官方公布的 CDN 网段不需要作为第三方 ProxyIP 探测": "Cloudflare's published CDN ranges do not need to be tested as third-party ProxyIPs.",
+  "Cloudflare Trace 未确认；IPv4/IPv6 探针通过": "Cloudflare Trace was not confirmed; the IPv4/IPv6 probe passed.",
+  "Cloudflare Trace 未确认；IPv4/IPv6 探针未通过": "Cloudflare Trace was not confirmed; the IPv4/IPv6 probe did not pass.",
+  "Cloudflare 官方网段不是第三方 ProxyIP 中转地址，已跳过检测": "Cloudflare's official ranges are not third-party ProxyIP relay addresses; the check was skipped.",
+  "当前 CDN 探测配置不是默认 HTTPS Cloudflare Trace；第三方地址不会自动标记为 ProxyIP 可用，可按需验证未确认项。": "The current CDN probe configuration is not the default HTTPS Cloudflare Trace. Third-party addresses are not automatically marked as ProxyIP available; unconfirmed items can be checked manually.",
+  "本地未确认的候选已交给所选在线 API 兜底。": "Candidates not confirmed locally were sent to the selected online API as fallback.",
+  "未确认项保留为异常，不会直接判为无效；当前未执行在线 API 兜底。": "Unconfirmed items remain errors and are not marked invalid; online API fallback was not run.",
+  "候选已由本地 Go 探测确认，无需在线 API。": "Candidates were confirmed by local Go probes; no online API is needed.",
+  "Go 本地两层检测": "Two-stage local Go check",
+  "Go 本地两层检测（未确认项保留异常）": "Two-stage local Go check (unconfirmed items remain errors)",
+  "Go 本地 ProxyIP 检测": "Local Go ProxyIP check",
+  "在线 API 兜底检测": "Online API fallback check",
+  "本次 ProxyIP 检测已取消或停止，未生成可替换结果；上次完成结果已恢复。": "This ProxyIP check was cancelled or stopped before new replacement results were generated; the previous completed results were restored.",
+  "出口 IP 来自成功探针的实际响应。线路信息显示在各条可用结果中。": "Exit IPs come from successful probe responses. Route information is shown in each available result.",
   "未收到检测结果": "No test result received.",
   "ProxyIP 探测通过": "ProxyIP probe passed",
   "ProxyIP 探测未通过": "ProxyIP probe failed",
@@ -2106,6 +2134,38 @@ function translateDynamic(source: string): string | undefined {
 
   // Dynamic operational messages are rendered in the log drawer and toast UI.
   // Keep their variable values intact while translating the surrounding text.
+  if (source === "已跳过本地 ProxyIP 探测；全部候选改由在线 API 兜底。") {
+    return "Local ProxyIP probes were skipped; all candidates will use online API fallback.";
+  }
+  match = source.match(/^默认 Cloudflare Trace 已完成：([\d,]+) 个第三方地址直接标记为 ProxyIP 可用，([\d,]+) 个官方 IP 跳过；未额外调用 ProxyIP 检测服务。$/);
+  if (match) return `Default Cloudflare Trace complete: ${match[1]} third-party addresses were marked as ProxyIP available, ${match[2]} official IPs were skipped; no separate ProxyIP check service was called.`;
+  match = source.match(/^Go 本地两层优先 · 在线 API 兜底（(.+)）$/);
+  if (match) return `Two-stage local Go first · online API fallback (${translateText(match[1])})`;
+  match = source.match(/^在线 API 检测（(.+)；本地未执行或未解析出候选）$/);
+  if (match) return `Online API check (${translateText(match[1])}; local checks were not run or produced no resolved candidates)`;
+  match = source.match(/^(.+?)：本机 Go 首先通过 Cloudflare Trace；未确认的候选再使用本地 IPv4\/IPv6 出口探针。(.*)出口 IP 来自成功探针的实际响应。线路信息显示在各条可用结果中。$/);
+  if (match) return `${translateText(match[1])}: Local Go first checks Cloudflare Trace; candidates not confirmed there are checked with local IPv4/IPv6 egress probes. ${translateText(match[2])} Exit IPs come from successful probe responses. Route information is shown in each available result.`;
+  match = source.match(/^本地 ProxyIP 检测未启动，将使用在线 API 兜底：(.*)$/);
+  if (match) return `Local ProxyIP checks did not start; using online API fallback: ${match[1]}`;
+  match = source.match(/^\[本地 Cloudflare 连通检测\] 复用 CDN 扫描结果 ([\d,]+) 个，跳过重复连接。$/);
+  if (match) return `[Local Cloudflare connectivity] Reused ${match[1]} CDN scan results; duplicate connections were skipped.`;
+  match = source.match(/^\[本地 Trace\] 检测 ([\d,]+) 个候选；并发 ([\d,]+)；TCP\/TLS\/HTTP 各阶段超时 (.+)；直接连接候选地址。$/);
+  if (match) return `[Local Trace] Checking ${match[1]} candidates with concurrency ${match[2]}; each TCP/TLS/HTTP stage has a timeout of ${match[3]}. Connecting directly to candidate addresses.`;
+  match = source.match(/^本地 Trace ([\d,]+)\/([\d,]+)$/);
+  if (match) return `Local Trace ${match[1]}/${match[2]}`;
+  match = source.match(/^\[本地 Cloudflare 连通检测\] 完成：确认可用 ([\d,]+)；复用 CDN 结果 ([\d,]+)；本机 Trace 新确认 ([\d,]+)；未确认 ([\d,]+)；失败概况：(.*)；耗时 (.+)。$/);
+  if (match) return `[Local Cloudflare connectivity] Complete: ${match[1]} confirmed; ${match[2]} reused from CDN; ${match[3]} newly confirmed by local Trace; ${match[4]} unconfirmed; failures: ${match[5]}; elapsed ${match[6]}.`;
+  match = source.match(/^\[本地 IPv4\/IPv6 探针\] Trace 未确认的 ([\d,]+) 个候选进入复核；候选并发 ([\d,]+)（最多 ([\d,]+) 路连接）；每阶段超时 (.+)。$/);
+  if (match) return `[Local IPv4/IPv6 probes] Rechecking ${match[1]} candidates not confirmed by Trace; candidate concurrency ${match[2]} (up to ${match[3]} connections); timeout per stage ${match[4]}.`;
+  match = source.match(/^IPv4\/IPv6 复核 ([\d,]+)\/([\d,]+)$/);
+  if (match) return `IPv4/IPv6 recheck ${match[1]}/${match[2]}`;
+  match = source.match(/^\[本地 IPv4\/IPv6 探针\] 完成：新增可用 ([\d,]+)\/([\d,]+)；剩余在线兜底 ([\d,]+)；失败概况：(.*)。$/);
+  if (match) return `[Local IPv4/IPv6 probes] Complete: ${match[1]}/${match[2]} newly available; ${match[3]} remain for online fallback; failures: ${match[4]}.`;
+  match = source.match(/^\[ProxyIP 本地检测汇总\] 已确认可用 ([\d,]+)\/([\d,]+)；复用 CDN 结果 ([\d,]+)；本机 Trace 新确认 ([\d,]+)；IPv4\/IPv6 补充通过 ([\d,]+)；仍需在线兜底 ([\d,]+)。$/);
+  if (match) return `[ProxyIP local summary] ${match[1]}/${match[2]} confirmed available; ${match[3]} reused from CDN; ${match[4]} newly confirmed by local Trace; ${match[5]} additionally passed IPv4/IPv6 probes; ${match[6]} still need online fallback.`;
+  match = source.match(/^\[ProxyIP Go 本地检测\] 未执行；([\d,]+) 个已解析候选等待在线 API。$/);
+  if (match) return `[Local Go ProxyIP check] Not run; ${match[1]} resolved candidates are waiting for online API checks.`;
+
   match = source.match(/^CDN ProxyIP 检测启动失败：(.*)$/);
   if (match) return `Failed to start the CDN ProxyIP check: ${match[1]}`;
   match = source.match(/^CDN ProxyIP 检测完成：有效 (\d+) 个、无效 (\d+) 个、异常 (\d+) 个、跳过 (\d+) 个。$/);

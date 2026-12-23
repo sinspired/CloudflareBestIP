@@ -187,11 +187,11 @@ setupWindowSizePersistence();
 
 type ScanProgress = { phase: string; done: number; total: number; alive: number; qualified: number; message?: string };
 type ProxyIPStatus = "valid" | "invalid" | "untested" | "skipped";
-type ScanResult = { ip: string; port: number; tls: boolean; dataCenter: string; region: string; country: string; city: string; latencyMs: number; tcpLatencyMs: number; downloadSpeed: number; ispType?: string; ispOrg?: string; ispAsn?: string; ispLine?: string; ispSource?: string; ipNative: boolean; ipNativeKnown: boolean; cloudflareIPKnown: boolean; cloudflareOfficial: boolean; speedTested: boolean; speedPartial: boolean; speedError?: string; qualified: boolean; premiumRouteStatus?: string; premiumRouteError?: string; premiumRouteASNDataReady?: boolean; premiumRouteEvidenceLevel?: string; premiumRouteVerification?: string; premiumRoutePosition?: string; premiumRouteDestinationTTL?: number; premiumRouteMatchedTTLCount?: number; premiumRouteMatchedResponders?: number; premiumRouteRIPEConfirmedTTLs?: number; premiumRouteMaxHops?: number; premiumRouteReached?: boolean; premiumRouteHopDetails?: PremiumRouteHop[]; premiumRouteSegments?: PremiumRouteSegment[]; proxyIPStatus?: ProxyIPStatus; proxyIPProvider?: string; proxyIPMessage?: string };
+type ScanResult = { ip: string; port: number; tls: boolean; dataCenter: string; region: string; country: string; city: string; latencyMs: number; tcpLatencyMs: number; downloadSpeed: number; ispType?: string; ispOrg?: string; ispAsn?: string; ispLine?: string; ispSource?: string; ipNative: boolean; ipNativeKnown: boolean; cloudflareIPKnown: boolean; cloudflareOfficial: boolean; speedTested: boolean; speedPartial: boolean; speedError?: string; qualified: boolean; premiumRouteStatus?: string; premiumRouteError?: string; premiumRouteASNDataReady?: boolean; premiumRouteEvidenceLevel?: string; premiumRouteVerification?: string; premiumRoutePosition?: string; premiumRouteDestinationTTL?: number; premiumRouteMatchedTTLCount?: number; premiumRouteMatchedResponders?: number; premiumRouteRIPEConfirmedTTLs?: number; premiumRouteMaxHops?: number; premiumRouteReached?: boolean; premiumRouteHopDetails?: PremiumRouteHop[]; premiumRouteSegments?: PremiumRouteSegment[]; proxyIPStatus?: ProxyIPStatus; proxyIPProvider?: string; proxyIPMessage?: string; proxyIPPreferredChecked?: boolean; proxyIPPreferredOK?: boolean; proxyIPPreferredColo?: string };
 type PremiumRouteSegment = { asn: string; provider: string; line: string; color: string; routeType?: "international" | "backbone"; routeTier?: "premium" | "egress"; hopStart: number; hopEnd: number; hopCount?: number; responderCount?: number; ripeConfirmedHops?: number; ripeStatus?: string; position?: string };
 type PremiumRouteHop = { ttl: number; ip?: string; asn?: string; org?: string; line?: string; provider?: string; color?: string; routeType?: "international" | "backbone"; routeTier?: "premium" | "egress"; replyKind?: string; ripeStatus?: string; rttMillis?: number; timedOut?: boolean; destination?: boolean };
 type ScanSummary = {
-  stopped: boolean; total: number; alive: number; qualified: number; speedTestEnabled?: boolean; outputFile: string; elapsedSeconds: number;
+  stopped: boolean; total: number; alive: number; qualified: number; speedTestEnabled?: boolean; proxyIPTraceCompatible?: boolean; outputFile: string; elapsedSeconds: number;
   results: ScanResult[]; serviceError?: string;
 };
 type CDNLibraryCategory = "cidr" | "optimized" | "tri-network" | "community" | "custom";
@@ -201,11 +201,11 @@ type ScanNetworkPreflightRequest = { task: "cdn" | "mihomo" | "proxyip" | "proxy
 type ScanOptions = {
   networkDiagnostics?: MobileNetworkDiagnostics;
   locale?: string;
-  inputFile: string; inputFiles: string[]; inputSources: string[]; customSources?: CustomInputSource[]; customSourceFileStatus?: Record<string, boolean>; selectedCustomSourceIDs?: string[]; libraryCategory?: CDNLibraryCategory; directIP: string; manualIPSelected?: boolean; port: number; defaultPorts: number[]; customHttpsPorts: number[]; customHttpsPortStart?: number; customHttpsPortEnd?: number; maxThreads: number; speedTestThreads: number; premiumRouteConcurrency: number; ipInfoConcurrency: number;
+  inputFile: string; inputFiles: string[]; inputSources: string[]; customSources?: CustomInputSource[]; customSourceFileStatus?: Record<string, boolean>; selectedCustomSourceIDs?: string[]; libraryCategory?: CDNLibraryCategory; directIP: string; manualIPSelected?: boolean; port: number; defaultPorts: number[]; customHttpsPorts: number[]; customHttpsPortStart?: number; customHttpsPortEnd?: number; maxThreads: number; speedTestThreads: number; premiumRouteConcurrency: number; ipInfoConcurrency: number; proxyIPLocalConcurrency: number;
   speedLimit: number; requestNum: number; enableTLS: boolean; tcpLimit: number; httpLimit: number;
   lossLimit: number; speedTestURL: string; sniDomain: string; httpHost: string; probePath: string; tcpAttempts: number; speedTestRounds: number;
   multipleNum: number; countries: string; excludedCountries: string; cidrSamples: number; maxCandidates: number;
-  downloadTestAll: boolean; downloadTestEnabled: boolean; premiumRouteTraceEnabled: boolean; proxyIPPremiumRouteTraceEnabled: boolean; mihomoPremiumRouteTraceEnabled: boolean; autoProxyIPCheck: boolean; useIPv6: boolean;
+  downloadTestAll: boolean; downloadTestEnabled: boolean; autoProxyIPCheck: boolean; premiumRouteTraceEnabled: boolean; proxyIPPremiumRouteTraceEnabled: boolean; mihomoPremiumRouteTraceEnabled: boolean; useIPv6: boolean;
   ipInfoAPIKey: string; ipInfoAPIKeyProxyCheck: string; ipInfoAPIKeyIPLocate: string; ipInfoAPIKeyIPData: string;
   workerEndpoint?: string; workerToken?: string; workerProvider?: "auto" | "manual"; workerAPIChoice?: "wasmer" | "otc-loc" | "otc-xyz" | "otc-kz" | "otc-pvf" | "otc-cfproxy"; proxyIPCandidates?: string; mihomoServerFallbackCandidates?: string; subscriptionInput?: string; mihomoSubscriptionState?: string; mihomoSubscriptionGroups?: string; proxyIPLibrary?: string; proxyIPLibraryIDs?: string[]; proxyIPCustomSourceIDs?: string[]; proxyIPLibraryTag?: string; proxyIPUseOptimizedCandidates?: boolean; mihomoUseOptimizedCandidates?: boolean; mihomoUsePreviousProxyIPCandidates?: boolean; taskMode?: "cdn" | "proxyip" | "mihomo"; mihomoMediaCheck?: boolean; mihomoSpeedTest?: boolean; mihomoSpeedTestURL?: string; mihomoSpeedConcurrency?: number; mihomoLivenessTimeoutMs?: number; mihomoSpeedTimeoutMs?: number; mihomoSpeedMaxBytesMB?: number; mihomoMode: "original" | "proxyip" | "server"; mihomoConcurrency: number; statusBarTheme?: "light" | "dark";
 };
@@ -225,10 +225,10 @@ type AppUpdateInfo = {
 type ProxyIPCheckItem = { source: string; candidate: string; success: boolean; error?: string };
 type WorkerExitInfo = { ip?: string; ipType?: string; colo?: string; asn?: number | string; asOrganization?: string; country?: string; countryCode?: string; region?: string; city?: string; loc?: string; ipInfoSource?: string };
 type WorkerProbeResult = { exit?: WorkerExitInfo; error?: string; status_code?: number; connect_ms?: number | null; tls_ms?: number | null; http_ms?: number | null; target?: string };
-type ProxyIPWorkerResult = { candidate: string; premium_route_status?: string; premium_route_reached?: boolean; premium_route_error?: string; premium_route_asn_data_ready?: boolean; premium_route_evidence_level?: string; premium_route_verification?: string; premium_route_position?: string; premium_route_destination_ttl?: number; premium_route_matched_ttl_count?: number; premium_route_matched_responders?: number; premium_route_ripe_confirmed_ttls?: number; premium_route_segments?: PremiumRouteSegment[]; premium_route_hop_details?: PremiumRouteHop[]; premium_route_max_hops?: number; candidate_asn?: string; candidate_org?: string; candidate_network_type?: string; success: boolean; skipped?: boolean; skip_reason?: string; proxyIP?: string; portRemote?: number; inferred_stack?: string; supports_ipv4?: boolean; supports_ipv6?: boolean; dual_stack?: boolean; responseTime?: number | string; colo?: string; message?: string; kind?: string; alsoYouxuan?: boolean; probe_results?: Record<string, WorkerProbeResult>; runtime_error?: string; candidate_ip_family?: string; cloudflare_ip_known?: boolean; cloudflare_official?: boolean; cloudflare_cdn_checked?: boolean; cloudflare_cdn_ok?: boolean; cloudflare_cdn_colo?: string };
+type ProxyIPWorkerResult = { candidate: string; premium_route_status?: string; premium_route_reached?: boolean; premium_route_error?: string; premium_route_asn_data_ready?: boolean; premium_route_evidence_level?: string; premium_route_verification?: string; premium_route_position?: string; premium_route_destination_ttl?: number; premium_route_matched_ttl_count?: number; premium_route_matched_responders?: number; premium_route_ripe_confirmed_ttls?: number; premium_route_segments?: PremiumRouteSegment[]; premium_route_hop_details?: PremiumRouteHop[]; premium_route_max_hops?: number; candidate_asn?: string; candidate_org?: string; candidate_network_type?: string; success: boolean; skipped?: boolean; skip_reason?: string; proxyIP?: string; portRemote?: number; inferred_stack?: string; supports_ipv4?: boolean; supports_ipv6?: boolean; dual_stack?: boolean; responseTime?: number | string; colo?: string; message?: string; kind?: string; probe_source?: string; alsoYouxuan?: boolean; probe_results?: Record<string, WorkerProbeResult>; runtime_error?: string; candidate_ip_family?: string; cloudflare_ip_known?: boolean; cloudflare_official?: boolean; cloudflare_cdn_checked?: boolean; cloudflare_cdn_ok?: boolean; cloudflare_cdn_colo?: string };
 
 type PremiumRouteEvidence = { status?: string; error?: string; reached?: boolean; destinationTtl?: number; hops?: number; destinationReplies?: number; nonTransitReplies?: number; unknownHops?: number; asnPrefixCount?: number; asnDataReady: boolean; pathAsns?: string[]; matchedAsns?: string[]; matchedTTLCount?: number; matchedResponderCount?: number; ripeConfirmedTTLCount?: number; evidenceLevel?: string; verification?: string; position?: string; segments?: PremiumRouteSegment[]; hopDetails?: PremiumRouteHop[]; maxHops?: number };
-type ProxyIPTaskSummary = { mode?: "cdn" | "proxyip"; provider?: string; apiResponseFormat?: string; apiPreflightPassed?: boolean; stopped: boolean; total: number; success: number; invalid?: number; skipped?: number; runtimeErrors?: number; resolveErrors?: number; cdnChecked?: number; cdnReachable?: number; elapsedSeconds: number; results: ProxyIPWorkerResult[] | null; premiumRouteEvidence?: Record<string, PremiumRouteEvidence>; serviceError?: string };
+type ProxyIPTaskSummary = { mode?: "cdn" | "proxyip"; provider?: string; apiResponseFormat?: string; apiPreflightPassed?: boolean; stopped: boolean; total: number; success: number; invalid?: number; skipped?: number; runtimeErrors?: number; resolveErrors?: number; localChecked?: number; localSuccess?: number; workerFallback?: number; workerFallbackSuccess?: number; cdnChecked?: number; cdnReachable?: number; elapsedSeconds: number; results: ProxyIPWorkerResult[] | null; premiumRouteEvidence?: Record<string, PremiumRouteEvidence>; serviceError?: string };
 type SubscriptionNode = { name: string; scheme: string; server: string; port: number; proxyIP?: string; rawURI?: string; shareURI?: string; hasUUID: boolean; hasCredential?: boolean; credentialID?: string; uuid?: string; cloudflareServer?: boolean; sni?: string; host?: string; network?: string; hasPath: boolean; tls?: boolean; reality?: boolean; fingerprint?: string; flow?: string; cipher?: string; alpn?: string; serviceName?: string; path?: string; mode?: string; configYAML: string; source?: string };
 type SubscriptionProfile = { source?: string; kind: string; isEdgeTunnel: boolean; nodeCount: number; protocols?: string[]; sharedUUID?: string; sharedHost?: string; sharedSNI?: string; sharedNetwork?: string; sharedPath?: string; sharedMode?: string; sharedServiceName?: string; sharedALPN?: string; sharedCredentialLabel?: string; cloudflareServerTargetCount?: number };
 type MihomoSubscriptionInputGroup = { source: string; data: string };
@@ -728,17 +728,35 @@ const legacyMihomoSpeedTestURLs = new Set([
 
 const fallbackOptions: ScanOptions = {
   inputFile: "cidr-blind-scan-bundle", inputFiles: ["cidr-blind-scan-bundle"], inputSources: [], directIP: "", manualIPSelected: false, port: 443, defaultPorts: [443], customHttpsPorts: [], maxThreads: 1000,
-  speedTestThreads: 10, premiumRouteConcurrency: 64, ipInfoConcurrency: 12, speedLimit: 1, requestNum: 100, enableTLS: true,
+  speedTestThreads: 10, premiumRouteConcurrency: 64, ipInfoConcurrency: 12, proxyIPLocalConcurrency: 128, speedLimit: 1, requestNum: 100, enableTLS: true,
   tcpLimit: 2000, httpLimit: 9999, lossLimit: 0.5,
   speedTestURL: "speed.cloudflare.com/__down?bytes=200000000", sniDomain: "", httpHost: "", probePath: "", tcpAttempts: 2, speedTestRounds: 1,
   multipleNum: 1, countries: "", excludedCountries: "", cidrSamples: 64, maxCandidates: 5000,
-  downloadTestAll: false, downloadTestEnabled: true, premiumRouteTraceEnabled: false, proxyIPPremiumRouteTraceEnabled: false, mihomoPremiumRouteTraceEnabled: false, autoProxyIPCheck: true, useIPv6: true,
+  downloadTestAll: false, downloadTestEnabled: true, autoProxyIPCheck: false, premiumRouteTraceEnabled: false, proxyIPPremiumRouteTraceEnabled: false, mihomoPremiumRouteTraceEnabled: false, useIPv6: true,
   ipInfoAPIKey: "", ipInfoAPIKeyProxyCheck: "", ipInfoAPIKeyIPLocate: "", ipInfoAPIKeyIPData: "",
   mihomoMode: "original", mihomoConcurrency: 100, mihomoSpeedConcurrency: 2,
   mihomoLivenessTimeoutMs: 6000, mihomoSpeedTimeoutMs: 10000, mihomoSpeedMaxBytesMB: 20, mihomoServerFallbackCandidates: "", mihomoSpeedTestURL: defaultMihomoSpeedTestURL,
 };
 
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const proxyIPLocalConcurrencyInputIDs = ["cdnProxyIPLocalConcurrency", "proxyIPLocalConcurrency"] as const;
+function normalizeProxyIPLocalConcurrency(raw: string | number): number {
+  const value = Math.trunc(Number(raw));
+  return Number.isFinite(value) && value > 0 ? Math.min(512, Math.max(1, value)) : 128;
+}
+function proxyIPLocalConcurrencyValue(): number {
+  const raw = byId<HTMLInputElement>(proxyIPLocalConcurrencyInputIDs[0]).value
+    || byId<HTMLInputElement>(proxyIPLocalConcurrencyInputIDs[1]).value;
+  return normalizeProxyIPLocalConcurrency(raw);
+}
+function syncProxyIPLocalConcurrencyInputs(source: HTMLInputElement, normalize = false) {
+  const value = normalize ? String(normalizeProxyIPLocalConcurrency(source.value)) : source.value;
+  for (const id of proxyIPLocalConcurrencyInputIDs) {
+    const input = byId<HTMLInputElement>(id);
+    if (input !== source) input.value = value;
+  }
+  if (normalize) source.value = value;
+}
 const customSourceDialog = byId<HTMLElement>("customSourceDialog");
 // Keep the overlay outside the app's CSS Grid. Older Android WebViews do not
 // understand the CSS `inset` shorthand; when that happens, a fixed-position
@@ -2311,8 +2329,8 @@ function syncCDNTestOptionsUI() {
     || checked("mihomoPremiumRouteTraceEnabled");
   byId<HTMLInputElement>("premiumRouteConcurrency").disabled = running || !routeDetectionEnabled;
   byId<HTMLInputElement>("ipInfoConcurrency").disabled = running;
+  for (const id of proxyIPLocalConcurrencyInputIDs) byId<HTMLInputElement>(id).disabled = running;
   byId<HTMLInputElement>("downloadTestEnabled").disabled = running;
-  byId<HTMLInputElement>("autoProxyIPCheck").disabled = running;
 }
 
 byId<HTMLInputElement>("downloadTestEnabled").addEventListener("change", () => {
@@ -2320,7 +2338,14 @@ byId<HTMLInputElement>("downloadTestEnabled").addEventListener("change", () => {
   syncCDNTestOptionsUI();
   scheduleSettingsSave();
 });
-byId<HTMLInputElement>("autoProxyIPCheck").addEventListener("change", scheduleSettingsSave);
+for (const id of proxyIPLocalConcurrencyInputIDs) {
+  const input = byId<HTMLInputElement>(id);
+  input.addEventListener("input", () => syncProxyIPLocalConcurrencyInputs(input));
+  input.addEventListener("change", () => {
+    syncProxyIPLocalConcurrencyInputs(input, true);
+    scheduleSettingsSave();
+  });
+}
 byId<HTMLInputElement>("premiumRouteTraceEnabled").addEventListener("change", () => { syncCDNTestOptionsUI(); scheduleSettingsSave(); });
 for (const id of ["proxyIPPremiumRouteTraceEnabled", "mihomoPremiumRouteTraceEnabled"]) {
   byId<HTMLInputElement>(id).addEventListener("change", syncCDNTestOptionsUI);
@@ -2508,8 +2533,8 @@ function firstInvalidCDNOption(): { id: string; label: string; reason: string } 
 
 function setCDNProxyIPButtonState(state: "check" | "recheck" | "loading") {
   const button = byId<HTMLButtonElement>("checkCdnProxyIPButton");
-  const label = state === "loading" ? "检测中" : "ProxyIP";
-  const title = state === "recheck" ? "重新检测 ProxyIP" : state === "loading" ? "正在检测 ProxyIP" : "检测 ProxyIP";
+  const label = state === "loading" ? t("验证中") : t("验证未确认项");
+  const title = state === "recheck" ? t("重新验证尚未确认的 ProxyIP") : state === "loading" ? t("正在验证 ProxyIP") : t("仅验证尚未通过默认 Cloudflare Trace 的候选");
   const icon = state === "recheck"
     ? '<path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.6 9a7 7 0 0 1 11.6-2L20 12M4 12l2.8 5a7 7 0 0 0 11.6-2"/>'
     : state === "loading"
@@ -3603,7 +3628,6 @@ function refreshLocalizedLogUI() {
 window.addEventListener("app:locale-changed", refreshLocalizedLogUI);
 
 type RouteNotificationStats = { checked: number; matched: number };
-let pendingCDNCompletionNotification: ScanSummary | null = null;
 // Snapshot the route-detection switch for the active run. Notification contents
 // must describe only stages the user enabled for this run, even if they switch
 // tabs or change settings before the completion event arrives.
@@ -3672,23 +3696,23 @@ function dispatchTaskCompletionNotification(
   showInApp = true,
 ) {
   // Notifications are transient, so keep the exact final summary in the run
-  // log as the durable in-app record. Log it once at the shared dispatch point
-  // so CDN + automatic ProxyIP remains a single combined result entry.
+  // log as the durable in-app record. CDN Trace evidence is summarized with
+  // the CDN task; no automatic ProxyIP follow-up task is launched.
   const summary = body.trim();
   addLog(`本轮结果通知：${title}${summary ? `：${summary}` : ""}`);
   if (showInApp) addToast(`${title}：${body}`, kind);
   dispatchSystemNotification(title, body);
 }
 
-function notifyCDNTaskCompletion(summary: ScanSummary, proxyStageStartFailed = false) {
+function notifyCDNTaskCompletion(summary: ScanSummary) {
   // A declined preflight has no completed work to report. In particular, it
   // must not generate a fake route count of zero.
   if (summary.stopped && summary.total === 0 && !summary.serviceError) return;
   const english = isEnglishNotificationLocale();
   const failed = Boolean(summary.serviceError);
   const title = english
-    ? (failed ? "CDN scan error" : summary.stopped ? "CDN scan stopped" : proxyStageStartFailed ? "CDN scan complete · ProxyIP not started" : "CDN scan complete")
-    : (failed ? "CDN 检测异常" : summary.stopped ? "CDN 检测已停止" : proxyStageStartFailed ? "CDN 检测完成 · ProxyIP 未启动" : "CDN 检测完成");
+    ? (failed ? "CDN scan error" : summary.stopped ? "CDN scan stopped" : "CDN scan complete")
+    : (failed ? "CDN 检测异常" : summary.stopped ? "CDN 检测已停止" : "CDN 检测完成");
   const bodyParts: string[] = [];
   if (!failed || summary.total > 0 || summary.alive > 0) {
     bodyParts.push(english
@@ -3696,12 +3720,11 @@ function notifyCDNTaskCompletion(summary: ScanSummary, proxyStageStartFailed = f
       : `可用 ${summary.alive}/${summary.total}${summary.speedTestEnabled === false ? " · 已关闭下载测速" : ` · 达标 ${summary.qualified}`}`);
   }
   if (failed) bodyParts.push(english ? "The scan failed; see application logs for details" : "检测未完成，详情请查看运行日志");
-  else if (proxyStageStartFailed) bodyParts.push(english ? "Automatic ProxyIP stage could not start; see application logs" : "自动 ProxyIP 阶段未能启动，详情请查看运行日志");
   const routeText = activeRunRouteDetectionEnabled
     ? routeNotificationText(countCDNRouteNotificationStats(summary))
     : "";
   if (routeText) bodyParts.push(routeText);
-  dispatchTaskCompletionNotification(title, bodyParts.join(" · ") || (english ? "No results were produced" : "本次未产生检测结果"), failed || proxyStageStartFailed ? "warning" : summary.stopped ? "warning" : "success", !proxyStageStartFailed && (!failed || !activeRunHasError));
+  dispatchTaskCompletionNotification(title, bodyParts.join(" · ") || (english ? "No results were produced" : "本次未产生检测结果"), failed ? "warning" : summary.stopped ? "warning" : "success", !failed || !activeRunHasError);
 }
 
 function notifyCDNAndProxyIPTaskCompletion(cdn: ScanSummary | null, proxy: ProxyIPTaskSummary) {
@@ -3835,6 +3858,8 @@ function updateProgress(p: ScanProgress) {
   if (taskMode === "proxyip" || (taskMode === "cdn" && activeResultScanMode !== "cdn" && lastSummary !== null)) {
     if (p.phase === "prepare") percent = 0;
     else if (p.phase === "resolve") percent = Math.round(percent * 0.15);
+    else if (p.phase === "proxyip-local") percent = 5 + Math.round(percent * 0.75);
+    else if (p.phase === "proxyip-online") percent = 80 + Math.round(percent * 0.18);
     else if (p.phase === "proxyip") percent = 15 + Math.round(percent * 0.85);
   } else if (taskMode === "mihomo") {
     const stagePercent = p.total > 0 ? Math.min(100, Math.round(p.done / p.total * 100)) : 0;
@@ -3879,6 +3904,8 @@ function updateProgress(p: ScanProgress) {
     "premium-route": "线路检测中",
     resolve: "候选 DNS 解析",
     proxyip: isCDNPostProxyCheck ? "CDN ProxyIP 检测中" : "ProxyIP 检测",
+    "proxyip-local": "Go 本地 ProxyIP 检测",
+    "proxyip-online": "在线 API 兜底检测",
     mihomo: "Mihomo 真实代理检测",
     "mihomo-inspect-fetch": "下载订阅内容",
     "mihomo-inspect-parse": "解析订阅节点",
@@ -3920,7 +3947,7 @@ function updateProgress(p: ScanProgress) {
     byId<HTMLElement>("dockDetail").textContent = speedReachedTarget
       ? `测速阶段已完成 · 达标 ${p.qualified.toLocaleString()} 个 · 进度 100%`
       : `已测速 ${p.done.toLocaleString()} / ${p.total.toLocaleString()} · 存活 ${p.alive.toLocaleString()} · 达标 ${p.qualified.toLocaleString()} 个`;
-  } else if (p.phase === "resolve" || p.phase === "proxyip" || p.phase === "mihomo-resolve" || p.phase === "mihomo-preflight" || p.phase === "mihomo-fetch" || p.phase === "mihomo-parse" || p.phase === "mihomo-build" || p.phase === "mihomo-enrich" || p.phase === "mihomo-finalize") {
+  } else if (p.phase === "resolve" || p.phase === "proxyip" || p.phase === "proxyip-local" || p.phase === "proxyip-online" || p.phase === "mihomo-resolve" || p.phase === "mihomo-preflight" || p.phase === "mihomo-fetch" || p.phase === "mihomo-parse" || p.phase === "mihomo-build" || p.phase === "mihomo-enrich" || p.phase === "mihomo-finalize") {
     byId<HTMLElement>("dockDetail").textContent = p.message || `${p.done.toLocaleString()} / ${p.total.toLocaleString()}`;
   } else if (p.phase === "complete") {
     byId<HTMLElement>("dockProgress").style.width = "100%";
@@ -6484,7 +6511,7 @@ function csvCell(val: string | number | boolean): string {
 
 function resultsCSV(items: ScanResult[]): string {
   const rows: (string | number | boolean)[][] = [
-    ["IP地址", "端口", "Cloudflare 官方 IP", "TLS", "数据中心", "地区", "城市", "网络类型", "ISP / Company", "ASN", "线路标记", "IP 属性", "检测数据源", "TCP延迟(ms)", "HTTP延迟(ms)", "下载速度(MB/s)", "测速状态", "优选达标", "ProxyIP 状态", "精品线路等级", "精品线路证据", "命中 TTL 数", "响应 IP 数", "RIPE 吻合 TTL 数", "RIPE 复核", "线路位置（估算）", "EdgeTunnel 导入行"],
+    ["IP地址", "端口", "Cloudflare 官方 IP", "TLS", "数据中心", "地区", "城市", "网络类型", "ISP / Company", "ASN", "线路标记", "IP 属性", "检测数据源", "TCP延迟(ms)", "HTTP延迟(ms)", "下载速度(MB/s)", "测速状态", "优选达标", "ProxyIP 状态", "优选 IP 可用性", "精品线路等级", "精品线路证据", "命中 TTL 数", "响应 IP 数", "RIPE 吻合 TTL 数", "RIPE 复核", "线路位置（估算）", "EdgeTunnel 导入行"],
   ];
   for (const item of items) {
     rows.push([
@@ -6494,6 +6521,7 @@ function resultsCSV(items: ScanResult[]): string {
       !item.speedTested ? "未测速" : item.speedError ? "失败" : item.speedPartial ? "采样" : "完成",
       item.qualified,
       ({ valid: "可用", invalid: "无效", skipped: item.cloudflareIPKnown && item.cloudflareOfficial ? "跳过（官方 IP）" : "未测", untested: "异常 / 未检测" } as Record<string, string>)[item.proxyIPStatus || "untested"],
+      item.proxyIPPreferredChecked ? (item.proxyIPPreferredOK ? `可用${item.proxyIPPreferredColo ? ` · ${item.proxyIPPreferredColo}` : ""}` : "不可用") : "未检测",
       item.premiumRouteEvidenceLevel === "multi_hop" ? "多跳" : item.premiumRouteEvidenceLevel === "single_hop" ? "单跳线索" : "",
       (item.premiumRouteSegments || []).map(segment => `${segment.line || segment.asn} TTL${segment.hopStart}${segment.hopEnd !== segment.hopStart ? `-${segment.hopEnd}` : ""} ${premiumRoutePositionLabel(segment.position)} ${premiumRouteVerificationLabel(segment.ripeStatus)}`).join(" | "),
       item.premiumRouteMatchedTTLCount || 0, item.premiumRouteMatchedResponders || 0, item.premiumRouteRIPEConfirmedTTLs || 0,
@@ -7539,7 +7567,17 @@ function workerExitByFamily(item: ProxyIPWorkerResult, family: "IPv4" | "IPv6"):
     .join(" / ") || "未获取";
 }
 
-function cloudflareStatusBadge(known: boolean, official: boolean, cdnChecked?: boolean, cdnOK = false, cdnColo = ""): HTMLElement {
+type CloudflareBadgeCorner = "none" | "preferred" | "proxyip";
+
+function cloudflareStatusBadge(
+  known: boolean,
+  official: boolean,
+  cdnChecked?: boolean,
+  cdnOK = false,
+  cdnColo = "",
+  corner: CloudflareBadgeCorner = "none",
+  proxyIPValid = false,
+): HTMLElement {
   const state = !known ? "unknown" : official ? "official" : "nonofficial";
   const badge = document.createElement("span");
   badge.className = `cf-ip-badge ${state}${cdnOK ? " cdn-ok" : ""}`;
@@ -7547,23 +7585,43 @@ function cloudflareStatusBadge(known: boolean, official: boolean, cdnChecked?: b
   const cdnStatus = typeof cdnChecked === "boolean"
     ? cdnChecked ? cdnOK ? `${t("优选可用")}${cdnColo ? ` · ${cdnColo}` : ""}` : t("优选不可用") : t("优选未检测")
     : "";
-  const description = [ownership, cdnStatus].filter(Boolean).join(" · ");
+  const proxyIPStatus = corner === "proxyip" && proxyIPValid ? t("反代可用") : "";
+  const description = [ownership, cdnStatus, proxyIPStatus].filter(Boolean).join(" · ");
   badge.title = description;
   badge.setAttribute("role", "img");
   badge.setAttribute("aria-label", description);
-  badge.innerHTML = '<svg class="cf-cloud-icon" viewBox="0 0 24 18" aria-hidden="true"><path d="M19.2 8.1a5.1 5.1 0 0 0-9.8-1.7 4.2 4.2 0 0 0-.8-.1 4.1 4.1 0 0 0 0 8.2h10.5a3.2 3.2 0 0 0 .1-6.4Z" fill="currentColor" stroke="currentColor" stroke-width=".7" stroke-linejoin="round"/></svg>' + (cdnOK ? '<svg class="cf-cloud-check" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="4.5" fill="currentColor"/><path d="m2.6 5.1 1.5 1.5 3.3-3.4" fill="none" stroke="#fff" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/></svg>' : "");
+
+  // Restore the original cloud badge: official ranges are yellow, all other
+  // addresses use the muted gray cloud. Status marks are overlays on the cloud,
+  // never separate icons beside it.
+  badge.innerHTML = '<svg class="cf-cloud-icon" viewBox="0 0 24 18" aria-hidden="true"><path d="M19.2 8.1a5.1 5.1 0 0 0-9.8-1.7 4.2 4.2 0 0 0-.8-.1 4.1 4.1 0 0 0 0 8.2h10.5a3.2 3.2 0 0 0 .1-6.4Z" fill="currentColor" stroke="currentColor" stroke-width=".7" stroke-linejoin="round"/></svg>';
+
+  if (corner === "preferred" && proxyIPValid && cdnChecked === true && cdnOK) {
+    badge.insertAdjacentHTML("beforeend", '<svg class="cf-cloud-check" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="4.5" fill="currentColor"/><path d="m2.6 5.1 1.5 1.5 3.3-3.4" fill="none" stroke="#fff" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/></svg>');
+  } else if (corner === "proxyip" && proxyIPValid && !(known && official)) {
+    badge.insertAdjacentHTML("beforeend", '<svg class="cf-cloud-proxyip" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="5.35" fill="currentColor" stroke="var(--surface-card)" stroke-width=".8"/><path d="M4.55 9V3h2.05a1.75 1.75 0 1 1 0 3.5H4.55" fill="none" stroke="#fff" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/></svg>');
+  }
   return badge;
 }
 
 function cloudflareIPBadge(item: ScanResult): HTMLElement {
-  const badge = cloudflareStatusBadge(item.cloudflareIPKnown, item.cloudflareOfficial);
-  if (item.proxyIPStatus === "valid") {
-    badge.classList.add("proxyip-valid");
-    badge.insertAdjacentHTML("beforeend", '<svg class="cf-cloud-proxyip" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="5.35" fill="currentColor" stroke="var(--surface-card)" stroke-width=".8"/><path d="M4.55 9V3h2.05a1.75 1.75 0 1 1 0 3.5H4.55" fill="none" stroke="#fff" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/></svg>');
-    badge.title = `${badge.title} · ${t("反代可用")}`;
-    badge.setAttribute("aria-label", badge.title);
-  }
-  return badge;
+  // In the CDN tab, P means this successful result is confirmed as a usable
+  // third-party ProxyIP. Preferred-IP status is implicit for the normal CDN
+  // result list and is not shown as a separate check here.
+  return cloudflareStatusBadge(
+    item.cloudflareIPKnown, item.cloudflareOfficial,
+    item.proxyIPPreferredChecked, item.proxyIPPreferredOK === true, item.proxyIPPreferredColo || "",
+    "proxyip", item.proxyIPStatus === "valid",
+  );
+}
+
+function hasLocalPreferredIPEvidence(item: ProxyIPWorkerResult): boolean {
+  // Only a successful local Cloudflare Trace (direct or reused from the CDN
+  // scan) proves preferred-IP availability. Online API success and the
+  // secondary IPv4/IPv6 probes only prove ProxyIP reachability.
+  const localTrace = item.probe_source === "local-cdn-trace" || item.probe_source === "local-cdn-scan";
+  return item.success === true && item.skipped !== true && localTrace &&
+    item.cloudflare_cdn_checked === true && item.cloudflare_cdn_ok === true;
 }
 
 function prependCloudflareCardMark(identity: Element | null, mark: HTMLElement) {
@@ -7617,6 +7675,43 @@ function proxyIPCardStatus(item: ScanResult): HTMLElement {
   badge.textContent = labels[status] || "未测";
   badge.title = proxyIPStatusDescription(item);
   return badge;
+}
+
+// A successful result from the default HTTPS Cloudflare Trace scan already
+// proves both third-party ProxyIP reachability and preferred-IP usability.
+// Custom SNI / HTTP scans do not provide this evidence and remain unconfirmed.
+function applyCDNProxyIPEvidence(summary: ScanSummary) {
+  const traceCompatible = summary.proxyIPTraceCompatible === true;
+  for (const item of summary.results || []) {
+    if (item.cloudflareIPKnown && item.cloudflareOfficial) {
+      item.proxyIPStatus = "skipped";
+      item.proxyIPMessage = "Cloudflare 官方公布的 CDN 网段不作为第三方 ProxyIP 中转候选";
+    } else if (traceCompatible) {
+      if (item.tls) {
+        item.proxyIPStatus = "valid";
+        item.proxyIPProvider = "本机 Cloudflare Trace";
+        item.proxyIPMessage = "默认 Cloudflare Trace 已通过；无需重复进行 ProxyIP 连通性检测";
+      } else {
+        item.proxyIPStatus = "untested";
+        item.proxyIPMessage = "本条结果没有通过 HTTPS Trace 确认";
+      }
+    } else if (!item.proxyIPStatus) {
+      item.proxyIPStatus = "untested";
+      item.proxyIPMessage = "当前 CDN 使用自定义 SNI 或非 HTTPS 探测，不能据此确认 ProxyIP";
+    }
+
+    if (traceCompatible) {
+      item.proxyIPPreferredChecked = true;
+      item.proxyIPPreferredOK = item.tls === true;
+      item.proxyIPPreferredColo = item.proxyIPPreferredOK ? (item.dataCenter || "") : "";
+    } else if (item.proxyIPPreferredChecked === undefined) {
+      // Custom SNI / HTTP scans do not establish preferred-IP eligibility.
+      // Preserve a later manual verification result when one already exists.
+      item.proxyIPPreferredChecked = false;
+      item.proxyIPPreferredOK = false;
+      item.proxyIPPreferredColo = "";
+    }
+  }
 }
 
 function premiumRouteShortLineLabel(segment: PremiumRouteSegment): string {
@@ -8293,18 +8388,20 @@ function renderProxyIPCard(item: ProxyIPWorkerResult, container: ParentNode = re
   const key = resultKey(item);
   const verdict = proxyIPVerdict(item);
   const relayFamily = item.candidate_ip_family || ipFamilyLabel(item.candidate);
-  // Available candidates and skipped official IPs are already identified by
-  // the cloud icon/check mark; keep header pills only for exceptional states.
+  // Available candidates and skipped official IPs are identified by the
+  // cloud icon and its corner marker; keep header pills for exceptional states.
   const statusLabel = item.runtime_error || (!item.success && !item.skipped) ? verdict.label : "";
   const card = createResultCard(key, item.candidate || "未知候选", `${relayFamily} · 中转地址`, statusLabel, statusLabel ? verdict.tone : "");
   const identity = card.card.querySelector(".result-card-identity");
   prependCloudflareCardMark(identity, cloudflareStatusBadge(
     item.cloudflare_ip_known === true, item.cloudflare_official === true,
     item.cloudflare_cdn_checked === true, item.cloudflare_cdn_ok === true, item.cloudflare_cdn_colo || "",
+    "preferred", hasLocalPreferredIPEvidence(item),
   ));
   const exits = workerExitRecords(item);
   const exitLocation = exits.map(exit => [exit.country, exit.region, exit.city].filter(Boolean).join(" / ")).filter(Boolean)[0] || "未获取";
   const colo = item.colo || exits.map(exit => exit.colo).find(Boolean) || "未获取";
+  const coloLabel = item.probe_source === "local-cdn-trace" || item.probe_source === "local-cdn-scan" ? "Cloudflare 返回机房（CF POP）" : "探测机房（CF POP）";
   const relayNetwork = [item.candidate_org, item.candidate_asn ? (/^as/i.test(item.candidate_asn) ? item.candidate_asn.toUpperCase() : `AS${item.candidate_asn}`) : ""].filter(Boolean).join(" · ") || "未获取";
 
   appendCardGroup(card.fields, "中转节点");
@@ -8317,7 +8414,7 @@ function renderProxyIPCard(item: ProxyIPWorkerResult, container: ParentNode = re
   if (isCardFieldVisible("ipv4")) appendCardField(card.fields, "公网出口 IPv4", workerExitByFamily(item, "IPv4"));
   if (isCardFieldVisible("ipv6")) appendCardField(card.fields, "公网出口 IPv6", workerExitByFamily(item, "IPv6"));
   if (isCardFieldVisible("location")) appendCardField(card.fields, "出口位置", exitLocation);
-  if (isCardFieldVisible("colo")) appendCardField(card.fields, "探测机房（CF POP）", colo);
+  if (isCardFieldVisible("colo")) appendCardField(card.fields, coloLabel, colo);
   if (isCardFieldVisible("company")) appendCardField(card.fields, "出口网络", workerExitCompanySummary(item), "wide");
   if (isCardFieldVisible("asn")) appendCardField(card.fields, "出口 ASN", workerExitASNDetails(item));
   if (isCardFieldVisible("tcp")) appendCardField(card.fields, "中转 TCP 建连均值", workerRTT(item.responseTime), "metric");
@@ -8887,20 +8984,20 @@ function setResultMode(mode: "cdn" | "proxyip" | "mihomo", resetFilter = true) {
   byId<HTMLElement>("metricTotalLabel").textContent = isProxy ? "候选地址" : proxyIPMode ? "注入任务" : isMihomo ? "代理节点" : "检测目标";
   byId<HTMLElement>("metricTotalHint").textContent = isProxy ? "检测服务解析后" : proxyIPMode ? "每个候选独立注入" : isMihomo ? "Mihomo 解析节点" : "IP × 端口";
   byId<HTMLElement>("metricAliveLabel").textContent = isProxy ? "有效" : proxyIPMode ? "替换成功" : isMihomo ? "测活通过" : "可用";
-  byId<HTMLElement>("metricAliveHint").textContent = isProxy ? "远程 API 确认" : proxyIPMode ? "Trace 与 Server 分别通过" : isMihomo ? "测活通过" : "连接检测通过";
+  byId<HTMLElement>("metricAliveHint").textContent = isProxy ? "本地或在线兜底确认" : proxyIPMode ? "Trace 与 Server 分别通过" : isMihomo ? "测活通过" : "连接检测通过";
   if (isProxy || isMihomo) byId<HTMLElement>("metricQualifiedLimit").hidden = true;
   byId<HTMLElement>("metricQualifiedLabel").textContent = isProxy ? "双栈" : proxyIPMode ? "服务通过" : isMihomo ? "服务项通过" : "达标";
   byId<HTMLElement>("metricQualifiedHint").textContent = isProxy ? "同时支持 IPv4 和 IPv6" : proxyIPMode ? "至少一项平台检测通过" : isMihomo ? "至少一项服务检测通过" : "达到最低速度";
   const resultHint = byId<HTMLElement>("resultHint");
   const fullHint = isProxy
-    ? "状态由远程 API 判定；官方 CDN IP 会跳过。此检测不测速。"
+    ? "本机 Go 首先通过 Cloudflare Trace 检测候选；未确认项再使用本地 IPv4/IPv6 出口探针；仍未确认才交由在线 API 兜底。官方 CDN IP 会跳过。此检测不测速。"
     : proxyIPMode
       ? "只显示 ProxyIP 注入结果，原节点基准仅计入汇总；每个候选地址都会独立注入并执行 Trace + Google 204 测活。"
       : isMihomo
         ? "测活通过后继续测速和平台检测；出口 IP 信息仅供参考。"
         : "ProxyIP 状态独立于 CDN 连通性；异常或不支持的地址显示为未检测。";
   resultHint.textContent = isProxy
-    ? "远程 API 判定有效性 · 显示出口协议栈与 ASN"
+    ? "本地 Go 优先 · 在线 API 按需兜底 · 显示出口协议栈与 ASN"
     : isMihomo
       ? "查看测活、平台检测、出口位置和网络信息；卡片内可查看详情"
       : "TXT：IP:端口#名称 · 显示机房、网络类型、速度和延迟";
@@ -8960,7 +9057,7 @@ function setResultMode(mode: "cdn" | "proxyip" | "mihomo", resetFilter = true) {
     }
   }
   resultFilter.value = Array.from(resultFilter.options).some(option => option.value === selectedFilter) ? selectedFilter : "all";
-  byId<HTMLButtonElement>("checkCdnProxyIPButton").hidden = isProxy || isMihomo || !lastSummary || lastSummary.results.length === 0;
+  byId<HTMLButtonElement>("checkCdnProxyIPButton").hidden = isProxy || isMihomo || !lastSummary || !lastSummary.results.some(item => !(item.cloudflareIPKnown && item.cloudflareOfficial) && item.proxyIPStatus !== "valid");
   renderResultTableHead();
   renderResultColumnSettings();
   setActionButtonLabel(byId<HTMLButtonElement>("copyResults"), isProxy ? "复制 IP" : isMihomo ? "复制 YAML" : "复制 TXT");
@@ -8974,6 +9071,9 @@ function setResultMode(mode: "cdn" | "proxyip" | "mihomo", resetFilter = true) {
 
 function proxyCheckProviderLabel(provider: string): string {
   switch (provider.toLowerCase()) {
+    case "local-go": return "Go 本地 IPv4/IPv6 探针";
+    case "local-cdn-trace": return "Go 本地 Trace";
+    case "local-cdn-scan": return "复用 CDN 扫描";
     case "wasmer": return "内置 Wasmer OTC API";
     case "cloudflarebestip": return "自建 CloudflareBestIP Worker";
     case "toicf": return "ToiCF Worker";
@@ -9047,6 +9147,7 @@ function renderProxyIPRow(item: ProxyIPWorkerResult, container: ParentNode) {
   candidateValue.append(cloudflareStatusBadge(
     officialKnown, item.cloudflare_official === true,
     item.cloudflare_cdn_checked === true, item.cloudflare_cdn_ok === true, item.cloudflare_cdn_colo || "",
+    "preferred", hasLocalPreferredIPEvidence(item),
   ), candidateText);
   appendModeCell(row, "candidate", candidateValue, item.candidate || "");
   appendModeCell(row, "status", proxyIPStatusPill(item), item.runtime_error || item.skip_reason || item.message || verdict.label);
@@ -9061,7 +9162,15 @@ function renderProxyIPRow(item: ProxyIPWorkerResult, container: ParentNode) {
   const exitLocations = exits.map(exit => [exit.country, exit.region, exit.city].filter(Boolean).join(" / ")).filter(Boolean);
   const locationValue = Array.from(new Set(exitLocations)).join("; ") || "未获取";
   appendModeCell(row, "location", locationValue, locationValue);
-  appendModeCell(row, "colo", item.colo || "未获取", item.colo ? `执行检测的 Cloudflare Worker 机房（POP）：${item.colo}` : "Worker 未返回机房代码");
+  const localProbeSource = item.probe_source === "local-cdn-trace" || item.probe_source === "local-cdn-scan" || item.probe_source === "local-go";
+  const coloTooltip = item.probe_source === "local-cdn-scan"
+    ? `复用前一轮 CDN 扫描的 Cloudflare 边缘连通结果；${item.colo || "该次扫描返回的 POP"} 来自本机网络，不是 Worker 执行机房。`
+    : item.probe_source === "local-cdn-trace"
+      ? `本机 Go 强制直连候选 IP，并以 speed.cloudflare.com 作为 TLS SNI / HTTP Host；${item.colo || "Trace"} 是候选返回的 Cloudflare POP，不是 Worker 执行机房。`
+      : item.probe_source === "local-go"
+      ? `本机 Go 直连候选 IP；${item.colo || "探针返回的 POP"} 是出口探针提供的信息，不代表 Worker 执行机房。`
+      : item.colo ? `在线检测服务返回的机房（POP）：${item.colo}` : "在线检测服务未提供机房信息";
+  appendModeCell(row, "colo", item.colo || (localProbeSource ? "本机网络" : "未获取"), coloTooltip);
   const companyValue = workerExitCompanySummary(item);
   appendModeCell(row, "company", companyValue, companyValue);
   const asnValue = workerExitASNDetails(item);
@@ -9114,8 +9223,23 @@ function renderProxyIPSummary(summary: ProxyIPTaskSummary) {
   }
   if (summary.serviceError) addLog(`检测服务错误：${summary.serviceError}`);
   if (summary.provider) {
-    const providerLabel = proxyCheckProviderLabel(summary.provider);
-    byId<HTMLElement>("resultHint").textContent = `${providerLabel}：中转地址是被测 IP；出口 IP 是探针观察到的公网地址。线路信息显示在各条可用结果中。`;
+    const providerBaseLabel = proxyCheckProviderLabel(summary.provider);
+    const providerLabel = (summary.localChecked || 0) > 0
+      ? (summary.workerFallback || 0) > 0
+        ? `Go 本地两层优先 · 在线 API 兜底（${providerBaseLabel}）`
+        : (summary.localChecked || 0) > (summary.localSuccess || 0)
+          ? "Go 本地两层检测（未确认项保留异常）"
+          : "Go 本地两层检测"
+      : (summary.workerFallback || 0) > 0
+        ? `在线 API 检测（${providerBaseLabel}；本地未执行或未解析出候选）`
+        : providerBaseLabel;
+    const hasLocalUnconfirmed = (summary.localChecked || 0) > (summary.localSuccess || 0) || untestedCount > 0;
+    const fallbackHint = (summary.workerFallback || 0) > 0
+      ? "本地未确认的候选已交给所选在线 API 兜底。"
+      : hasLocalUnconfirmed
+        ? "未确认项保留为异常，不会直接判为无效；当前未执行在线 API 兜底。"
+        : "候选已由本地 Go 探测确认，无需在线 API。";
+    byId<HTMLElement>("resultHint").textContent = `${providerLabel}：本机 Go 首先通过 Cloudflare Trace；未确认的候选再使用本地 IPv4/IPv6 出口探针。${fallbackHint}出口 IP 来自成功探针的实际响应。线路信息显示在各条可用结果中。`;
     const summaryStatus = summary.serviceError || (summary.stopped ? "任务已停止" : `可用 ${summary.success} · 无效 ${invalidCount} · 跳过 ${skippedCount} · 异常/未检测 ${untestedCount}`);
     byId<HTMLElement>("metricOutput").textContent = `${providerLabel} · ${summaryStatus}`;
   }
@@ -9124,13 +9248,13 @@ function renderProxyIPSummary(summary: ProxyIPTaskSummary) {
 }
 
 function proxyIPCSV(items: ProxyIPWorkerResult[]): string {
-  const rows: (string | number | boolean)[][] = [["中转地址", "ProxyIP 状态", "本机 CDN 检测", "CDN 机房", "中转 IP 版本", "中转网络类型", "Cloudflare 官方 CDN 网段", "中转网络 / ASN", "出口能力", "出口 IPv4", "出口 IPv6", "出口网络", "出口 ASN", "出口位置", "探测机房（CF POP）", "中转 TCP 建连均值", "线路等级", "线路证据", "命中 TTL 数", "响应 IP 数", "RIPE 吻合 TTL 数", "RIPE 复核", "线路位置（估算）", "分阶段耗时", "说明"]];
+  const rows: (string | number | boolean)[][] = [["中转地址", "ProxyIP 状态", "探测方式", "中转 IP 版本", "中转网络类型", "Cloudflare 官方 CDN 网段", "中转网络 / ASN", "出口能力", "出口 IPv4", "出口 IPv6", "出口网络", "出口 ASN", "出口位置", "探测机房（CF POP）", "中转 TCP 建连均值", "线路等级", "线路证据", "命中 TTL 数", "响应 IP 数", "RIPE 吻合 TTL 数", "RIPE 复核", "线路位置（估算）", "分阶段耗时", "说明"]];
   for (const item of items) {
     const known = item.cloudflare_ip_known === true;
     const status = item.skipped ? "跳过（官方 IP）" : item.runtime_error ? "异常 / 未检测" : item.success ? "可用" : "无效";
     const exits = workerExitRecords(item);
-    const cdnStatus = !item.cloudflare_cdn_checked ? "未检测" : item.cloudflare_cdn_ok ? "可达（可作为优选 IP）" : "未通过";
-    rows.push([item.candidate, status, cdnStatus, item.cloudflare_cdn_colo || "", item.candidate_ip_family || ipFamilyLabel(item.candidate), item.candidate_network_type || "未获取", known ? item.cloudflare_official ? "官方网段" : "非官方网段" : "未知", [item.candidate_org || "", item.candidate_asn ? (/^as/i.test(item.candidate_asn) ? item.candidate_asn.toUpperCase() : `AS${item.candidate_asn}`) : ""].filter(Boolean).join(" · "), item.inferred_stack || "", workerExitByFamily(item, "IPv4"), workerExitByFamily(item, "IPv6"), workerExitCompanySummary(item), workerExitASNDetails(item), exits.map(exit => [exit.country, exit.region, exit.city].filter(Boolean).join(" / ")).filter(Boolean).join("; "), item.colo || "", workerRTT(item.responseTime), item.premium_route_evidence_level === "multi_hop" ? "多跳" : item.premium_route_evidence_level === "single_hop" ? "单跳线索" : "", (item.premium_route_segments || []).map(segment => `${segment.line || segment.asn} TTL${segment.hopStart}${segment.hopEnd !== segment.hopStart ? `-${segment.hopEnd}` : ""} ${premiumRoutePositionLabel(segment.position)} ${premiumRouteVerificationLabel(segment.ripeStatus)}`).join(" | "), proxyIPPremiumRouteTTLCount(item), item.premium_route_matched_responders || 0, item.premium_route_ripe_confirmed_ttls || 0, premiumRouteVerificationLabel(item.premium_route_verification), premiumRoutePositionLabel(item.premium_route_position), workerStageSummary(item), item.skip_reason || item.runtime_error || item.message || ""]);
+    const probeSource = item.probe_source === "local-cdn-scan" ? "复用 CDN 扫描" : item.probe_source === "local-cdn-trace" ? "Go 本地 Trace" : item.probe_source === "local-go" ? "Go 本地 IPv4/IPv6 探针" : item.probe_source === "online-api-fallback" ? "在线 API 兜底" : item.skipped ? "官方 IP 跳过" : item.runtime_error ? "未确认" : "在线 API";
+    rows.push([item.candidate, status, probeSource, item.candidate_ip_family || ipFamilyLabel(item.candidate), item.candidate_network_type || "未获取", known ? item.cloudflare_official ? "官方网段" : "非官方网段" : "未知", [item.candidate_org || "", item.candidate_asn ? (/^as/i.test(item.candidate_asn) ? item.candidate_asn.toUpperCase() : `AS${item.candidate_asn}`) : ""].filter(Boolean).join(" · "), item.inferred_stack || "", workerExitByFamily(item, "IPv4"), workerExitByFamily(item, "IPv6"), workerExitCompanySummary(item), workerExitASNDetails(item), exits.map(exit => [exit.country, exit.region, exit.city].filter(Boolean).join(" / ")).filter(Boolean).join("; "), item.colo || (item.probe_source === "local-go" ? "本机网络（无 Worker POP）" : ""), workerRTT(item.responseTime), item.premium_route_evidence_level === "multi_hop" ? "多跳" : item.premium_route_evidence_level === "single_hop" ? "单跳线索" : "", (item.premium_route_segments || []).map(segment => `${segment.line || segment.asn} TTL${segment.hopStart}${segment.hopEnd !== segment.hopStart ? `-${segment.hopEnd}` : ""} ${premiumRoutePositionLabel(segment.position)} ${premiumRouteVerificationLabel(segment.ripeStatus)}`).join(" | "), proxyIPPremiumRouteTTLCount(item), item.premium_route_matched_responders || 0, item.premium_route_ripe_confirmed_ttls || 0, premiumRouteVerificationLabel(item.premium_route_verification), premiumRoutePositionLabel(item.premium_route_position), workerStageSummary(item), item.skip_reason || item.runtime_error || item.message || ""]);
   }
   return "\uFEFF" + rows.map(row => row.map(csvCell).join(",")).join("\r\n");
 }
@@ -9211,7 +9335,7 @@ function renderSummary(summary: ScanSummary) {
   clearPendingResultRender();
   setResultSkeleton(false);
   const proxyCheckButton = byId<HTMLButtonElement>("checkCdnProxyIPButton");
-  proxyCheckButton.hidden = taskMode !== "cdn" || summary.results.length === 0;
+  proxyCheckButton.hidden = taskMode !== "cdn" || !summary.results.some(item => !(item.cloudflareIPKnown && item.cloudflareOfficial) && item.proxyIPStatus !== "valid");
   proxyCheckButton.disabled = running;
   if (!running) setCDNProxyIPButtonState(summary.results.some(item => item.proxyIPStatus) ? "recheck" : "check");
   renderCountryFilterMenu();
@@ -9623,15 +9747,15 @@ function readOptions(): ScanOptions {
     directIP: value("directIP").trim(), manualIPSelected,
     sniDomain: value("sniDomain").trim(), httpHost: value("httpHost").trim(), probePath: value("probePath").trim(), tcpAttempts: Number(value("tcpAttempts")), speedTestRounds: Number(value("speedTestRounds")),
     port: firstSelectedDefaultPort(), defaultPorts: selectedDefaultPorts(), customHttpsPorts: [...selectedCustomHTTPSPorts], customHttpsPortStart: Number(value("customHttpsPortStart")) || 0, customHttpsPortEnd: Number(value("customHttpsPortEnd")) || 0, maxThreads: Number(value("maxThreads")),
-    speedTestThreads: Number(value("speedTestThreads")), premiumRouteConcurrency: Number(value("premiumRouteConcurrency")), ipInfoConcurrency: Number(value("ipInfoConcurrency")), speedLimit: Number(value("speedLimit")),
+    speedTestThreads: Number(value("speedTestThreads")), premiumRouteConcurrency: Number(value("premiumRouteConcurrency")), ipInfoConcurrency: Number(value("ipInfoConcurrency")), proxyIPLocalConcurrency: proxyIPLocalConcurrencyValue(), speedLimit: Number(value("speedLimit")),
     requestNum: Number(value("requestNum")), enableTLS: checked("enableTLS"),
     tcpLimit: Number(value("tcpLimit")), httpLimit: Number(value("httpLimit")),
     lossLimit: Number(value("lossLimit")), speedTestURL: value("speedTestURL").trim(),
     multipleNum: Number(value("multipleNum")), countries: value("countries").trim(),
     excludedCountries: value("excludedCountries").trim(), cidrSamples: Number(value("cidrSamples")), maxCandidates: Number(value("maxCandidates")),
-    downloadTestAll: checked("downloadTestAll"), downloadTestEnabled: checked("downloadTestEnabled"), premiumRouteTraceEnabled: checked("premiumRouteTraceEnabled"),
+    downloadTestAll: checked("downloadTestAll"), downloadTestEnabled: checked("downloadTestEnabled"), autoProxyIPCheck: false, premiumRouteTraceEnabled: checked("premiumRouteTraceEnabled"),
     proxyIPPremiumRouteTraceEnabled: checked("proxyIPPremiumRouteTraceEnabled"), mihomoPremiumRouteTraceEnabled: checked("mihomoPremiumRouteTraceEnabled"),
-    autoProxyIPCheck: checked("autoProxyIPCheck"), useIPv6: officialIPv6CIDRSelected() || checked("useIPv6"), ipInfoAPIKey: value("ipInfoAPIKey").trim(),
+    useIPv6: officialIPv6CIDRSelected() || checked("useIPv6"), ipInfoAPIKey: value("ipInfoAPIKey").trim(),
     ipInfoAPIKeyProxyCheck: value("ipInfoAPIKeyProxyCheck").trim(),
     ipInfoAPIKeyIPLocate: value("ipInfoAPIKeyIPLocate").trim(),
     ipInfoAPIKeyIPData: value("ipInfoAPIKeyIPData").trim(),
@@ -10985,6 +11109,8 @@ function applyDefaults(defaults: ScanOptions) {
     const val = defaults[key] !== undefined && defaults[key] !== null ? defaults[key] : fallbackOptions[key];
     setValue(key, val as string | number);
   }
+  const localProxyConcurrency = normalizeProxyIPLocalConcurrency(defaults.proxyIPLocalConcurrency ?? fallbackOptions.proxyIPLocalConcurrency);
+  for (const id of proxyIPLocalConcurrencyInputIDs) setValue(id, localProxyConcurrency);
   const configuredPorts = Array.isArray(defaults.defaultPorts) && defaults.defaultPorts.length > 0
     ? defaults.defaultPorts : fallbackOptions.defaultPorts;
   for (const input of Array.from(document.querySelectorAll<HTMLInputElement>("[data-default-port]"))) {
@@ -11136,7 +11262,6 @@ function applyDefaults(defaults: ScanOptions) {
   byId<HTMLInputElement>("premiumRouteTraceEnabled").checked = defaults.premiumRouteTraceEnabled === true;
   byId<HTMLInputElement>("proxyIPPremiumRouteTraceEnabled").checked = defaults.proxyIPPremiumRouteTraceEnabled === true;
   byId<HTMLInputElement>("mihomoPremiumRouteTraceEnabled").checked = defaults.mihomoPremiumRouteTraceEnabled === true;
-  byId<HTMLInputElement>("autoProxyIPCheck").checked = defaults.autoProxyIPCheck !== false;
   useIPv6Preference = useIPv6PreferenceExplicit
     ? defaults.useIPv6 === true
     : (!officialIPv4OnlySelected() || officialIPv6CIDRSelected());
@@ -11398,7 +11523,6 @@ function scheduleSettingsSave() {
 
 async function startScan() {
   if (running) return;
-  pendingCDNCompletionNotification = null;
   const options = readOptions();
   options.locale = getCurrentLocale();
   // Manual IPs and custom files/URLs belong exclusively to the custom
@@ -11600,14 +11724,12 @@ async function startProxyIPScan() {
   }
 }
 
-async function startCDNProxyIPCheck(automatic = false): Promise<boolean> {
-  const routeTraceEnabled = automatic
-    ? activeRunRouteDetectionEnabled
-    : checked("premiumRouteTraceEnabled");
-  if (!automatic) activeRunRouteDetectionEnabled = routeTraceEnabled;
+async function startCDNProxyIPCheck(): Promise<boolean> {
+  const routeTraceEnabled = checked("premiumRouteTraceEnabled");
+  activeRunRouteDetectionEnabled = routeTraceEnabled;
   const previousCDN = reusableCDNSummary();
   if (running || !previousCDN || !previousCDN.results.length) {
-    if (automatic) addLog("CDN ProxyIP 检测启动失败：CDN 结果不可用或已有检测任务运行。");
+    addLog("未确认项验证无法启动：CDN 结果不可用或已有检测任务运行。");
     return false;
   }
   // Keep CDN's ProxyIP follow-up on the same endpoint normalization path as ProxyIP scans.
@@ -11625,13 +11747,22 @@ async function startCDNProxyIPCheck(automatic = false): Promise<boolean> {
       return false;
     }
   }
-  const eligible = previousCDN.results.filter(item => !(item.cloudflareIPKnown && item.cloudflareOfficial));
+  const eligible = previousCDN.results.filter(item =>
+    !(item.cloudflareIPKnown && item.cloudflareOfficial) && item.proxyIPStatus !== "valid",
+  );
   const candidates = Array.from(new Set(eligible.map(formatEndpoint)));
   if (!candidates.length) {
-    if (automatic) addLog("CDN ProxyIP 检测启动失败：没有可提交的候选地址。");
-    else addLog("当前 CDN 结果全部属于 Cloudflare 官方公布网段，无需进行第三方 ProxyIP 探测。");
+    addLog("当前 CDN 结果均已确认或无需检测，没有需要补充验证的候选地址。");
     return false;
   }
+  // Only results from the default CDN Trace probe can be reused. Custom SNI
+  // scans are not equivalent and must be independently checked by ProxyIP.
+  const traceConfirmedCandidates = previousCDN.proxyIPTraceCompatible
+    ? Object.fromEntries(eligible
+      .filter(item => item.tls === true)
+      .map(item => [formatEndpoint(item), item.dataCenter] as const)
+      .filter(([candidate]) => candidate.length > 0))
+    : {};
   try {
     lastRunPreservedPreviousResults = false;
     lastRunEndedWithoutSummary = false;
@@ -11641,11 +11772,11 @@ async function startCDNProxyIPCheck(automatic = false): Promise<boolean> {
     byId<HTMLElement>("dockDetail").textContent = `正在检测 ${candidates.length} 个 CDN 地址的反代能力`;
     byId<HTMLElement>("metricOutput").textContent = "ProxyIP 检测进行中";
     setCDNProxyIPButtonState("loading");
-    addLog(`${automatic ? "CDN 扫描完成，自动" : "手动"}检测 ProxyIP 能力：${candidates.length} 个候选（仅跳过 Cloudflare 官方公布网段；归属未知的地址仍会检测），API：${detectProxyCheckProvider(endpointURL)}。`);
+    addLog(`手动验证 ${candidates.length} 个尚未确认的 CDN 候选；优先进行本地检测，必要时才使用在线 API 兜底（${detectProxyCheckProvider(endpointURL)}）。`);
     const routeTraceIPs = routeTraceEnabled
       ? previousCDN.results.filter(item => !item.premiumRouteStatus).map(item => item.ip)
       : [];
-    await ScanService.CheckProxyIPInput(`@start|${JSON.stringify({ endpoint, token, provider: "auto", input: candidates.join("\n"), mode: "cdn", routeTraceIPs, routeTraceEnabled, locale: getCurrentLocale() })}`);
+    await ScanService.CheckProxyIPInput(`@start|${JSON.stringify({ endpoint, token, provider: "auto", input: candidates.join("\n"), mode: "cdn", routeTraceIPs, routeTraceEnabled, traceConfirmedCandidates, locale: getCurrentLocale() })}`);
     return true;
   } catch (error) {
     setRunning(false);
@@ -14843,9 +14974,10 @@ try {
       lastCompletedCDNSummary = null;
       try { window.localStorage.removeItem(cachedCDNCandidatesKey); } catch { /* ignore unavailable storage */ }
     }
+    setRunning(false);
+    if (!summary.stopped) applyCDNProxyIPEvidence(summary);
     if (replacePrevious) saveCachedSummary("cdn", summary);
     if (replacePrevious || summary.results?.length) saveResultHistorySnapshot("cdn", summary);
-    setRunning(false);
     renderSummary(summary);
     const speedNotRun = summary.alive > 0 && summary.results.length > 0 && !summary.results.some(item => item.speedTested);
     addLog(summary.stopped && summary.total === 0
@@ -14861,32 +14993,15 @@ try {
     if (!summary.stopped) updateProgress({ phase: "complete", done: 1, total: 1, alive: summary.alive, qualified: summary.qualified });
     activateResultsView(true);
     if (!summary.stopped) {
-      for (const item of summary.results) {
-        if (item.cloudflareIPKnown && item.cloudflareOfficial) {
-          item.proxyIPStatus = "skipped";
-          item.proxyIPMessage = "Cloudflare 官方公布的 CDN 网段不作为第三方 ProxyIP 中转候选";
-        } else {
-          item.proxyIPStatus = "untested";
-          item.proxyIPMessage = item.cloudflareIPKnown
-            ? "非 Cloudflare 官方 CDN 网段，等待 ProxyIP 检测"
-            : "网段归属未知，仍执行 ProxyIP 检测";
-        }
-      }
-      const eligibleCount = summary.results.filter(item => !(item.cloudflareIPKnown && item.cloudflareOfficial)).length;
-      saveResultHistorySnapshot("cdn", summary);
-      if (eligibleCount > 0 && checked("autoProxyIPCheck")) {
-        pendingCDNCompletionNotification = summary;
-        void startCDNProxyIPCheck(true).then(started => {
-          if (!started && pendingCDNCompletionNotification === summary) {
-            pendingCDNCompletionNotification = null;
-            notifyCDNTaskCompletion(summary, true);
-          }
-        });
+      const proxyIPValid = summary.results.filter(item => item.proxyIPStatus === "valid").length;
+      const officialSkipped = summary.results.filter(item => item.proxyIPStatus === "skipped").length;
+      if (summary.proxyIPTraceCompatible) {
+        addLog(`默认 Cloudflare Trace 已完成：${proxyIPValid} 个第三方地址直接标记为 ProxyIP 可用，${officialSkipped} 个官方 IP 跳过；未额外调用 ProxyIP 检测服务。`);
       } else {
-        if (eligibleCount > 0) addLog("已关闭扫描完成后自动检测 ProxyIP；可在结果区手动启动检测。");
-        renderSummary(summary);
-        notifyCDNTaskCompletion(summary);
+        addLog("当前 CDN 探测配置不是默认 HTTPS Cloudflare Trace；第三方地址不会自动标记为 ProxyIP 可用，可按需验证未确认项。");
       }
+      saveResultHistorySnapshot("cdn", summary);
+      notifyCDNTaskCompletion(summary);
     } else {
       notifyCDNTaskCompletion(summary);
     }
@@ -14909,8 +15024,7 @@ try {
       }
     }
     if (summary.mode === "cdn" && lastSummary) {
-      const notificationCDNSummary = pendingCDNCompletionNotification || lastSummary;
-      pendingCDNCompletionNotification = null;
+      const notificationCDNSummary = lastSummary;
       const resultsByCandidate = new Map((summary.results || []).map(item => [normalizeCandidateKey(item.candidate), item]));
       const routeEvidence = summary.premiumRouteEvidence || {};
       for (const item of lastSummary.results) {
@@ -14928,6 +15042,9 @@ try {
           item.premiumRouteSegments = route.segments || [];
         }
         const result = resultsByCandidate.get(normalizeCandidateKey(formatEndpoint(item)));
+        item.proxyIPPreferredChecked = result?.cloudflare_cdn_checked === true;
+        item.proxyIPPreferredOK = item.proxyIPPreferredChecked && result?.cloudflare_cdn_ok === true;
+        item.proxyIPPreferredColo = item.proxyIPPreferredOK ? (result?.cloudflare_cdn_colo || "") : "";
         if (item.cloudflareIPKnown && item.cloudflareOfficial) {
           item.proxyIPStatus = "skipped";
           item.proxyIPMessage = "Cloudflare 官方公布的 CDN 网段不需要作为第三方 ProxyIP 探测";
@@ -14968,18 +15085,20 @@ try {
     renderProxyIPSummary(summary);
     setRunning(false);
     const checkedCount = summary.results ? summary.results.length : 0;
-    const cdnInfo = (summary.cdnChecked || 0) > 0 ? `；本机 CDN 通过 ${summary.cdnReachable || 0}/${summary.cdnChecked}` : "";
+    const localInfo = (summary.localChecked || 0) > 0
+      ? `；本地 Go 通过 ${summary.localSuccess || 0}/${summary.localChecked}，在线兜底 ${summary.workerFallback || 0}（通过 ${summary.workerFallbackSuccess || 0}）`
+      : (summary.workerFallback || 0) > 0 ? `；在线 API 兜底 ${summary.workerFallback} 个` : "";
     addLog(summary.serviceError
       ? `检测服务请求异常：已收到 ${checkedCount}/${summary.total} 个候选结果。原因：${summary.serviceError}`
       : summary.stopped
-        ? `ProxyIP 检测已停止：已完成 ${checkedCount}/${summary.total} 个候选，其中 ${summary.success} 个可用；跳过 ${summary.skipped || 0} 个官方 IP。${cdnInfo}`
+        ? `ProxyIP 检测已停止：已完成 ${checkedCount}/${summary.total} 个候选，其中 ${summary.success} 个可用；跳过 ${summary.skipped || 0} 个官方 IP。${localInfo}`
         : (summary.runtimeErrors || summary.resolveErrors || summary.skipped)
-          ? `ProxyIP 检测已完成：${checkedCount}/${summary.total} 个候选已返回；可用 ${summary.success}、无效 ${summary.invalid || 0}、跳过 ${summary.skipped || 0}、异常 ${summary.runtimeErrors || 0}、解析失败 ${summary.resolveErrors || 0}${cdnInfo}。`
-          : `ProxyIP 检测完成：${summary.success}/${summary.total} 个候选可用${cdnInfo}。`);
+          ? `ProxyIP 检测已完成：${checkedCount}/${summary.total} 个候选已返回；可用 ${summary.success}、无效 ${summary.invalid || 0}、跳过 ${summary.skipped || 0}、异常 ${summary.runtimeErrors || 0}、解析失败 ${summary.resolveErrors || 0}${localInfo}。`
+          : `ProxyIP 检测完成：${summary.success}/${summary.total} 个候选可用${localInfo}。`);
     byId<HTMLElement>("dockState").textContent = summary.serviceError ? "检测服务异常 · 结果已保留" : summary.stopped ? "已停止 · 结果已保留" : "ProxyIP 检测完成";
-    byId<HTMLElement>("dockDetail").textContent = `${checkedCount}/${summary.total} 个候选${summary.skipped ? ` · 跳过 ${summary.skipped}` : ""}${summary.runtimeErrors ? ` · 探测异常 ${summary.runtimeErrors}` : ""}${summary.resolveErrors ? ` · 解析失败 ${summary.resolveErrors}` : ""}${summary.cdnChecked ? ` · CDN 通过 ${summary.cdnReachable || 0}/${summary.cdnChecked}` : ""} · ${formatElapsedDuration(summary.elapsedSeconds)}`;
+    byId<HTMLElement>("dockDetail").textContent = `${checkedCount}/${summary.total} 个候选${summary.skipped ? ` · 跳过 ${summary.skipped}` : ""}${summary.runtimeErrors ? ` · 探测异常 ${summary.runtimeErrors}` : ""}${summary.resolveErrors ? ` · 解析失败 ${summary.resolveErrors}` : ""}${summary.localChecked ? ` · 本地 ${summary.localSuccess || 0}/${summary.localChecked}` : ""}${summary.workerFallback ? ` · 在线兜底 ${summary.workerFallback}` : ""} · ${formatElapsedDuration(summary.elapsedSeconds)}`;
     byId<HTMLElement>("metricOutput").textContent = summary.serviceError || ((summary.runtimeErrors || summary.resolveErrors || summary.skipped) ? `可用 ${summary.success} · 无效 ${summary.invalid || 0} · 跳过 ${summary.skipped || 0} · 异常 ${summary.runtimeErrors || 0} · 解析失败 ${summary.resolveErrors || 0}` : "ProxyIP 检测完成");
-    byId<HTMLElement>("proxyipStatus").textContent = summary.serviceError || (summary.stopped ? `ProxyIP 检测已停止，已保留已完成结果。${cdnInfo}` : (summary.runtimeErrors || summary.resolveErrors || summary.skipped) ? `检测完成：可用 ${summary.success}、无效 ${summary.invalid || 0}、跳过官方 IP ${summary.skipped || 0}、探测异常 ${summary.runtimeErrors || 0}、解析失败 ${summary.resolveErrors || 0}；异常项未计为无效${cdnInfo}。` : `ProxyIP 检测完成：${summary.success}/${summary.total} 个候选可用${cdnInfo}。`);
+    byId<HTMLElement>("proxyipStatus").textContent = summary.serviceError || (summary.stopped ? `ProxyIP 检测已停止，已保留已完成结果。${localInfo}` : (summary.runtimeErrors || summary.resolveErrors || summary.skipped) ? `检测完成：可用 ${summary.success}、无效 ${summary.invalid || 0}、跳过官方 IP ${summary.skipped || 0}、探测异常 ${summary.runtimeErrors || 0}、解析失败 ${summary.resolveErrors || 0}；异常项未计为无效${localInfo}。` : `ProxyIP 检测完成：${summary.success}/${summary.total} 个候选可用${localInfo}。`);
     const percent = summary.total > 0 ? Math.round(checkedCount / summary.total * 100) : (summary.stopped ? 0 : 100);
     byId<HTMLElement>("dockProgress").style.width = `${percent}%`;
     startButton.style.setProperty("--scan-progress", `${percent}%`);
@@ -16263,15 +16382,18 @@ subscriptionInput.addEventListener("paste", () => scheduleSubscriptionParse(fals
 inspectSubscriptionButton.addEventListener("click", () => scheduleSubscriptionParse(true));
 
 const cachedSummaryPrefix = "cfbestip.cached-summary.v1.";
-const cachedCDNCandidatesKey = "cfbestip.cached-cdn-candidates.v2";
-type CachedCDNCandidate = Pick<ScanResult, "ip" | "port" | "cloudflareIPKnown" | "cloudflareOfficial" | "qualified" | "speedTested" | "speedPartial" | "downloadSpeed" | "latencyMs" | "tcpLatencyMs">;
+const cachedCDNCandidatesKey = "cfbestip.cached-cdn-candidates.v3";
+const legacyCachedCDNCandidatesKey = "cfbestip.cached-cdn-candidates.v2";
+type CachedCDNCandidate = Pick<ScanResult, "ip" | "port" | "tls" | "dataCenter" | "cloudflareIPKnown" | "cloudflareOfficial" | "qualified" | "speedTested" | "speedPartial" | "downloadSpeed" | "latencyMs" | "tcpLatencyMs">;
+type LegacyCachedCDNCandidate = Omit<CachedCDNCandidate, "tls" | "dataCenter"> & { tls?: boolean; dataCenter?: string };
+type CachedCDNCandidateSnapshot = { version: 3; proxyIPTraceCompatible: boolean; candidates: CachedCDNCandidate[] };
 
 function saveCachedCDNCandidates(summary: ScanSummary) {
   if (!summary.results?.length) return;
   // Keep a compact copy separate from the full result view. It remains small
   // even when scan details contain large ISP / speed-test payloads.
   const candidates: CachedCDNCandidate[] = summary.results.slice(0, 10000).map(item => ({
-    ip: item.ip, port: item.port,
+    ip: item.ip, port: item.port, tls: item.tls === true, dataCenter: item.dataCenter || "",
     cloudflareIPKnown: item.cloudflareIPKnown === true,
     cloudflareOfficial: item.cloudflareOfficial === true,
     qualified: item.qualified === true,
@@ -16282,7 +16404,12 @@ function saveCachedCDNCandidates(summary: ScanSummary) {
     tcpLatencyMs: Number.isFinite(item.tcpLatencyMs) ? item.tcpLatencyMs : 0,
   }));
   try {
-    window.localStorage.setItem(cachedCDNCandidatesKey, JSON.stringify(candidates));
+    const snapshot: CachedCDNCandidateSnapshot = {
+      version: 3,
+      proxyIPTraceCompatible: summary.proxyIPTraceCompatible === true,
+      candidates,
+    };
+    window.localStorage.setItem(cachedCDNCandidatesKey, JSON.stringify(snapshot));
   } catch {
     // Discard an older compact cache rather than silently reusing stale IPs.
     try { window.localStorage.removeItem(cachedCDNCandidatesKey); } catch { /* storage unavailable */ }
@@ -16291,17 +16418,29 @@ function saveCachedCDNCandidates(summary: ScanSummary) {
 
 function readCachedCDNCandidateSummary(): ScanSummary | null {
   try {
-    const raw = window.localStorage.getItem(cachedCDNCandidatesKey);
+    const raw = window.localStorage.getItem(cachedCDNCandidatesKey)
+      || window.localStorage.getItem(legacyCachedCDNCandidatesKey);
     if (!raw) return null;
-    const candidates = JSON.parse(raw) as CachedCDNCandidate[];
-    if (!Array.isArray(candidates) || !candidates.length) return null;
-    // v1 compact caches did not retain `qualified`; fall back to the full
-    // persisted summary instead of reviving every old candidate as unqualified.
-    if (!candidates.every(item => typeof item?.qualified === "boolean")) return null;
+    const parsed: unknown = JSON.parse(raw);
+    let candidates: Array<CachedCDNCandidate | LegacyCachedCDNCandidate>;
+    let traceCompatible = false;
+    if (Array.isArray(parsed)) {
+      // v2 caches retain the candidate list but not the actual TLS/POP or
+      // probe target. Keep them usable as candidates, but never reuse them as
+      // positive Trace evidence.
+      candidates = parsed as LegacyCachedCDNCandidate[];
+    } else {
+      const snapshot = parsed as CachedCDNCandidateSnapshot;
+      if (snapshot?.version !== 3 || !Array.isArray(snapshot.candidates)) return null;
+      candidates = snapshot.candidates;
+      traceCompatible = snapshot.proxyIPTraceCompatible === true;
+    }
+    if (!candidates.length || !candidates.every(item => typeof item?.qualified === "boolean")) return null;
     const results = candidates.filter(item => typeof item?.ip === "string" && item.ip.trim() && Number.isFinite(Number(item.port)) && Number(item.port) > 0)
       .map(item => ({
-        ip: item.ip, port: Number(item.port), tls: Number(item.port) === 443,
-        dataCenter: "", region: "", country: "", city: "",
+        ip: item.ip, port: Number(item.port),
+        tls: typeof item.tls === "boolean" ? item.tls : Number(item.port) === 443,
+        dataCenter: typeof item.dataCenter === "string" ? item.dataCenter : "", region: "", country: "", city: "",
         ipNative: false, ipNativeKnown: false,
         cloudflareIPKnown: item.cloudflareIPKnown === true, cloudflareOfficial: item.cloudflareOfficial === true,
         speedTested: item.speedTested === true, speedPartial: item.speedPartial === true,
@@ -16310,7 +16449,13 @@ function readCachedCDNCandidateSummary(): ScanSummary | null {
       } as ScanResult));
     if (!results.length) return null;
     const qualified = results.filter(item => item.qualified).length;
-    return { stopped: true, total: results.length, alive: results.length, qualified, outputFile: "", elapsedSeconds: 0, results };
+    const summary: ScanSummary = {
+      stopped: true, total: results.length, alive: results.length, qualified,
+      proxyIPTraceCompatible: traceCompatible,
+      outputFile: "", elapsedSeconds: 0, results,
+    };
+    applyCDNProxyIPEvidence(summary);
+    return summary;
   } catch {
     return null;
   }
@@ -16325,7 +16470,9 @@ function readCachedCDNSummary(): ScanSummary | null {
     const raw = window.localStorage.getItem(cachedSummaryPrefix + "cdn");
     if (!raw) return null;
     const summary = JSON.parse(raw) as ScanSummary;
-    return Array.isArray(summary.results) && summary.results.length > 0 ? summary : null;
+    if (!Array.isArray(summary.results) || summary.results.length === 0) return null;
+    applyCDNProxyIPEvidence(summary);
+    return summary;
   } catch {
     return null;
   }

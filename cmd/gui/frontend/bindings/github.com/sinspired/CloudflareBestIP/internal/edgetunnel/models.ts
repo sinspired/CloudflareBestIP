@@ -31,6 +31,7 @@ export interface ProxyCheckResult {
     "colo": string;
     "message": string;
     "kind"?: string;
+    "probe_source"?: string;
     "alsoYouxuan"?: boolean | null;
     "timeStamp": string;
 
