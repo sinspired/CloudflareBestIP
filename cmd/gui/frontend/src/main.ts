@@ -244,6 +244,11 @@ const startButtonLabel = document.querySelector<HTMLElement>("#startButtonLabel"
 const mobileDockPercent = document.querySelector<HTMLElement>("#mobileDockPercent")!;
 const stopButton = document.querySelector<HTMLButtonElement>("#stopButton")!;
 const runState = document.querySelector<HTMLElement>("#runState")!;
+const resultHistoryButton = document.querySelector<HTMLButtonElement>("#resultHistoryButton")!;
+const resultHistoryBackdrop = document.querySelector<HTMLElement>("#resultHistoryBackdrop")!;
+const resultHistoryList = document.querySelector<HTMLElement>("#resultHistoryList")!;
+const resultHistoryCloseButton = document.querySelector<HTMLButtonElement>("#closeResultHistory")!;
+const resultHistoryHint = document.querySelector<HTMLElement>("#resultHistoryHint")!;
 const logBox = document.querySelector<HTMLElement>("#logBox")!;
 const resultBody = document.querySelector<HTMLTableSectionElement>("#resultBody")!;
 const resultCards = document.querySelector<HTMLDivElement>("#resultCards")!;
@@ -598,6 +603,46 @@ function resultColumnSpecs(mode = taskMode): SharedColumnSpec[] {
   return mode === "proxyip" ? proxyIPColumnSpecs : mode === "mihomo" ? mihomoColumnSpecs : cdnColumnSpecs;
 }
 type ResultMode = "cdn" | "proxyip" | "mihomo";
+type ResultHistorySummary = ScanSummary | ProxyIPTaskSummary | MihomoSummary;
+type ResultHistoryEntry = { id: string; mode: ResultMode; savedAt: number; libraryLabel?: string; premiumRouteCount?: number; summary: ResultHistorySummary };
+const resultHistoryLimit = 5;
+const resultHistoryResultLimit = 400;
+const resultHistoryStoragePrefix = "cloudflare-best-ip.result-history.v1.";
+const resultHistorySelectionPrefix = "cloudflare-best-ip.result-history-selection.v1.";
+function readResultHistory(mode: ResultMode): ResultHistoryEntry[] {
+  try {
+    const raw = window.localStorage.getItem(resultHistoryStoragePrefix + mode);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item: unknown): item is ResultHistoryEntry => {
+      if (!item || typeof item !== "object") return false;
+      const entry = item as ResultHistoryEntry;
+      if (entry.mode !== mode || typeof entry.id !== "string" || !Number.isFinite(entry.savedAt)
+        || !entry.summary || typeof entry.summary !== "object") return false;
+      const results = (entry.summary as { results?: unknown }).results;
+      return Array.isArray(results) || (mode === "proxyip" && results === null);
+    }).slice(0, resultHistoryLimit);
+  } catch { return []; }
+}
+function readResultHistorySelection(mode: ResultMode): string | null {
+  try { return window.localStorage.getItem(resultHistorySelectionPrefix + mode); } catch { return null; }
+}
+const resultHistoryByMode: Record<ResultMode, ResultHistoryEntry[]> = {
+  cdn: readResultHistory("cdn"),
+  proxyip: readResultHistory("proxyip"),
+  mihomo: readResultHistory("mihomo"),
+};
+const selectedHistoryIdByMode: Record<ResultMode, string | null> = {
+  cdn: readResultHistorySelection("cdn"),
+  proxyip: readResultHistorySelection("proxyip"),
+  mihomo: readResultHistorySelection("mihomo"),
+};
+const currentHistoryRunIdByMode: Record<ResultMode, string | null> = { cdn: null, proxyip: null, mihomo: null };
+const currentHistoryLibraryLabelByMode: Record<ResultMode, string> = {
+  cdn: "来源未记录", proxyip: "来源未记录", mihomo: "来源未记录",
+};
+let resultHistoryIDCounter = 0;
 type ResultView = "cards" | "list";
 const baseResultColumns: Record<ResultMode, string[]> = {
   cdn: visibleCDNColumnKeys, proxyip: visibleProxyIPColumnKeys, mihomo: visibleMihomoColumnKeys,
@@ -2493,7 +2538,9 @@ function hasNewResultOutcome(summary: ResultSummaryOutcome): boolean {
 
 let activeRunHasError = false;
 
-function beginResultRun(mode: ResultMode, hadPreviousResults: boolean) {
+function beginResultRun(mode: ResultMode, hadPreviousResults: boolean, libraryLabel = "来源未记录") {
+  currentHistoryRunIdByMode[mode] = null;
+  currentHistoryLibraryLabelByMode[mode] = libraryLabel.trim() || "来源未记录";
   activeResultScanMode = mode;
   activeRunHadPreviousResults = hadPreviousResults;
   activeRunHasError = false;
@@ -2655,23 +2702,27 @@ function setRunning(next: boolean, preparing = false) {
   resultsWorkspace.classList.toggle("is-stopping", stopping);
   const hasSummary = taskMode === "cdn" ? lastSummary !== null : taskMode === "proxyip" ? lastProxyIPSummary !== null : lastMihomoSummary !== null;
   const completed = !next && (hasSummary || lastRunEndedWithoutSummary);
+  const showingHistory = !next && isShowingHistoryResult(taskMode);
   const stoppedResult = taskMode === "cdn" ? Boolean(lastSummary && lastSummary.stopped) : taskMode === "proxyip" ? Boolean(lastProxyIPSummary && lastProxyIPSummary.stopped) : Boolean(lastMihomoSummary && lastMihomoSummary.stopped);
   const finalStopped = completed && (stoppedResult || lastRunPreservedPreviousResults || lastRunEndedWithoutSummary);
-  runState.textContent = starting ? "准备中" : stopping ? "正在停止" : next ? "运行中" : completed ? (lastRunPreservedPreviousResults ? "已停止 · 原结果保留" : lastRunEndedWithoutSummary ? "检测未完成" : finalStopped ? "已停止" : "已完成") : "待命";
+  runState.textContent = starting ? "准备中" : stopping ? "正在停止" : next ? "运行中" : showingHistory ? "历史结果" : completed ? (lastRunPreservedPreviousResults ? "已停止 · 原结果保留" : lastRunEndedWithoutSummary ? "检测未完成" : finalStopped ? "已停止" : "已完成") : "待命";
   runState.classList.toggle("preparing", starting);
   runState.classList.toggle("running", next && !starting && !stopping);
   runState.classList.toggle("stopping", stopping);
-  runState.classList.toggle("completed", completed && !finalStopped);
-  runState.classList.toggle("stopped", finalStopped);
-  byId<HTMLElement>("dockState").textContent = starting ? "正在准备任务" : stopping ? "正在整理结果" : next ? (taskMode === "proxyip" ? "ProxyIP 检测中" : taskMode === "mihomo" ? "Mihomo 真实代理检测中" : "CDN IP 测速中") : completed ? (lastRunPreservedPreviousResults ? "已停止 · 原结果保留" : lastRunEndedWithoutSummary ? "检测未完成" : finalStopped ? "已停止 · 结果已保留" : "检测完成") : "准备就绪";
+  runState.classList.toggle("completed", completed && !finalStopped && !showingHistory);
+  runState.classList.toggle("stopped", finalStopped && !showingHistory);
+  runState.classList.toggle("history", showingHistory);
+  byId<HTMLElement>("dockState").textContent = starting ? "正在准备任务" : stopping ? "正在整理结果" : next ? (taskMode === "proxyip" ? "ProxyIP 检测中" : taskMode === "mihomo" ? "Mihomo 真实代理检测中" : "CDN IP 测速中") : showingHistory ? "历史结果" : completed ? (lastRunPreservedPreviousResults ? "已停止 · 原结果保留" : lastRunEndedWithoutSummary ? "检测未完成" : finalStopped ? "已停止 · 结果已保留" : "检测完成") : "准备就绪";
   const elapsed = taskMode === "cdn" ? (lastSummary ? lastSummary.elapsedSeconds : 0) : taskMode === "proxyip" ? (lastProxyIPSummary ? lastProxyIPSummary.elapsedSeconds : 0) : (lastMihomoSummary ? lastMihomoSummary.elapsedSeconds : 0);
   const count = taskMode === "cdn" ? (lastSummary ? lastSummary.results.length : 0) : taskMode === "proxyip" ? (lastProxyIPSummary && lastProxyIPSummary.results ? lastProxyIPSummary.results.length : 0) : (lastMihomoSummary && lastMihomoSummary.results ? lastMihomoSummary.results.length : 0);
-  byId<HTMLElement>("dockDetail").textContent = starting ? "正在保存配置并连接检测引擎" : stopping ? "停止后保留已完成的检测结果" : next ? (taskMode === "proxyip" ? "正在请求检测服务探测候选" : taskMode === "mihomo" ? "正在通过 Mihomo 节点访问 Cloudflare / OpenAI / 媒体平台" : "正在执行连接检测与测速") : lastRunPreservedPreviousResults ? `${count} 条上次结果已保留` : lastRunEndedWithoutSummary ? "没有生成新结果；请检查日志后重试" : completed ? `${count} 条检测结果 · ${formatElapsedDuration(elapsed || 0)}` : "配置参数后开始检测";
+  const historyEntry = showingHistory ? selectedHistoryEntry(taskMode) : null;
+  byId<HTMLElement>("dockDetail").textContent = starting ? "正在保存配置并连接检测引擎" : stopping ? "停止后保留已完成的检测结果" : next ? (taskMode === "proxyip" ? "正在请求检测服务探测候选" : taskMode === "mihomo" ? "正在通过 Mihomo 节点访问 Cloudflare / OpenAI / 媒体平台" : "正在执行连接检测与测速") : showingHistory && historyEntry ? `${formatResultHistoryDate(historyEntry.savedAt)} · ${resultHistorySummaryText(historyEntry)}` : lastRunPreservedPreviousResults ? `${count} 条上次结果已保留` : lastRunEndedWithoutSummary ? "没有生成新结果；请检查日志后重试" : completed ? `${count} 条检测结果 · ${formatElapsedDuration(elapsed || 0)}` : "配置参数后开始检测";
   byId<HTMLElement>("dockIndicator").classList.toggle("preparing", starting);
   byId<HTMLElement>("dockIndicator").classList.toggle("running", next && !starting && !stopping);
   byId<HTMLElement>("dockIndicator").classList.toggle("stopping", stopping);
   updateModeToolbar();
   updateResultActions();
+  syncResultHistoryControls();
   startButtonLabel.textContent = next
     ? (starting ? "准备中" : stopping ? "正在停止" : "检测中")
     : taskMode === "proxyip" ? (completed ? "重新筛选" : "开始筛选")
@@ -9746,6 +9797,68 @@ function libraryCategoryLabel(category: typeof activeLibraryCategory): string {
   return labels[category];
 }
 
+function formatCustomInputHistorySourceLabel(source: CustomInputSource): string {
+  const label = customInputSourceLabel(source);
+  if (source.kind === "manual") return `自定义 - 手动 IP - ${label}`;
+  if (source.kind === "file") return `自定义 - 文件 - ${label}`;
+  return `自定义 - 订阅链接 - ${label}`;
+}
+
+function proxyIPHistorySourceLabel(fallbackLabel: string): string {
+  const quickSourceNames: Record<string, string> = {
+    "优选 IP": "CDN 优选结果",
+    "上次 ProxyIP 结果": "上次 ProxyIP 结果",
+  };
+  const quickParts = fallbackLabel.split(" + ").map(item => item.trim()).filter(Boolean);
+  if (quickParts.length && quickParts.every(item => quickSourceNames[item])) {
+    return quickParts.map(item => `快捷来源 - ${quickSourceNames[item]}`).join("、");
+  }
+
+  if (activeProxyIPTag === "__custom__") {
+    const selected = new Set(selectedProxyIPCustomSourceIDs);
+    const labels = customInputSources
+      .filter(source => selected.has(source.id))
+      .map(formatCustomInputHistorySourceLabel);
+    return labels.join("、") || (fallbackLabel && fallbackLabel !== "未选择来源" ? `自定义 - ${fallbackLabel}` : "来源未记录");
+  }
+
+  const categoryByTag: Record<string, string> = {
+    "精品线路出口": "精品线路",
+    "社区来源": "社区优选",
+    "三网优选": "三网优选",
+    "运营商原生宽带": "运营商原生宽带",
+    "家宽/住宅候选": "家宽 / 住宅候选",
+    "商业专线": "商业专线",
+    "政务网络": "政务网络",
+    "教育科研": "教育科研",
+    "日本": "地区候选",
+    "香港": "地区候选",
+    "新加坡": "地区候选",
+    "OTC": "社区优选",
+  };
+  const fallbackCategory = activeProxyIPTag === "all"
+    ? "内置 IP 库"
+    : categoryByTag[activeProxyIPTag] || activeProxyIPTag;
+  const labels = selectedProxyIPLibraryIDs.map(id => {
+    if (id === "default" || id === "all") return "内置候选 - 默认列表";
+    if (id === "__scan_current__") return "快捷来源 - 上次 CDN 扫描结果";
+    const library = libraries.find(item => item.id === id);
+    let category = fallbackCategory;
+    if (activeProxyIPTag === "all" && library) {
+      if (libraryHasTag(library, "运营商原生宽带")) category = "运营商原生宽带";
+      else if (libraryHasTag(library, "家宽/住宅候选")) category = "家宽 / 住宅候选";
+      else if (libraryHasTag(library, "商业专线")) category = "商业专线";
+      else if (libraryHasTag(library, "政务网络")) category = "政务网络";
+      else if (libraryHasTag(library, "教育科研")) category = "教育科研";
+      else if (library.category === "tri-network-cdn" || libraryHasTag(library, "三网优选")) category = "三网优选";
+      else if (library.category === "optimized-line" || library.category === "optimized-line-bundle") category = "精品线路";
+      else if (library.category === "community-cdn" || library.category === "proxyip-community") category = "社区优选";
+    }
+    return `${category} - ${proxyIPLibraryLabelForID(id)}`;
+  });
+  return labels.join("、") || (fallbackLabel && fallbackLabel !== "未选择来源" ? `${fallbackCategory} - ${fallbackLabel}` : "来源未记录");
+}
+
 function renderLibraryCategoryFilters() {
   const cdnLibraries = libraries.filter(isVisibleCDNLibrary);
   const options: Array<{ category: CDNLibraryCategory; label: string }> = [
@@ -11333,8 +11446,16 @@ async function startScan() {
     }
   }
   const hadPreviousResults = lastSummary !== null;
+  const cdnHistoryLibraryLabels = isCustomCategory
+    ? [
+        ...selectedCustomInputSources().map(formatCustomInputHistorySourceLabel),
+        ...selectedCDNManualLists.map(formatCustomInputHistorySourceLabel),
+      ]
+    : options.inputFiles.map(id => `${libraryCategoryLabel(activeLibraryCategory)} - ${selectedLibraryLabel(id)}`);
+  const cdnHistoryLibraryLabel = Array.from(new Set(cdnHistoryLibraryLabels.filter(Boolean))).join("、")
+    || (hasSelectedManualIP ? "自定义 - 手动 IP - 默认列表" : "来源未记录");
   activeRunRouteDetectionEnabled = options.premiumRouteTraceEnabled === true;
-  beginResultRun("cdn", hadPreviousResults);
+  beginResultRun("cdn", hadPreviousResults, cdnHistoryLibraryLabel);
   lastScanRequestNum = options.requestNum;
   lastScanDownloadTestAll = options.downloadTestAll;
   byId<HTMLElement>("metricQualifiedLimit").hidden = true;
@@ -11445,7 +11566,7 @@ async function startProxyIPScan() {
   const hadPreviousResults = lastProxyIPSummary !== null;
   const routeTraceEnabled = checked("proxyIPPremiumRouteTraceEnabled");
   activeRunRouteDetectionEnabled = routeTraceEnabled;
-  beginResultRun("proxyip", hadPreviousResults);
+  beginResultRun("proxyip", hadPreviousResults, proxyIPHistorySourceLabel(sourceLabel || "来源未记录"));
   updateScanResultImportButton();
   resultSort = null;
   setResultMode("proxyip");
@@ -11635,7 +11756,7 @@ async function readSelectedProxyIPLibraryCandidates(): Promise<{ candidates: str
   return { candidates: merged, label };
 }
 
-async function loadSelectedMihomoCandidates(mode: MihomoMode): Promise<string[]> {
+async function loadSelectedMihomoCandidates(mode: MihomoMode): Promise<{ candidates: string[]; sourceLabel: string }> {
   const manual: string[] = [];
   // Keep the UI-side candidate cap in sync with the backend. A small legacy
   // cap of three silently discarded the rest of a user's available ProxyIP
@@ -11658,7 +11779,7 @@ async function loadSelectedMihomoCandidates(mode: MihomoMode): Promise<string[]>
   const merged = mergeCandidateInputs(prioritizedManual, library);
   if (!merged.length) throw new Error(libraryError || "没有可用候选地址，请粘贴 IP 或选择有效的地址库。");
   byId<HTMLElement>("proxyipLibraryStatus").textContent = `${manual.length ? `手动候选 ${prioritizedManual.length} 个优先；` : ""}使用「${label}」${library.length ? `补充 ${library.length} 个` : ""}${libraryError ? `；地址库读取失败，已仅使用手动候选：${libraryError}` : ""}`;
-  return merged;
+  return { candidates: merged, sourceLabel: label || "来源未记录" };
 }
 
 function syncSubscriptionTextFromCards(statusMessage?: string) {
@@ -11812,10 +11933,13 @@ async function startMihomoScan() {
     setMihomoPreparationProgress(9, "订阅解析完成", `已识别 ${subscriptionNodes.length} 个节点，正在准备真实代理检测…`);
   }
   let replacementCandidates: string[] = [];
+  let mihomoHistoryLibraryLabel = "未使用 IP 库（原始订阅节点）";
   if (mihomoMode !== "original") {
     setMihomoPreparationProgress(10, "加载替换候选", "正在合并手动候选与所选地址库…");
     try {
-      replacementCandidates = await loadSelectedMihomoCandidates(mihomoMode);
+      const preparedCandidates = await loadSelectedMihomoCandidates(mihomoMode);
+      replacementCandidates = preparedCandidates.candidates;
+      mihomoHistoryLibraryLabel = preparedCandidates.sourceLabel;
       setMihomoPreparationProgress(12, "候选准备完成", `已准备 ${replacementCandidates.length} 个候选，正在校验检测参数…`);
     } catch (error) {
       finishPreflightDeclined("mihomo", `读取所选候选地址库失败：${String(error)}；本次 Mihomo 实测未启动。`);
@@ -11850,7 +11974,9 @@ async function startMihomoScan() {
       return;
     }
   }
-  beginResultRun("mihomo", hadPreviousResults);
+  beginResultRun("mihomo", hadPreviousResults, mihomoMode === "original"
+    ? mihomoHistoryLibraryLabel
+    : proxyIPHistorySourceLabel(mihomoHistoryLibraryLabel));
   setResultMode("mihomo");
   setResultRunPlaceholder("mihomo", hadPreviousResults, "正在执行真实代理测活、测速及服务检测。");
   byId<HTMLElement>("dockProgress").style.width = `${mihomoProgressMax}%`;
@@ -12007,6 +12133,7 @@ function setTaskMode(mode: "cdn" | "proxyip" | "mihomo") {
   byId<HTMLElement>("dockDetail").textContent = mode === "proxyip" ? "公共探针或自建 Worker · 默认候选可直接开始" : mode === "mihomo" ? (mihomoMode === "proxyip" ? "注入传输参数 · Mihomo 真实代理测活" : mihomoMode === "server" ? "客户端 Server 地址替换 · Mihomo 并发实测" : "订阅原始节点 · 并发实测") : "配置参数后开始测速";
   updateModeToolbar();
   updateScanResultImportButton();
+  setRunning(false);
 }
 
 /* --------------------------------------------------------------------------
@@ -14717,6 +14844,7 @@ try {
       try { window.localStorage.removeItem(cachedCDNCandidatesKey); } catch { /* ignore unavailable storage */ }
     }
     if (replacePrevious) saveCachedSummary("cdn", summary);
+    if (replacePrevious || summary.results?.length) saveResultHistorySnapshot("cdn", summary);
     setRunning(false);
     renderSummary(summary);
     const speedNotRun = summary.alive > 0 && summary.results.length > 0 && !summary.results.some(item => item.speedTested);
@@ -14745,6 +14873,7 @@ try {
         }
       }
       const eligibleCount = summary.results.filter(item => !(item.cloudflareIPKnown && item.cloudflareOfficial)).length;
+      saveResultHistorySnapshot("cdn", summary);
       if (eligibleCount > 0 && checked("autoProxyIPCheck")) {
         pendingCDNCompletionNotification = summary;
         void startCDNProxyIPCheck(true).then(started => {
@@ -14815,6 +14944,7 @@ try {
       }
       saveCachedCDNCandidates(lastSummary);
       saveCachedSummary("cdn", lastSummary);
+      saveResultHistorySnapshot("cdn", lastSummary);
       if (lastSummary.results.length) lastCompletedCDNSummary = lastSummary;
       setRunning(false);
       const valid = lastSummary.results.filter(item => item.proxyIPStatus === "valid").length;
@@ -14834,6 +14964,7 @@ try {
       return;
     }
     saveCachedSummary("proxyip", summary);
+    if ((summary.results || []).length || !summary.serviceError) saveResultHistorySnapshot("proxyip", summary);
     renderProxyIPSummary(summary);
     setRunning(false);
     const checkedCount = summary.results ? summary.results.length : 0;
@@ -14873,6 +15004,7 @@ try {
       return;
     }
     saveCachedSummary("mihomo", summary);
+    if (summary.results.length || !summary.serviceError) saveResultHistorySnapshot("mihomo", summary);
     renderMihomoSummary(summary);
     setRunning(false);
     const candSuccess = summary.candidateSuccess !== undefined ? summary.candidateSuccess : summary.success;
@@ -15576,6 +15708,31 @@ function renderSubscriptionChips() {
     return card;
   };
 
+  const appendSubscriptionNodeCard = (nodeList: HTMLElement, node: SubscriptionNode, index: number, editable = true) => {
+    // Legacy WebViews can mishandle flex/grid gaps and even inline-block line-box
+    // spacing. Use a true block row with box padding there; modern browsers keep
+    // the compact inline wrapping layout. Inline styles make this fallback
+    // independent of stylesheet ordering and old selector support.
+    const wrapper = document.createElement("div");
+    wrapper.className = "subscription-node-card-wrap";
+    const legacyLayout = document.documentElement.classList.contains("no-flex-gap");
+    if (legacyLayout) {
+      wrapper.style.display = "block";
+      wrapper.style.width = "100%";
+      wrapper.style.boxSizing = "border-box";
+      wrapper.style.paddingBottom = "8px";
+      wrapper.style.margin = "0";
+    } else {
+      wrapper.style.display = "inline-block";
+      wrapper.style.verticalAlign = "top";
+      wrapper.style.maxWidth = "100%";
+      wrapper.style.marginRight = "6px";
+      wrapper.style.paddingBottom = "8px";
+    }
+    wrapper.appendChild(createNodeCard(node, index, false, editable));
+    nodeList.appendChild(wrapper);
+  };
+
   const createSourceNodeToggle = (count: number, nodeList: HTMLElement) => {
     const toggle = document.createElement("button");
     toggle.type = "button";
@@ -15618,7 +15775,7 @@ function renderSubscriptionChips() {
 
       const nodeList = document.createElement("div");
       nodeList.className = "subscription-source-nodes";
-      group.nodes.forEach(({ node, index }) => nodeList.appendChild(createNodeCard(node, index)));
+      group.nodes.forEach(({ node, index }) => appendSubscriptionNodeCard(nodeList, node, index));
       heading.append(sourceInfo, createSourceNodeToggle(group.nodes.length, nodeList));
 
       const likelyEdgeCount = subscriptionEdgeTunnelCandidateNodes(group.nodes.map(({ node }) => node), true).length;
@@ -15687,7 +15844,7 @@ function renderSubscriptionChips() {
     }
     const nodeList = document.createElement("div");
     nodeList.className = "subscription-source-nodes";
-    group.nodes.forEach(({ node, index }) => nodeList.appendChild(createNodeCard(node, index, false, !isSubscription)));
+    group.nodes.forEach(({ node, index }) => appendSubscriptionNodeCard(nodeList, node, index, !isSubscription));
     heading.append(sourceInfo, createSourceNodeToggle(group.nodes.length, nodeList));
     const sourcePane = isSubscription ? subscriptionPane : localPane;
     sourceCard.append(heading, nodeList);
@@ -16204,6 +16361,405 @@ function saveCachedSummary(mode: ResultMode, data: ScanSummary | ProxyIPTaskSumm
   } catch { /* ignore */ }
 }
 
+function cloneResultHistorySummary<T extends ResultHistorySummary>(summary: T): T {
+  const copy = JSON.parse(JSON.stringify(summary)) as T;
+  const mutable = copy as T & { results?: unknown[] | null };
+  if (Array.isArray(mutable.results) && mutable.results.length > resultHistoryResultLimit) {
+    mutable.results = mutable.results.slice(0, resultHistoryResultLimit);
+  }
+  return copy;
+}
+
+function persistResultHistory(mode: ResultMode) {
+  const key = resultHistoryStoragePrefix + mode;
+  const entries = resultHistoryByMode[mode];
+  // A large Mihomo snapshot can approach the WebView localStorage quota. Keep
+  // the newest records first and trim the oldest snapshot only when required.
+  while (entries.length > 0) {
+    try {
+      window.localStorage.setItem(key, JSON.stringify(entries));
+      return;
+    } catch {
+      if (entries.length > 1) {
+        entries.pop();
+        continue;
+      }
+      try {
+        const only = entries[0];
+        const summary = only.summary as ResultHistorySummary & { results?: unknown[] | null };
+        if (Array.isArray(summary.results) && summary.results.length > 100) {
+          summary.results = summary.results.slice(0, 100);
+          window.localStorage.setItem(key, JSON.stringify(entries));
+          return;
+        }
+      } catch { /* storage is unavailable; keep the session copy */ }
+      return;
+    }
+  }
+  try { window.localStorage.removeItem(key); } catch { /* storage unavailable */ }
+}
+
+function persistSelectedHistory(mode: ResultMode) {
+  try {
+    const key = resultHistorySelectionPrefix + mode;
+    const id = selectedHistoryIdByMode[mode];
+    if (id) window.localStorage.setItem(key, id);
+    else window.localStorage.removeItem(key);
+  } catch { /* session state remains available */ }
+}
+
+function selectedHistoryEntry(mode: ResultMode): ResultHistoryEntry | null {
+  const selectedID = selectedHistoryIdByMode[mode];
+  return selectedID ? resultHistoryByMode[mode].find(item => item.id === selectedID) || null : null;
+}
+
+function latestHistoryEntry(mode: ResultMode = taskMode): ResultHistoryEntry | null {
+  const entries = resultHistoryByMode[mode] || [];
+  if (!entries.length) return null;
+  return entries.reduce((latest, entry) => {
+    if (entry.savedAt > latest.savedAt) return entry;
+    if (entry.savedAt === latest.savedAt && entry.id.localeCompare(latest.id) > 0) return entry;
+    return latest;
+  });
+}
+
+function isShowingHistoryResult(mode: ResultMode = taskMode): boolean {
+  const selected = selectedHistoryEntry(mode);
+  if (!selected) return false;
+  // Viewing the newest snapshot is equivalent to viewing the current completed
+  // result, not switching back to an older historical result.
+  const latest = latestHistoryEntry(mode);
+  return Boolean(latest && selected.id !== latest.id);
+}
+
+function resultHistoryModeLabel(mode: ResultMode): string {
+  return mode === "cdn" ? "CDN IP 检测" : mode === "proxyip" ? "ProxyIP 检测" : "Mihomo 实测";
+}
+
+function resultHistorySummaryText(entry: ResultHistoryEntry): string {
+  const summary = entry.summary;
+  if (entry.mode === "cdn") {
+    const item = summary as ScanSummary;
+    return `目标 ${item.total.toLocaleString()} · 可用 ${item.alive.toLocaleString()} · 达标 ${item.qualified.toLocaleString()} · 结果 ${item.results.length.toLocaleString()} 条`;
+  }
+  if (entry.mode === "proxyip") {
+    const item = summary as ProxyIPTaskSummary;
+    return `候选 ${item.total.toLocaleString()} · 可用 ${item.success.toLocaleString()} · 结果 ${(item.results || []).length.toLocaleString()} 条`;
+  }
+  const item = summary as MihomoSummary;
+  const total = item.candidateTotal !== undefined ? item.candidateTotal : item.total;
+  const success = item.candidateSuccess !== undefined ? item.candidateSuccess : item.success;
+  return `测活通过 ${success.toLocaleString()} / ${total.toLocaleString()} · 结果 ${item.results.length.toLocaleString()} 个节点`;
+}
+
+function isPremiumRouteHistoryRank(rank: number | null): boolean {
+  return rank !== null && rank >= 1000;
+}
+
+function calculateResultHistoryPremiumRouteCount(mode: ResultMode, summary: ResultHistorySummary): number {
+  if (mode === "cdn") {
+    const item = summary as ScanSummary;
+    return (item.results || []).filter(result => isPremiumRouteHistoryRank(premiumRouteSortRank(result))).length;
+  }
+  if (mode === "proxyip") {
+    const item = summary as ProxyIPTaskSummary;
+    return (item.results || []).filter(result => isPremiumRouteHistoryRank(proxyIPPremiumRouteSortRank(result))).length;
+  }
+  const item = summary as MihomoSummary;
+  if (Number.isFinite(item.premiumRouteMatches)) return Math.max(0, Math.trunc(item.premiumRouteMatches || 0));
+  return (item.results || []).filter(result => isPremiumRouteHistoryRank(mihomoPremiumRouteSortRank(result))).length;
+}
+
+function resultHistoryPremiumRouteCount(entry: ResultHistoryEntry): number {
+  if (Number.isFinite(entry.premiumRouteCount)) return Math.max(0, Math.trunc(entry.premiumRouteCount || 0));
+  return calculateResultHistoryPremiumRouteCount(entry.mode, entry.summary);
+}
+
+function formatResultHistoryDate(timestamp: number): string {
+  try {
+    return new Date(timestamp).toLocaleString(undefined, { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+  } catch { return new Date(timestamp).toLocaleString(); }
+}
+
+function saveResultHistorySnapshot(mode: ResultMode, data: ResultHistorySummary) {
+  const now = Date.now();
+  let entryID = currentHistoryRunIdByMode[mode];
+  let existing = entryID ? resultHistoryByMode[mode].find(item => item.id === entryID) : undefined;
+  // Count route matches from the full run before the persisted snapshot is
+  // compacted to the history result limit.
+  const premiumRouteCount = calculateResultHistoryPremiumRouteCount(mode, data);
+  const snapshot = cloneResultHistorySummary(data);
+  const libraryLabel = currentHistoryLibraryLabelByMode[mode] || "来源未记录";
+  if (!entryID || !existing) {
+    resultHistoryIDCounter++;
+    entryID = `${mode}-${now.toString(36)}-${resultHistoryIDCounter.toString(36)}`;
+    existing = { id: entryID, mode, savedAt: now, libraryLabel, premiumRouteCount, summary: snapshot };
+    resultHistoryByMode[mode].unshift(existing);
+  } else {
+    existing.summary = snapshot;
+    existing.libraryLabel = libraryLabel || existing.libraryLabel || "来源未记录";
+    existing.premiumRouteCount = premiumRouteCount;
+  }
+  currentHistoryRunIdByMode[mode] = entryID;
+  resultHistoryByMode[mode] = resultHistoryByMode[mode].slice(0, resultHistoryLimit);
+  // A fresh result becomes the active view. Older snapshots remain available
+  // and the oldest one is evicted only when the per-tab limit is exceeded.
+  selectedHistoryIdByMode[mode] = null;
+  persistSelectedHistory(mode);
+  persistResultHistory(mode);
+  syncResultHistoryControls();
+}
+
+function syncResultHistoryControls() {
+  const entries = resultHistoryByMode[taskMode] || [];
+  resultHistoryButton.hidden = entries.length === 0;
+  resultHistoryButton.disabled = running;
+  resultHistoryButton.title = `历史检测结果（${entries.length}）`;
+  resultHistoryButton.setAttribute("aria-label", resultHistoryButton.title);
+  resultHistoryButton.setAttribute("aria-expanded", String(!resultHistoryBackdrop.hidden));
+  const showingHistory = !running && isShowingHistoryResult(taskMode);
+  runState.classList.toggle("history", showingHistory);
+}
+
+type ResultHistoryLibraryGroup = { category: string; names: string[] };
+
+function parseResultHistoryLibrarySource(label: string): { category: string; name: string } {
+  const value = label.trim();
+  // Manual IP lists have appeared with both hyphen and middle-dot separators
+  // in older saved snapshots. Normalize them into one stable display group.
+  const manualMatch = value.match(/^自定义\s*[-–—]\s*手动(?:\s*IP)?\s*(?:[-–—·]\s*)(.+)$/i);
+  if (manualMatch) return { category: "自定义-手动 IP", name: manualMatch[1].trim() };
+
+  const customMatch = value.match(/^自定义\s*[-–—]\s*(订阅链接|链接|文件)\s*[-–—·]\s*(.+)$/i);
+  if (customMatch) {
+    const category = customMatch[1] === "订阅链接" || customMatch[1] === "链接" ? "链接" : "文件";
+    return { category, name: customMatch[2].trim() };
+  }
+
+  const genericMatch = value.match(/^(.+?)\s*[-–—]\s*(.+)$/);
+  if (genericMatch) return { category: genericMatch[1].trim(), name: genericMatch[2].trim() };
+  // Keep standalone source descriptions (for example an original Mihomo
+  // subscription) as plain text instead of inventing a category for them.
+  return { category: "", name: value };
+}
+
+function resultHistoryLibraryGroups(label?: string): ResultHistoryLibraryGroup[] {
+  const value = (label || "未记录（旧历史）").trim();
+  if (!value || value === "来源未记录" || value === "未记录（旧历史）") return [];
+  const grouped = new Map<string, string[]>();
+  for (const part of value.split("、").map(item => item.trim()).filter(Boolean)) {
+    const parsed = parseResultHistoryLibrarySource(part);
+    const names = grouped.get(parsed.category) || [];
+    if (!names.includes(parsed.name)) names.push(parsed.name);
+    grouped.set(parsed.category, names);
+  }
+  const priority: Record<string, number> = { "自定义-手动 IP": 0, "链接": 1, "文件": 2 };
+  return Array.from(grouped, ([category, names]) => ({ category, names }))
+    .sort((a, b) => (priority[a.category] ?? 10) - (priority[b.category] ?? 10));
+}
+
+function resultHistoryLibraryDisplayText(label?: string): string {
+  const groups = resultHistoryLibraryGroups(label);
+  if (!groups.length) return label || "未记录（旧历史）";
+  return groups.map(group => group.category
+    ? `${group.category} [${group.names.join("、")}]`
+    : group.names.join("、")).join(" | ");
+}
+
+function appendResultHistoryLibraryMarkup(container: HTMLElement, label?: string): void {
+  const groups = resultHistoryLibraryGroups(label);
+  if (groups.length === 1 && !groups[0].category) {
+    const value = document.createElement("span");
+    value.className = "result-history-item-source-value";
+    value.textContent = groups[0].names.join("、");
+    container.appendChild(value);
+    return;
+  }
+  if (!groups.length) {
+    const value = document.createElement("span");
+    value.className = "result-history-item-source-value";
+    value.textContent = label || "未记录（旧历史）";
+    container.appendChild(value);
+    return;
+  }
+
+  groups.forEach((group, index) => {
+    if (index > 0) {
+      const separator = document.createElement("span");
+      separator.className = "result-history-source-separator";
+      separator.textContent = "|";
+      container.appendChild(separator);
+    }
+    const groupElement = document.createElement("span");
+    groupElement.className = "result-history-source-group";
+    if (group.category) {
+      const category = document.createElement("span");
+      category.className = "result-history-source-category";
+      category.textContent = group.category;
+      groupElement.appendChild(category);
+    }
+    const names = document.createElement("span");
+    names.className = "result-history-source-names";
+    const opening = document.createElement("span");
+    opening.className = "result-history-source-bracket";
+    opening.textContent = "[";
+    names.appendChild(opening);
+    group.names.forEach(name => {
+      const chip = document.createElement("span");
+      chip.className = "result-history-source-name";
+      chip.textContent = name;
+      chip.title = name;
+      names.appendChild(chip);
+    });
+    const closing = document.createElement("span");
+    closing.className = "result-history-source-bracket";
+    closing.textContent = "]";
+    names.appendChild(closing);
+    groupElement.appendChild(names);
+    container.appendChild(groupElement);
+  });
+}
+
+function renderResultHistoryList() {
+  clearChildren(resultHistoryList);
+  const entries = [...(resultHistoryByMode[taskMode] || [])].sort((a, b) => b.savedAt - a.savedAt || b.id.localeCompare(a.id));
+  const modeTitle = resultHistoryModeLabel(taskMode);
+  const latestID = entries[0]?.id || "";
+  resultHistoryHint.textContent = `${modeTitle} · 最近最多 ${resultHistoryLimit} 次记录`;
+  if (!entries.length) {
+    const empty = document.createElement("p");
+    empty.className = "result-history-empty";
+    empty.textContent = "当前检测页还没有历史记录。";
+    resultHistoryList.appendChild(empty);
+    return;
+  }
+  for (const entry of entries) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "result-history-item";
+    const current = selectedHistoryIdByMode[taskMode] === entry.id;
+    const latest = entry.id === latestID;
+    button.classList.toggle("is-current", current);
+    button.classList.toggle("is-latest", latest);
+    const title = document.createElement("span");
+    title.className = "result-history-item-title";
+    title.textContent = modeTitle;
+    if (latest) {
+      const tag = document.createElement("span");
+      tag.className = "result-history-current-tag is-latest-tag";
+      tag.textContent = "最新";
+      title.appendChild(tag);
+    }
+    if (current) {
+      const tag = document.createElement("span");
+      tag.className = "result-history-current-tag";
+      tag.textContent = "当前查看";
+      title.appendChild(tag);
+    }
+    const time = document.createElement("span");
+    time.className = "result-history-item-time";
+    time.textContent = formatResultHistoryDate(entry.savedAt);
+    const source = document.createElement("span");
+    source.className = "result-history-item-source";
+    const sourcePrefix = document.createElement("span");
+    sourcePrefix.className = "result-history-item-source-prefix";
+    sourcePrefix.textContent = "IP 库：";
+    source.appendChild(sourcePrefix);
+    appendResultHistoryLibraryMarkup(source, entry.libraryLabel);
+    const libraryDisplayText = resultHistoryLibraryDisplayText(entry.libraryLabel);
+    const summary = document.createElement("span");
+    summary.className = "result-history-item-summary";
+    summary.textContent = `${resultHistorySummaryText(entry)} · 精品线路命中 ${resultHistoryPremiumRouteCount(entry).toLocaleString()}`;
+    button.append(title, time, source, summary);
+    button.setAttribute("aria-label", `${modeTitle}，${latest ? "最新记录，" : ""}${formatResultHistoryDate(entry.savedAt)}，IP 库：${libraryDisplayText}，${resultHistorySummaryText(entry)}，精品线路命中 ${resultHistoryPremiumRouteCount(entry)}`);
+    button.setAttribute("aria-pressed", String(current));
+    button.addEventListener("click", () => showResultHistoryEntry(entry));
+    const listItem = document.createElement("div");
+    listItem.setAttribute("role", "listitem");
+    listItem.appendChild(button);
+    resultHistoryList.appendChild(listItem);
+  }
+}
+
+function openResultHistory() {
+  if (running || !resultHistoryByMode[taskMode].length) return;
+  renderResultHistoryList();
+  resultHistoryBackdrop.hidden = false;
+  resultHistoryButton.setAttribute("aria-expanded", "true");
+  resultHistoryCloseButton.focus();
+}
+
+function closeResultHistory(restoreFocus = true) {
+  if (resultHistoryBackdrop.hidden) return;
+  resultHistoryBackdrop.hidden = true;
+  resultHistoryButton.setAttribute("aria-expanded", "false");
+  if (restoreFocus && !resultHistoryButton.hidden) resultHistoryButton.focus();
+}
+
+function clearResultHistoryFilters(mode: ResultMode) {
+  selectedCountryFilters.delete(mode);
+  if (mode === "cdn") Object.values(selectedCDNFacetFilters).forEach(values => values.clear());
+  else if (mode === "proxyip") Object.values(selectedProxyIPFacetFilters).forEach(values => values.clear());
+  else {
+    Object.values(selectedMihomoFacetFilters).forEach(values => values.clear());
+    Object.values(selectedMihomoUnlockFilters).forEach(values => values.clear());
+  }
+}
+
+function showResultHistoryEntry(entry: ResultHistoryEntry) {
+  if (running || entry.mode !== taskMode) return;
+  const summary = cloneResultHistorySummary(entry.summary);
+  selectedHistoryIdByMode[entry.mode] = entry.id;
+  persistSelectedHistory(entry.mode);
+  clearResultHistoryFilters(entry.mode);
+  resultFilter.value = "all";
+  resultSort = null;
+  resultSortSelect.value = "none";
+  selectedResultKeys.clear();
+  selectionAnchorKey = "";
+  mobileSelectionMode = false;
+  activeResultScanMode = null;
+  activeRunHadPreviousResults = false;
+  lastRunPreservedPreviousResults = false;
+  lastRunEndedWithoutSummary = false;
+  // Historical snapshots stay immutable; a later scan creates its own entry.
+  currentHistoryRunIdByMode[entry.mode] = null;
+  if (entry.mode === "cdn") {
+    lastSummary = summary as ScanSummary;
+    lastCompletedCDNSummary = lastSummary;
+    setResultMode("cdn", true);
+    renderSummary(lastSummary);
+  } else if (entry.mode === "proxyip") {
+    lastProxyIPSummary = summary as ProxyIPTaskSummary;
+    setResultMode("proxyip", true);
+    renderProxyIPSummary(lastProxyIPSummary);
+  } else {
+    lastMihomoSummary = summary as MihomoSummary;
+    setResultMode("mihomo", true);
+    renderMihomoSummary(lastMihomoSummary);
+  }
+  updateSortHeaders();
+  updateSelectionUI();
+  // setRunning derives the status from the selected entry: the newest entry
+  // is shown as a normal completed result, while older entries are historical.
+  setRunning(false);
+  closeResultHistory(false);
+  syncResultHistoryControls();
+  updateResultActions();
+}
+
+resultHistoryButton.addEventListener("click", openResultHistory);
+resultHistoryCloseButton.addEventListener("click", () => closeResultHistory());
+resultHistoryBackdrop.addEventListener("click", event => {
+  if (event.target === resultHistoryBackdrop) closeResultHistory();
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && !resultHistoryBackdrop.hidden) {
+    event.preventDefault();
+    closeResultHistory();
+  }
+});
+
 function restoreCachedSummaries() {
   const read = <T,>(mode: ResultMode): T | null => {
     try {
@@ -16219,10 +16775,33 @@ function restoreCachedSummaries() {
   if (lastSummary?.results?.length && !compactCachedSummary) saveCachedCDNCandidates(lastSummary);
   lastProxyIPSummary = read<ProxyIPTaskSummary>("proxyip");
   lastMihomoSummary = read<MihomoSummary>("mihomo");
+  // Migrate the previously cached latest summaries into history on first launch
+  // after this feature is introduced.
+  if (!resultHistoryByMode.cdn.length && lastSummary) saveResultHistorySnapshot("cdn", lastSummary);
+  if (!resultHistoryByMode.proxyip.length && lastProxyIPSummary) saveResultHistorySnapshot("proxyip", lastProxyIPSummary);
+  if (!resultHistoryByMode.mihomo.length && lastMihomoSummary) saveResultHistorySnapshot("mihomo", lastMihomoSummary);
+  const savedCDNHistory = selectedHistoryEntry("cdn");
+  const savedProxyHistory = selectedHistoryEntry("proxyip");
+  const savedMihomoHistory = selectedHistoryEntry("mihomo");
+  if (savedCDNHistory) {
+    lastSummary = cloneResultHistorySummary(savedCDNHistory.summary) as ScanSummary;
+    lastCompletedCDNSummary = lastSummary;
+  } else selectedHistoryIdByMode.cdn = null;
+  if (savedProxyHistory) lastProxyIPSummary = cloneResultHistorySummary(savedProxyHistory.summary) as ProxyIPTaskSummary;
+  else selectedHistoryIdByMode.proxyip = null;
+  if (savedMihomoHistory) lastMihomoSummary = cloneResultHistorySummary(savedMihomoHistory.summary) as MihomoSummary;
+  else selectedHistoryIdByMode.mihomo = null;
+  persistSelectedHistory("cdn");
+  persistSelectedHistory("proxyip");
+  persistSelectedHistory("mihomo");
+  currentHistoryRunIdByMode.cdn = null;
+  currentHistoryRunIdByMode.proxyip = null;
+  currentHistoryRunIdByMode.mihomo = null;
   if (taskMode === "cdn" && lastSummary) renderSummary(lastSummary);
   else if (taskMode === "proxyip" && lastProxyIPSummary) renderProxyIPSummary(lastProxyIPSummary);
   else if (taskMode === "mihomo" && lastMihomoSummary) renderMihomoSummary(lastMihomoSummary);
   setRunning(false);
+  syncResultHistoryControls();
   // A compact candidate cache can be restored even when the full CDN result
   // view cache is absent; refresh all import buttons after restoration.
   updateResultActions();

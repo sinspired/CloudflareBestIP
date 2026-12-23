@@ -703,7 +703,12 @@
                     </div>
                     <small class="result-hint" id="resultHint">TXT 格式：IP:端口#名称；备注包含地区、机房、速度和延迟。</small>
                   </div>
-                  <div class="activity-heading-status"><span class="run-state" id="runState">待命</span></div>
+                  <div class="activity-heading-status">
+                    <button class="result-history-trigger" id="resultHistoryButton" type="button" hidden aria-label="历史检测结果" title="历史检测结果" aria-haspopup="dialog" aria-expanded="false">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 11a8.5 8.5 0 1 1 2.2 5.7"/><path d="M3.5 5.5v5.5H9"/><path d="M12 7v5l3.2 1.9"/></svg>
+                    </button>
+                    <span class="run-state" id="runState">待命</span>
+                  </div>
                 </div>
                 <div class="activity-columns">
                   <section class="result-section" id="resultSection">
@@ -1132,6 +1137,22 @@
           <button class="mobile-update-later" id="cdnLineFallbackCancel" type="button">取消</button>
           <button class="mobile-update-download" id="cdnLineFallbackAccept" type="button">改用 CIDR 扫描</button>
         </div>
+      </section>
+    </div>
+
+    <div class="result-history-backdrop" id="resultHistoryBackdrop" hidden>
+      <section class="result-history-dialog" id="resultHistoryDialog" role="dialog" aria-modal="true" aria-labelledby="resultHistoryTitle" aria-describedby="resultHistoryHint">
+        <header class="result-history-header">
+          <div class="result-history-heading-copy">
+            <strong id="resultHistoryTitle">历史检测结果</strong>
+            <small id="resultHistoryHint">当前检测页最近最多 5 次记录</small>
+          </div>
+          <button class="result-history-close" id="closeResultHistory" type="button" aria-label="关闭历史记录" title="关闭">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+          </button>
+        </header>
+        <div class="result-history-list" id="resultHistoryList" role="list"></div>
+        <footer class="result-history-footer">选择一条记录后，将直接显示该次检测的统计与结果。</footer>
       </section>
     </div>
 
