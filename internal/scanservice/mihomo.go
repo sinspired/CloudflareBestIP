@@ -1834,7 +1834,7 @@ feedLoop:
 		s.enrichMihomoExitMetadataWithProgress(ctx, summary.Results, task.ISPAPIKeys{
 			IPAPI: options.IPInfoAPIKey, ProxyCheck: options.IPInfoAPIKeyProxyCheck,
 			IPLocate: options.IPInfoAPIKeyIPLocate, IPData: options.IPInfoAPIKeyIPData,
-		}, func(done, total int) {
+		}, options.IPInfoConcurrency, func(done, total int) {
 			s.emit("scan:progress", ScanProgress{Phase: "mihomo-enrich", Done: done, Total: max(1, total), Alive: summary.Success, Qualified: summary.Success, Message: fmt.Sprintf("正在补充 Server / ProxyIP / 出口 IP 情报 %d/%d", done, total)})
 		})
 		s.emit("scan:progress", ScanProgress{Phase: "mihomo-enrich", Done: 1, Total: 1, Alive: summary.Success, Qualified: summary.Success, Message: "IP 情报处理完成"})

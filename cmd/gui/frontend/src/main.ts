@@ -201,7 +201,7 @@ type ScanNetworkPreflightRequest = { task: "cdn" | "mihomo" | "proxyip" | "proxy
 type ScanOptions = {
   networkDiagnostics?: MobileNetworkDiagnostics;
   locale?: string;
-  inputFile: string; inputFiles: string[]; inputSources: string[]; customSources?: CustomInputSource[]; customSourceFileStatus?: Record<string, boolean>; selectedCustomSourceIDs?: string[]; libraryCategory?: CDNLibraryCategory; directIP: string; manualIPSelected?: boolean; port: number; defaultPorts: number[]; customHttpsPorts: number[]; customHttpsPortStart?: number; customHttpsPortEnd?: number; maxThreads: number; speedTestThreads: number; premiumRouteConcurrency: number;
+  inputFile: string; inputFiles: string[]; inputSources: string[]; customSources?: CustomInputSource[]; customSourceFileStatus?: Record<string, boolean>; selectedCustomSourceIDs?: string[]; libraryCategory?: CDNLibraryCategory; directIP: string; manualIPSelected?: boolean; port: number; defaultPorts: number[]; customHttpsPorts: number[]; customHttpsPortStart?: number; customHttpsPortEnd?: number; maxThreads: number; speedTestThreads: number; premiumRouteConcurrency: number; ipInfoConcurrency: number;
   speedLimit: number; requestNum: number; enableTLS: boolean; tcpLimit: number; httpLimit: number;
   lossLimit: number; speedTestURL: string; sniDomain: string; httpHost: string; probePath: string; tcpAttempts: number; speedTestRounds: number;
   multipleNum: number; countries: string; excludedCountries: string; cidrSamples: number; maxCandidates: number;
@@ -683,7 +683,7 @@ const legacyMihomoSpeedTestURLs = new Set([
 
 const fallbackOptions: ScanOptions = {
   inputFile: "cidr-blind-scan-bundle", inputFiles: ["cidr-blind-scan-bundle"], inputSources: [], directIP: "", manualIPSelected: false, port: 443, defaultPorts: [443], customHttpsPorts: [], maxThreads: 1000,
-  speedTestThreads: 10, premiumRouteConcurrency: 64, speedLimit: 1, requestNum: 100, enableTLS: true,
+  speedTestThreads: 10, premiumRouteConcurrency: 64, ipInfoConcurrency: 12, speedLimit: 1, requestNum: 100, enableTLS: true,
   tcpLimit: 2000, httpLimit: 9999, lossLimit: 0.5,
   speedTestURL: "speed.cloudflare.com/__down?bytes=200000000", sniDomain: "", httpHost: "", probePath: "", tcpAttempts: 2, speedTestRounds: 1,
   multipleNum: 1, countries: "", excludedCountries: "", cidrSamples: 64, maxCandidates: 5000,
@@ -1970,6 +1970,7 @@ function syncCDNTestOptionsUI() {
     || checked("proxyIPPremiumRouteTraceEnabled")
     || checked("mihomoPremiumRouteTraceEnabled");
   byId<HTMLInputElement>("premiumRouteConcurrency").disabled = running || !routeDetectionEnabled;
+  byId<HTMLInputElement>("ipInfoConcurrency").disabled = running;
   byId<HTMLInputElement>("downloadTestEnabled").disabled = running;
   byId<HTMLInputElement>("autoProxyIPCheck").disabled = running;
 }
@@ -2130,6 +2131,7 @@ function firstInvalidCDNOption(): { id: string; label: string; reason: string } 
     { id: "maxThreads", label: "延迟并发", min: 1, integer: true },
     { id: "speedTestThreads", label: "测速并发", min: 1, integer: true },
     { id: "premiumRouteConcurrency", label: "线路检测并发", min: 1, max: 256, integer: true },
+    { id: "ipInfoConcurrency", label: "运营商信息查询并发", min: 1, max: 64, integer: true },
     { id: "speedLimit", label: "最低速度", min: 0 },
     { id: "requestNum", label: "优选数量", min: 1, integer: true },
     { id: "maxCandidates", label: "候选 IP 总数上限", min: 0, integer: true },
@@ -9275,7 +9277,7 @@ function readOptions(): ScanOptions {
     directIP: value("directIP").trim(), manualIPSelected,
     sniDomain: value("sniDomain").trim(), httpHost: value("httpHost").trim(), probePath: value("probePath").trim(), tcpAttempts: Number(value("tcpAttempts")), speedTestRounds: Number(value("speedTestRounds")),
     port: firstSelectedDefaultPort(), defaultPorts: selectedDefaultPorts(), customHttpsPorts: [...selectedCustomHTTPSPorts], customHttpsPortStart: Number(value("customHttpsPortStart")) || 0, customHttpsPortEnd: Number(value("customHttpsPortEnd")) || 0, maxThreads: Number(value("maxThreads")),
-    speedTestThreads: Number(value("speedTestThreads")), premiumRouteConcurrency: Number(value("premiumRouteConcurrency")), speedLimit: Number(value("speedLimit")),
+    speedTestThreads: Number(value("speedTestThreads")), premiumRouteConcurrency: Number(value("premiumRouteConcurrency")), ipInfoConcurrency: Number(value("ipInfoConcurrency")), speedLimit: Number(value("speedLimit")),
     requestNum: Number(value("requestNum")), enableTLS: checked("enableTLS"),
     tcpLimit: Number(value("tcpLimit")), httpLimit: Number(value("httpLimit")),
     lossLimit: Number(value("lossLimit")), speedTestURL: value("speedTestURL").trim(),
@@ -10544,7 +10546,7 @@ async function loadLibraries() {
   }
 }
 function applyDefaults(defaults: ScanOptions) {
-  const keys: Array<keyof ScanOptions> = ["maxThreads", "speedTestThreads", "premiumRouteConcurrency", "speedLimit", "requestNum", "sniDomain", "httpHost", "probePath", "tcpAttempts", "speedTestRounds", "tcpLimit", "httpLimit", "lossLimit", "speedTestURL", "multipleNum", "cidrSamples", "maxCandidates", "countries", "excludedCountries", "ipInfoAPIKey", "ipInfoAPIKeyProxyCheck", "ipInfoAPIKeyIPLocate", "ipInfoAPIKeyIPData"];
+  const keys: Array<keyof ScanOptions> = ["maxThreads", "speedTestThreads", "premiumRouteConcurrency", "ipInfoConcurrency", "speedLimit", "requestNum", "sniDomain", "httpHost", "probePath", "tcpAttempts", "speedTestRounds", "tcpLimit", "httpLimit", "lossLimit", "speedTestURL", "multipleNum", "cidrSamples", "maxCandidates", "countries", "excludedCountries", "ipInfoAPIKey", "ipInfoAPIKeyProxyCheck", "ipInfoAPIKeyIPLocate", "ipInfoAPIKeyIPData"];
   for (const key of keys) {
     const val = defaults[key] !== undefined && defaults[key] !== null ? defaults[key] : fallbackOptions[key];
     setValue(key, val as string | number);
@@ -11019,8 +11021,18 @@ async function startScan() {
   }
 }
 
+function validateIPInfoConcurrency(): boolean {
+  const concurrency = Number(value("ipInfoConcurrency"));
+  if (!Number.isSafeInteger(concurrency) || concurrency < 1 || concurrency > 64) {
+    addLog("运营商信息查询并发无效：请输入 1–64 之间的整数。");
+    focusMobileControl("ipInfoConcurrency");
+    return false;
+  }
+  return true;
+}
+
 async function startProxyIPScan() {
-  if (running) return;
+  if (running || !validateIPInfoConcurrency()) return;
   // Normalize and validate at the request entry point as well as in the input/settings layer.
   // This prevents a stale or manually restored value from reaching URL construction unchanged.
   let endpoint = normalizeProxyCheckEndpoint(selectedProxyCheckEndpoint());
@@ -11392,7 +11404,7 @@ function setMihomoPreparationProgress(percent: number, state: string, detail: st
 }
 
 async function startMihomoScan() {
-  if (running) return;
+  if (running || !validateIPInfoConcurrency()) return;
   mihomoProgressMax = 0;
   const subscription = subscriptionInput.value.trim();
   const hasCurrentParsedNodes = subscriptionNodes.length > 0 && subscriptionParsedInput === subscription;

@@ -1123,8 +1123,8 @@ func TestGetCachedIPTagOnlyUsesExistingIPMetadata(t *testing.T) {
 }
 
 func TestISPEnrichmentConcurrencyDefault(t *testing.T) {
-	if ispEnrichmentConcurrency != 8 {
-		t.Fatalf("ISP enrichment concurrency = %d, want 8", ispEnrichmentConcurrency)
+	if DefaultOptions().IPInfoConcurrency != DefaultIPInfoConcurrency {
+		t.Fatalf("default IP information concurrency = %d, want %d", DefaultOptions().IPInfoConcurrency, DefaultIPInfoConcurrency)
 	}
 }
 

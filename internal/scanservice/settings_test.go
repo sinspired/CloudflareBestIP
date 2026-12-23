@@ -20,6 +20,9 @@ func TestDefaultMihomoTimeoutAndDownloadLimit(t *testing.T) {
 	if defaults.MihomoSpeedMaxBytesMB != defaultMihomoSpeedMaxBytesMB {
 		t.Fatalf("default speed download cap = %dMB, want %dMB", defaults.MihomoSpeedMaxBytesMB, defaultMihomoSpeedMaxBytesMB)
 	}
+	if defaults.IPInfoConcurrency != engine.DefaultIPInfoConcurrency {
+		t.Fatalf("default IP information concurrency = %d, want %d", defaults.IPInfoConcurrency, engine.DefaultIPInfoConcurrency)
+	}
 	if !defaults.UseIPv6 {
 		t.Fatal("IPv6 should be enabled by default outside the official IPv4-only source override")
 	}
@@ -112,6 +115,7 @@ func TestSettingsPersistAcrossServiceInstances(t *testing.T) {
 	settings.MihomoMediaCheck = true
 	settings.MihomoSpeedTest = false
 	settings.PremiumRouteTraceEnabled = true
+	settings.IPInfoConcurrency = 24
 	settings.ProxyIPPremiumRouteTraceEnabled = true
 	settings.MihomoPremiumRouteTraceEnabled = true
 	settings.MihomoMode = "proxyip"
@@ -155,7 +159,7 @@ func TestSettingsPersistAcrossServiceInstances(t *testing.T) {
 	if loaded.WorkerEndpoint != settings.WorkerEndpoint || loaded.WorkerToken != settings.WorkerToken || loaded.WorkerProvider != settings.WorkerProvider || loaded.WorkerAPIChoice != settings.WorkerAPIChoice {
 		t.Fatalf("Worker settings were not restored: %#v", loaded)
 	}
-	if loaded.ProxyIPCandidates != settings.ProxyIPCandidates || loaded.MihomoServerFallbackCandidates != settings.MihomoServerFallbackCandidates || loaded.SubscriptionInput != settings.SubscriptionInput || loaded.TaskMode != "mihomo" || !loaded.PremiumRouteTraceEnabled || !loaded.ProxyIPPremiumRouteTraceEnabled || !loaded.MihomoPremiumRouteTraceEnabled || loaded.MihomoMediaCheck != settings.MihomoMediaCheck || loaded.MihomoSpeedTest != settings.MihomoSpeedTest || loaded.MihomoMode != settings.MihomoMode || loaded.MihomoConcurrency != settings.MihomoConcurrency || loaded.MihomoLivenessTimeoutMS != settings.MihomoLivenessTimeoutMS || loaded.MihomoSpeedTimeoutMS != settings.MihomoSpeedTimeoutMS || loaded.MihomoSpeedMaxBytesMB != settings.MihomoSpeedMaxBytesMB || loaded.StatusBarTheme != "dark" {
+	if loaded.ProxyIPCandidates != settings.ProxyIPCandidates || loaded.MihomoServerFallbackCandidates != settings.MihomoServerFallbackCandidates || loaded.SubscriptionInput != settings.SubscriptionInput || loaded.TaskMode != "mihomo" || !loaded.PremiumRouteTraceEnabled || !loaded.ProxyIPPremiumRouteTraceEnabled || !loaded.MihomoPremiumRouteTraceEnabled || loaded.MihomoMediaCheck != settings.MihomoMediaCheck || loaded.MihomoSpeedTest != settings.MihomoSpeedTest || loaded.MihomoMode != settings.MihomoMode || loaded.MihomoConcurrency != settings.MihomoConcurrency || loaded.MihomoLivenessTimeoutMS != settings.MihomoLivenessTimeoutMS || loaded.MihomoSpeedTimeoutMS != settings.MihomoSpeedTimeoutMS || loaded.MihomoSpeedMaxBytesMB != settings.MihomoSpeedMaxBytesMB || loaded.IPInfoConcurrency != settings.IPInfoConcurrency || loaded.StatusBarTheme != "dark" {
 		t.Fatalf("ProxyIP settings were not restored: %#v", loaded)
 	}
 	if loaded.ProxyIPUseOptimizedCandidates != settings.ProxyIPUseOptimizedCandidates || loaded.MihomoUseOptimizedCandidates != settings.MihomoUseOptimizedCandidates || loaded.MihomoUsePreviousProxyIPCandidates != settings.MihomoUsePreviousProxyIPCandidates {
@@ -349,6 +353,7 @@ func TestSavedConcurrencyValuesAlwaysRemainUserControlled(t *testing.T) {
 		userSettings.MaxThreads = 200
 		userSettings.SpeedTestThreads = 1
 		userSettings.PremiumRouteConcurrency = 96
+		userSettings.IPInfoConcurrency = 20
 		payload, err := json.Marshal(userSettings)
 		if err != nil {
 			t.Fatal(err)
@@ -361,8 +366,8 @@ func TestSavedConcurrencyValuesAlwaysRemainUserControlled(t *testing.T) {
 		}
 
 		loaded := New(nil).GetDefaults()
-		if loaded.MaxThreads != 200 || loaded.SpeedTestThreads != 1 || loaded.PremiumRouteConcurrency != 96 {
-			t.Fatalf("saved concurrency = latency %d / speed %d / route %d, want 200 / 1 / 96", loaded.MaxThreads, loaded.SpeedTestThreads, loaded.PremiumRouteConcurrency)
+		if loaded.MaxThreads != 200 || loaded.SpeedTestThreads != 1 || loaded.PremiumRouteConcurrency != 96 || loaded.IPInfoConcurrency != 20 {
+			t.Fatalf("saved concurrency = latency %d / speed %d / route %d / IP info %d, want 200 / 1 / 96 / 20", loaded.MaxThreads, loaded.SpeedTestThreads, loaded.PremiumRouteConcurrency, loaded.IPInfoConcurrency)
 		}
 	})
 
@@ -384,6 +389,7 @@ func TestSavedConcurrencyValuesAlwaysRemainUserControlled(t *testing.T) {
 		delete(fields, "maxThreads")
 		delete(fields, "speedTestThreads")
 		delete(fields, "premiumRouteConcurrency")
+		delete(fields, "ipInfoConcurrency")
 		payload, err = json.Marshal(fields)
 		if err != nil {
 			t.Fatal(err)
@@ -396,8 +402,8 @@ func TestSavedConcurrencyValuesAlwaysRemainUserControlled(t *testing.T) {
 		}
 
 		loaded := New(nil).GetDefaults()
-		if loaded.MaxThreads != 1000 || loaded.SpeedTestThreads != 10 || loaded.PremiumRouteConcurrency != engine.DefaultPremiumRouteConcurrency {
-			t.Fatalf("missing-field defaults = latency %d / speed %d / route %d, want 1000 / 10 / %d", loaded.MaxThreads, loaded.SpeedTestThreads, loaded.PremiumRouteConcurrency, engine.DefaultPremiumRouteConcurrency)
+		if loaded.MaxThreads != 1000 || loaded.SpeedTestThreads != 10 || loaded.PremiumRouteConcurrency != engine.DefaultPremiumRouteConcurrency || loaded.IPInfoConcurrency != engine.DefaultIPInfoConcurrency {
+			t.Fatalf("missing-field defaults = latency %d / speed %d / route %d / IP info %d, want 1000 / 10 / %d / %d", loaded.MaxThreads, loaded.SpeedTestThreads, loaded.PremiumRouteConcurrency, loaded.IPInfoConcurrency, engine.DefaultPremiumRouteConcurrency, engine.DefaultIPInfoConcurrency)
 		}
 	})
 
@@ -411,6 +417,7 @@ func TestSavedConcurrencyValuesAlwaysRemainUserControlled(t *testing.T) {
 		custom.MaxThreads = 360
 		custom.SpeedTestThreads = 8
 		custom.PremiumRouteConcurrency = 128
+		custom.IPInfoConcurrency = 48
 		payload, err := json.Marshal(custom)
 		if err != nil {
 			t.Fatal(err)
@@ -423,8 +430,8 @@ func TestSavedConcurrencyValuesAlwaysRemainUserControlled(t *testing.T) {
 		}
 
 		loaded := New(nil).GetDefaults()
-		if loaded.MaxThreads != 360 || loaded.SpeedTestThreads != 8 || loaded.PremiumRouteConcurrency != 128 {
-			t.Fatalf("custom concurrency changed to latency %d / speed %d / route %d, want 360 / 8 / 128", loaded.MaxThreads, loaded.SpeedTestThreads, loaded.PremiumRouteConcurrency)
+		if loaded.MaxThreads != 360 || loaded.SpeedTestThreads != 8 || loaded.PremiumRouteConcurrency != 128 || loaded.IPInfoConcurrency != 48 {
+			t.Fatalf("custom concurrency changed to latency %d / speed %d / route %d / IP info %d, want 360 / 8 / 128 / 48", loaded.MaxThreads, loaded.SpeedTestThreads, loaded.PremiumRouteConcurrency, loaded.IPInfoConcurrency)
 		}
 	})
 }
@@ -694,5 +701,36 @@ func TestLegacyCustomDefaultPortMigratesWhenSupported(t *testing.T) {
 func TestValidProxyIPAPIChoiceIncludesCFProxy(t *testing.T) {
 	if !isValidProxyIPAPIChoice("otc-cfproxy") {
 		t.Fatal("otc-cfproxy should be accepted as a built-in API choice")
+	}
+}
+
+func TestIPInfoConcurrencySettingsAreClamped(t *testing.T) {
+	configDir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", configDir)
+	t.Setenv("APPDATA", configDir)
+	t.Setenv("AppData", configDir)
+	t.Setenv("HOME", configDir)
+
+	service := New(nil)
+	settings := service.defaultScanOptions()
+	settings.IPInfoConcurrency = engine.MaxIPInfoConcurrency + 100
+	payload, err := json.Marshal(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := service.settingsFilePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	loaded := New(nil).GetDefaults()
+	if loaded.IPInfoConcurrency != engine.MaxIPInfoConcurrency {
+		t.Fatalf("IP information concurrency = %d, want clamped maximum %d", loaded.IPInfoConcurrency, engine.MaxIPInfoConcurrency)
 	}
 }

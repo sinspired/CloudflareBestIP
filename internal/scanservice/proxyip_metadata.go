@@ -11,10 +11,9 @@ import (
 	"time"
 
 	"github.com/sinspired/CloudflareBestIP/internal/edgetunnel"
+	"github.com/sinspired/CloudflareBestIP/internal/engine"
 	"github.com/sinspired/CloudflareBestIP/task"
 )
-
-const proxyIPMetadataConcurrency = 8
 
 type proxyIPExitProbe struct {
 	Exit map[string]json.RawMessage `json:"exit"`
@@ -27,6 +26,7 @@ func (s *ScanService) enrichProxyIPMetadata(
 	parent context.Context,
 	results []edgetunnel.ProxyCheckResult,
 	keys task.ISPAPIKeys,
+	concurrency int,
 ) {
 	needed := make(map[string]struct{})
 	for i := range results {
@@ -64,15 +64,17 @@ func (s *ScanService) enrichProxyIPMetadata(
 	ctx, cancel := context.WithTimeout(parent, 25*time.Second)
 	defer cancel()
 
-	s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[ProxyIP IP 信息] 正在补充 %d 个中转 / 出口 IP 的网络类型、ASN、网络组织和位置；优先复用 CDN Tab 的配置接口，无 Key 时使用免费接口。", len(addresses))})
-
 	type lookupResult struct {
 		ip   string
 		info *task.ISPInfo
 	}
 	jobs := make(chan string)
 	resultsCh := make(chan lookupResult, len(addresses))
-	workers := min(proxyIPMetadataConcurrency, len(addresses))
+	if concurrency <= 0 {
+		concurrency = engine.DefaultIPInfoConcurrency
+	}
+	workers := min(engine.MaxIPInfoConcurrency, min(concurrency, len(addresses)))
+	s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[ProxyIP IP 信息] 正在补充 %d 个中转 / 出口 IP 的网络类型、ASN、网络组织和位置；查询并发 %d；优先复用 CDN Tab 的配置接口，无 Key 时使用免费接口。", len(addresses), workers)})
 	var wg sync.WaitGroup
 	for range workers {
 		wg.Add(1)

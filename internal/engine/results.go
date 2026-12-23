@@ -1196,10 +1196,7 @@ func chooseISPEnrichmentTargets(speedTestEnabled bool, qualifiedResults []speedT
 	return selectISPEnrichmentTargets(nil, aliveResults, ispNoSpeedEnrichmentLimit)
 }
 
-const (
-	ispEnrichmentTimeout     = 12 * time.Second
-	ispEnrichmentConcurrency = 8
-)
+const ispEnrichmentTimeout = 12 * time.Second
 
 // enrichTopISPInfo only queries addresses selected by chooseISPEnrichmentTargets.
 // IP metadata is optional and must not stall the scan pipeline for the full
@@ -1229,7 +1226,12 @@ func enrichTopISPInfo(ctx context.Context) {
 	} else if len(selectISPEnrichmentTargets(nil, totalResultChan, 0)) < ispNoSpeedEnrichmentLimit {
 		strategy = "未测速：可用 IP 少于 100 个，全部查询"
 	}
-	printf("正在查询 %d 个候选 IP 的运营商信息（%s；逐 IP 回退查询并发上限 %d；免费接口默认启用，API Key 可补充 VPN、代理等分类）\n", len(targets), strategy, ispEnrichmentConcurrency)
+	concurrency := config.IPInfoConcurrency
+	if concurrency <= 0 {
+		concurrency = DefaultIPInfoConcurrency
+	}
+	concurrency = min(MaxIPInfoConcurrency, concurrency)
+	printf("正在查询 %d 个候选 IP 的运营商信息（%s；IP 情报查询并发上限 %d；免费接口默认启用，API Key 可补充 VPN、代理等分类）\n", len(targets), strategy, concurrency)
 	var queried atomic.Int32
 	var progressMu sync.Mutex
 	total := len(targets)
@@ -1250,23 +1252,58 @@ func enrichTopISPInfo(ctx context.Context) {
 	if strings.TrimSpace(keys.IPAPI) != "" {
 		batchInfo := make(map[string]*task.ISPInfo, len(targets))
 		var batchErr error
-		batchCount := (len(targets) + 99) / 100
-		for start, batchIndex := 0, 1; start < len(targets); start, batchIndex = start+100, batchIndex+1 {
+		chunks := make([][]string, 0, (len(targets)+99)/100)
+		for start := 0; start < len(targets); start += 100 {
 			end := min(start+100, len(targets))
-			reportProgress(fmt.Sprintf("正在批量查询运营商信息（第 %d/%d 批，每批最多 100 个）", batchIndex, batchCount))
-			chunkInfo, err := task.GetIPAPIIsBatchContext(ctx, targets[start:end], keys.IPAPI)
-			for ip, info := range chunkInfo {
+			chunks = append(chunks, targets[start:end])
+		}
+		type batchLookupResult struct {
+			index int
+			info  map[string]*task.ISPInfo
+			err   error
+		}
+		batchJobs := make(chan int)
+		batchResults := make(chan batchLookupResult, len(chunks))
+		batchWorkers := min(concurrency, len(chunks))
+		var batchWG sync.WaitGroup
+		for range batchWorkers {
+			batchWG.Add(1)
+			go func() {
+				defer batchWG.Done()
+				for index := range batchJobs {
+					info, err := task.GetIPAPIIsBatchContext(ctx, chunks[index], keys.IPAPI)
+					batchResults <- batchLookupResult{index: index, info: info, err: err}
+				}
+			}()
+		}
+		go func() {
+			defer close(batchJobs)
+			for index := range chunks {
+				select {
+				case batchJobs <- index:
+				case <-ctx.Done():
+					return
+				}
+			}
+		}()
+		go func() {
+			batchWG.Wait()
+			close(batchResults)
+		}()
+		completedBatches := 0
+		for result := range batchResults {
+			completedBatches++
+			for ip, info := range result.info {
 				if info != nil {
 					ispInfoCache.Store(ip, info)
 					batchInfo[ip] = info
 				}
 			}
-			queried.Store(int32(len(batchInfo)))
-			reportProgress(fmt.Sprintf("批量查询已返回 %d/%d 个节点", len(batchInfo), total))
-			if err != nil {
-				batchErr = err
-				break
+			if result.err != nil {
+				batchErr = errors.Join(batchErr, fmt.Errorf("第 %d/%d 批：%w", result.index+1, len(chunks), result.err))
 			}
+			queried.Store(int32(len(batchInfo)))
+			reportProgress(fmt.Sprintf("批量查询已完成 %d/%d 批，返回 %d/%d 个节点", completedBatches, len(chunks), len(batchInfo), total))
 		}
 		if batchErr != nil {
 			if len(batchInfo) == 0 {
@@ -1294,7 +1331,7 @@ func enrichTopISPInfo(ctx context.Context) {
 	}
 
 	jobs := make(chan string)
-	workers := min(ispEnrichmentConcurrency, len(targets))
+	workers := min(concurrency, len(targets))
 	var wg sync.WaitGroup
 	for range workers {
 		wg.Add(1)

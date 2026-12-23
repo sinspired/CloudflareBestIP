@@ -141,6 +141,7 @@ export interface ScanOptions {
     "maxThreads": number;
     "speedTestThreads": number;
     "premiumRouteConcurrency": number;
+    "ipInfoConcurrency": number;
     "speedLimit": number;
     "requestNum": number;
     "enableTLS": boolean;

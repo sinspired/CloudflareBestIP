@@ -88,6 +88,7 @@ type ScanOptions struct {
 	MaxThreads                         int                       `json:"maxThreads"`
 	SpeedTestThreads                   int                       `json:"speedTestThreads"`
 	PremiumRouteConcurrency            int                       `json:"premiumRouteConcurrency"`
+	IPInfoConcurrency                  int                       `json:"ipInfoConcurrency"`
 	SpeedLimit                         float64                   `json:"speedLimit"`
 	RequestNum                         int                       `json:"requestNum"`
 	EnableTLS                          bool                      `json:"enableTLS"`
@@ -882,6 +883,9 @@ func (s *ScanService) loadSettings() (ScanOptions, error) {
 	if _, exists := savedFields["premiumRouteConcurrency"]; !exists {
 		defaults.PremiumRouteConcurrency = fallbacks.PremiumRouteConcurrency
 	}
+	if _, exists := savedFields["ipInfoConcurrency"]; !exists {
+		defaults.IPInfoConcurrency = fallbacks.IPInfoConcurrency
+	}
 	if _, exists := savedFields["downloadTestEnabled"]; !exists {
 		defaults.DownloadTestEnabled = true
 	}
@@ -924,6 +928,10 @@ func (s *ScanService) loadSettings() (ScanOptions, error) {
 		defaults.PremiumRouteConcurrency = engine.DefaultPremiumRouteConcurrency
 	}
 	defaults.PremiumRouteConcurrency = min(engine.MaxPremiumRouteConcurrency, defaults.PremiumRouteConcurrency)
+	if defaults.IPInfoConcurrency <= 0 {
+		defaults.IPInfoConcurrency = engine.DefaultIPInfoConcurrency
+	}
+	defaults.IPInfoConcurrency = min(engine.MaxIPInfoConcurrency, defaults.IPInfoConcurrency)
 	if strings.TrimSpace(defaults.WorkerEndpoint) == "" && strings.ToLower(strings.TrimSpace(defaults.WorkerProvider)) != "manual" {
 		defaults.WorkerEndpoint = defaultProxyIPWorkerEndpoint
 	}
@@ -1033,6 +1041,10 @@ func (s *ScanService) saveSettings(settings ScanOptions) error {
 		settings.PremiumRouteConcurrency = engine.DefaultPremiumRouteConcurrency
 	}
 	settings.PremiumRouteConcurrency = min(engine.MaxPremiumRouteConcurrency, settings.PremiumRouteConcurrency)
+	if settings.IPInfoConcurrency <= 0 {
+		settings.IPInfoConcurrency = engine.DefaultIPInfoConcurrency
+	}
+	settings.IPInfoConcurrency = min(engine.MaxIPInfoConcurrency, settings.IPInfoConcurrency)
 	if settings.StatusBarTheme != "dark" && settings.StatusBarTheme != "light" {
 		settings.StatusBarTheme = "light"
 	}
@@ -1144,7 +1156,7 @@ func (s *ScanService) defaultScanOptions() ScanOptions {
 	o := engine.DefaultOptions()
 	return ScanOptions{
 		InputFile: "cidr-blind-scan-bundle", Port: o.DefaultPort, DefaultPorts: engine.DefaultCloudflarePorts(), CustomHTTPSPorts: nil, MaxThreads: o.MaxThreads,
-		SpeedTestThreads: o.SpeedTestThreads, PremiumRouteConcurrency: engine.DefaultPremiumRouteConcurrency, SpeedLimit: o.SpeedLimit,
+		SpeedTestThreads: o.SpeedTestThreads, PremiumRouteConcurrency: engine.DefaultPremiumRouteConcurrency, IPInfoConcurrency: engine.DefaultIPInfoConcurrency, SpeedLimit: o.SpeedLimit,
 		RequestNum: o.RequestNum, EnableTLS: o.EnableTLS, TCPLimit: o.TCPLimit,
 		HTTPLimit: o.HTTPLimit, LossLimit: o.LossLimit, SpeedTestURL: o.SpeedTestURL,
 		SNIDomain: o.SNIDomain, HTTPHost: o.HTTPHost, ProbePath: o.ProbePath, TCPAttempts: o.TCPAttempts, SpeedTestRounds: o.SpeedTestRounds,
@@ -1404,6 +1416,10 @@ func (s *ScanService) Start(options ScanOptions) error {
 		options.PremiumRouteConcurrency = defaults.PremiumRouteConcurrency
 	}
 	options.PremiumRouteConcurrency = min(engine.MaxPremiumRouteConcurrency, options.PremiumRouteConcurrency)
+	if options.IPInfoConcurrency <= 0 {
+		options.IPInfoConcurrency = defaults.IPInfoConcurrency
+	}
+	options.IPInfoConcurrency = min(engine.MaxIPInfoConcurrency, options.IPInfoConcurrency)
 	if options.RequestNum == 0 {
 		options.RequestNum = defaults.RequestNum
 	}
@@ -1485,6 +1501,7 @@ func (s *ScanService) run(ctx context.Context, options ScanOptions, releaseBackg
 	o.MaxThreads = options.MaxThreads
 	o.SpeedTestThreads = options.SpeedTestThreads
 	o.PremiumRouteConcurrency = options.PremiumRouteConcurrency
+	o.IPInfoConcurrency = options.IPInfoConcurrency
 	if !options.DownloadTestEnabled {
 		o.SpeedTestThreads = 0
 	}
@@ -1974,11 +1991,16 @@ func (s *ScanService) startProxyIPCheck(endpoint, token, provider, input, mode s
 	s.emit("scan:state", ScanState{Running: true})
 	checker := edgetunnel.ProxyIPChecker{Endpoint: endpoint, Token: token, Provider: provider}
 	checker.OnNetworkRoute = s.proxyAPINetworkRouteLogger()
-	routeConcurrency := s.GetDefaults().PremiumRouteConcurrency
+	settings := s.GetDefaults()
+	routeConcurrency := settings.PremiumRouteConcurrency
 	if routeConcurrency <= 0 {
 		routeConcurrency = engine.DefaultPremiumRouteConcurrency
 	}
-	go s.runProxyIPCheck(ctx, checker, inputs, mode, routeTraceIPs, routeTraceEnabled, routeConcurrency, locale, releaseBackground)
+	ipInfoConcurrency := settings.IPInfoConcurrency
+	if ipInfoConcurrency <= 0 {
+		ipInfoConcurrency = engine.DefaultIPInfoConcurrency
+	}
+	go s.runProxyIPCheck(ctx, checker, inputs, mode, routeTraceIPs, routeTraceEnabled, routeConcurrency, ipInfoConcurrency, locale, releaseBackground)
 	return nil
 }
 
@@ -2136,7 +2158,7 @@ func proxyIPExitLogSummary(raw json.RawMessage) string {
 	return strings.Join(parts, " · ")
 }
 
-func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.ProxyIPChecker, inputs []string, mode string, routeTraceIPs []string, routeTraceEnabled bool, routeConcurrency int, locale string, releaseBackground func()) {
+func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.ProxyIPChecker, inputs []string, mode string, routeTraceIPs []string, routeTraceEnabled bool, routeConcurrency, ipInfoConcurrency int, locale string, releaseBackground func()) {
 	// The deferred local CDN and route checks are part of this task as well.
 	defer releaseBackground()
 	started := time.Now()
@@ -2604,7 +2626,7 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 		s.enrichProxyIPMetadata(ctx, summary.Results, task.ISPAPIKeys{
 			IPAPI: settings.IPInfoAPIKey, ProxyCheck: settings.IPInfoAPIKeyProxyCheck,
 			IPLocate: settings.IPInfoAPIKeyIPLocate, IPData: settings.IPInfoAPIKeyIPData,
-		})
+		}, ipInfoConcurrency)
 	}
 
 	if ctx.Err() != nil {

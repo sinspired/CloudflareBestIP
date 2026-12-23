@@ -12,11 +12,12 @@ import (
 	"time"
 
 	"github.com/sinspired/CloudflareBestIP/internal/cloudflareip"
+	"github.com/sinspired/CloudflareBestIP/internal/engine"
 	"github.com/sinspired/CloudflareBestIP/task"
 )
 
 const (
-	mihomoIPInfoConcurrency      = 8
+	mihomoEndpointDNSConcurrency = 8
 	mihomoExitIPProbeConcurrency = 6
 	mihomoIPInfoTimeout          = 25 * time.Second
 	mihomoIPLookupTimeout        = 24 * time.Second
@@ -37,11 +38,15 @@ type mihomoEndpointLookup struct {
 // used by the CDN and ProxyIP scans. Exit, connection Server and transport
 // ProxyIP are looked up independently so a replacement does not blur the
 // network type of the two different hops.
-func (s *ScanService) enrichMihomoExitMetadata(parent context.Context, results []MihomoResult, keys task.ISPAPIKeys) {
-	s.enrichMihomoExitMetadataWithProgress(parent, results, keys, nil)
+func (s *ScanService) enrichMihomoExitMetadata(parent context.Context, results []MihomoResult, keys task.ISPAPIKeys, concurrency int) {
+	s.enrichMihomoExitMetadataWithProgress(parent, results, keys, concurrency, nil)
 }
 
-func (s *ScanService) enrichMihomoExitMetadataWithProgress(parent context.Context, results []MihomoResult, keys task.ISPAPIKeys, progress func(done, total int)) {
+func (s *ScanService) enrichMihomoExitMetadataWithProgress(parent context.Context, results []MihomoResult, keys task.ISPAPIKeys, concurrency int, progress func(done, total int)) {
+	if concurrency <= 0 {
+		concurrency = engine.DefaultIPInfoConcurrency
+	}
+	concurrency = min(engine.MaxIPInfoConcurrency, concurrency)
 	if parent == nil || parent.Err() != nil {
 		return
 	}
@@ -110,7 +115,7 @@ func (s *ScanService) enrichMihomoExitMetadataWithProgress(parent context.Contex
 	if len(hosts) > 0 {
 		jobs := make(chan string)
 		resolved := make(chan mihomoEndpointLookup, len(hosts))
-		workers := min(mihomoIPInfoConcurrency, len(hosts))
+		workers := min(mihomoEndpointDNSConcurrency, len(hosts))
 		var wg sync.WaitGroup
 		for range workers {
 			wg.Add(1)
@@ -174,11 +179,11 @@ func (s *ScanService) enrichMihomoExitMetadataWithProgress(parent context.Contex
 		addresses = append(addresses, ip)
 	}
 	sort.Strings(addresses)
-	s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[IP 情报] 正在查询 %d 个唯一 Server、ProxyIP、普通出口和 Cloudflare 侧 IP；复用已配置的 IP 情报数据源。", len(addresses))})
+	s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[IP 情报] 正在查询 %d 个唯一 Server、ProxyIP、普通出口和 Cloudflare 侧 IP；查询并发 %d；复用已配置的 IP 情报数据源。", len(addresses), min(concurrency, len(addresses)))})
 
 	jobs := make(chan string)
 	resultsCh := make(chan mihomoIPLookup, len(addresses))
-	workers := min(mihomoIPInfoConcurrency, len(addresses))
+	workers := min(concurrency, len(addresses))
 	var wg sync.WaitGroup
 	for range workers {
 		wg.Add(1)

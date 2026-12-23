@@ -637,6 +637,11 @@
                           <input id="premiumRouteConcurrency" name="premiumRouteConcurrency" type="number" min="1" max="256" step="1" />
                           <p class="field-hint">同时执行逐跳探测的 IP 数量；默认 64，最高 256。探测速率随并发提升，并封顶 800 包/秒；并发越高，对本机网络和路由器的压力越大。</p>
                         </div>
+                        <div class="field-group">
+                          <label for="ipInfoConcurrency">运营商信息查询并发</label>
+                          <input id="ipInfoConcurrency" name="ipInfoConcurrency" type="number" min="1" max="64" step="1" />
+                          <p class="field-hint">控制 CDN、ProxyIP 和 Mihomo 的 IP 情报查询并发；ipapi.is Key 仍按每批最多 100 个 IP 批量请求。默认 12，最高 64。并发越高通常越快，但更容易触发第三方接口限流。</p>
+                        </div>
                       </div>
                     </section>
 

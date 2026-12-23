@@ -31,6 +31,10 @@ const (
 	DefaultPremiumRouteConcurrency = 64
 	// MaxPremiumRouteConcurrency bounds automatic and manual route trace workers.
 	MaxPremiumRouteConcurrency = 256
+	// DefaultIPInfoConcurrency is the default number of concurrent IP metadata lookups.
+	DefaultIPInfoConcurrency = 12
+	// MaxIPInfoConcurrency bounds concurrent lookups to avoid overwhelming public metadata APIs.
+	MaxIPInfoConcurrency = 64
 )
 
 type Options struct {
@@ -47,6 +51,7 @@ type Options struct {
 	MaxThreads                    int
 	SpeedTestThreads              int
 	PremiumRouteConcurrency       int
+	IPInfoConcurrency             int
 	SpeedLimit                    float64
 	SpeedTestURL                  string
 	SNIDomain                     string
@@ -163,7 +168,7 @@ func tempRootDir() string {
 func DefaultOptions() Options {
 	return Options{
 		File: cidrBlindScanBundleID, OutputFile: "result.csv", DefaultPort: 443,
-		MaxThreads: 1000, SpeedTestThreads: 10, PremiumRouteConcurrency: DefaultPremiumRouteConcurrency, SpeedLimit: 1,
+		MaxThreads: 1000, SpeedTestThreads: 10, PremiumRouteConcurrency: DefaultPremiumRouteConcurrency, IPInfoConcurrency: DefaultIPInfoConcurrency, SpeedLimit: 1,
 		SpeedTestURL: "speed.cloudflare.com/__down?bytes=200000000", EnableTLS: true,
 		// Two TCP preflight samples are enough to avoid one-off connection
 		// failures while keeping the stricter TLS/HTTP Cloudflare response check
@@ -272,6 +277,12 @@ func RunWithPreProbeGate(ctx context.Context, opts Options, writer io.Writer, on
 		ctx = context.Background()
 	}
 	config = opts
+	if config.IPInfoConcurrency <= 0 {
+		config.IPInfoConcurrency = DefaultIPInfoConcurrency
+	}
+	if config.IPInfoConcurrency > MaxIPInfoConcurrency {
+		config.IPInfoConcurrency = MaxIPInfoConcurrency
+	}
 	if config.DataDir != "" {
 		absDataDir, err := filepath.Abs(config.DataDir)
 		if err != nil {
