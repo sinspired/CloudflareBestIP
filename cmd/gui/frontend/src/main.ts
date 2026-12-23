@@ -402,6 +402,7 @@ let lastCompletedCDNSummary: ScanSummary | null = null;
 let activeResultScanMode: ResultMode | null = null;
 let activeRunHadPreviousResults = false;
 let lastRunPreservedPreviousResults = false;
+let lastRunEndedWithoutSummary = false;
 const useIPv6ExplicitStorageKey = "cloudflare-best-ip.use-ipv6-explicit.v1";
 let useIPv6PreferenceExplicit = false;
 try { useIPv6PreferenceExplicit = window.localStorage.getItem(useIPv6ExplicitStorageKey) === "true"; } catch { /* private browsing may block storage */ }
@@ -2179,31 +2180,142 @@ type ResultSummaryOutcome = {
 };
 
 function hasNewResultOutcome(summary: ResultSummaryOutcome): boolean {
-  // Partial rows are useful even when a run is stopped. A completed run with
-  // no passing rows is also a new result and should replace the previous set.
-  return Boolean(summary.results?.length) || (!summary.stopped && !summary.serviceError && (summary.total || 0) > 0);
+  // Only a clean completion replaces the previous snapshot. In particular,
+  // total=0 is still a valid completed result; stopped/error outcomes are not.
+  return !summary.stopped && !summary.serviceError;
 }
 
 function beginResultRun(mode: ResultMode, hadPreviousResults: boolean) {
   activeResultScanMode = mode;
   activeRunHadPreviousResults = hadPreviousResults;
   lastRunPreservedPreviousResults = false;
+  lastRunEndedWithoutSummary = false;
 }
 
 function finishResultRun(mode: ResultMode, preservedPreviousResults = false) {
   if (activeResultScanMode !== null && activeResultScanMode !== mode) return;
   lastRunPreservedPreviousResults = preservedPreviousResults;
+  lastRunEndedWithoutSummary = false;
   if (activeResultScanMode === mode) {
     activeResultScanMode = null;
     activeRunHadPreviousResults = false;
   }
 }
 
-function finishResultRunWithoutSummary() {
-  if (!activeResultScanMode) return;
+function finishResultRunWithoutSummary(): ResultMode | null {
+  if (!activeResultScanMode) return null;
+  const mode = activeResultScanMode;
   lastRunPreservedPreviousResults = activeRunHadPreviousResults;
+  lastRunEndedWithoutSummary = true;
   activeResultScanMode = null;
   activeRunHadPreviousResults = false;
+  return mode;
+}
+
+function setResultRunPlaceholder(mode: ResultMode, hadPreviousResults: boolean, detail = "检测任务正在执行，结果准备好后会显示在这里。") {
+  const titles: Record<ResultMode, string> = {
+    cdn: "正在检测 CDN IP",
+    proxyip: "正在检测 ProxyIP",
+    mihomo: "正在进行 Mihomo 实测",
+  };
+  const labels: Record<ResultMode, string> = {
+    cdn: "等待 CDN 检测结果",
+    proxyip: "等待 ProxyIP 检测结果",
+    mihomo: "等待 Mihomo 实测结果",
+  };
+  resultFilter.value = mode === "proxyip" ? "proxy-valid" : "all";
+  setResultCount(labels[mode], false);
+  setResultSkeleton(true, "loading");
+  byId<HTMLElement>("resultSkeletonTitle").textContent = titles[mode];
+  byId<HTMLElement>("resultSkeletonHint").textContent = hadPreviousResults
+    ? `${detail} 上次完成的结果已暂存；本次若取消或异常中断，将自动恢复。`
+    : detail;
+  byId<HTMLElement>("metricTotal").textContent = "—";
+  byId<HTMLElement>("metricAlive").textContent = "—";
+  byId<HTMLElement>("metricQualified").textContent = "—";
+  byId<HTMLElement>("metricQualifiedLimit").hidden = true;
+  setMetricDuration(null);
+  setMetricOutcomeTone("neutral");
+  byId<HTMLElement>("metricOutput").textContent = hadPreviousResults ? "检测进行中 · 上次结果暂存" : "正在检测";
+  byId<HTMLElement>("resultHint").textContent = hadPreviousResults
+    ? "本次检测进行中；上次结果已暂存，完成后将使用本次结果。"
+    : "本次检测进行中，结果将在完成后显示。";
+  byId<HTMLElement>("resultsWorkspace").classList.remove("is-preserved");
+}
+
+function hasStoredResultSummary(mode: ResultMode): boolean {
+  return mode === "cdn" ? lastSummary !== null : mode === "proxyip" ? lastProxyIPSummary !== null : lastMihomoSummary !== null;
+}
+
+function renderStoredResultSummary(mode: ResultMode): boolean {
+  if (mode === "cdn" && lastSummary) {
+    renderSummary(lastSummary);
+    return true;
+  }
+  if (mode === "proxyip" && lastProxyIPSummary) {
+    renderProxyIPSummary(lastProxyIPSummary);
+    return true;
+  }
+  if (mode === "mihomo" && lastMihomoSummary) {
+    renderMihomoSummary(lastMihomoSummary);
+    return true;
+  }
+  return false;
+}
+
+function animatePreservedResultState() {
+  const workspace = byId<HTMLElement>("resultsWorkspace");
+  workspace.classList.remove("is-preserved");
+  // Restart the one-shot highlight when a later cancelled run restores a snapshot.
+  void workspace.offsetWidth;
+  workspace.classList.add("is-preserved");
+  window.setTimeout(() => workspace.classList.remove("is-preserved"), 2400);
+}
+
+function showPreservedResultSummary(mode: ResultMode, message: string) {
+  if (!renderStoredResultSummary(mode)) {
+    showInterruptedResultState(mode, message);
+    return;
+  }
+  byId<HTMLElement>("resultHint").textContent = message;
+  byId<HTMLElement>("metricOutput").textContent = "本次未完成 · 上次检测结果已保留";
+  setMetricOutcomeTone("warning");
+  byId<HTMLElement>("dockState").textContent = "已停止 · 原结果保留";
+  const count = mode === "cdn" ? (lastSummary?.results.length || 0)
+    : mode === "proxyip" ? (lastProxyIPSummary?.results?.length || 0)
+      : (lastMihomoSummary?.results.length || 0);
+  byId<HTMLElement>("dockDetail").textContent = `${count.toLocaleString()} 条上次结果仍可查看；本次未生成可替换结果。`;
+  updateResultActions();
+  animatePreservedResultState();
+}
+
+function showInterruptedResultState(mode: ResultMode, message: string) {
+  setResultSkeleton(true, "idle");
+  byId<HTMLElement>("resultSkeletonTitle").textContent = mode === "proxyip" ? "ProxyIP 检测未完成" : mode === "mihomo" ? "Mihomo 实测未完成" : "检测未完成";
+  byId<HTMLElement>("resultSkeletonHint").textContent = message;
+  setResultCount("本次未产生结果", false);
+  byId<HTMLElement>("metricTotal").textContent = "—";
+  byId<HTMLElement>("metricAlive").textContent = "—";
+  byId<HTMLElement>("metricQualified").textContent = "—";
+  setMetricDuration(null);
+  byId<HTMLElement>("metricOutput").textContent = "检测未完成 · 没有新结果";
+  byId<HTMLElement>("resultHint").textContent = message;
+  setMetricOutcomeTone("warning");
+  byId<HTMLElement>("dockState").textContent = "检测未完成";
+  byId<HTMLElement>("dockDetail").textContent = "没有生成新结果；可以检查原因后重新检测。";
+  updateResultActions();
+}
+
+function finishPreflightDeclined(mode: ResultMode, message: string) {
+  const hadPreviousResults = hasStoredResultSummary(mode);
+  lastRunPreservedPreviousResults = hadPreviousResults;
+  lastRunEndedWithoutSummary = true;
+  setResultMode(mode);
+  setRunning(false);
+  if (hadPreviousResults) showPreservedResultSummary(mode, message);
+  else showInterruptedResultState(mode, message);
+  addLog(message);
+  activateResultsView(true);
 }
 
 function setRunning(next: boolean, preparing = false) {
@@ -2232,24 +2344,25 @@ function setRunning(next: boolean, preparing = false) {
   resultsWorkspace.classList.toggle("is-preparing", starting);
   resultsWorkspace.classList.toggle("is-running", next && !starting && !stopping);
   resultsWorkspace.classList.toggle("is-stopping", stopping);
-  const completed = !next && (taskMode === "cdn" ? lastSummary !== null : taskMode === "proxyip" ? lastProxyIPSummary !== null : lastMihomoSummary !== null);
+  const hasSummary = taskMode === "cdn" ? lastSummary !== null : taskMode === "proxyip" ? lastProxyIPSummary !== null : lastMihomoSummary !== null;
+  const completed = !next && (hasSummary || lastRunEndedWithoutSummary);
   const stoppedResult = taskMode === "cdn" ? Boolean(lastSummary && lastSummary.stopped) : taskMode === "proxyip" ? Boolean(lastProxyIPSummary && lastProxyIPSummary.stopped) : Boolean(lastMihomoSummary && lastMihomoSummary.stopped);
-  const finalStopped = completed && (stoppedResult || lastRunPreservedPreviousResults);
-  runState.textContent = starting ? "准备中" : stopping ? "正在停止" : next ? "运行中" : completed ? (lastRunPreservedPreviousResults ? "已停止 · 原结果保留" : finalStopped ? "已停止" : "已完成") : "待命";
+  const finalStopped = completed && (stoppedResult || lastRunPreservedPreviousResults || lastRunEndedWithoutSummary);
+  runState.textContent = starting ? "准备中" : stopping ? "正在停止" : next ? "运行中" : completed ? (lastRunPreservedPreviousResults ? "已停止 · 原结果保留" : lastRunEndedWithoutSummary ? "检测未完成" : finalStopped ? "已停止" : "已完成") : "待命";
   runState.classList.toggle("preparing", starting);
   runState.classList.toggle("running", next && !starting && !stopping);
   runState.classList.toggle("stopping", stopping);
   runState.classList.toggle("completed", completed && !finalStopped);
   runState.classList.toggle("stopped", finalStopped);
-  byId<HTMLElement>("dockState").textContent = starting ? "正在准备任务" : stopping ? "正在整理结果" : next ? (taskMode === "proxyip" ? "ProxyIP 检测中" : taskMode === "mihomo" ? "Mihomo 真实代理检测中" : "CDN IP 测速中") : completed ? (lastRunPreservedPreviousResults ? "已停止 · 原结果保留" : finalStopped ? "已停止 · 结果已保留" : "检测完成") : "准备就绪";
+  byId<HTMLElement>("dockState").textContent = starting ? "正在准备任务" : stopping ? "正在整理结果" : next ? (taskMode === "proxyip" ? "ProxyIP 检测中" : taskMode === "mihomo" ? "Mihomo 真实代理检测中" : "CDN IP 测速中") : completed ? (lastRunPreservedPreviousResults ? "已停止 · 原结果保留" : lastRunEndedWithoutSummary ? "检测未完成" : finalStopped ? "已停止 · 结果已保留" : "检测完成") : "准备就绪";
   const elapsed = taskMode === "cdn" ? (lastSummary ? lastSummary.elapsedSeconds : 0) : taskMode === "proxyip" ? (lastProxyIPSummary ? lastProxyIPSummary.elapsedSeconds : 0) : (lastMihomoSummary ? lastMihomoSummary.elapsedSeconds : 0);
   const count = taskMode === "cdn" ? (lastSummary ? lastSummary.results.length : 0) : taskMode === "proxyip" ? (lastProxyIPSummary && lastProxyIPSummary.results ? lastProxyIPSummary.results.length : 0) : (lastMihomoSummary && lastMihomoSummary.results ? lastMihomoSummary.results.length : 0);
-  byId<HTMLElement>("dockDetail").textContent = starting ? "正在保存配置并连接检测引擎" : stopping ? "停止后保留已完成的检测结果" : next ? (taskMode === "proxyip" ? "正在请求检测服务探测候选" : taskMode === "mihomo" ? "正在通过 Mihomo 节点访问 Cloudflare / OpenAI / 媒体平台" : "正在执行连接检测与测速") : completed ? `${count} 条检测结果 · ${formatElapsedDuration(elapsed || 0)}` : "配置参数后开始检测";
+  byId<HTMLElement>("dockDetail").textContent = starting ? "正在保存配置并连接检测引擎" : stopping ? "停止后保留已完成的检测结果" : next ? (taskMode === "proxyip" ? "正在请求检测服务探测候选" : taskMode === "mihomo" ? "正在通过 Mihomo 节点访问 Cloudflare / OpenAI / 媒体平台" : "正在执行连接检测与测速") : lastRunPreservedPreviousResults ? `${count} 条上次结果已保留` : lastRunEndedWithoutSummary ? "没有生成新结果；请检查日志后重试" : completed ? `${count} 条检测结果 · ${formatElapsedDuration(elapsed || 0)}` : "配置参数后开始检测";
   byId<HTMLElement>("dockIndicator").classList.toggle("preparing", starting);
   byId<HTMLElement>("dockIndicator").classList.toggle("running", next && !starting && !stopping);
   byId<HTMLElement>("dockIndicator").classList.toggle("stopping", stopping);
   updateModeToolbar();
-  updateScanResultImportButton();
+  updateResultActions();
   startButtonLabel.textContent = next
     ? (starting ? "准备中" : stopping ? "正在停止" : "检测中")
     : taskMode === "proxyip" ? (completed ? "重新筛选" : "开始筛选")
@@ -6011,6 +6124,16 @@ async function copySelectedResults() {
 }
 
 function updateResultActions() {
+  if (running && !resultSkeleton.hidden) {
+    byId<HTMLButtonElement>("copyResults").disabled = true;
+    byId<HTMLButtonElement>("copyMihomoURIs").disabled = true;
+    byId<HTMLButtonElement>("downloadTxt").disabled = true;
+    byId<HTMLButtonElement>("downloadCsv").disabled = true;
+    byId<HTMLButtonElement>("copyMihomoEndpoints").disabled = true;
+    updateScanResultImportButton();
+    updateSelectionUI();
+    return;
+  }
   const hasRows = taskMode === "cdn"
     ? filteredResults().length > 0
     : taskMode === "proxyip" ? filteredProxyIPResults().length > 0 : filteredMihomoResults().length > 0;
@@ -10656,21 +10779,7 @@ async function startScan() {
   setResultMode("cdn");
   updateResultActions();
   resetRunLogs();
-  if (hadPreviousResults && lastSummary) {
-    // Keep the previous result visible until this run produces a replacement.
-    resultFilter.value = "all";
-    renderSummary(lastSummary);
-    byId<HTMLElement>("resultHint").textContent = t("当前显示上次结果；本次有新结果后自动替换。");
-  } else {
-    resultFilter.value = "all";
-    setResultCount("等待检测结果", false);
-    setResultSkeleton(true, "loading");
-    byId<HTMLElement>("metricTotal").textContent = "—";
-    byId<HTMLElement>("metricAlive").textContent = "0";
-    byId<HTMLElement>("metricQualified").textContent = "0";
-    setMetricDuration(null);
-    byId<HTMLElement>("metricOutput").textContent = "正在运行";
-  }
+  setResultRunPlaceholder("cdn", hadPreviousResults, "正在执行连接检测、测速及后续信息补充。");
   byId<HTMLElement>("dockProgress").style.width = "0%";
   startButton.style.setProperty("--scan-progress", "0%");
   mobileDockPercent.textContent = "0%";
@@ -10684,8 +10793,11 @@ async function startScan() {
     await ScanService.Start(options as Parameters<typeof ScanService.Start>[0]);
     addLog("Go 引擎已接收任务，正在准备 IP 列表。");
   } catch (error) {
-    finishResultRun("cdn", true);
+    finishResultRun("cdn", hadPreviousResults);
+    lastRunEndedWithoutSummary = true;
     setRunning(false);
+    if (hadPreviousResults) showPreservedResultSummary("cdn", "CDN 检测启动失败；本次没有生成新结果，已恢复上次结果。");
+    else showInterruptedResultState("cdn", "CDN 检测启动失败，尚未生成结果。请查看日志后重试。");
     setMobileTab("config");
     scrollWorkspaceIntoView("config");
     addLog(`启动失败：${String(error)}`);
@@ -10737,7 +10849,11 @@ async function startProxyIPScan() {
   // The remote ProxyIP API may rely on the current system proxy. Warn about
   // mobile-data usage now, but defer any VPN/TUN warning until after the API
   // work and local route-evidence downloads have completed.
-  if (!(await confirmMobileNetworkCaveat("proxyip", false))) return;
+  if (!(await confirmMobileNetworkCaveat("proxyip", false))) {
+    setResultMode("proxyip");
+    finishPreflightDeclined("proxyip", "已取消网络环境 / 流量确认；本次 ProxyIP 检测没有启动，旧结果保持不变。");
+    return;
+  }
   const detectedProvider = detectProxyCheckProvider(endpointURL);
   const hadPreviousResults = lastProxyIPSummary !== null;
   beginResultRun("proxyip", hadPreviousResults);
@@ -10746,20 +10862,7 @@ async function startProxyIPScan() {
   setResultMode("proxyip");
   updateSortHeaders();
   resetRunLogs();
-  if (hadPreviousResults && lastProxyIPSummary) {
-    resultFilter.value = "proxy-valid";
-    renderProxyIPSummary(lastProxyIPSummary);
-    byId<HTMLElement>("resultHint").textContent = t("当前显示上次结果；本次有新结果后自动替换。");
-  } else {
-    resultFilter.value = "proxy-valid";
-    setResultCount("等待有效 ProxyIP", false);
-    setResultSkeleton(true, "loading");
-    byId<HTMLElement>("metricTotal").textContent = "—";
-    byId<HTMLElement>("metricAlive").textContent = "0";
-    byId<HTMLElement>("metricQualified").textContent = "0";
-    setMetricDuration(null);
-    byId<HTMLElement>("metricOutput").textContent = "检测任务准备中";
-  }
+  setResultRunPlaceholder("proxyip", hadPreviousResults, "正在请求检测服务并验证候选地址。");
   byId<HTMLElement>("dockProgress").style.width = "0%";
   startButton.style.setProperty("--scan-progress", "0%");
   mobileDockPercent.textContent = "0%";
@@ -10776,8 +10879,11 @@ async function startProxyIPScan() {
     await ScanService.CheckProxyIPInput(`@start|${JSON.stringify({ endpoint, token, provider: "auto", input, routeTraceEnabled: checked("proxyIPPremiumRouteTraceEnabled"), locale: getCurrentLocale() })}`);
     byId<HTMLElement>("proxyipStatus").textContent = "ProxyIP 检测任务已启动。可使用底部停止按钮取消。";
   } catch (error) {
-    finishResultRun("proxyip", true);
+    finishResultRun("proxyip", hadPreviousResults);
+    lastRunEndedWithoutSummary = true;
     setRunning(false);
+    if (hadPreviousResults) showPreservedResultSummary("proxyip", "ProxyIP 任务启动失败；本次没有生成新结果，已恢复上次结果。");
+    else showInterruptedResultState("proxyip", "ProxyIP 任务启动失败，尚未生成结果。请查看日志后重试。");
     setMobileTab("config");
     scrollWorkspaceIntoView("config");
     addLog(`ProxyIP 任务启动失败：${String(error)}`);
@@ -10809,6 +10915,8 @@ async function startCDNProxyIPCheck(automatic = false) {
     return;
   }
   try {
+    lastRunPreservedPreviousResults = false;
+    lastRunEndedWithoutSummary = false;
     await saveAppSettings();
     setRunning(true);
     byId<HTMLElement>("dockState").textContent = "CDN ProxyIP 检测中";
@@ -11068,35 +11176,37 @@ async function startMihomoScan() {
   }
   if (subscriptionParseTimer) clearTimeout(subscriptionParseTimer);
   const needsSubscriptionParse = Boolean(subscription && subscriptionParsedInput !== subscription);
+  const hadPreviousResults = lastMihomoSummary !== null;
+  setResultMode("mihomo");
+  resetRunLogs();
+  setResultRunPlaceholder("mihomo", hadPreviousResults, "正在准备订阅、代理节点和检测任务。");
+  byId<HTMLElement>("dockProgress").style.width = "0%";
+  startButton.style.setProperty("--scan-progress", "0%");
+  mobileDockPercent.textContent = "0%";
+  byId<HTMLElement>("dockPercent").textContent = "0%";
+  setRunning(true, true);
+  activateResultsView(true);
   if (needsSubscriptionParse) {
-    setResultMode("mihomo");
-    resetRunLogs();
-    if (lastMihomoSummary) {
-      resultFilter.value = "all";
-      renderMihomoSummary(lastMihomoSummary);
-      byId<HTMLElement>("resultHint").textContent = t("当前显示上次结果；本次有新结果后自动替换。");
-    } else {
-      resultFilter.value = "all";
-      setResultSkeleton(true, "loading");
-      setResultCount("正在获取并解析订阅", false);
-    }
-    byId<HTMLElement>("dockProgress").style.width = "0%";
-    startButton.style.setProperty("--scan-progress", "0%");
-    mobileDockPercent.textContent = "0%";
-    byId<HTMLElement>("dockPercent").textContent = "0%";
-    setRunning(true, true);
-    activateResultsView(true);
     byId<HTMLElement>("dockState").textContent = "下载并解析订阅";
     byId<HTMLElement>("dockDetail").textContent = "正在获取订阅内容，随后解析 URI / YAML 节点…";
   }
   if (needsSubscriptionParse) {
-    await parseSubscriptionInput(true);
+    try {
+      await parseSubscriptionInput(true);
+    } catch (error) {
+      finishPreflightDeclined("mihomo", `订阅获取或解析失败：${String(error)}；本次 Mihomo 实测未启动。`);
+      return;
+    }
   } else {
-    await subscriptionParsePromise;
+    try {
+      await subscriptionParsePromise;
+    } catch (error) {
+      finishPreflightDeclined("mihomo", `订阅解析失败：${String(error)}；本次 Mihomo 实测未启动。`);
+      return;
+    }
   }
   if (!subscriptionNodes.length) {
-    if (starting) setRunning(false);
-    addLog("没有可用于检测的节点，请检查订阅解析结果。");
+    finishPreflightDeclined("mihomo", "没有可用于检测的节点；Mihomo 实测未启动，已恢复上次结果（如有）。");
     focusMobileControl("subscriptionInput");
     return;
   }
@@ -11105,30 +11215,26 @@ async function startMihomoScan() {
   }
   let replacementCandidates: string[] = [];
   if (mihomoMode !== "original") {
-    if (!running) setRunning(true, true);
     setMihomoPreparationProgress(10, "加载替换候选", "正在合并手动候选与所选地址库…");
     try {
       replacementCandidates = await loadSelectedMihomoCandidates(mihomoMode);
       setMihomoPreparationProgress(12, "候选准备完成", `已准备 ${replacementCandidates.length} 个候选，正在校验检测参数…`);
     } catch (error) {
-      setRunning(false);
-      addLog(`读取所选候选地址库失败：${String(error)}`);
+      finishPreflightDeclined("mihomo", `读取所选候选地址库失败：${String(error)}；本次 Mihomo 实测未启动。`);
       focusMobileControl(activeProxyIPTag === "__custom__" ? "proxyipCustomPickerTrigger" : "proxyipLibrarySelect");
       return;
     }
   }
   const mihomoConcurrency = Number(value("mihomoConcurrency"));
   if (!Number.isSafeInteger(mihomoConcurrency) || mihomoConcurrency < 1 || mihomoConcurrency > 1000) {
-    if (starting) setRunning(false);
-    addLog("节点并发数无效：请输入 1–1000 之间的整数。");
+    finishPreflightDeclined("mihomo", "节点并发数无效：请输入 1–1000 之间的整数。Mihomo 实测未启动。");
     focusMobileControl("mihomoConcurrency");
     return;
   }
   const mihomoSpeedEnabled = checked("mihomoSpeedTest");
   const mihomoSpeedConcurrency = Number(value("mihomoSpeedConcurrency"));
   if (mihomoSpeedEnabled && (!Number.isSafeInteger(mihomoSpeedConcurrency) || mihomoSpeedConcurrency < 1 || mihomoSpeedConcurrency > 1000)) {
-    if (starting) setRunning(false);
-    addLog("下载测速并发数无效：请输入 1–1000 之间的整数。");
+    finishPreflightDeclined("mihomo", "下载测速并发数无效：请输入 1–1000 之间的整数。Mihomo 实测未启动。");
     focusMobileControl("mihomoSpeedConcurrency");
     return;
   }
@@ -11141,30 +11247,14 @@ async function startMihomoScan() {
     if (!mihomoSpeedEnabled && id !== "mihomoLivenessTimeoutMs") continue;
     const parsed = Number(value(id));
     if (!Number.isSafeInteger(parsed) || parsed < minValue || parsed > maxValue) {
-      if (starting) setRunning(false);
-      addLog(`${label}无效：请输入 ${minValue}–${maxValue} 范围内的整数。`);
+      finishPreflightDeclined("mihomo", `${label}无效：请输入 ${minValue}–${maxValue} 范围内的整数。Mihomo 实测未启动。`);
       focusMobileControl(id);
       return;
     }
   }
-  const hadPreviousResults = lastMihomoSummary !== null;
   beginResultRun("mihomo", hadPreviousResults);
   setResultMode("mihomo");
-  resetRunLogs();
-  if (hadPreviousResults && lastMihomoSummary) {
-    resultFilter.value = "all";
-    renderMihomoSummary(lastMihomoSummary);
-    byId<HTMLElement>("resultHint").textContent = t("当前显示上次结果；本次有新结果后自动替换。");
-  } else {
-    resultFilter.value = "all";
-    setResultSkeleton(true, "loading");
-    setResultCount("等待 Mihomo 实测", false);
-    byId<HTMLElement>("metricTotal").textContent = "—";
-    byId<HTMLElement>("metricAlive").textContent = "0";
-    byId<HTMLElement>("metricQualified").textContent = "0";
-    setMetricDuration(null);
-    byId<HTMLElement>("metricOutput").textContent = "Mihomo 代理任务准备中";
-  }
+  setResultRunPlaceholder("mihomo", hadPreviousResults, "正在执行真实代理测活、测速及服务检测。");
   byId<HTMLElement>("dockProgress").style.width = `${mihomoProgressMax}%`;
   startButton.style.setProperty("--scan-progress", `${mihomoProgressMax}%`);
   mobileDockPercent.textContent = `${mihomoProgressMax}%`;
@@ -11202,8 +11292,11 @@ async function startMihomoScan() {
     setRunning(true);
     await ScanService.Start(options as Parameters<typeof ScanService.Start>[0]);
   } catch (error) {
-    finishResultRun("mihomo", true);
+    finishResultRun("mihomo", hadPreviousResults);
+    lastRunEndedWithoutSummary = true;
     setRunning(false);
+    if (hadPreviousResults) showPreservedResultSummary("mihomo", "Mihomo 任务启动失败；本次没有生成新结果，已恢复上次结果。");
+    else showInterruptedResultState("mihomo", "Mihomo 任务启动失败，尚未生成结果。请查看日志后重试。");
     setMobileTab("config");
     scrollWorkspaceIntoView("config");
     addLog(`Mihomo 任务启动失败：${String(error)}`);
@@ -13912,8 +14005,15 @@ try {
   });
   Events.On("scan:state", event => {
     const isRunning = Boolean(eventData<{ running: boolean }>(event).running);
-    if (!isRunning) finishResultRunWithoutSummary();
+    const endedWithoutSummary = !isRunning ? finishResultRunWithoutSummary() : null;
     setRunning(isRunning);
+    if (endedWithoutSummary) {
+      const message = lastRunPreservedPreviousResults
+        ? "检测任务异常中断或未返回完成结果；已恢复上次检测数据。"
+        : "检测任务异常中断，未能生成结果。请查看日志后重试。";
+      if (lastRunPreservedPreviousResults) showPreservedResultSummary(endedWithoutSummary, message);
+      else showInterruptedResultState(endedWithoutSummary, message);
+    }
     if (!isRunning && pendingCDNCIDRFallback) {
       const pending = pendingCDNCIDRFallback;
       pendingCDNCIDRFallback = null;
@@ -13982,9 +14082,7 @@ try {
     if (!replacePrevious && hadPrevious) {
       setRunning(false);
       addLog(t("本次未产生新结果，已保留上次检测结果。"));
-      byId<HTMLElement>("dockState").textContent = t("已停止 · 原结果保留");
-      byId<HTMLElement>("dockDetail").textContent = t("本次没有可替换的结果，仍显示上次检测数据。");
-      byId<HTMLElement>("resultHint").textContent = t("本次没有新结果，当前仍显示上次检测数据。");
+      showPreservedResultSummary("cdn", "本次 CDN 检测已取消或停止，未生成可替换结果；上次完成结果已恢复。");
       activateResultsView(true);
       return;
     }
@@ -14043,9 +14141,9 @@ try {
       if (!replacePrevious && hadPrevious) {
         setRunning(false);
         addLog(t("本次未产生新结果，已保留上次检测结果。"));
-        byId<HTMLElement>("dockState").textContent = t("已停止 · 原结果保留");
-        byId<HTMLElement>("dockDetail").textContent = t("本次没有可替换的结果，仍显示上次检测数据。");
-        byId<HTMLElement>("resultHint").textContent = t("本次没有新结果，当前仍显示上次检测数据。");
+        showPreservedResultSummary("proxyip", summary.serviceError
+          ? `ProxyIP 检测异常：${summary.serviceError}；上次完成结果已恢复。`
+          : "本次 ProxyIP 检测已取消或停止，未生成可替换结果；上次完成结果已恢复。");
         activateResultsView(true);
         return;
       }
@@ -14132,9 +14230,9 @@ try {
     if (!replacePrevious && hadPrevious) {
       setRunning(false);
       addLog(t("本次未产生新结果，已保留上次检测结果。"));
-      byId<HTMLElement>("dockState").textContent = t("已停止 · 原结果保留");
-      byId<HTMLElement>("dockDetail").textContent = t("本次没有可替换的结果，仍显示上次检测数据。");
-      byId<HTMLElement>("resultHint").textContent = t("本次没有新结果，当前仍显示上次检测数据。");
+      showPreservedResultSummary("mihomo", summary.serviceError
+        ? `Mihomo 实测异常：${summary.serviceError}；上次完成结果已恢复。`
+        : "本次 Mihomo 实测已取消或停止，未生成可替换结果；上次完成结果已恢复。");
       activateResultsView(true);
       return;
     }

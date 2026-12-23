@@ -542,6 +542,21 @@ html.is-desktop[data-effective-theme="dark"] #mihomoSettings > .mihomo-speed-opt
 .run-state.running, .run-state.preparing { color: var(--accent); border-color: var(--accent-border); background: var(--accent-soft); }
 .run-state.completed { color: var(--success); border-color: var(--success-border); background: var(--success-soft); }
 .run-state.stopping, .run-state.stopped { color: var(--warning); border-color: var(--warning-border); background: var(--warning-soft); }
+.activity-workspace.is-preserved .run-state.stopped { animation: preserved-result-pulse 2.2s ease-out both; }
+.activity-workspace.is-preserved #resultHint { animation: preserved-result-hint 0.45s ease-out both; }
+@keyframes preserved-result-pulse {
+  0% { box-shadow: 0 0 0 0 var(--warning-border); }
+  35% { box-shadow: 0 0 0 4px var(--warning-soft); }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+@keyframes preserved-result-hint {
+  0% { opacity: 0.35; transform: translateY(2px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .activity-workspace.is-preserved .run-state.stopped,
+  .activity-workspace.is-preserved #resultHint { animation: none; }
+}
 
 .activity-columns, .result-section { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; }
 .result-heading { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.5625rem; flex: 0 0 auto; }
