@@ -10759,8 +10759,14 @@ async function startScan() {
   if (running) return;
   const options = readOptions();
   options.locale = getCurrentLocale();
-  const hasSelectedManualIP = activeLibraryCategory !== "custom" ? Boolean(options.directIP) : Boolean(options.manualIPSelected && options.directIP);
-  if (!hasSelectedManualIP && !options.inputFile && options.inputFiles.length === 0 && options.inputSources.length === 0) {
+  // Manual IPs and custom files/URLs belong exclusively to the custom
+  // category. The IP text box is shared across categories, so its contents
+  // must not silently become extra targets for a built-in library scan.
+  const isCustomCategory = activeLibraryCategory === "custom";
+  const hasSelectedManualIP = isCustomCategory && options.manualIPSelected === true && Boolean(options.directIP);
+  const hasSelectedBuiltInLibrary = !isCustomCategory && options.inputFiles.length > 0;
+  const hasSelectedCustomSource = isCustomCategory && options.inputSources.length > 0;
+  if (!hasSelectedManualIP && !hasSelectedBuiltInLibrary && !hasSelectedCustomSource) {
     addLog("请至少选择一个 IP 库、勾选自定义来源，或输入需要直接检测的 IP。");
     focusMobileControl("libraryPickerTrigger");
     return;
@@ -10787,10 +10793,24 @@ async function startScan() {
   setRunning(true, true);
   activateResultsView(true);
   addLog("正在准备测速任务...");
+  // Keep the full picker state in settings, but send only the active
+  // category's effective sources to the scanner.
+  const scanOptions: ScanOptions = {
+    ...options,
+    inputFile: "",
+    inputFiles: isCustomCategory ? [] : [...options.inputFiles],
+    inputSources: isCustomCategory ? [...options.inputSources] : [],
+    // These are persisted picker metadata, not executable scan inputs.
+    // The effective custom inputs are already represented by inputSources
+    // and the explicitly enabled directIP value above.
+    customSources: [],
+    selectedCustomSourceIDs: [],
+    directIP: hasSelectedManualIP ? options.directIP : "",
+  };
   try {
     await saveAppSettings();
     setRunning(true);
-    await ScanService.Start(options as Parameters<typeof ScanService.Start>[0]);
+    await ScanService.Start(scanOptions as Parameters<typeof ScanService.Start>[0]);
     addLog("Go 引擎已接收任务，正在准备 IP 列表。");
   } catch (error) {
     finishResultRun("cdn", hadPreviousResults);

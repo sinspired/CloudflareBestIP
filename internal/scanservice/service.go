@@ -1284,6 +1284,32 @@ func collectMobileNetworkDiagnostics() (result MobileNetworkDiagnostics) {
 	return result
 }
 
+// normalizeCDNSourceSelection makes the active CDN library category the
+// sole authority for scan inputs. Custom files/URLs and the manual-IP field
+// are persisted independently, but they must never be merged into a built-in
+// category scan (or vice versa).
+func normalizeCDNSourceSelection(options ScanOptions) ScanOptions {
+	// Mihomo checks subscription nodes and replacement candidates; its input
+	// set is unrelated to the CDN library picker.
+	if options.TaskMode == "mihomo" || options.LibraryCategory == "" {
+		return options
+	}
+
+	switch options.LibraryCategory {
+	case "custom":
+		options.InputFile = ""
+		options.InputFiles = nil
+		if !options.ManualIPSelected {
+			options.DirectIP = ""
+		}
+	case "cidr", "optimized", "tri-network", "community":
+		options.InputSources = nil
+		options.DirectIP = ""
+		options.InputFile = ""
+	}
+	return options
+}
+
 // validateCDNSourceSelection validates the IP-library selection used by the
 // CDN scanner. Mihomo scans subscription nodes and its own replacement
 // candidates; the active CDN library category is unrelated and must never
@@ -1303,6 +1329,7 @@ func validateCDNSourceSelection(options ScanOptions) error {
 }
 
 func (s *ScanService) Start(options ScanOptions) error {
+	options = normalizeCDNSourceSelection(options)
 	if err := validateCDNSourceSelection(options); err != nil {
 		return err
 	}
