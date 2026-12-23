@@ -12,24 +12,115 @@ import (
 	"time"
 )
 
-func TestDefinitiveNoContentDoesNotNeedProxyRetry(t *testing.T) {
+func TestDefinitiveNoContentSkipsGitHubMirrorRetry(t *testing.T) {
 	if !isDefinitiveNoContent(errors.New("下载响应体为空")) {
-		t.Fatal("empty raw payload should be treated as an upstream no-content result")
+		t.Fatal("empty raw payload should skip redundant GitHub mirrors after direct retry")
 	}
 	if !isDefinitiveNoContent(errors.New("Cloudflare 优选 CSV 没有数据行")) {
 		t.Fatal("header-only/empty structured CSV should be treated as no data")
 	}
 	if !isDefinitiveNoContent(errors.New("下载文件大小无效: 0 bytes")) {
-		t.Fatal("zero-byte TXT artifacts should be treated as no-content, not retried through mirrors")
+		t.Fatal("zero-byte TXT artifacts should skip redundant GitHub mirrors after direct retry")
 	}
 	if isDefinitiveNoContent(errors.New("连接超时")) {
 		t.Fatal("network errors must still be eligible for mirror retry")
 	}
 }
 
-func TestDefinitiveGitHubNotFoundDoesNotNeedProxyRetry(t *testing.T) {
+func TestDownloadWithProxyFallbackRetriesDirectForHTTP403And404(t *testing.T) {
+	for _, status := range []int{http.StatusForbidden, http.StatusNotFound} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			primaryCalls, directCalls := 0, 0
+			url := "https://example.test/ip-list.txt"
+			want := []byte("198.51.100.10:443\n")
+			body, primaryErr, directErr := downloadWithProxyFallback(
+				url,
+				func() ([]byte, error) {
+					primaryCalls++
+					return nil, fmt.Errorf("IP 库服务器返回 HTTP %d %s", status, http.StatusText(status))
+				},
+				func() ([]byte, error) {
+					directCalls++
+					return want, nil
+				},
+				nil,
+			)
+			if primaryErr != nil || directErr != nil {
+				t.Fatalf("direct retry should recover from HTTP %d: primary=%v direct=%v", status, primaryErr, directErr)
+			}
+			if primaryCalls != 1 || directCalls != 1 || string(body) != string(want) {
+				t.Fatalf("unexpected retry result: primary=%d direct=%d body=%q", primaryCalls, directCalls, body)
+			}
+		})
+	}
+}
+
+func TestDownloadWithProxyFallbackDoesNotUseDirectWhenPrimarySucceeds(t *testing.T) {
+	primaryCalls, directCalls := 0, 0
+	want := []byte("198.51.100.10:443\n")
+	body, primaryErr, directErr := downloadWithProxyFallback(
+		"https://example.test/ip-list.txt",
+		func() ([]byte, error) {
+			primaryCalls++
+			return want, nil
+		},
+		func() ([]byte, error) {
+			directCalls++
+			return nil, errors.New("direct fallback must not run")
+		},
+		nil,
+	)
+	if primaryErr != nil || directErr != nil || string(body) != string(want) {
+		t.Fatalf("primary success should be returned unchanged: body=%q primary=%v direct=%v", body, primaryErr, directErr)
+	}
+	if primaryCalls != 1 || directCalls != 0 {
+		t.Fatalf("unexpected fetch counts: primary=%d direct=%d", primaryCalls, directCalls)
+	}
+}
+
+func TestDownloadWithProxyFallbackReturnsBothFailures(t *testing.T) {
+	_, primaryErr, directErr := downloadWithProxyFallback(
+		"https://example.test/ip-list.txt",
+		func() ([]byte, error) { return nil, errors.New("HTTP 403 from system proxy") },
+		func() ([]byte, error) { return nil, errors.New("HTTP 404 direct") },
+		nil,
+	)
+	if primaryErr == nil || directErr == nil || !strings.Contains(primaryErr.Error(), "403") || !strings.Contains(directErr.Error(), "404") {
+		t.Fatalf("expected both primary and direct diagnostics, got primary=%v direct=%v", primaryErr, directErr)
+	}
+}
+
+func TestDownloadWithProxyFallbackRetriesDirectWhenValidationFails(t *testing.T) {
+	primaryCalls, directCalls := 0, 0
+	want := []byte("198.51.100.10:443\n")
+	body, primaryErr, directErr := downloadWithProxyFallback(
+		"https://example.test/ip-list.txt",
+		func() ([]byte, error) {
+			primaryCalls++
+			return []byte("Cloudflare WAF page"), nil
+		},
+		func() ([]byte, error) {
+			directCalls++
+			return want, nil
+		},
+		func(content []byte) error {
+			if !strings.Contains(string(content), "198.51.100.10") {
+				return errors.New("内容校验失败")
+			}
+			return nil
+		},
+	)
+	if primaryErr != nil || directErr != nil {
+		t.Fatalf("direct retry should recover from validation failure: primary=%v direct=%v", primaryErr, directErr)
+	}
+	if primaryCalls != 1 || directCalls != 1 || string(body) != string(want) {
+		t.Fatalf("unexpected retry result: primary=%d direct=%d body=%q", primaryCalls, directCalls, body)
+	}
+}
+
+func TestDefinitiveGitHubNotFoundSkipsMirrorRetry(t *testing.T) {
 	if !isDefinitiveNotFound(fmt.Errorf("IP 库服务器返回 HTTP 404 Not Found")) {
-		t.Fatal("HTTP 404 should be treated as a definitive missing path")
+		t.Fatal("HTTP 404 should skip redundant GitHub mirrors after direct retry")
 	}
 	if !isDefinitiveNotFound(fmt.Errorf("IP 库服务器返回 HTTP 410 Gone")) {
 		t.Fatal("HTTP 410 should be treated as a definitive missing path")

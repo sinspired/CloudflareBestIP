@@ -71,9 +71,9 @@ func defaultVPSLogCacheDir() (string, error) {
 }
 
 // loadVPSLogLookingGlassTargets refreshes the upstream CSV with conditional
-// HTTP requests. The configured system proxy is attempted first; direct access
-// is used only after a transient transport/server failure. A valid cache is
-// never replaced by an empty, malformed, oversized, or unavailable response.
+// HTTP requests. The configured system proxy is attempted first; any request
+// or HTTP status failure is retried against the same URL with Proxy:nil. A valid
+// cache is never replaced by an empty, malformed, oversized, or unavailable response.
 func loadVPSLogLookingGlassTargets(ctx context.Context) (vpslogTargetLoadResult, error) {
 	cacheDir, err := defaultVPSLogCacheDir()
 	if err != nil {
@@ -123,7 +123,8 @@ func loadVPSLogLookingGlassTargetsWithOptions(ctx context.Context, opts vpslogFe
 		meta = vpslogCacheMetadata{SourceURL: opts.SourceURL}
 	}
 	body, headers, status, fetchErr := fetchVPSLogCSV(ctx, opts.Primary, opts.SourceURL, meta)
-	if fetchErr != nil && !isVPSLogDefinitiveHTTPError(status) && opts.Fallback != nil {
+	if fetchErr != nil && opts.Fallback != nil {
+		printf("[线路数据下载] 系统代理访问失败（%v），正在绕过系统代理直连重试。\n", fetchErr)
 		body, headers, status, fetchErr = fetchVPSLogCSV(ctx, opts.Fallback, opts.SourceURL, meta)
 	}
 	if fetchErr != nil {
@@ -226,10 +227,6 @@ func fetchVPSLogCSV(ctx context.Context, client *http.Client, sourceURL string, 
 		return nil, resp.Header.Clone(), resp.StatusCode, fmt.Errorf("invalid vpslog CSV size: %d bytes", len(body))
 	}
 	return body, resp.Header.Clone(), resp.StatusCode, nil
-}
-
-func isVPSLogDefinitiveHTTPError(status int) bool {
-	return status == http.StatusNotFound || status == http.StatusGone
 }
 
 func readVPSLogCache(csvPath, metaPath, sourceURL string) ([]byte, vpslogCacheMetadata, bool) {

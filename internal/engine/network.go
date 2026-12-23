@@ -125,6 +125,8 @@ func waitRouteViewsRateLimit() {
 	}
 }
 
+// isDefinitiveNotFound identifies missing GitHub artifacts after the original URL
+// has already been retried directly; it only suppresses redundant mirror attempts.
 func isDefinitiveNotFound(err error) bool {
 	if err == nil {
 		return false
@@ -146,9 +148,9 @@ func isDefinitiveNoContent(err error) bool {
 		strings.Contains(message, "csv 没有数据行")
 }
 
-// 元数据下载优先使用系统代理；当传输失败或内容校验失败时，GitHub
-// 地址才回退到内置代理组。明确的 404 / 410 不再浪费代理重试。
-// 多文件并发下载最多同时占用 8 个元数据连接。
+// 元数据下载先使用系统代理；任何请求、HTTP 状态或内容校验失败，
+// 都先对同一原始 URL 使用 Proxy:nil 直连重试。GitHub 直连仍失败时，
+// 才考虑内置 GitHub 代理组。多文件并发下载最多同时占用 8 个元数据连接。
 func downloadWithIEProxy(downloadURL string) ([]byte, error) {
 	return downloadWithIEProxyValidated(downloadURL, nil)
 }
@@ -156,20 +158,58 @@ func downloadWithIEProxy(downloadURL string) ([]byte, error) {
 func downloadWithIEProxyValidated(downloadURL string, validate func([]byte) error) ([]byte, error) {
 	metadataDownloadSemaphore <- struct{}{}
 	defer func() { <-metadataDownloadSemaphore }()
-	body, err := downloadWithIEProxyOnce(downloadURL)
-	if err == nil && validate != nil {
-		err = validate(body)
+
+	body, systemProxyErr, directErr := downloadWithProxyFallback(
+		downloadURL,
+		func() ([]byte, error) { return downloadWithIEProxyOnce(downloadURL) },
+		func() ([]byte, error) { return downloadWithNoProxyOnce(downloadURL) },
+		validate,
+	)
+	if systemProxyErr == nil {
+		return body, nil
 	}
-	if err == nil || !githubproxy.IsGitHubURL(downloadURL) || isDefinitiveNotFound(err) || isDefinitiveNoContent(err) {
-		return body, err
+
+	combinedErr := fmt.Errorf("系统代理下载失败: %v；绕过系统代理直连仍失败: %w", systemProxyErr, directErr)
+	if !githubproxy.IsGitHubURL(downloadURL) || isDefinitiveNotFound(directErr) || isDefinitiveNoContent(directErr) {
+		return nil, combinedErr
 	}
-	return retryGitHubProxy(downloadURL, err, func(proxyURL string) ([]byte, error) {
+	return retryGitHubProxy(downloadURL, combinedErr, func(proxyURL string) ([]byte, error) {
 		body, fetchErr := downloadWithNoProxyOnce(proxyURL)
 		if fetchErr == nil && validate != nil {
 			fetchErr = validate(body)
 		}
 		return body, fetchErr
 	})
+}
+
+// downloadWithProxyFallback always retries the exact same URL without the
+// system proxy after any primary failure, including HTTP 403/404/429 and
+// content-validation errors. Some system proxies return their own WAF/error
+// pages for URLs that are reachable directly.
+func downloadWithProxyFallback(
+	downloadURL string,
+	primaryFetch func() ([]byte, error),
+	directFetch func() ([]byte, error),
+	validate func([]byte) error,
+) (body []byte, primaryErr, directErr error) {
+	body, primaryErr = primaryFetch()
+	if primaryErr == nil && validate != nil {
+		primaryErr = validate(body)
+	}
+	if primaryErr == nil {
+		return body, nil, nil
+	}
+
+	printf("\033[90m系统代理下载失败，正在绕过系统代理直连重试: %s；原因: %v\033[0m\n", downloadURL, primaryErr)
+	body, directErr = directFetch()
+	if directErr == nil && validate != nil {
+		directErr = validate(body)
+	}
+	if directErr == nil {
+		printf("\033[32m绕过系统代理直连下载成功: %s\033[0m\n", downloadURL)
+		return body, nil, nil
+	}
+	return nil, primaryErr, directErr
 }
 
 func downloadWithIEProxyOnce(downloadURL string) ([]byte, error) {
@@ -218,12 +258,32 @@ func downloadWithClient(downloadURL string, client *http.Client) ([]byte, error)
 }
 
 func downloadFile(downloadURL, fileName string) error {
-	err := downloadFileOnce(downloadURL, fileName)
-	if err == nil || !githubproxy.IsGitHubURL(downloadURL) || isDefinitiveNotFound(err) || isDefinitiveNoContent(err) {
-		return err
+	_, systemProxyErr, directErr := downloadWithProxyFallback(
+		downloadURL,
+		func() ([]byte, error) {
+			if err := downloadFileOnce(downloadURL, fileName); err != nil {
+				return nil, err
+			}
+			return []byte("ok"), nil
+		},
+		func() ([]byte, error) {
+			if err := downloadFileOnceNoProxy(downloadURL, fileName); err != nil {
+				return nil, err
+			}
+			return []byte("ok"), nil
+		},
+		nil,
+	)
+	if systemProxyErr == nil {
+		return nil
 	}
-	_, retryErr := retryGitHubProxy(downloadURL, err, func(url string) ([]byte, error) {
-		if err := downloadFileOnceNoProxy(url, fileName); err != nil {
+
+	combinedErr := fmt.Errorf("系统代理下载失败: %v；绕过系统代理直连仍失败: %w", systemProxyErr, directErr)
+	if !githubproxy.IsGitHubURL(downloadURL) || isDefinitiveNotFound(directErr) || isDefinitiveNoContent(directErr) {
+		return combinedErr
+	}
+	_, retryErr := retryGitHubProxy(downloadURL, combinedErr, func(proxyURL string) ([]byte, error) {
+		if err := downloadFileOnceNoProxy(proxyURL, fileName); err != nil {
 			return nil, err
 		}
 		return []byte("ok"), nil

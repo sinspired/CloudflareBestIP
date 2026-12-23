@@ -223,24 +223,28 @@ func TestLoadVPSLogTargetsRetainsLastGoodCacheOnInvalidUpdate(t *testing.T) {
 	}
 }
 
-func TestLoadVPSLogTargets404DoesNotRetryFallback(t *testing.T) {
-	primaryCalls, fallbackCalls := 0, 0
-	primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		primaryCalls++
-		http.NotFound(w, r)
-	}))
-	defer primary.Close()
-	fallback := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fallbackCalls++
-		w.Write([]byte(vpslogTestHeader + "A,Tokyo,DC,192.0.2.10,nan,Provider\n"))
-	}))
-	defer fallback.Close()
-	opts := vpslogFetchOptions{SourceURL: primary.URL, CacheDir: t.TempDir(), Primary: primary.Client(), Fallback: fallback.Client()}
-	if _, err := loadVPSLogLookingGlassTargetsWithOptions(context.Background(), opts); err == nil {
-		t.Fatal("404 without cache must return an error")
-	}
-	if primaryCalls != 1 || fallbackCalls != 0 {
-		t.Fatalf("404 should not retry fallback; primary=%d fallback=%d", primaryCalls, fallbackCalls)
+func TestLoadVPSLogTargetsRetriesDirectAfterHTTPError(t *testing.T) {
+	for _, status := range []int{http.StatusForbidden, http.StatusNotFound} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			calls := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				if calls == 1 {
+					http.Error(w, http.StatusText(status), status)
+					return
+				}
+				_, _ = w.Write([]byte(vpslogTestHeader + "A,Tokyo,DC,192.0.2.10,nan,Provider\n"))
+			}))
+			defer server.Close()
+			opts := vpslogFetchOptions{SourceURL: server.URL, CacheDir: t.TempDir(), Primary: server.Client(), Fallback: server.Client()}
+			got, err := loadVPSLogLookingGlassTargetsWithOptions(context.Background(), opts)
+			if err != nil {
+				t.Fatalf("direct retry should recover from HTTP %d: %v", status, err)
+			}
+			if calls != 2 || got.IPTargets != 1 {
+				t.Fatalf("HTTP %d retry calls/result: calls=%d result=%+v", status, calls, got)
+			}
+		})
 	}
 }
 
