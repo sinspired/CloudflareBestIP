@@ -739,23 +739,13 @@ const fallbackOptions: ScanOptions = {
 };
 
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const proxyIPLocalConcurrencyInputIDs = ["cdnProxyIPLocalConcurrency", "proxyIPLocalConcurrency"] as const;
+const proxyIPLocalConcurrencyInputIDs = ["proxyIPLocalConcurrency"] as const;
 function normalizeProxyIPLocalConcurrency(raw: string | number): number {
   const value = Math.trunc(Number(raw));
   return Number.isFinite(value) && value > 0 ? Math.min(512, Math.max(1, value)) : 128;
 }
 function proxyIPLocalConcurrencyValue(): number {
-  const raw = byId<HTMLInputElement>(proxyIPLocalConcurrencyInputIDs[0]).value
-    || byId<HTMLInputElement>(proxyIPLocalConcurrencyInputIDs[1]).value;
-  return normalizeProxyIPLocalConcurrency(raw);
-}
-function syncProxyIPLocalConcurrencyInputs(source: HTMLInputElement, normalize = false) {
-  const value = normalize ? String(normalizeProxyIPLocalConcurrency(source.value)) : source.value;
-  for (const id of proxyIPLocalConcurrencyInputIDs) {
-    const input = byId<HTMLInputElement>(id);
-    if (input !== source) input.value = value;
-  }
-  if (normalize) source.value = value;
+  return normalizeProxyIPLocalConcurrency(byId<HTMLInputElement>(proxyIPLocalConcurrencyInputIDs[0]).value);
 }
 const customSourceDialog = byId<HTMLElement>("customSourceDialog");
 // Keep the overlay outside the app's CSS Grid. Older Android WebViews do not
@@ -2340,9 +2330,8 @@ byId<HTMLInputElement>("downloadTestEnabled").addEventListener("change", () => {
 });
 for (const id of proxyIPLocalConcurrencyInputIDs) {
   const input = byId<HTMLInputElement>(id);
-  input.addEventListener("input", () => syncProxyIPLocalConcurrencyInputs(input));
   input.addEventListener("change", () => {
-    syncProxyIPLocalConcurrencyInputs(input, true);
+    input.value = String(normalizeProxyIPLocalConcurrency(input.value));
     scheduleSettingsSave();
   });
 }
