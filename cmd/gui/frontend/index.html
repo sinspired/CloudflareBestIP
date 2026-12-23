@@ -1165,7 +1165,7 @@
         <div class="custom-source-dialog-heading">
           <div>
             <strong id="customSourceDialogTitle">添加自定义来源</strong>
-            <p>手动 IP、文件和链接可以一起添加。</p>
+            <p>三个检测页共用此来源库。</p>
           </div>
           <button id="closeCustomSourceDialog" class="custom-source-dialog-close" type="button" aria-label="关闭">×</button>
         </div>
@@ -1178,7 +1178,18 @@
           <section class="custom-source-dialog-pane" id="customSourcePanelManual" role="tabpanel" aria-labelledby="customSourceTabManual" data-custom-source-panel="manual">
             <div class="custom-source-pane-heading">
               <strong>添加 IP 候选</strong>
-              <span>支持 IP、IP:端口、IPv6；新内容会追加，不覆盖已有列表。</span>
+              <span>支持 IP、IP:端口和 IPv6。</span>
+            </div>
+            <div class="manual-ip-list-picker" id="manualIPListPicker">
+              <div class="manual-ip-list-chips" id="manualIPListChips" role="group" aria-label="选择手动 IP 列表">
+                <button class="manual-ip-list-picker-action" id="addManualIPList" type="button" aria-label="新建列表" title="新建列表">+</button>
+                <button class="manual-ip-list-picker-action manual-ip-list-rename" id="renameManualIPList" type="button" aria-label="重命名所选列表" title="重命名" hidden>✎</button>
+              </div>
+              <div class="manual-ip-list-editor" id="manualIPListEditor" hidden>
+                <input id="manualIPListNameInput" type="text" maxlength="48" autocomplete="off" placeholder="列表名称" aria-label="列表名称" />
+                <button class="manual-ip-list-editor-save" id="saveManualIPListName" type="button">保存</button>
+                <button class="manual-ip-list-editor-cancel" id="cancelManualIPListName" type="button" aria-label="取消编辑列表名称">取消</button>
+              </div>
             </div>
             <div class="custom-source-editor-toolbar" role="toolbar" aria-label="手动 IP 文本操作">
               <div class="custom-source-editor-tools">
@@ -1189,9 +1200,8 @@
               <button class="custom-source-editor-tool is-clear" type="button" data-custom-source-editor-action="clear" data-custom-source-editor-target="directIP">清空</button>
             </div>
             <textarea id="directIP" name="directIP" rows="6" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="1.1.1.1:443, 1.0.0.1 或每行一个 IP"></textarea>
-            <div class="custom-source-pane-footer">
-              <span>已填写的链接也会一并加入当前模式。</span>
-              <button class="button button-primary" id="applyManualIPSelection" type="button">加入当前模式</button>
+            <div class="custom-source-pane-footer manual-ip-pane-footer">
+              <button class="button button-primary" id="applyManualIPSelection" type="button">添加</button>
             </div>
           </section>
           <section class="custom-source-dialog-pane" id="customSourcePanelFile" role="tabpanel" aria-labelledby="customSourceTabFile" data-custom-source-panel="file" hidden>
@@ -1216,7 +1226,7 @@
             <div class="custom-source-pane-footer">
               <span class="custom-source-file-desktop-note">也可粘贴本机文件路径，每行一个。</span><span class="custom-source-file-mobile-note">支持常见 IP 地址列表文件格式。</span>
               <button class="button button-primary" id="chooseCustomSourceFile" type="button">选择文件</button>
-              <button class="button" id="addCustomSourceFilePaths" type="button">添加路径</button>
+              <button class="button" id="addCustomSourceFilePaths" type="button">添加</button>
             </div>
           </section>
           <section class="custom-source-dialog-pane" id="customSourcePanelURL" role="tabpanel" aria-labelledby="customSourceTabURL" data-custom-source-panel="url" hidden>
@@ -1235,7 +1245,7 @@
             <textarea id="customSourceURLInput" rows="6" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="https://example.com/ips.txt&#10;https://example.org/list.csv&#10;example.net/ips.txt"></textarea>
             <div class="custom-source-pane-footer">
               <span>已填写的手动 IP 也会一并加入当前模式。</span>
-              <button class="button button-primary" id="addCustomSourceURL" type="button">添加链接</button>
+              <button class="button button-primary" id="addCustomSourceURL" type="button">添加</button>
             </div>
           </section>
         </div>

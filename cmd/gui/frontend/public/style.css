@@ -3684,9 +3684,9 @@ html.is-mobile .help-nav-item > * + * { margin-left: 0.375rem; }
   flex: 0 0 1.65rem;
   width: 1.65rem;
   height: 1.65rem;
-  padding: 0;
+  padding: 0 9px;
   border: 1px solid var(--line);
-  border-radius: 50%;
+  border-radius: 16px;
   background: var(--surface-stage);
   color: var(--muted);
   font-size: 1rem;
@@ -8575,3 +8575,267 @@ html.is-mobile #customSourcePanelFile #chooseCustomSourceFile {
 }
 html:not(.is-mobile) .custom-source-file-mobile-note { display: none; }
 html.is-mobile .custom-source-file-desktop-note { display: none; }
+
+/* Compact manual-IP list chips. Keep the common case to one short row so the
+   keyboard does not force the bottom sheet to grow on small WebViews. */
+.manual-ip-list-picker {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  margin: 0 0 7px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.manual-ip-list-picker[hidden] { display: none !important; }
+.manual-ip-list-chips {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  padding: 0 1px 1px 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  white-space: nowrap;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+.manual-ip-list-chips::-webkit-scrollbar { display: none; }
+.manual-ip-list-chip {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  min-width: 0;
+  max-width: 10rem;
+  height: 26px;
+  min-height: 26px;
+  margin: 0 5px 0 0;
+  padding: 3px 9px;
+  overflow: hidden;
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-card);
+  color: var(--muted);
+  opacity: 0.86;
+  font: inherit;
+  font-size: 0.57rem;
+  font-weight: 620;
+  line-height: 1.1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+.manual-ip-list-chip.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  opacity: 0.94;
+}
+.manual-ip-list-picker-action {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  height: 26px;
+  min-width: 26px;
+  margin: 0 0 0 3px;
+  padding: 0 7px;
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-card);
+  color: var(--muted);
+  opacity: 0.82;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 650;
+  line-height: 1;
+  touch-action: manipulation;
+}
+.manual-ip-list-rename { font-size: 0.72rem; }
+.manual-ip-list-picker-action[hidden] { display: none !important; }
+.manual-ip-list-editor {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  margin: 6px 0 0;
+  clear: both;
+}
+.manual-ip-list-editor[hidden] { display: none !important; }
+.manual-ip-list-picker.is-editing-name { flex-wrap: wrap; }
+.manual-ip-list-editor input {
+  display: block;
+  flex: 1 1 auto;
+  width: 1px;
+  min-width: 0;
+  min-height: 32px;
+  margin: 0 5px 0 0;
+  padding: 5px 8px;
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface-card);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.63rem;
+}
+.manual-ip-list-editor button {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  margin: 0 0 0 4px;
+  padding: 5px 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface-card);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.6rem;
+  font-weight: 650;
+}
+.manual-ip-list-editor .manual-ip-list-editor-save {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: white;
+}
+.manual-ip-list-editor .manual-ip-list-editor-cancel { color: var(--muted); }
+html.is-mobile .manual-ip-list-picker { margin-bottom: 5px; padding: 2px 4px; }
+html.is-mobile .manual-ip-list-chip { height: 25px; min-height: 25px; padding-right: 8px; padding-left: 8px; }
+html.is-mobile .manual-ip-list-picker-action { height: 25px; min-width: 25px; }
+/* The name editor shares the compact height of the list chips on both
+   desktop and mobile. Keep the text field on the neutral surface; the save
+   button must retain its accent background in light mode. */
+.manual-ip-list-editor input {
+  height: 26px;
+  min-height: 26px;
+  padding: 3px 7px;
+  line-height: 1;
+}
+.manual-ip-list-editor button {
+  height: 26px;
+  min-height: 26px;
+  padding: 3px 8px;
+  line-height: 1;
+}
+html.is-mobile .manual-ip-list-editor input,
+html.is-mobile .manual-ip-list-editor button {
+  height: 25px;
+  min-height: 25px;
+  font-size: 0.59rem;
+}
+html[data-effective-theme="light"] .manual-ip-list-editor input {
+  background: var(--surface-floating);
+}
+.manual-ip-list-editor .manual-ip-list-editor-save {
+  border-color: var(--accent-btn-border);
+  background: var(--accent-btn);
+  color: var(--accent-contrast);
+}
+.manual-ip-list-editor .manual-ip-list-editor-save:hover:not(:disabled) {
+  background: var(--accent-btn-hover);
+  color: var(--accent-contrast);
+}
+.manual-ip-list-rename svg {
+  display: block;
+  width: 0.84rem;
+  height: 0.84rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.55;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+html.no-flex-gap .manual-ip-list-chip + .manual-ip-list-chip { margin-left: 0; }
+
+
+/* Manual-IP submit action aligns to the right like the other source actions.
+   The picker itself has no enclosing card; each list chip owns its own surface. */
+.manual-ip-pane-footer {
+  justify-content: flex-end;
+}
+.manual-ip-pane-footer > #applyManualIPSelection {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 5rem;
+  margin-left: auto;
+}
+@media (max-width: 640px) {
+  .manual-ip-pane-footer {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: nowrap;
+  }
+  .manual-ip-pane-footer > #applyManualIPSelection {
+    flex: 0 0 auto;
+    width: auto;
+    min-width: 5rem;
+    margin-left: auto;
+  }
+}
+html.is-mobile .manual-ip-list-picker { padding: 0; }
+html.is-mobile .manual-ip-pane-footer {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+}
+html.is-mobile .manual-ip-pane-footer > #applyManualIPSelection {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 5rem;
+  margin-left: auto;
+}
+
+
+/* Compact manual-IP text actions. Keep these smaller than the textarea while
+   matching the visual density of the list chips. */
+#customSourcePanelManual .custom-source-editor-toolbar {
+  height: 30px;
+  min-height: 30px;
+  margin-bottom: 6px;
+}
+#customSourcePanelManual .custom-source-editor-tool {
+  height: 28px;
+  min-height: 28px;
+  min-width: 42px;
+  padding: 3px 7px;
+  border-radius: 7px;
+  font-size: 0.58rem;
+}
+@media (max-width: 640px) {
+  #customSourcePanelManual .custom-source-editor-toolbar {
+    height: 28px;
+    min-height: 28px;
+    margin-bottom: 6px;
+  }
+  #customSourcePanelManual .custom-source-editor-tool {
+    height: 26px;
+    min-height: 26px;
+    min-width: 40px;
+    padding: 3px 6px;
+    font-size: 0.56rem;
+  }
+}
+html.is-mobile #customSourcePanelManual .custom-source-editor-toolbar {
+  height: 28px;
+  min-height: 28px;
+}
+html.is-mobile #customSourcePanelManual .custom-source-editor-tool {
+  height: 26px;
+  min-height: 26px;
+  min-width: 40px;
+  padding: 3px 6px;
+  font-size: 0.56rem;
+}

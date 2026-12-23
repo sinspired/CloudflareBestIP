@@ -153,6 +153,7 @@ type CustomInputSource struct {
 	ID     string `json:"id"`
 	Source string `json:"source"`
 	Kind   string `json:"kind"`
+	Name   string `json:"name,omitempty"`
 }
 
 type ScanProgress struct {

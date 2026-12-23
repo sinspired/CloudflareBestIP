@@ -19,11 +19,6 @@ export const AppCustomSourceFilesDropped = "app:custom-source-files-dropped";
 export const AppHaptic = "app:haptic";
 
 /**
- * Name of the custom event "app:system-notification".
- */
-export const AppSystemNotification = "app:system-notification";
-
-/**
  * Name of the custom event "app:update-action-error".
  */
 export const AppUpdateActionError = "app:update-action-error";

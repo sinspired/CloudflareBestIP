@@ -20,7 +20,6 @@ declare module "@wailsio/runtime" {
         interface CustomEvents {
             "app:custom-source-files-dropped": { [_ in string]?: any } | null;
             "app:haptic": {};
-            "app:system-notification": { [_ in string]?: any } | null;
             "app:update-action-error": string;
             "app:update-available": appupdate$0.MobileInfo;
             "app:update-cancel-request": {};

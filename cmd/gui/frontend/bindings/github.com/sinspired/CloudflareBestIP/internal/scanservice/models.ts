@@ -17,6 +17,7 @@ export interface CustomInputSource {
     "id": string;
     "source": string;
     "kind": string;
+    "name"?: string;
 }
 
 export interface IPLibraryInfo {
@@ -140,8 +141,6 @@ export interface ScanOptions {
     "customHttpsPortEnd": number;
     "maxThreads": number;
     "speedTestThreads": number;
-    "premiumRouteConcurrency": number;
-    "ipInfoConcurrency": number;
     "speedLimit": number;
     "requestNum": number;
     "enableTLS": boolean;
@@ -261,7 +260,6 @@ export interface ScanSummary {
     "outputFile": string;
     "elapsedSeconds": number;
     "results": ScanResult[] | null;
-    "serviceError"?: string;
 }
 
 export interface SubscriptionInfo {

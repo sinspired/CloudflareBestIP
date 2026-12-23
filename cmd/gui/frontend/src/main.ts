@@ -195,7 +195,7 @@ type ScanSummary = {
   results: ScanResult[]; serviceError?: string;
 };
 type CDNLibraryCategory = "cidr" | "optimized" | "tri-network" | "community" | "custom";
-type CustomInputSource = { id: string; source: string; kind: "file" | "url" };
+type CustomInputSource = { id: string; source: string; kind: "file" | "url" | "manual"; name?: string };
 type MobileNetworkDiagnostics = { mobile: boolean; available: boolean; connected: boolean; type: string; vpnLikely: boolean; interfaces?: string[] | null };
 type ScanNetworkPreflightRequest = { task: "cdn" | "mihomo" | "proxyip" | "proxyip-route"; speedTest: boolean; warnOnCellular: boolean; diagnostics: MobileNetworkDiagnostics };
 type ScanOptions = {
@@ -704,6 +704,19 @@ if (customSourceDialog.parentElement !== document.body) {
   document.body.appendChild(customSourceDialog);
 }
 const customSourceURLInput = byId<HTMLTextAreaElement>("customSourceURLInput");
+let manualIPListSelectedTarget = "__manual_ip__";
+const manualIPListNameInput = byId<HTMLInputElement>("manualIPListNameInput");
+const manualIPListPicker = byId<HTMLElement>("manualIPListPicker");
+const manualIPListChips = byId<HTMLElement>("manualIPListChips");
+const manualIPListEditor = byId<HTMLElement>("manualIPListEditor");
+const addManualIPListButton = byId<HTMLButtonElement>("addManualIPList");
+const renameManualIPListButton = byId<HTMLButtonElement>("renameManualIPList");
+const saveManualIPListNameButton = byId<HTMLButtonElement>("saveManualIPListName");
+const cancelManualIPListNameButton = byId<HTMLButtonElement>("cancelManualIPListName");
+type ManualIPListEditorMode = "create" | "rename" | null;
+let manualIPListEditorMode: ManualIPListEditorMode = null;
+let manualIPListPreviousTarget = "__manual_ip__";
+let manualIPListDraftOriginalName = "";
 type CustomSourceDialogTab = "manual" | "file" | "url";
 type CustomSourceDialogMode = "add" | "edit-manual" | "edit-url";
 let activeCustomSourceDialogTab: CustomSourceDialogTab = "manual";
@@ -713,11 +726,15 @@ let customSourceDialogMode: CustomSourceDialogMode = "add";
 let customSourceManualBaseline = "";
 let customSourceURLBaseline = "";
 let editingCustomSourceID: string | null = null;
+let editingManualSourceID: string | null = null;
 let customSourceFileStatus: Record<string, boolean> = {};
 let customSourceStatusRefreshAt = 0;
 let customSourceStatusRefreshPromise: Promise<void> | null = null;
 
 function customInputSourceLabel(source: CustomInputSource | string): string {
+  if (typeof source !== "string" && source.kind === "manual") {
+    return source.name?.trim() || t(source.id === "__manual_ip__" ? "默认列表" : "未命名手动 IP 列表");
+  }
   const raw = typeof source === "string" ? source : source.source;
   if (/^https?:\/\//i.test(raw)) {
     try {
@@ -728,6 +745,7 @@ function customInputSourceLabel(source: CustomInputSource | string): string {
 }
 
 function customInputSourceDetails(source: CustomInputSource): string {
+  if (source.kind === "manual") return `手动 IP · ${parseManualCandidateInput(source.source).length} 个候选`;
   // Decode readable URL characters for display. Keep the stored URL untouched
   // so subscription requests and editing continue to use the original value.
   if (source.kind !== "url") return source.source;
@@ -763,7 +781,7 @@ function customSourceActionSVG(icon: CustomSourceActionIcon): string {
 
 function createCustomSourceActionButton(source: CustomInputSource, action: "edit" | "replace" | "remove"): HTMLButtonElement {
   const config = {
-    edit: { label: "编辑链接", icon: "edit" as const },
+    edit: { label: source.kind === "manual" ? "编辑 IP 列表" : "编辑链接", icon: "edit" as const },
     replace: { label: "更换路径", icon: "edit" as const },
     remove: { label: "移除此来源", icon: "delete" as const },
   }[action];
@@ -786,10 +804,9 @@ function createCustomSourceActionButton(source: CustomInputSource, action: "edit
 function createCustomSourceActions(source: CustomInputSource): HTMLElement {
   const actions = document.createElement("div");
   actions.className = "custom-source-row-actions";
-  // URL sources can be edited in place. Local files have no editable text
-  // representation in this dialog, so do not show a misleading edit icon;
-  // users can remove the path and add the replacement file instead.
-  if (source.kind === "url") {
+  // Manual lists and URLs can be edited in place. Local files are replaced by
+  // removing the old path and adding a new file.
+  if (source.kind === "url" || source.kind === "manual") {
     actions.appendChild(createCustomSourceActionButton(source, "edit"));
   }
   actions.appendChild(createCustomSourceActionButton(source, "remove"));
@@ -837,43 +854,28 @@ type SelectedCustomSourcePayload = { count: number; copyText: string; shareText:
 
 function selectedCustomSourcePayload(scope: CustomSourceSelectionScope): SelectedCustomSourcePayload {
   const selectedIDs = new Set(scope === "cdn" ? selectedCustomSourceIDs : selectedProxyIPCustomSourceIDs);
-  const manualRequested = scope === "cdn" ? manualIPSelected : selectedIDs.has("__manual_ip__");
+  if (scope === "cdn" && manualIPSelected) selectedIDs.add("__manual_ip__");
   const selectedSources = customInputSources.filter(source => selectedIDs.has(source.id));
-  const directIPText = byId<HTMLTextAreaElement>("directIP").value.trim();
-  const manualText = manualRequested ? directIPText : "";
-  const manualSelected = Boolean(manualRequested && manualText);
-  const copyValues = [
-    ...(manualText ? [manualText] : []),
-    ...selectedSources.map(customInputSourceCopyValue).map(value => value.trim()).filter(Boolean),
-  ];
-  // Local filesystem paths are useful to copy on this device, but are not portable share content.
-  const shareValues = [
-    ...(manualText ? [manualText] : []),
-    ...selectedSources.filter(source => source.kind === "url").map(customInputSourceCopyValue).map(value => value.trim()).filter(Boolean),
-  ];
+  const copyValues = selectedSources.map(customInputSourceCopyValue).map(value => value.trim()).filter(Boolean);
+  const shareValues = selectedSources.filter(source => source.kind === "url" || source.kind === "manual")
+    .map(customInputSourceCopyValue).map(value => value.trim()).filter(Boolean);
   return {
-    count: selectedSources.length + (manualSelected ? 1 : 0),
+    count: selectedSources.length,
     copyText: Array.from(new Set(copyValues)).join("\n"),
     shareText: Array.from(new Set(shareValues)).join("\n"),
   };
 }
 
 function customSourceCheckboxIsSelected(checkbox: HTMLInputElement, scope: CustomSourceSelectionScope): boolean {
-  if (scope === "cdn" && checkbox.hasAttribute("data-manual-ip-selected")) {
-    return manualIPSelected && !checkbox.disabled;
-  }
   const id = scope === "cdn"
     ? checkbox.dataset.customSourceId || ""
     : checkbox.dataset.proxyipCustomSourceId || "";
   if (!id) return false;
-  const selectedIDs = scope === "cdn" ? selectedCustomSourceIDs : selectedProxyIPCustomSourceIDs;
-  return selectedIDs.includes(id);
+  return manualListSelectionIsChecked(id, scope);
 }
 
 function visibleCustomSourceCheckboxes(container: HTMLElement, scope: CustomSourceSelectionScope): HTMLInputElement[] {
-  const selector = scope === "cdn"
-    ? "[data-custom-source-id], [data-manual-ip-selected]"
-    : "[data-proxyip-custom-source-id]";
+  const selector = scope === "cdn" ? "[data-custom-source-id]" : "[data-proxyip-custom-source-id]";
   return Array.from(container.querySelectorAll<HTMLInputElement>(selector))
     .filter(checkbox => !checkbox.disabled);
 }
@@ -1013,15 +1015,12 @@ function handleCustomSourceVisibleSelection(event: MouseEvent, container: HTMLEl
   if (scope === "cdn") {
     const selected = new Set(selectedCustomSourceIDs);
     for (const checkbox of visibleCheckboxes) {
-      if (checkbox.hasAttribute("data-manual-ip-selected")) {
-        manualIPSelected = shouldSelect;
-        continue;
-      }
       const id = checkbox.dataset.customSourceId || "";
       if (!id) continue;
-      if (shouldSelect) selected.add(id); else selected.delete(id);
+      if (id === "__manual_ip__") manualIPSelected = shouldSelect;
+      else if (shouldSelect) selected.add(id); else selected.delete(id);
     }
-    selectedCustomSourceIDs = customInputSources.map(source => source.id).filter(id => selected.has(id));
+    selectedCustomSourceIDs = customInputSources.map(source => source.id).filter(id => id !== "__manual_ip__" && selected.has(id));
     renderLibraryCategoryFilters();
     setLibraryPickerSummary();
     updateCustomSourceDescription();
@@ -1041,16 +1040,7 @@ function handleCustomSourceVisibleSelection(event: MouseEvent, container: HTMLEl
   return true;
 }
 
-function createManualIPEditButton(): HTMLButtonElement {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "custom-source-manual-edit";
-  button.dataset.focusDirectIp = "true";
-  button.title = t("编辑手动 IP");
-  button.setAttribute("aria-label", t("编辑手动 IP"));
-  button.innerHTML = customSourceActionSVG("edit");
-  return button;
-}
+
 
 function replaceSourceIDInSelection(ids: string[], oldID: string, newID: string): string[] {
   return Array.from(new Set(ids.map(id => id === oldID ? newID : id)));
@@ -1127,7 +1117,9 @@ async function handleCustomSourceRowAction(event: MouseEvent): Promise<boolean> 
   const source = customInputSources.find(item => item.id === id);
   if (!source) return true;
   const action = button.dataset.customSourceAction;
-  if (action === "edit" && source.kind === "url") {
+  if (action === "edit" && source.kind === "manual") {
+    openManualIPListForEdit(id);
+  } else if (action === "edit" && source.kind === "url") {
     openCustomSourceURLForEdit(id);
   } else if (action === "replace" && source.kind === "file") {
     try {
@@ -1203,20 +1195,178 @@ function normalizeCustomInputSource(rawSource: string): CustomInputSource | null
   return { id: customInputSourceID(source), source, kind: "file" };
 }
 
+function manualIPListID(name: string): string {
+  const normalized = name.trim().toLocaleLowerCase();
+  if (!normalized) return "__manual_ip__";
+  return `manual-${customInputSourceID(`manual-list:${normalized}`).slice("custom-".length)}`;
+}
+
+function manualIPLists(): CustomInputSource[] {
+  return customInputSources.filter(item => item.kind === "manual");
+}
+
+function selectedManualIPLists(scope: CustomSourceSelectionScope): CustomInputSource[] {
+  const selectedIDs = scope === "cdn"
+    ? new Set([...selectedCustomSourceIDs, ...(manualIPSelected ? ["__manual_ip__"] : [])])
+    : new Set(selectedProxyIPCustomSourceIDs);
+  return manualIPLists().filter(item => selectedIDs.has(item.id) && parseManualCandidateInput(item.source).length > 0);
+}
+
 function selectedCustomInputSources(): CustomInputSource[] {
   const selected = new Set(selectedCustomSourceIDs);
-  return customInputSources.filter(item => selected.has(item.id));
+  return customInputSources.filter(item => item.kind !== "manual" && selected.has(item.id));
+}
+
+function syncLegacyDefaultManualSource(rawValue = byId<HTMLTextAreaElement>("directIP").value): void {
+  const candidates = parseManualCandidateInput(rawValue);
+  const existingIndex = customInputSources.findIndex(item => item.id === "__manual_ip__" && item.kind === "manual");
+  if (!candidates.length) {
+    if (existingIndex >= 0) customInputSources.splice(existingIndex, 1);
+    return;
+  }
+  const source: CustomInputSource = { id: "__manual_ip__", source: candidates.join("\n"), kind: "manual", name: "" };
+  if (existingIndex >= 0) customInputSources[existingIndex] = source;
+  else customInputSources.unshift(source);
+}
+
+function manualListSelectionIsChecked(id: string, scope: CustomSourceSelectionScope): boolean {
+  if (scope === "cdn" && id === "__manual_ip__") return manualIPSelected;
+  return (scope === "cdn" ? selectedCustomSourceIDs : selectedProxyIPCustomSourceIDs).includes(id);
+}
+
+
+
+function refreshManualIPListPicker(selectedID = manualIPListSelectedTarget): void {
+  const validTarget = selectedID === "__manual_ip__" || selectedID === "__new_manual_list__"
+    || manualIPLists().some(item => item.id === selectedID);
+  manualIPListSelectedTarget = validTarget ? selectedID : "__manual_ip__";
+  renderManualIPListPicker();
+}
+
+function renderManualIPListPicker(): void {
+  if (!manualIPListChips) return;
+  // Reuse the exact edit SVG used by the custom-source list actions so the
+  // picker does not depend on a platform-specific pencil glyph.
+  renameManualIPListButton.innerHTML = customSourceActionSVG("edit");
+  clearChildren(manualIPListChips);
+  const selectedID = manualIPListSelectedTarget || "__manual_ip__";
+  const lists = manualIPLists();
+  const entries: Array<{ id: string; label: string }> = [
+    { id: "__manual_ip__", label: t("默认") },
+    ...lists.filter(item => item.id !== "__manual_ip__").map(item => ({ id: item.id, label: item.name || t("未命名列表") })),
+  ];
+  if (selectedID === "__new_manual_list__") {
+    entries.push({ id: "__new_manual_list__", label: manualIPListNameInput.value.trim() || t("新建列表") });
+  }
+  const isNamedDraft = selectedID === "__new_manual_list__" && Boolean(manualIPListNameInput.value.trim());
+  const canRename = isNamedDraft || (selectedID !== "__manual_ip__" && selectedID !== "__new_manual_list__"
+    && lists.some(item => item.id === selectedID));
+  const editingName = manualIPListEditorMode !== null;
+  renameManualIPListButton.hidden = !canRename || customSourceDialogMode === "edit-manual" || editingName;
+  addManualIPListButton.hidden = customSourceDialogMode === "edit-manual" || isNamedDraft || editingName;
+
+  for (const entry of entries) {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = `manual-ip-list-chip${selectedID === entry.id ? " active" : ""}`;
+    chip.dataset.manualListSelect = entry.id;
+    chip.disabled = editingName;
+    chip.textContent = entry.label;
+    chip.setAttribute("aria-pressed", selectedID === entry.id ? "true" : "false");
+    chip.title = selectedID === entry.id ? `${entry.label} · ${t("当前目标列表")}` : `${t("选择列表")}: ${entry.label}`;
+    manualIPListChips.appendChild(chip);
+
+    // Keep rename beside the selected chip, inside the same scrollable chip row.
+    if (selectedID === entry.id && !renameManualIPListButton.hidden) {
+      manualIPListChips.appendChild(renameManualIPListButton);
+    }
+  }
+  // The add action is the final chip, never a fixed control that steals width
+  // from or overlays the list chips on narrow mobile WebViews.
+  if (!addManualIPListButton.hidden) manualIPListChips.appendChild(addManualIPListButton);
+  manualIPListPicker.classList.toggle("is-editing-name", editingName);
+}
+
+function closeManualIPListNameEditor(): void {
+  manualIPListEditorMode = null;
+  manualIPListEditor.hidden = true;
+  manualIPListPicker.classList.remove("is-editing-name");
+  renderManualIPListPicker();
+}
+
+function openManualIPListNameEditor(mode: Exclude<ManualIPListEditorMode, null>): void {
+  if (customSourceDialogMode === "edit-manual") return;
+  if (mode === "rename") {
+    const selected = manualIPLists().find(item => item.id === manualIPListSelectedTarget && item.id !== "__manual_ip__");
+    if (!selected) return;
+    manualIPListNameInput.value = selected.name || "";
+  } else {
+    manualIPListPreviousTarget = manualIPListSelectedTarget || "__manual_ip__";
+    manualIPListDraftOriginalName = manualIPListPreviousTarget === "__new_manual_list__"
+      ? manualIPListNameInput.value.trim() : "";
+    manualIPListSelectedTarget = "__new_manual_list__";
+    manualIPListNameInput.value = manualIPListDraftOriginalName;
+  }
+  manualIPListEditorMode = mode;
+  manualIPListEditor.hidden = false;
+  renderManualIPListPicker();
+  window.setTimeout(() => {
+    manualIPListNameInput.focus();
+    syncCustomSourceVisualViewport();
+  }, 0);
+}
+
+function saveManualIPListName(): void {
+  const name = manualIPListNameInput.value.trim().slice(0, 48);
+  if (!name) {
+    addToast(t("请填写列表名称。"), "warning");
+    manualIPListNameInput.focus();
+    return;
+  }
+  if (manualIPListEditorMode === "create") {
+    const duplicate = manualIPLists().find(item => (item.name || "").toLocaleLowerCase() === name.toLocaleLowerCase());
+    if (duplicate) {
+      manualIPListSelectedTarget = duplicate.id;
+      manualIPListNameInput.value = "";
+      closeManualIPListNameEditor();
+      return;
+    }
+    // Keep a named draft target until IPs are actually added. This avoids
+    // persisting empty lists while keeping the picker compact after naming.
+    manualIPListSelectedTarget = "__new_manual_list__";
+    manualIPListNameInput.value = name;
+    closeManualIPListNameEditor();
+    return;
+  }
+  if (manualIPListEditorMode === "rename") {
+    const selected = manualIPLists().find(item => item.id === manualIPListSelectedTarget && item.id !== "__manual_ip__");
+    if (!selected) {
+      closeManualIPListNameEditor();
+      return;
+    }
+    const duplicate = manualIPLists().find(item => item.id !== selected.id
+      && (item.name || "").toLocaleLowerCase() === name.toLocaleLowerCase());
+    if (duplicate) {
+      addToast(t("已有同名列表，请使用其他名称。"), "warning");
+      manualIPListNameInput.focus();
+      return;
+    }
+    selected.name = name;
+    manualIPListNameInput.value = "";
+    closeManualIPListNameEditor();
+    refreshCustomSourceViews();
+  }
 }
 
 function updateCustomSourceDescription() {
   if (activeLibraryCategory === "custom") {
     const localCount = customInputSources.filter(item => item.kind === "file").length;
     const linkCount = customInputSources.filter(item => item.kind === "url").length;
-    const selectedCount = selectedCustomInputSources().length + (manualIPSelected ? 1 : 0);
-    const directValue = byId<HTMLTextAreaElement>("directIP").value.trim();
-    const manualStatus = manualIPSelected ? (directValue ? "已启用" : "已启用，待填写") : "未启用";
-    sourceDescription.textContent = `已选择 ${selectedCount} 项：本地文件 ${selectedCustomInputSources().filter(item => item.kind === "file").length}，链接 ${selectedCustomInputSources().filter(item => item.kind === "url").length}，手动 IP ${manualStatus}。`;
-    sourceDescription.title = `来源总数 ${customInputSources.length}；本地文件 ${localCount}；链接 ${linkCount}。仅扫描已勾选项目。`;
+    const manualCount = manualIPLists().length;
+    const selectedCount = selectedCustomSourcePayload("cdn").count;
+    const selectedManualCount = selectedManualIPLists("cdn").length;
+    sourceDescription.textContent = `已选择 ${selectedCount} 项：本地文件 ${selectedCustomInputSources().filter(item => item.kind === "file").length}，链接 ${selectedCustomInputSources().filter(item => item.kind === "url").length}，手动 IP 列表 ${selectedManualCount}/${manualCount}。`;
+    sourceDescription.title = `来源总数 ${customInputSources.length}；本地文件 ${localCount}；链接 ${linkCount}；手动 IP 列表 ${manualCount}。仅扫描已勾选项目。`;
     return;
   }
   if (selectedLibraryIDs.length === 0) {
@@ -1297,51 +1447,46 @@ function addCustomInputSources(sources: string[], showFeedback = true): number {
 function renderCustomLibraryOptions(): void {
   const selected = new Set(selectedCustomSourceIDs);
   const query = librarySearchInput.value.trim().toLocaleLowerCase();
+  const allManualLists = manualIPLists();
   const allLocalFiles = customInputSources.filter(item => item.kind === "file");
   const allLinks = customInputSources.filter(item => item.kind === "url");
   const matchesQuery = (source: CustomInputSource) => !query
-    || `${customInputSourceLabel(source)} ${customInputSourceDetails(source)}`.toLocaleLowerCase().includes(query);
+    || `${customInputSourceLabel(source)} ${customInputSourceDetails(source)} ${source.source}`.toLocaleLowerCase().includes(query);
+  const manualLists = allManualLists.filter(matchesQuery);
   const localFiles = allLocalFiles.filter(matchesQuery);
   const links = allLinks.filter(matchesQuery);
-  const directIPText = byId<HTMLTextAreaElement>("directIP").value.trim();
-  const manualMatches = !query || "手动 ip manual".includes(query) || directIPText.toLocaleLowerCase().includes(query);
   clearChildren(libraryOptionList);
 
-  if (manualMatches) {
-    const manualHeading = document.createElement("div");
-    manualHeading.className = "custom-library-section-heading";
-    manualHeading.textContent = "手动输入";
-    libraryOptionList.appendChild(manualHeading);
-    const manualRow = document.createElement("div");
-    manualRow.className = `custom-library-source custom-library-manual-ip${manualIPSelected ? " selected" : ""}`;
-    const manualLabel = document.createElement("label");
-    manualLabel.className = "custom-library-source-select";
-    const manualCount = parseManualCandidateInput(directIPText).length;
-    const manualCheckbox = document.createElement("input");
-    manualCheckbox.type = "checkbox";
-    manualCheckbox.checked = manualIPSelected && manualCount > 0;
-    manualCheckbox.disabled = manualCount === 0;
-    manualCheckbox.dataset.manualIpSelected = "true";
-    manualCheckbox.setAttribute("aria-label", "选择手动 IP");
-    const manualCopy = document.createElement("span");
-    manualCopy.className = "custom-library-source-copy";
-    const manualTitle = document.createElement("strong");
-    manualTitle.textContent = "手动 IP";
-    const manualSubtitle = document.createElement("small");
-    manualSubtitle.textContent = manualCount ? `已输入 ${manualCount} 个候选` : "点击编辑添加 IP 或 IP:端口";
-    manualCopy.append(manualTitle, manualSubtitle);
-    const editManual = createManualIPEditButton();
-    editManual.addEventListener("click", event => {
-      event.preventDefault();
-      event.stopPropagation();
-      setLibraryPickerOpen(false);
-      openCustomSourceDialog("edit-manual");
-      updateCustomSourceDescription();
-    });
-    manualLabel.append(manualCheckbox, createCustomSourceCheckboxUI(), manualCopy);
-    manualRow.append(manualLabel, editManual);
-    libraryOptionList.appendChild(manualRow);
-  }
+  const appendManualSection = () => {
+    if (!manualLists.length) return;
+    const heading = document.createElement("div");
+    heading.className = "custom-library-section-heading";
+    heading.textContent = `手动 IP 列表 · ${query ? `${manualLists.length}/${allManualLists.length}` : allManualLists.length}`;
+    libraryOptionList.appendChild(heading);
+    for (const entry of manualLists) {
+      const checked = entry.id === "__manual_ip__" ? manualIPSelected : selected.has(entry.id);
+      const row = document.createElement("div");
+      row.className = `custom-library-source custom-library-manual-ip${checked ? " selected" : ""}`;
+      const selectLabel = document.createElement("label");
+      selectLabel.className = "custom-library-source-select";
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.dataset.customSourceId = entry.id;
+      const count = parseManualCandidateInput(entry.source).length;
+      checkbox.checked = checked && count > 0;
+      checkbox.disabled = count === 0;
+      checkbox.setAttribute("aria-label", `选择 ${customInputSourceLabel(entry)}`);
+      const copy = document.createElement("span");
+      copy.className = "custom-library-source-copy";
+      const titleLine = createCustomSourceTitleLine(entry, customInputSourceLabel(entry));
+      const subtitle = document.createElement("small");
+      subtitle.textContent = customInputSourceDetails(entry);
+      copy.append(titleLine, subtitle);
+      selectLabel.append(checkbox, createCustomSourceCheckboxUI(), copy);
+      row.append(selectLabel, createCustomSourceActions(entry));
+      libraryOptionList.appendChild(row);
+    }
+  };
 
   const appendSection = (headingText: string, entries: CustomInputSource[]) => {
     if (!entries.length) return;
@@ -1375,21 +1520,16 @@ function renderCustomLibraryOptions(): void {
     }
   };
 
-  if (!customInputSources.length && !directIPText && !query) {
-    const empty = document.createElement("div");
-    empty.className = "custom-source-empty";
-    empty.textContent = "还没有来源。添加本地文件、HTTP(S) 链接或手动 IP 后，会显示在这里。";
-    libraryOptionList.appendChild(empty);
-  }
+  appendManualSection();
   const sectionCount = (visible: CustomInputSource[], total: CustomInputSource[]) => query
     ? ` · ${visible.length}/${total.length}`
     : ` · ${total.length}`;
   appendSection(`本地文件${sectionCount(localFiles, allLocalFiles)}`, localFiles);
   appendSection(`链接${sectionCount(links, allLinks)}`, links);
-  if (!manualMatches && !localFiles.length && !links.length) {
+  if (!manualLists.length && !localFiles.length && !links.length) {
     const empty = document.createElement("div");
     empty.className = "custom-source-empty";
-    empty.textContent = "没有匹配的自定义来源。请调整搜索词。";
+    empty.textContent = query ? "没有匹配的自定义来源。请调整搜索词。" : "还没有来源。添加本地文件、HTTP(S) 链接或手动 IP 后，会显示在这里。";
     libraryOptionList.appendChild(empty);
   }
 
@@ -1428,13 +1568,13 @@ function syncCustomSourceDialogMode(): void {
   const editingURL = customSourceDialogMode === "edit-url";
   customSourceDialog.classList.toggle("is-editing", editingManual || editingURL);
   const title = byId<HTMLElement>("customSourceDialogTitle");
-  title.textContent = t(editingManual ? "编辑手动 IP" : editingURL ? "编辑订阅链接" : "添加自定义来源");
+  title.textContent = t(editingManual ? "编辑手动 IP 列表" : editingURL ? "编辑订阅链接" : "添加自定义来源");
   const description = customSourceDialog.querySelector<HTMLElement>(".custom-source-dialog-heading p");
   if (description) description.textContent = t(editingManual
-    ? "修改当前手动 IP 列表；保存后立即更新来源。"
+    ? "修改当前列表中的 IP；保存只影响这个列表。"
     : editingURL
       ? "更新后会同步应用到当前自定义来源。"
-      : "手动 IP、文件和链接可以一起添加。");
+      : "三个检测页共用此来源库。");
 
   const tabVisibility: Record<CustomSourceDialogTab, boolean> = {
     manual: !editingURL,
@@ -1457,23 +1597,63 @@ function syncCustomSourceDialogMode(): void {
   const manualHint = customSourceDialog.querySelector<HTMLElement>("#customSourcePanelManual .custom-source-pane-heading span");
   if (manualHeading) manualHeading.textContent = t(editingManual ? "编辑 IP 候选" : "添加 IP 候选");
   if (manualHint) manualHint.textContent = t(editingManual
-    ? "修改或删除现有 IP、IP:端口；保存后替换原列表。"
-    : "支持 IP、IP:端口、IPv6；新内容会追加，不覆盖已有列表。");
-  byId<HTMLButtonElement>("applyManualIPSelection").textContent = t(editingManual ? "保存 IP 修改" : "加入当前模式");
+    ? "修改当前列表中的 IP；其他列表不受影响。"
+    : "支持 IP、IP:端口和 IPv6。");
+  manualIPListChips.setAttribute("aria-label", t("选择列表"));
+  addManualIPListButton.setAttribute("aria-label", t("新建列表"));
+  addManualIPListButton.title = t("新建列表");
+  renameManualIPListButton.setAttribute("aria-label", t("重命名所选列表"));
+  renameManualIPListButton.title = t("重命名所选列表");
+  manualIPListNameInput.placeholder = t("列表名称");
+  manualIPListNameInput.setAttribute("aria-label", t("列表名称"));
+  saveManualIPListNameButton.textContent = t("保存");
+  cancelManualIPListNameButton.textContent = t("取消");
+  byId<HTMLButtonElement>("applyManualIPSelection").textContent = t(editingManual ? "保存" : "添加");
+
+  manualIPListPicker.hidden = editingManual;
+  if (!editingManual) refreshManualIPListPicker(manualIPListSelectedTarget || "__manual_ip__");
+  else closeManualIPListNameEditor();
 
   const urlHeading = byId<HTMLElement>("customSourceURLHeading");
   const urlHint = byId<HTMLElement>("customSourceURLHint");
   if (urlHeading) urlHeading.textContent = t(editingURL ? "编辑订阅链接" : "批量添加链接");
   if (urlHint) urlHint.textContent = t(editingURL ? "修改链接地址后保存；原有勾选状态会保留。" : "每行一个，也支持空格、逗号或分号分隔。");
-  byId<HTMLButtonElement>("addCustomSourceURL").textContent = t(editingURL ? "保存修改" : "添加链接");
-  const modeTarget = taskMode === "cdn" ? "CDN IP 库" : taskMode === "proxyip" ? "ProxyIP IP 库" : "Mihomo IP 库";
-  byId<HTMLButtonElement>("applyManualIPSelection").textContent = t(editingManual ? "保存 IP 修改" : `添加到 ${modeTarget}`);
-  byId<HTMLButtonElement>("addCustomSourceURL").textContent = t(editingURL ? "保存修改" : `添加链接到 ${modeTarget}`);
-  byId<HTMLButtonElement>("addCustomSourceFilePaths").textContent = t(`添加路径到 ${modeTarget}`);
+  byId<HTMLButtonElement>("applyManualIPSelection").textContent = t(editingManual ? "保存" : "添加");
+  byId<HTMLButtonElement>("addCustomSourceURL").textContent = t(editingURL ? "保存" : "添加");
+  byId<HTMLButtonElement>("addCustomSourceFilePaths").textContent = t("添加");
 
   byId<HTMLButtonElement>("customSourceTabManual").disabled = editingURL;
   byId<HTMLButtonElement>("customSourceTabFile").disabled = editingManual || editingURL;
   byId<HTMLButtonElement>("customSourceTabURL").disabled = editingManual;
+}
+
+function openManualIPListForEdit(sourceID: string): void {
+  const source = customInputSources.find(item => item.id === sourceID && item.kind === "manual");
+  if (!source) return;
+  customSourceDialogSession += 1;
+  customSourceDialogReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  customSourceDialogMode = "edit-manual";
+  editingCustomSourceID = null;
+  editingManualSourceID = sourceID;
+  // The textarea is the legacy/default list field. Keep its value as the
+  // rollback baseline while editing a named list so it is never persisted as
+  // the default list by accident.
+  customSourceManualBaseline = byId<HTMLTextAreaElement>("directIP").value;
+  customSourceURLBaseline = customSourceURLInput.value;
+  byId<HTMLTextAreaElement>("directIP").value = source.source;
+  customSourceURLInput.value = "";
+  manualIPListNameInput.value = source.name || "";
+  manualIPListSelectedTarget = sourceID;
+  customSourceDialog.hidden = false;
+  syncCustomSourceDialogMode();
+  setCustomSourceDialogTab("manual", false);
+  syncCustomSourceVisualViewport();
+  window.setTimeout(() => {
+    const input = byId<HTMLTextAreaElement>("directIP");
+    input.focus();
+    input.scrollIntoView({ block: "nearest" });
+    syncCustomSourceVisualViewport();
+  }, 0);
 }
 
 function openCustomSourceURLForEdit(sourceID: string): void {
@@ -1483,6 +1663,7 @@ function openCustomSourceURLForEdit(sourceID: string): void {
   customSourceDialogReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   customSourceDialogMode = "edit-url";
   editingCustomSourceID = sourceID;
+  editingManualSourceID = null;
   customSourceManualBaseline = byId<HTMLTextAreaElement>("directIP").value;
   customSourceURLBaseline = customSourceURLInput.value;
   customSourceDialog.hidden = false;
@@ -1568,20 +1749,26 @@ window.addEventListener("orientationchange", () => {
 window.visualViewport?.addEventListener("resize", syncCustomSourceVisualViewport, { passive: true });
 window.visualViewport?.addEventListener("scroll", syncCustomSourceVisualViewport, { passive: true });
 
-function openCustomSourceDialog(mode: "add" | "edit-manual" = "add"): void {
+function openCustomSourceDialog(mode: "add" | "edit-manual" = "add", sourceID = "__manual_ip__"): void {
   customSourceDialogSession += 1;
   customSourceDialogReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   customSourceDialogMode = mode;
   editingCustomSourceID = null;
+  editingManualSourceID = mode === "edit-manual" ? sourceID : null;
+  const existingManual = mode === "edit-manual" ? customInputSources.find(item => item.id === sourceID && item.kind === "manual") : undefined;
   customSourceManualBaseline = byId<HTMLTextAreaElement>("directIP").value;
   customSourceURLBaseline = customSourceURLInput.value;
   if (mode === "add") {
-    // The add form is a draft. Existing manual IPs stay in the baseline and
-    // are merged only when the user confirms the new entries.
+    // A new entry is a draft; existing lists remain untouched until commit.
     byId<HTMLTextAreaElement>("directIP").value = "";
     customSourceURLInput.value = "";
     byId<HTMLTextAreaElement>("customSourceFilePathInput").value = "";
+    manualIPListSelectedTarget = "__manual_ip__";
+    manualIPListNameInput.value = "";
+    closeManualIPListNameEditor();
   } else {
+    byId<HTMLTextAreaElement>("directIP").value = existingManual?.source || "";
+    manualIPListNameInput.value = existingManual?.name || "";
     customSourceURLInput.value = "";
   }
   customSourceDialog.hidden = false;
@@ -1610,6 +1797,7 @@ function closeCustomSourceDialog(committed = false): void {
   customSourceDialog.hidden = true;
   customSourceDialogMode = "add";
   editingCustomSourceID = null;
+  editingManualSourceID = null;
   syncCustomSourceDialogMode();
   if (!committed && previousManualValue !== manualInput.value) {
     manualInput.dispatchEvent(new Event("input", { bubbles: true }));
@@ -1639,6 +1827,42 @@ customSourceDialog.querySelectorAll<HTMLButtonElement>("[data-custom-source-tab]
     customSourceDialog.querySelector<HTMLButtonElement>(`[data-custom-source-tab="${next}"]`)?.focus();
   });
 });
+manualIPListChips.addEventListener("click", event => {
+  const target = event.target instanceof HTMLElement ? event.target.closest<HTMLButtonElement>("[data-manual-list-select]") : null;
+  if (!target) return;
+  const id = target.dataset.manualListSelect;
+  if (!id) return;
+  manualIPListSelectedTarget = id;
+  if (id !== "__new_manual_list__") manualIPListNameInput.value = "";
+  closeManualIPListNameEditor();
+});
+addManualIPListButton.addEventListener("click", () => openManualIPListNameEditor("create"));
+renameManualIPListButton.addEventListener("click", () => {
+  openManualIPListNameEditor(manualIPListSelectedTarget === "__new_manual_list__" ? "create" : "rename");
+});
+saveManualIPListNameButton.addEventListener("click", saveManualIPListName);
+cancelManualIPListNameButton.addEventListener("click", () => {
+  if (manualIPListEditorMode === "create") {
+    const previousExists = manualIPListPreviousTarget === "__manual_ip__"
+      || manualIPListPreviousTarget === "__new_manual_list__"
+      || manualIPLists().some(item => item.id === manualIPListPreviousTarget);
+    manualIPListSelectedTarget = previousExists ? manualIPListPreviousTarget : "__manual_ip__";
+    manualIPListNameInput.value = manualIPListSelectedTarget === "__new_manual_list__" ? manualIPListDraftOriginalName : "";
+  } else {
+    manualIPListNameInput.value = "";
+  }
+  closeManualIPListNameEditor();
+});
+manualIPListNameInput.addEventListener("keydown", event => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    saveManualIPListName();
+  } else if (event.key === "Escape") {
+    event.preventDefault();
+    cancelManualIPListNameButton.click();
+  }
+});
+
 function parseCustomSourceURLInput(rawInput: string): { urls: string[]; invalid: string[] } {
   const value = rawInput.trim();
   if (!value) return { urls: [], invalid: [] };
@@ -1663,31 +1887,7 @@ function parseCustomSourceURLInput(rawInput: string): { urls: string[]; invalid:
   return { urls: Array.from(new Set(urls)), invalid };
 }
 
-function selectManualCustomSourceForCurrentMode(candidateCount: number): void {
-  if (!candidateCount) return;
-  if (taskMode === "cdn") {
-    manualIPSelected = true;
-    switchToCustomCategory();
-    renderLibraryCategoryFilters();
-    renderCDNLibraryOptions();
-    setLibraryPickerSummary();
-    updateCustomSourceDescription();
-    return;
-  }
 
-  selectedProxyIPCustomSourceIDs = Array.from(new Set([...selectedProxyIPCustomSourceIDs, "__manual_ip__"]));
-  proxyIPUseOptimizedCandidates = false;
-  mihomoUseOptimizedCandidates = false;
-  mihomoUsePreviousProxyIPCandidates = false;
-  activeProxyIPTag = "__custom__";
-  proxyipLibrarySearchInput.value = "";
-  proxyipCustomSearchInput.value = "";
-  setProxyIPCustomPickerOpen(false);
-  updateProxyIPCandidatePresetButtons();
-  renderProxyIPLibraryFilters();
-  renderProxyIPLibraryOptions();
-  proxyipLibraryStatus.textContent = `已选择手动 IP（${candidateCount} 个候选）。`;
-}
 
 type PendingCustomSourceInputs = {
   manualText: string;
@@ -1725,24 +1925,31 @@ function addPendingCustomSourceInputs(extraFilePaths: string[] = []): boolean {
   const filePaths = pending.filePaths;
   const sourceInputs = [...parsedURLs.urls, ...filePaths];
 
-  if (isManualEdit && !pending.manualText && !sourceInputs.length) {
-    // An empty save in edit mode is an intentional clear operation.
-    byId<HTMLTextAreaElement>("directIP").value = "";
-    manualIPSelected = false;
-    selectedProxyIPCustomSourceIDs = selectedProxyIPCustomSourceIDs.filter(id => id !== "__manual_ip__");
-    refreshCustomSourceViews();
-    addToast("手动 IP 列表已清空。", "success");
-    closeCustomSourceDialog(true);
-    return true;
-  }
-
   if (!manualCandidates.length && !sourceInputs.length) {
-    if (parsedURLs.invalid.length) {
-      addToast(`有 ${parsedURLs.invalid.length} 个链接无法识别，请检查后重试。`, "warning");
-      customSourceURLInput.focus();
-    } else if (pending.manualText) {
+    if (pending.manualText) {
       addToast("请先输入有效 IP 或 IP:端口。", "warning");
       byId<HTMLTextAreaElement>("directIP").focus();
+    } else if (parsedURLs.invalid.length) {
+      addToast(`有 ${parsedURLs.invalid.length} 个链接无法识别，请检查后重试。`, "warning");
+      customSourceURLInput.focus();
+    } else if (isManualEdit && editingManualSourceID) {
+      // Saving an empty edited list is an explicit clear operation for only
+      // this list; other named lists and files/URLs remain untouched.
+      customInputSources = customInputSources.filter(item => item.id !== editingManualSourceID);
+      selectedCustomSourceIDs = selectedCustomSourceIDs.filter(id => id !== editingManualSourceID);
+      selectedProxyIPCustomSourceIDs = selectedProxyIPCustomSourceIDs.filter(id => id !== editingManualSourceID);
+      if (editingManualSourceID === "__manual_ip__") {
+        byId<HTMLTextAreaElement>("directIP").value = "";
+        manualIPSelected = false;
+      } else {
+        byId<HTMLTextAreaElement>("directIP").value = customSourceManualBaseline;
+      }
+      refreshCustomSourceViews();
+      renderProxyIPLibraryFilters();
+      renderProxyIPLibraryOptions();
+      addToast("手动 IP 列表已清空。", "success");
+      closeCustomSourceDialog(true);
+      return true;
     } else {
       addToast("请至少填写手动 IP、HTTP(S) 链接或选择本地文件。", "warning");
       (activeCustomSourceDialogTab === "url" ? customSourceURLInput : byId<HTMLTextAreaElement>("directIP")).focus();
@@ -1750,16 +1957,84 @@ function addPendingCustomSourceInputs(extraFilePaths: string[] = []): boolean {
     return false;
   }
 
-  const baselineCandidates = parseManualCandidateInput(customSourceManualBaseline);
-  const combinedManualCandidates = isManualEdit
-    ? manualCandidates
-    : mergeCandidateInputs(baselineCandidates, manualCandidates);
-  const newlyAddedManualCount = isManualEdit ? manualCandidates.length : Math.max(0, combinedManualCandidates.length - baselineCandidates.length);
-  const manualInput = byId<HTMLTextAreaElement>("directIP");
+  let manualListID: string | null = null;
+  let manualListName = "";
+  let newlyAddedManualCount = 0;
   if (isManualEdit) {
-    manualInput.value = pending.manualText;
-  } else if (isAddMode) {
-    manualInput.value = manualCandidates.length ? combinedManualCandidates.join("\n") : customSourceManualBaseline;
+    const source = customInputSources.find(item => item.id === editingManualSourceID && item.kind === "manual");
+    if (source && manualCandidates.length) {
+      source.source = manualCandidates.join("\n");
+      manualListID = source.id;
+      manualListName = source.name || "";
+      newlyAddedManualCount = manualCandidates.length;
+      if (source.id === "__manual_ip__") {
+        byId<HTMLTextAreaElement>("directIP").value = source.source;
+      } else {
+        byId<HTMLTextAreaElement>("directIP").value = customSourceManualBaseline;
+      }
+    }
+  } else if (manualCandidates.length && isAddMode) {
+    const target = manualIPListSelectedTarget || "__manual_ip__";
+    let existing: CustomInputSource | undefined;
+    if (target === "__new_manual_list__") {
+      manualListName = manualIPListNameInput.value.trim().slice(0, 48);
+      if (!manualListName) {
+        addToast("请填写新列表名称。", "warning");
+        manualIPListNameInput.focus();
+        return false;
+      }
+      existing = manualIPLists().find(item => (item.name || "").toLocaleLowerCase() === manualListName.toLocaleLowerCase());
+      if (existing) manualListName = existing.name || manualListName;
+      manualListID = existing?.id || manualIPListID(manualListName);
+    } else {
+      manualListID = target;
+      existing = manualIPLists().find(item => item.id === target);
+      manualListName = existing?.name || "";
+      if (target !== "__manual_ip__" && !existing) {
+        addToast("所选手动 IP 列表不存在，请重新选择。", "warning");
+        refreshManualIPListPicker("__manual_ip__");
+        return false;
+      }
+    }
+    const previousCandidates = existing ? parseManualCandidateInput(existing.source) : [];
+    const combined = mergeCandidateInputs(previousCandidates, manualCandidates);
+    newlyAddedManualCount = Math.max(0, combined.length - previousCandidates.length);
+    const list: CustomInputSource = {
+      id: manualListID,
+      source: combined.join("\n"),
+      kind: "manual",
+      name: manualListName,
+    };
+    if (existing) {
+      const index = customInputSources.findIndex(item => item.id === existing!.id);
+      if (index >= 0) customInputSources[index] = list;
+    } else {
+      customInputSources.push(list);
+    }
+    if (manualListID === "__manual_ip__") {
+      byId<HTMLTextAreaElement>("directIP").value = combined.join("\n");
+      manualIPSelected = true;
+    } else {
+      // Named lists are stored in customSources; directIP remains the legacy
+      // compatibility field for the default list only.
+      byId<HTMLTextAreaElement>("directIP").value = customSourceManualBaseline;
+    }
+    // Adding to a manual list selects that target list exclusively among
+    // manual lists for the current mode. Other lists are retained and can be
+    // reselected later; existing file/URL selections are left untouched.
+    const manualListIDs = new Set(manualIPLists().map(item => item.id));
+    if (taskMode === "cdn") {
+      selectedCustomSourceIDs = selectedCustomSourceIDs.filter(id => !manualListIDs.has(id));
+      manualIPSelected = manualListID === "__manual_ip__";
+      if (manualListID !== "__manual_ip__") selectedCustomSourceIDs.push(manualListID);
+    } else {
+      selectedProxyIPCustomSourceIDs = selectedProxyIPCustomSourceIDs.filter(id => !manualListIDs.has(id));
+      selectedProxyIPCustomSourceIDs.push(manualListID);
+      proxyIPUseOptimizedCandidates = false;
+      mihomoUseOptimizedCandidates = false;
+      mihomoUsePreviousProxyIPCandidates = false;
+      activeProxyIPTag = "__custom__";
+    }
   }
 
   const addedSourceCount = sourceInputs.length ? addCustomInputSources(sourceInputs, false) : 0;
@@ -1771,15 +2046,35 @@ function addPendingCustomSourceInputs(extraFilePaths: string[] = []): boolean {
     renderCDNLibraryOptions();
     renderProxyIPLibraryOptions();
   }
-  if (manualCandidates.length) {
-    selectManualCustomSourceForCurrentMode(manualCandidates.length);
-  } else if (isManualEdit && !combinedManualCandidates.length) {
-    manualIPSelected = false;
-    selectedProxyIPCustomSourceIDs = selectedProxyIPCustomSourceIDs.filter(id => id !== "__manual_ip__");
+  if (manualListID && !isManualEdit) {
+    if (taskMode === "cdn") switchToCustomCategory();
+    else {
+      proxyipLibrarySearchInput.value = "";
+      proxyipCustomSearchInput.value = "";
+      setProxyIPCustomPickerOpen(false);
+      updateProxyIPCandidatePresetButtons();
+      renderProxyIPLibraryFilters();
+      renderProxyIPLibraryOptions();
+    }
+  }
+  if (manualListID && !isManualEdit) {
+    manualIPListNameInput.value = "";
+    refreshManualIPListPicker(manualListID);
+  }
+  if (isManualEdit && manualListID) {
+    if (manualListID === "__manual_ip__") syncLegacyDefaultManualSource();
+    refreshCustomSourceViews();
+    renderProxyIPLibraryOptions();
+  } else if (!manualListID && !isManualEdit) {
+    // A file-only or URL-only add must not clear the legacy default IP list.
+    byId<HTMLTextAreaElement>("directIP").value = customSourceManualBaseline;
   }
 
   const summary: string[] = [];
-  if (newlyAddedManualCount) summary.push(`手动 IP ${newlyAddedManualCount} 个`);
+  if (newlyAddedManualCount && manualListID) {
+    const targetLabel = manualListName || t("默认列表");
+    summary.push(`手动 IP ${newlyAddedManualCount} 个 → ${targetLabel}`);
+  }
   if (addedSourceCount) summary.push(`链接/文件 ${addedSourceCount} 项`);
   if (parsedURLs.invalid.length) {
     addToast(`已加入${summary.length ? `：${summary.join("，")}；` : ""}另有 ${parsedURLs.invalid.length} 个无效链接已跳过。`, "warning");
@@ -9426,7 +9721,7 @@ function renderLibraryCategoryFilters() {
   clearChildren(libraryCategoryFilters);
   for (const item of options) {
     const count = item.category === "custom"
-      ? selectedCustomSourceIDs.length + (manualIPSelected ? 1 : 0)
+      ? selectedCustomSourcePayload("cdn").count
       : cdnLibraries.filter(library => libraryDisplayCategory(library) === item.category).length;
     const button = document.createElement("button");
     button.type = "button";
@@ -9477,7 +9772,7 @@ function selectedLibraryLabel(id: string): string {
 
 function setLibraryPickerSummary() {
   const isCustom = activeLibraryCategory === "custom";
-  const selectedCount = isCustom ? selectedCustomSourceIDs.length + (manualIPSelected ? 1 : 0) : selectedLibraryIDs.length;
+  const selectedCount = isCustom ? selectedCustomSourcePayload("cdn").count : selectedLibraryIDs.length;
   const label = isCustom
     ? `已选择 ${selectedCount} 项`
     : isCategoryPresetSelected(activeLibraryCategory)
@@ -9743,13 +10038,9 @@ function syncRenderedCDNPickerSelection(): void {
     const check = option.querySelector<HTMLElement>(".source-picker-option-check");
     if (check) check.hidden = !selected;
   }
-  const manualCheckbox = libraryOptionList.querySelector<HTMLInputElement>("[data-manual-ip-selected]");
-  if (manualCheckbox) {
-    manualCheckbox.checked = manualIPSelected;
-    manualCheckbox.closest<HTMLElement>(".custom-library-source")?.classList.toggle("selected", manualIPSelected);
-  }
   for (const checkbox of Array.from(libraryOptionList.querySelectorAll<HTMLInputElement>("[data-custom-source-id]"))) {
-    checkbox.checked = selectedCustomSourceIDs.includes(checkbox.dataset.customSourceId || "");
+    const id = checkbox.dataset.customSourceId || "";
+    checkbox.checked = manualListSelectionIsChecked(id, "cdn");
     checkbox.closest<HTMLElement>(".custom-library-source")?.classList.toggle("selected", checkbox.checked);
   }
   const merge = libraryOptionList.querySelector<HTMLButtonElement>("[data-select-category-all]");
@@ -10112,7 +10403,7 @@ function renderProxyIPLibraryFilters() {
   custom.className = `source-category-chip${activeProxyIPTag === "__custom__" ? " active" : ""}`;
   custom.dataset.proxyipTag = "__custom__";
   custom.textContent = "自定义";
-  custom.title = `${customInputSources.length + 1} 个自定义来源`;
+  custom.title = `${customInputSources.length} 个自定义来源`;
   custom.setAttribute("aria-pressed", activeProxyIPTag === "__custom__" ? "true" : "false");
   proxyipLibraryFilters.appendChild(custom);
   const locked = proxyIPCandidatePresetsActive();
@@ -10131,9 +10422,7 @@ function proxyIPLibraryLabelForID(id: string): string {
 function proxyIPSelectionLabel(): string {
   const labels: string[] = [];
   if (activeProxyIPTag === "__custom__") {
-    if (selectedProxyIPCustomSourceIDs.includes("__manual_ip__")) labels.push("手动 IP");
     for (const id of selectedProxyIPCustomSourceIDs) {
-      if (id === "__manual_ip__") continue;
       const source = customInputSources.find(item => item.id === id);
       if (source) labels.push(customInputSourceLabel(source));
     }
@@ -10205,47 +10494,21 @@ function renderProxyIPLibraryOptions(clearCandidatesOnSelectionChange = false, r
       proxyipLibraryOptions.appendChild(row);
     };
 
-    const manualText = byId<HTMLTextAreaElement>("directIP").value;
-    const manualCount = parseManualCandidateInput(manualText).length;
-    const manualMatches = !query || "手动 ip".includes(query) || manualText.toLocaleLowerCase().includes(query);
-    if (manualMatches) {
-      appendHeading("手动 IP");
-      const manualSelected = selectedProxyIPCustomSourceIDs.includes("__manual_ip__");
-      const manualRow = document.createElement("div");
-      manualRow.className = `custom-library-source custom-library-manual-ip${manualSelected ? " selected" : ""}`;
-      const manualLabel = document.createElement("label");
-      manualLabel.className = "custom-library-source-select";
-      const manualCheckbox = document.createElement("input");
-      manualCheckbox.type = "checkbox";
-      manualCheckbox.dataset.proxyipCustomSourceId = "__manual_ip__";
-      manualCheckbox.checked = selectedProxyIPCustomSourceIDs.includes("__manual_ip__") && manualCount > 0;
-      manualCheckbox.disabled = manualCount === 0;
-      const manualCopy = document.createElement("span");
-      manualCopy.className = "custom-library-source-copy";
-      const manualTitle = document.createElement("strong");
-      manualTitle.textContent = "手动 IP";
-      const manualHint = document.createElement("small");
-      manualHint.textContent = manualCount ? `已输入 ${manualCount} 个候选` : "编辑并添加 IP 或 IP:端口";
-      manualCopy.append(manualTitle, manualHint);
-      manualLabel.append(manualCheckbox, createCustomSourceCheckboxUI(), manualCopy);
-      const editManual = createManualIPEditButton();
-      editManual.addEventListener("click", event => {
-        event.preventDefault();
-        event.stopPropagation();
-        selectedProxyIPCustomSourceIDs = Array.from(new Set([...selectedProxyIPCustomSourceIDs, "__manual_ip__"]));
-        activateProxyIPCustomSourceView(false);
-        openCustomSourceDialog("edit-manual");
-      });
-      manualRow.append(manualLabel, editManual);
-      proxyipLibraryOptions.appendChild(manualRow);
+    const allManualLists = manualIPLists();
+    const matchesQuery = (item: CustomInputSource) => !query
+      || `${customInputSourceLabel(item)} ${customInputSourceDetails(item)} ${item.source}`.toLocaleLowerCase().includes(query);
+    const manualLists = allManualLists.filter(matchesQuery);
+    if (manualLists.length) {
+      appendHeading(`手动 IP 列表 · ${query ? `${manualLists.length}/${allManualLists.length}` : allManualLists.length}`);
+      for (const item of manualLists) appendCustomOption(item.id, customInputSourceLabel(item), customInputSourceDetails(item));
     }
 
     const allLocalFiles = customInputSources.filter(item => item.kind === "file");
     const allLinks = customInputSources.filter(item => item.kind === "url");
-    const matchesQuery = (item: CustomInputSource) => !query
+    const matchesNonManualQuery = (item: CustomInputSource) => !query
       || `${customInputSourceLabel(item)} ${customInputSourceDetails(item)}`.toLocaleLowerCase().includes(query);
-    const localFiles = allLocalFiles.filter(matchesQuery);
-    const links = allLinks.filter(matchesQuery);
+    const localFiles = allLocalFiles.filter(matchesNonManualQuery);
+    const links = allLinks.filter(matchesNonManualQuery);
     const sectionCount = (visible: CustomInputSource[], total: CustomInputSource[]) => query
       ? `${visible.length}/${total.length}` : String(total.length);
     if (localFiles.length) {
@@ -10256,7 +10519,7 @@ function renderProxyIPLibraryOptions(clearCandidatesOnSelectionChange = false, r
       appendHeading(`链接 · ${sectionCount(links, allLinks)}`);
       for (const item of links) appendCustomOption(item.id, customInputSourceLabel(item), customInputSourceDetails(item));
     }
-    if ((!manualMatches || manualCount === 0) && !localFiles.length && !links.length) {
+    if (!manualLists.length && !localFiles.length && !links.length) {
       const empty = document.createElement("div");
       empty.className = "custom-source-empty";
       empty.textContent = query ? "没有匹配的自定义来源。" : "还没有自定义来源，点击 + 添加。";
@@ -10569,6 +10832,13 @@ function applyDefaults(defaults: ScanOptions) {
     : (Array.isArray(defaults.inputSources) ? defaults.inputSources : []);
   const normalizedCustomSources = rawCustomSources.flatMap(raw => {
     const source = typeof raw === "string" ? raw : (typeof raw.source === "string" ? raw.source : "");
+    if (typeof raw === "object" && raw.kind === "manual") {
+      const candidates = parseManualCandidateInput(source);
+      if (!candidates.length) return [];
+      const name = typeof raw.name === "string" ? raw.name.trim().slice(0, 48) : "";
+      const id = typeof raw.id === "string" && raw.id.trim() ? raw.id : manualIPListID(name);
+      return [{ id, source: candidates.join("\n"), kind: "manual" as const, name }];
+    }
     const normalized = normalizeCustomInputSource(source);
     if (!normalized) return [];
     return [{ ...normalized, id: typeof raw === "object" && typeof raw.id === "string" && raw.id.trim() ? raw.id : normalized.id }];
@@ -10596,7 +10866,7 @@ function applyDefaults(defaults: ScanOptions) {
     const normalized = normalizeCustomInputSource(source);
     return normalized ? [normalized] : [];
   })]) {
-    const key = entry.source.toLocaleLowerCase();
+    const key = entry.kind === "manual" ? `manual:${entry.id}` : `${entry.kind}:${entry.source.toLocaleLowerCase()}`;
     if (!seenSources.has(key)) {
       seenSources.add(key);
       customInputSources.push(entry);
@@ -10674,8 +10944,12 @@ function applyDefaults(defaults: ScanOptions) {
     inputFile.value = selectedLibraryIDs[0] || "";
     librarySelectionValue.value = selectedLibraryIDs[0] || "__local";
   }
-  setValue("directIP", defaults.directIP || "");
-  manualIPSelected = defaults.manualIPSelected !== undefined ? defaults.manualIPSelected : Boolean((defaults.directIP || "").trim());
+  const structuredDefaultManual = customInputSources.find(item => item.id === "__manual_ip__" && item.kind === "manual");
+  const legacyManualValue = (defaults.directIP || structuredDefaultManual?.source || "").trim();
+  setValue("directIP", legacyManualValue);
+  syncLegacyDefaultManualSource(legacyManualValue);
+  manualIPSelected = defaults.manualIPSelected !== undefined ? defaults.manualIPSelected : Boolean(legacyManualValue);
+  selectedCustomSourceIDs = selectedCustomSourceIDs.filter(id => id !== "__manual_ip__");
   renderLibraryCategoryFilters();
   renderCDNLibraryOptions();
   setLibraryPickerSummary();
@@ -10833,6 +11107,7 @@ async function loadAppSettings() {
         legacyProxyCandidates,
       );
       setValue("directIP", sharedManualCandidates.join("\n"));
+      syncLegacyDefaultManualSource(sharedManualCandidates.join("\n"));
     }
     byId<HTMLTextAreaElement>("mihomoServerFallbackCandidates").value = settings.mihomoServerFallbackCandidates || "";
     byId<HTMLTextAreaElement>("subscriptionInput").value = settings.subscriptionInput || "";
@@ -10959,7 +11234,9 @@ async function startScan() {
   // category. The IP text box is shared across categories, so its contents
   // must not silently become extra targets for a built-in library scan.
   const isCustomCategory = activeLibraryCategory === "custom";
-  const hasSelectedManualIP = isCustomCategory && options.manualIPSelected === true && Boolean(options.directIP);
+  const selectedCDNManualLists = isCustomCategory ? selectedManualIPLists("cdn") : [];
+  const selectedCDNManualCandidates = mergeCandidateInputs(...selectedCDNManualLists.map(item => parseManualCandidateInput(item.source)));
+  const hasSelectedManualIP = isCustomCategory && selectedCDNManualCandidates.length > 0;
   const hasSelectedBuiltInLibrary = !isCustomCategory && options.inputFiles.length > 0;
   const hasSelectedCustomSource = isCustomCategory && options.inputSources.length > 0;
   if (!hasSelectedManualIP && !hasSelectedBuiltInLibrary && !hasSelectedCustomSource) {
@@ -11002,7 +11279,8 @@ async function startScan() {
     // and the explicitly enabled directIP value above.
     customSources: [],
     selectedCustomSourceIDs: [],
-    directIP: hasSelectedManualIP ? options.directIP : "",
+    directIP: hasSelectedManualIP ? selectedCDNManualCandidates.join("\n") : "",
+    manualIPSelected: hasSelectedManualIP,
   };
   try {
     await saveAppSettings();
@@ -11234,11 +11512,10 @@ async function readSelectedProxyIPLibraryCandidates(): Promise<{ candidates: str
   const candidates: string[] = [];
   const failures: string[] = [];
 
-  if (customIDs.includes("__manual_ip__")) {
-    candidates.push(...parseManualCandidateInput(byId<HTMLTextAreaElement>("directIP").value));
-  }
+  const selectedManualLists = customInputSources.filter(item => item.kind === "manual" && customIDs.includes(item.id));
+  for (const list of selectedManualLists) candidates.push(...parseManualCandidateInput(list.source));
 
-  const customSources = customInputSources.filter(item => customIDs.includes(item.id)).map(item => item.source);
+  const customSources = customInputSources.filter(item => item.kind !== "manual" && customIDs.includes(item.id)).map(item => item.source);
   if (customSources.length) {
     try {
       const response = await ScanService.CheckProxyIPInput(`@custom|${JSON.stringify(customSources)}`) as ProxyIPCheckItem[];
@@ -12775,6 +13052,10 @@ libraryOptionList.addEventListener("click", event => {
   if (removeCustom) {
     const id = removeCustom.dataset.removeCustomSource || "";
     customInputSources = customInputSources.filter(item => item.id !== id);
+    if (id === "__manual_ip__") {
+      byId<HTMLTextAreaElement>("directIP").value = "";
+      manualIPSelected = false;
+    }
     selectedCustomSourceIDs = selectedCustomSourceIDs.filter(item => item !== id);
     selectedProxyIPCustomSourceIDs = selectedProxyIPCustomSourceIDs.filter(item => item !== id);
     updateProxyIPCustomPickerLabel();
@@ -12787,34 +13068,21 @@ libraryOptionList.addEventListener("click", event => {
     scheduleSettingsSave();
     return;
   }
-  const focusManualIP = target?.closest<HTMLButtonElement>("[data-focus-direct-ip]");
-  if (focusManualIP) {
-    setLibraryPickerOpen(false);
-    openCustomSourceDialog("edit-manual");
-    updateCustomSourceDescription();
-    return;
-  }
 });
 
 libraryOptionList.addEventListener("change", event => {
   event.stopPropagation();
   const target = event.target as HTMLElement | null;
-  const manualCheckbox = target?.closest<HTMLInputElement>("[data-manual-ip-selected]");
-  if (manualCheckbox) {
-    manualIPSelected = manualCheckbox.checked;
-    renderLibraryCategoryFilters();
-    setLibraryPickerSummary();
-    updateCustomSourceDescription();
-    syncRenderedCDNPickerSelection();
-    scheduleSettingsSave();
-    return;
-  }
   const checkbox = target?.closest<HTMLInputElement>("[data-custom-source-id]");
   if (!checkbox) return;
   const id = checkbox.dataset.customSourceId || "";
-  const selected = new Set(selectedCustomSourceIDs);
-  if (checkbox.checked) selected.add(id); else selected.delete(id);
-  selectedCustomSourceIDs = customInputSources.map(item => item.id).filter(item => selected.has(item));
+  if (id === "__manual_ip__") {
+    manualIPSelected = checkbox.checked;
+  } else {
+    const selected = new Set(selectedCustomSourceIDs);
+    if (checkbox.checked) selected.add(id); else selected.delete(id);
+    selectedCustomSourceIDs = customInputSources.map(item => item.id).filter(id => selected.has(id) && id !== "__manual_ip__");
+  }
   renderLibraryCategoryFilters();
   setLibraryPickerSummary();
   updateCustomSourceDescription();
@@ -13020,6 +13288,10 @@ proxyipLibraryOptions.addEventListener("click", event => {
   if (removeCustom) {
     const id = removeCustom.dataset.removeCustomSource || "";
     customInputSources = customInputSources.filter(item => item.id !== id);
+    if (id === "__manual_ip__") {
+      byId<HTMLTextAreaElement>("directIP").value = "";
+      manualIPSelected = false;
+    }
     selectedCustomSourceIDs = selectedCustomSourceIDs.filter(item => item !== id);
     selectedProxyIPCustomSourceIDs = selectedProxyIPCustomSourceIDs.filter(item => item !== id);
     updateProxyIPCustomPickerLabel();
@@ -13035,11 +13307,6 @@ proxyipLibraryOptions.addEventListener("click", event => {
   if (target?.closest("[data-open-custom-source-dialog]")) {
     activateProxyIPCustomSourceView(true);
     return;
-  }
-  if (target?.closest("[data-focus-direct-ip]")) {
-    selectedProxyIPCustomSourceIDs = Array.from(new Set([...selectedProxyIPCustomSourceIDs, "__manual_ip__"]));
-    activateProxyIPCustomSourceView(false);
-    openCustomSourceDialog("edit-manual");
   }
 });
 
