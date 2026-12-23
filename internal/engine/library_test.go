@@ -294,7 +294,7 @@ func TestOptimizedLineUsesOnlyVerifiedASNInputsAndNoMixedPool(t *testing.T) {
 }
 
 func TestManualProxyIPPoolsAreSelectableButExcludedFromDefaultAggregate(t *testing.T) {
-	for _, id := range carrierCIDRLibraryIDs {
+	for _, id := range allIndependentCIDRLibraryIDs() {
 		library := findIPLibrary(t, id)
 		if !librarySupportsMode(library, "proxyip") {
 			t.Errorf("carrier CIDR source %s must be manually selectable for ProxyIP", id)
@@ -323,7 +323,7 @@ func TestManualProxyIPPoolsAreSelectableButExcludedFromDefaultAggregate(t *testi
 	for _, library := range AvailableIPLibraries() {
 		available[library.ID] = library
 	}
-	for _, id := range append(append([]string(nil), carrierCIDRLibraryIDs...), "ip_TG-Scan.txt") {
+	for _, id := range append(allIndependentCIDRLibraryIDs(), "ip_TG-Scan.txt") {
 		library, ok := available[id]
 		if !ok {
 			t.Errorf("manual ProxyIP source %s is missing from the source picker metadata", id)
@@ -484,6 +484,12 @@ func TestDynamicBGPLineSourcesHaveDistinctASNLabels(t *testing.T) {
 		{"ip_AS10099_CUG_CIDR.txt", "AS10099", "CUG"},
 		{"ip_AS906_DMIT_CIDR.txt", "AS906", "DMIT"},
 		{"ip_AS25820_IT7_CIDR.txt", "AS25820", "IT7"},
+		{"ip_AS4229_Zenlayer_CIDR.txt", "AS4229", "Zenlayer"},
+		{"ip_AS20473_Vultr_CIDR.txt", "AS20473", "Vultr"},
+		{"ip_AS16276_OVH_CIDR.txt", "AS16276", "OVH"},
+		{"ip_AS24940_Hetzner_CIDR.txt", "AS24940", "Hetzner"},
+		{"ip_AS14061_DigitalOcean_CIDR.txt", "AS14061", "DigitalOcean"},
+		{"ip_AS63473_HostHatch_CIDR.txt", "AS63473", "HostHatch"},
 		{"ip_AS4812_CN2_CIDR.txt", "AS4812", "上海电信"},
 		{"ip_AS4134_163_CIDR.txt", "AS4134", "163"},
 		{"ip_AS4837_Unicom169_CIDR.txt", "AS4837", "169"},
@@ -558,7 +564,7 @@ func TestAvailableLibrariesSeparateCarrierCIDRFromOptimizedOTC(t *testing.T) {
 	}
 	for _, id := range []string{
 		"ip_AS58807_CMIN2_CIDR.txt", "ip_AS58453_CMI_CIDR.txt", "ip_AS4809_CN2_CIDR.txt", "ip_AS23764_CTGNet_CIDR.txt",
-		"ip_AS9929_9929_CIDR.txt", "ip_AS10099_CUG_CIDR.txt", "ip_AS906_DMIT_CIDR.txt", "ip_AS25820_IT7_CIDR.txt",
+		"ip_AS9929_9929_CIDR.txt", "ip_AS10099_CUG_CIDR.txt",
 		"ip_AS4812_CN2_CIDR.txt", "ip_AS4134_163_CIDR.txt", "ip_AS4837_Unicom169_CIDR.txt", "ip_AS9808_MobileBackbone_CIDR.txt",
 		"ip_AS4538_CERNET_CIDR.txt", "ip_AS7497_CSTNET_CIDR.txt", "ip_AS23910_CERNET2_CIDR.txt", "ip_AS23911_CERNET2_CIDR.txt",
 		"ip_AS24348_CERNET2_CIDR.txt", "ip_AS7641_CBNET_CIDR.txt",
@@ -566,6 +572,12 @@ func TestAvailableLibrariesSeparateCarrierCIDRFromOptimizedOTC(t *testing.T) {
 		library, ok := found[id]
 		if !ok || library.Category != "line-cidr" || library.Format != "CIDR" {
 			t.Errorf("%s should be exposed as an independent carrier CIDR source, got %+v", id, library)
+		}
+	}
+	for _, id := range vpsCIDRLibraryIDs {
+		library, ok := found[id]
+		if !ok || library.Category != "line-cidr" || library.Format != "CIDR" || !librarySupportsMode(ipLibrary{Modes: library.Modes}, "cdn") {
+			t.Errorf("%s should be exposed as an independent VPS/data-center CIDR source, got %+v", id, library)
 		}
 	}
 	for _, id := range optimizedLineLibraryIDs {
@@ -604,7 +616,7 @@ func TestLineBundlesDoNotMixCIDRAndCuratedIPPortSources(t *testing.T) {
 	if migrated := normalizeSelectedIPLibraryIDs([]string{carrierCIDRBundleID}); strings.Join(migrated, "|") != cidrBlindScanBundleID {
 		t.Fatalf("retired carrier CIDR aggregate should migrate to the bounded official scan, got %v", migrated)
 	}
-	for _, id := range carrierCIDRLibraryIDs {
+	for _, id := range allIndependentCIDRLibraryIDs() {
 		library := findIPLibrary(t, id)
 		if library.Category != "line-cidr" || library.Format != "CIDR" {
 			t.Errorf("carrier CIDR member %s is not an independently selectable CIDR source", id)
@@ -628,7 +640,7 @@ func TestLineBundlesDoNotMixCIDRAndCuratedIPPortSources(t *testing.T) {
 			t.Errorf("official blind-scan bundle is missing %s", id)
 		}
 	}
-	for _, id := range carrierCIDRLibraryIDs {
+	for _, id := range allIndependentCIDRLibraryIDs() {
 		if _, ok := blindScanSet[id]; ok {
 			t.Errorf("official blind-scan bundle must not include carrier range %s", id)
 		}
@@ -649,6 +661,8 @@ func TestRouteEvidenceASNLineSourcesHaveIndependentIPVerseFallback(t *testing.T)
 	for _, id := range []string{
 		"ip_AS58807_CMIN2_CIDR.txt", "ip_AS58453_CMI_CIDR.txt", "ip_AS4809_CN2_CIDR.txt", "ip_AS23764_CTGNet_CIDR.txt",
 		"ip_AS9929_9929_CIDR.txt", "ip_AS10099_CUG_CIDR.txt", "ip_AS906_DMIT_CIDR.txt", "ip_AS25820_IT7_CIDR.txt",
+		"ip_AS4229_Zenlayer_CIDR.txt", "ip_AS20473_Vultr_CIDR.txt", "ip_AS16276_OVH_CIDR.txt", "ip_AS24940_Hetzner_CIDR.txt",
+		"ip_AS14061_DigitalOcean_CIDR.txt", "ip_AS63473_HostHatch_CIDR.txt",
 		"ip_AS4812_CN2_CIDR.txt", "ip_AS4134_163_CIDR.txt", "ip_AS4837_Unicom169_CIDR.txt", "ip_AS9808_MobileBackbone_CIDR.txt",
 		"ip_AS4538_CERNET_CIDR.txt", "ip_AS7497_CSTNET_CIDR.txt", "ip_AS23910_CERNET2_CIDR.txt", "ip_AS23911_CERNET2_CIDR.txt",
 		"ip_AS24348_CERNET2_CIDR.txt", "ip_AS7641_CBNET_CIDR.txt",

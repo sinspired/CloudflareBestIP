@@ -9657,10 +9657,47 @@ function libraryHasTag(library: IPLibraryInfo, tag: string): boolean {
 const sparseOptimizedSourceIDs = new Set([
   "ip_TG-CMIN2.txt", "ip_TG-CMI.txt", "ip_TG-CN2.txt", "ip_TG-9929.txt", "ip_TG-10099.txt",
 ]);
-const preferredCarrierCIDRSourceIDs = new Map([
+const carrierCIDRSourceIDs = new Set([
+  "ip_AS58807_CMIN2_CIDR.txt",
+  "ip_AS58453_CMI_CIDR.txt",
+  "ip_AS4809_CN2_CIDR.txt",
+  "ip_AS9929_9929_CIDR.txt",
+  "ip_AS10099_CUG_CIDR.txt",
+  "ip_AS4812_CN2_CIDR.txt",
+  "ip_AS4134_163_CIDR.txt",
+  "ip_AS4837_Unicom169_CIDR.txt",
+  "ip_AS9808_MobileBackbone_CIDR.txt",
+  "ip_AS4538_CERNET_CIDR.txt",
+  "ip_AS7497_CSTNET_CIDR.txt",
+]);
+const vpsCIDRSourceIDs = new Set([
+  "ip_AS906_DMIT_CIDR.txt",
+  "ip_AS25820_IT7_CIDR.txt",
+  "ip_AS4229_Zenlayer_CIDR.txt",
+  "ip_AS20473_Vultr_CIDR.txt",
+  "ip_AS16276_OVH_CIDR.txt",
+  "ip_AS24940_Hetzner_CIDR.txt",
+  "ip_AS14061_DigitalOcean_CIDR.txt",
+  "ip_AS63473_HostHatch_CIDR.txt",
+]);
+const preferredVPSCIDRSourceIDs = new Map([
   ["ip_AS906_DMIT_CIDR.txt", 0],
   ["ip_AS25820_IT7_CIDR.txt", 1],
+  ["ip_AS4229_Zenlayer_CIDR.txt", 2],
+  ["ip_AS20473_Vultr_CIDR.txt", 3],
+  ["ip_AS16276_OVH_CIDR.txt", 4],
+  ["ip_AS24940_Hetzner_CIDR.txt", 5],
+  ["ip_AS14061_DigitalOcean_CIDR.txt", 6],
+  ["ip_AS63473_HostHatch_CIDR.txt", 7],
 ]);
+
+function isCarrierCIDRSource(library: IPLibraryInfo): boolean {
+  return carrierCIDRSourceIDs.has(library.id);
+}
+
+function isVPSCIDRSource(library: IPLibraryInfo): boolean {
+  return vpsCIDRSourceIDs.has(library.id);
+}
 const preferredOptimizedSourceIDs = new Map([
   ["ip_TG-DMIT-CF.txt", 0],
   ["ip_TG-Bandwagon-CF.txt", 1],
@@ -9678,7 +9715,7 @@ function cdnLibraryPriority(library: IPLibraryInfo): number {
   if (library.category === "official-cidr") return -20;
   if (temporarilyUnavailableOptimizedSources.has(library.id)) return 100;
   if (library.category === "line-cidr" || library.category === "line-cidr-bundle") {
-    return 10 + (preferredCarrierCIDRSourceIDs.get(library.id) ?? 10);
+    return 10 + (preferredVPSCIDRSourceIDs.get(library.id) ?? 20);
   }
   if (library.category === "optimized-line") {
     const preferred = preferredOptimizedSourceIDs.get(library.id);
@@ -9793,19 +9830,28 @@ function sourceProviderShortName(library: IPLibraryInfo): string {
 }
 
 const carrierCIDRHints: Record<string, string> = {
-  "ip_AS58807_CMIN2_CIDR.txt": "移动国际 · CMIN2 · AS58807",
-  "ip_AS58453_CMI_CIDR.txt": "移动国际 · CMI · AS58453",
-  "ip_AS4809_CN2_CIDR.txt": "中国电信 · CN2 · AS4809（不区分 GIA）",
-  "ip_AS9929_9929_CIDR.txt": "中国联通 · CUII · AS9929",
-  "ip_AS10099_CUG_CIDR.txt": "中国联通 · CUG · AS10099",
-  "ip_AS906_DMIT_CIDR.txt": "DMIT 上游网络 · AS906",
-  "ip_AS25820_IT7_CIDR.txt": "IT7 Networks · AS25820 · Bandwagon 相关",
-  "ip_AS4812_CN2_CIDR.txt": "中国电信 · AS4812 · 独立网段",
-  "ip_AS4134_163_CIDR.txt": "中国电信 163 骨干 · AS4134",
-  "ip_AS4837_Unicom169_CIDR.txt": "中国联通 169 骨干 · AS4837",
-  "ip_AS9808_MobileBackbone_CIDR.txt": "中国移动骨干 · AS9808",
-  "ip_AS4538_CERNET_CIDR.txt": "中国教育网 CERNET · AS4538",
-  "ip_AS7497_CSTNET_CIDR.txt": "中国科技网 CSTNET · AS7497",
+  "ip_AS58807_CMIN2_CIDR.txt": "移动国际 · CMIN2 · AS58807，按设置抽样",
+  "ip_AS58453_CMI_CIDR.txt": "移动国际 · CMI · AS58453，按设置抽样",
+  "ip_AS4809_CN2_CIDR.txt": "中国电信 · CN2 · AS4809，按设置抽样",
+  "ip_AS9929_9929_CIDR.txt": "中国联通 · CUII · AS9929，按设置抽样",
+  "ip_AS10099_CUG_CIDR.txt": "中国联通 · CUG · AS10099，按设置抽样",
+  "ip_AS4812_CN2_CIDR.txt": "中国电信上海 · AS4812，按设置抽样",
+  "ip_AS4134_163_CIDR.txt": "中国电信 163 骨干 · AS4134，按设置抽样",
+  "ip_AS4837_Unicom169_CIDR.txt": "中国联通 169 骨干 · AS4837，按设置抽样",
+  "ip_AS9808_MobileBackbone_CIDR.txt": "中国移动骨干 · AS9808，按设置抽样",
+  "ip_AS4538_CERNET_CIDR.txt": "中国教育网 CERNET · AS4538，按设置抽样",
+  "ip_AS7497_CSTNET_CIDR.txt": "中国科技网 CSTNET · AS7497，按设置抽样",
+};
+
+const vpsCIDRHints: Record<string, string> = {
+  "ip_AS906_DMIT_CIDR.txt": "DMIT（AS906）托管网络，按设置抽样",
+  "ip_AS25820_IT7_CIDR.txt": "搬瓦工相关 IT7 网络（AS25820），按设置抽样",
+  "ip_AS4229_Zenlayer_CIDR.txt": "Zenlayer（AS4229）多地区内容网络，按设置抽样",
+  "ip_AS20473_Vultr_CIDR.txt": "Vultr（AS20473）云主机网络，按设置抽样",
+  "ip_AS16276_OVH_CIDR.txt": "OVHcloud（AS16276）多地区托管网络，按设置抽样",
+  "ip_AS24940_Hetzner_CIDR.txt": "Hetzner（AS24940）欧洲托管网络，按设置抽样",
+  "ip_AS14061_DigitalOcean_CIDR.txt": "DigitalOcean（AS14061）多地区云主机网络，按设置抽样",
+  "ip_AS63473_HostHatch_CIDR.txt": "HostHatch（AS63473）托管网络，按设置抽样",
 };
 
 function libraryOptionHint(library: IPLibraryInfo): string {
@@ -9814,15 +9860,18 @@ function libraryOptionHint(library: IPLibraryInfo): string {
     : sparseOptimizedSourceIDs.has(library.id) ? "候选较少" : "";
   const annotate = (detail: string) => [detail, availabilityHint].filter(Boolean).join(" · ");
   const provider = sourceProviderShortName(library);
-  if (library.id === "cidr-blind-scan-bundle") return "仅扫 Cloudflare 官方 IPv4 + IPv6；不含运营商网段。";
+  if (library.id === "cidr-blind-scan-bundle") return "Cloudflare 官方 IPv4 + IPv6 网段，按设置抽样。";
   if (library.category === "line-cidr-bundle") return "运营商网段分项抽样；可在下方选择具体网络。";
   if (library.category === "optimized-line-bundle") return annotate("移动、电信、联通及云服务商 IP");
   if (library.category === "official-cidr") {
-    return annotate(library.id === "ip_CFV4_CIDR.txt"
-      ? "Cloudflare 官方 IPv4 地址段 · 建议抽样 5–7 万"
-      : "Cloudflare 官方 IPv6 地址段 · 建议抽样 10 万以上");
+    return library.id === "ip_CFV4_CIDR.txt"
+      ? "Cloudflare 官方 IPv4 地址段，按设置抽样"
+      : "Cloudflare 官方 IPv6 地址段，按设置抽样";
   }
-  if (library.category === "line-cidr") return carrierCIDRHints[library.id] || `${library.provider || "运营商"} · ${library.label}地址段`;
+  if (library.category === "line-cidr") {
+    if (isVPSCIDRSource(library)) return vpsCIDRHints[library.id] || `${library.provider || "VPS"} · ${library.label}网段`;
+    return carrierCIDRHints[library.id] || `${library.provider || "运营商"} · ${library.label}地址段`;
+  }
   if (library.format === "CIDR") return "按该网络公布的地址段抽样扫描";
   if (library.category === "optimized-line") {
     const routeHints: Record<string, string> = {
@@ -9926,30 +9975,10 @@ function rememberedLibraryForCategory(category: CDNLibraryCategory): string[] {
 }
 
 function libraryScanExplanation(library: IPLibraryInfo): string {
-  if (library.category === "cidr-blind-scan-bundle") return "扫描 Cloudflare 官方公布的 IPv4 和 IPv6 地址段；按抽样数生成候选，不包含运营商网段。";
-  if (library.category === "official-cidr") return library.id === "ip_CFV4_CIDR.txt"
-    ? "Cloudflare 官方公布的 IPv4 地址段；按抽样数生成候选，再进行本机连通性检测。"
-    : "Cloudflare 官方公布的 IPv6 地址段；按抽样数生成候选，再进行本机连通性检测。";
-  if (library.category === "line-cidr-bundle") return "运营商地址段分项管理；请在列表中选择需要扫描的具体网络，避免一次展开全部网段。";
-  if (library.category === "line-cidr") {
-    const detail: Record<string, string> = {
-      "ip_AS58807_CMIN2_CIDR.txt": "移动国际 CMIN2（AS58807）公告地址段，不保证每个 IP 都提供 CMIN2 专线",
-      "ip_AS58453_CMI_CIDR.txt": "移动国际 CMI（AS58453）公告地址段，与 CMIN2 分开维护和扫描",
-      "ip_AS4809_CN2_CIDR.txt": "中国电信 CN2（AS4809）公告地址段，ASN 归属不能区分 GIA、GIA-E 等产品",
-      "ip_AS9929_9929_CIDR.txt": "中国联通 CUII（AS9929）公告地址段，用于筛选该网络的地址候选",
-      "ip_AS10099_CUG_CIDR.txt": "中国联通 CUG（AS10099）公告地址段，与 9929 网络分开维护",
-      "ip_AS906_DMIT_CIDR.txt": "DMIT 上游 AS906 公告地址段，不等同于 DMIT 专用 IP 清单",
-      "ip_AS25820_IT7_CIDR.txt": "IT7 Networks（AS25820）公告地址段，与 BandwagonHost 有关联，但不代表全部实例",
-      "ip_AS4812_CN2_CIDR.txt": "中国电信 AS4812 公告地址段，与 CN2（AS4809）分开扫描",
-      "ip_AS4134_163_CIDR.txt": "中国电信 163 骨干（AS4134）公告地址段",
-      "ip_AS4837_Unicom169_CIDR.txt": "中国联通 169 骨干（AS4837）公告地址段",
-      "ip_AS9808_MobileBackbone_CIDR.txt": "中国移动骨干（AS9808）公告地址段，与 CMI、CMIN2 国际网络分开",
-      "ip_AS4538_CERNET_CIDR.txt": "中国教育网 CERNET（AS4538）公告地址段",
-      "ip_AS7497_CSTNET_CIDR.txt": "中国科技网 CSTNET（AS7497）公告地址段",
-    };
-    return `${detail[library.id] || `${library.provider || "运营商"} · ${library.label}公告地址段`}；按设置抽样，结果仍需本机检测。`;
-  }
-  if (library.category === "optimized-line-bundle") return "移动国际、电信、联通及云服务商 IP。";
+  if (library.category === "cidr-blind-scan-bundle") return "Cloudflare 官方 IPv4 + IPv6 网段，按设置抽样。";
+  if (library.category === "official-cidr" || library.category === "line-cidr") return libraryOptionHint(library);
+  if (library.category === "line-cidr-bundle") return "运营商网段分项管理，按设置抽样。";
+  if (library.category === "optimized-line-bundle") return "移动、电信、联通及云服务商 IP。";
   if (library.category === "optimized-line") {
     if (library.id === "ip_TG-CMIN2.txt") return "中国移动国际 · CMIN2 · AS58807 IP";
     if (library.id === "ip_TG-CMI.txt") return "中国移动国际 · CMI · AS58453 IP";
@@ -9973,7 +10002,6 @@ function libraryScanExplanation(library: IPLibraryInfo): string {
   if (library.id === "ip_TG-CFBest.txt") return "频道日常发布的 Cloudflare 候选，本机复测。";
   return "社区候选；本机重新测速。";
 }
-
 
 function officialIPv6CIDRSelected(): boolean {
   return selectedLibraryIDs.some(id => id.toLowerCase() === "ip_cfv6_cidr.txt" || id.toLowerCase() === "cidr-blind-scan-bundle");
@@ -10109,6 +10137,9 @@ function renderCDNLibraryOptions() {
   libraryOptionList.setAttribute("role", "group");
   libraryOptionList.removeAttribute("aria-multiselectable");
   libraryOptionList.setAttribute("aria-label", isCustomCategory ? "自定义来源" : "IP 地址来源列表");
+  // CIDR sections use a simple block flow on every platform. This avoids
+  // legacy WebView flex-layout quirks and keeps mobile order identical to desktop.
+  libraryOptionList.classList.toggle("is-cidr-sections", !isCustomCategory && activeLibraryCategory === "cidr");
   librarySearchInput.hidden = false;
   librarySearchInput.placeholder = isCustomCategory ? "搜索文件名、路径或链接…" : "搜索名称或线路：CMIN2、CN2、DMIT、搬瓦工、OTC…";
   librarySearchInput.setAttribute("aria-label", isCustomCategory ? "搜索自定义来源名称、路径或链接" : "搜索来源名称、线路或运营商");
@@ -10121,13 +10152,23 @@ function renderCDNLibraryOptions() {
   const filtered = filteredCDNLibraries();
   clearChildren(libraryOptionList);
 
-  const appendHeading = (labelText: string, className = "source-picker-section-heading") => {
+  const appendHeading = (
+    labelText: string,
+    className = "source-picker-section-heading",
+    parent: HTMLElement = libraryOptionList,
+  ) => {
     const heading = document.createElement("div");
     heading.className = className;
     heading.textContent = labelText;
-    libraryOptionList.appendChild(heading);
+    parent.appendChild(heading);
   };
-  const addVisibleOption = (id: string, labelText: string, hintText: string, secondary = false) => {
+  const addVisibleOption = (
+    id: string,
+    labelText: string,
+    hintText: string,
+    secondary = false,
+    parent: HTMLElement = libraryOptionList,
+  ) => {
     const isSelected = selectedLibraryIDs.length === 1 && selectedLibraryIDs[0] === id;
     const row = document.createElement("button");
     row.type = "button";
@@ -10153,7 +10194,7 @@ function renderCDNLibraryOptions() {
     check.appendChild(createSourcePickerCheckIcon());
     check.hidden = !isSelected;
     row.append(text, check);
-    libraryOptionList.appendChild(row);
+    parent.appendChild(row);
   };
 
   if (["optimized", "tri-network", "community"].includes(activeLibraryCategory)) {
@@ -10191,19 +10232,36 @@ function renderCDNLibraryOptions() {
     const blindScan = filtered.find(library => library.id === "cidr-blind-scan-bundle");
     const officialV4 = filtered.find(library => library.id.toLowerCase() === "ip_cfv4_cidr.txt");
     const officialV6 = filtered.find(library => library.id.toLowerCase() === "ip_cfv6_cidr.txt");
-    const carrier = filtered.filter(library => library.category === "line-cidr");
+    const carrier = filtered.filter(isCarrierCIDRSource);
+    const vps = filtered.filter(isVPSCIDRSource);
+    const appendSection = (
+      labelText: string,
+      tone: "official" | "vps" | "carrier",
+      renderItems: (section: HTMLElement) => void,
+    ) => {
+      const section = document.createElement("div");
+      section.className = `source-picker-section source-picker-section--${tone}`;
+      appendHeading(labelText, "source-picker-section-heading", section);
+      renderItems(section);
+      libraryOptionList.appendChild(section);
+    };
+    // Keep one canonical order for desktop and mobile: official, VPS/data-center, carrier.
     if (blindScan || officialV4 || officialV6) {
-      appendHeading("Cloudflare 官方网段");
-      if (blindScan) addVisibleOption(blindScan.id, "官方网段盲扫（IPv4 + IPv6）", libraryOptionHint(blindScan));
-      if (officialV4) addVisibleOption(officialV4.id, "官方 IPv4 网段", libraryOptionHint(officialV4));
-      if (officialV6) addVisibleOption(officialV6.id, "官方 IPv6 网段", libraryOptionHint(officialV6));
+      appendSection("Cloudflare 官方网段", "official", section => {
+        if (blindScan) addVisibleOption(blindScan.id, "官方网段盲扫（IPv4 + IPv6）", libraryOptionHint(blindScan), false, section);
+        if (officialV4) addVisibleOption(officialV4.id, "官方 IPv4 网段", libraryOptionHint(officialV4), false, section);
+        if (officialV6) addVisibleOption(officialV6.id, "官方 IPv6 网段", libraryOptionHint(officialV6), false, section);
+      });
+    }
+    if (vps.length) {
+      appendSection("VPS / 机房网段", "vps", section => {
+        for (const library of vps) addVisibleOption(library.id, library.label, libraryOptionHint(library), false, section);
+      });
     }
     if (carrier.length) {
-      const divider = document.createElement("div");
-      divider.className = "source-picker-section-divider";
-      libraryOptionList.appendChild(divider);
-      appendHeading("运营商网段");
-      for (const library of carrier) addVisibleOption(library.id, library.label, libraryOptionHint(library));
+      appendSection("运营商网段", "carrier", section => {
+        for (const library of carrier) addVisibleOption(library.id, library.label, libraryOptionHint(library), false, section);
+      });
     }
   } else {
     for (const library of filtered) {
@@ -11249,6 +11307,30 @@ async function startScan() {
     addLog(`检测参数无效：${invalidOption.label}${invalidOption.reason}。`);
     focusMobileControl(invalidOption.id);
     return;
+  }
+  const selectedCarrierCIDRs = options.inputFiles
+    .map(id => libraries.find(library => library.id === id))
+    .filter((library): library is IPLibraryInfo => library !== undefined
+      && isCarrierCIDRSource(library));
+  if (selectedCarrierCIDRs.length > 0) {
+    const selectedNames = selectedCarrierCIDRs.map(library => library.label).filter(Boolean);
+    const warningLines = [
+      "网海茫茫，抽样寻针；扫描耗时，未必有获。",
+      "网络有界，运营有规；宽带运营商或目标运营商，可能限速、封禁。",
+      selectedNames.length ? `本次选择：${selectedNames.join("、")}` : "",
+      "继续即表示你已了解风险，并愿意自行承担后果。",
+    ].filter(Boolean);
+    const accepted = await showMobileNetworkConfirm(warningLines, {
+      kicker: "扫描前提醒",
+      title: "运营商网段扫描提醒",
+      cancelLabel: "取消扫描",
+      continueLabel: "确认并继续",
+      poetic: true,
+    });
+    if (!accepted) {
+      addLog("已取消运营商网段盲扫；本次检测未启动，已有结果保持不变。");
+      return;
+    }
   }
   const hadPreviousResults = lastSummary !== null;
   activeRunRouteDetectionEnabled = options.premiumRouteTraceEnabled === true;
@@ -13878,6 +13960,8 @@ let mobileNetworkConfirmResolver: ((accepted: boolean) => void) | null = null;
 let mobileNetworkConfirmReturnFocus: HTMLElement | null = null;
 let mobileNetworkConfirmTimeout: number | undefined;
 const mobileNetworkConfirmBackdrop = byId<HTMLElement>("mobileNetworkConfirmBackdrop");
+const mobileNetworkConfirmKicker = byId<HTMLElement>("mobileNetworkConfirmKicker");
+const mobileNetworkConfirmTitle = byId<HTMLElement>("mobileNetworkConfirmTitle");
 const mobileNetworkConfirmMessage = byId<HTMLElement>("mobileNetworkConfirmMessage");
 const mobileNetworkConfirmCancel = byId<HTMLButtonElement>("mobileNetworkConfirmCancel");
 const mobileNetworkConfirmContinue = byId<HTMLButtonElement>("mobileNetworkConfirmContinue");
@@ -13914,19 +13998,36 @@ function finishMobileNetworkConfirm(accepted: boolean): void {
   }
 }
 
-function showMobileNetworkConfirm(lines: string[]): Promise<boolean> {
-  if (!mobileNetworkConfirmBackdrop || !mobileNetworkConfirmMessage || !mobileNetworkConfirmCancel) {
+type MobileNetworkConfirmPresentation = {
+  kicker?: string;
+  title?: string;
+  cancelLabel?: string;
+  continueLabel?: string;
+  poetic?: boolean;
+};
+
+function showMobileNetworkConfirm(
+  lines: string[],
+  presentation: MobileNetworkConfirmPresentation = {},
+): Promise<boolean> {
+  if (!mobileNetworkConfirmBackdrop || !mobileNetworkConfirmKicker || !mobileNetworkConfirmTitle
+    || !mobileNetworkConfirmMessage || !mobileNetworkConfirmCancel || !mobileNetworkConfirmContinue) {
     throw new Error("Mobile network confirmation dialog markup is unavailable");
   }
   if (mobileNetworkConfirmResolver) finishMobileNetworkConfirm(false);
+  mobileNetworkConfirmKicker.textContent = t(presentation.kicker || "网络提醒");
+  mobileNetworkConfirmTitle.textContent = t(presentation.title || "网络环境提醒");
+  mobileNetworkConfirmCancel.textContent = t(presentation.cancelLabel || "取消");
+  mobileNetworkConfirmContinue.textContent = t(presentation.continueLabel || "继续检测");
   mobileNetworkConfirmReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   // Use APIs supported by older Android System WebView versions. The
   // replaceChildren polyfill also covers third-party components that need it.
   while (mobileNetworkConfirmMessage.firstChild) {
     mobileNetworkConfirmMessage.removeChild(mobileNetworkConfirmMessage.firstChild);
   }
-  for (const line of lines) {
+  for (const [index, line] of lines.entries()) {
     const paragraph = document.createElement("p");
+    if (presentation.poetic && index < 2) paragraph.className = "mobile-network-confirm-verse";
     paragraph.textContent = t(line);
     mobileNetworkConfirmMessage.appendChild(paragraph);
   }

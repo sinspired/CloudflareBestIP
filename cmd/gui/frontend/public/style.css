@@ -1682,6 +1682,7 @@ html[data-effective-theme="dark"] .subscription-source-card { border-color: rgba
 .subscription-source-remove:hover, .subscription-node-remove:hover { color: var(--danger, #c45b54); }
 .subscription-source-nodes { display: flex; flex-wrap: wrap; gap: 0.375rem; min-width: 0; margin-top: 0.375rem; }
 .subscription-node-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; grid-gap: 4px 7px; gap: 4px 7px; min-width: 0; min-height: 2.5rem; padding: 0.25rem 0.4375rem; border: 1px solid var(--line); border-radius: 0.5rem; background: var(--surface-inset); }
+html:not([data-effective-theme="dark"]) .subscription-node-card { background: var(--surface-floating); }
 .subscription-node-card-main, .subscription-node-pill-main { display: grid; grid-gap: 3px; gap: 3px; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--ink); text-align: left; cursor: pointer; }
 .subscription-node-card-main strong, .subscription-node-pill-main strong { overflow: hidden; color: var(--ink); font-size: 0.5625rem; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 .subscription-node-title-line { display: flex; align-items: center; gap: 0.3125rem; min-width: 0; }
@@ -2886,7 +2887,11 @@ html.is-mobile .dock-actions > * + * { margin-left: 0.4375rem; }
 .no-flex-gap .subscription-source-heading > * + * { margin-left: 0.625rem; }
 .no-flex-gap .subscription-chip-summary-toggle { margin-left: 0.25rem; }
 .no-flex-gap .subscription-chip-summary-help-item + .subscription-chip-summary-help-item { margin-top: 0.4375rem; }
-.subscription-source-nodes > * + * { margin-left: 0.375rem; }
+/* Mihomo node cards use item margins instead of flex gap on every WebView.
+   This avoids false-positive flex-gap detection on older embedded browsers and
+   keeps both wrapped rows and columns visibly separated. */
+.subscription-source-nodes { gap: 0; }
+.subscription-source-nodes > * { margin-right: 0.375rem; margin-bottom: 0.375rem; }
 .subscription-node-title-line > * + * { margin-left: 0.3125rem; }
 .subscription-node-actions > * + * { margin-left: 2px; }
 .subscription-node-pill > * + * { margin-left: 0.3125rem; }
@@ -7994,6 +7999,7 @@ html.is-mobile .result-card-footer {
 .mobile-network-confirm-actions {
   display: flex;
   flex: 0 0 auto;
+  gap: 1.25rem;
   margin-top: 0.85rem;
 }
 .mobile-network-confirm-actions button {
@@ -8024,13 +8030,21 @@ html.is-mobile .result-card-footer {
   outline: 2px solid var(--accent-border);
   outline-offset: 2px;
 }
+@media (min-width: 641px) {
+  .mobile-network-confirm-dialog { max-width: 440px; }
+}
 @media (max-width: 640px) {
   .mobile-network-confirm-dialog { padding: 0.95rem 0.9rem 0.8rem; }
+  .mobile-network-confirm-actions { gap: 0.75rem; }
+  html.no-flex-gap .mobile-network-confirm-actions > * + * { margin-left: 0.75rem; }
   .mobile-network-confirm-message { max-height: 42vh; font-size: 0.68rem; }
   .mobile-network-confirm-actions { margin-top: 0.72rem; }
   .mobile-network-confirm-actions button { min-height: 2.3rem; }
 }
-html.no-flex-gap .mobile-network-confirm-actions > * + * { margin-left: 0.5rem; }
+html.no-flex-gap .mobile-network-confirm-actions > * + * { margin-left: 1.25rem; }
+@media (max-width: 640px) {
+  html.no-flex-gap .mobile-network-confirm-actions > * + * { margin-left: 0.75rem; }
+}
 
 
 /* Custom-source dialog: single layout definition.
@@ -8838,4 +8852,78 @@ html.is-mobile #customSourcePanelManual .custom-source-editor-tool {
   min-width: 40px;
   padding: 3px 6px;
   font-size: 0.56rem;
+}
+
+/* CIDR sections: block layout is deliberate for older Android WebViews.
+   Keep the desktop heading treatment on every platform: a short color marker + right rule. */
+#libraryOptionList.is-cidr-sections {
+  display: block;
+}
+#libraryOptionList.is-cidr-sections > * + * {
+  margin-top: 0;
+}
+#libraryOptionList.is-cidr-sections .source-picker-section {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+}
+#libraryOptionList.is-cidr-sections .source-picker-section + .source-picker-section {
+  margin-top: 0.62rem;
+}
+#libraryOptionList.is-cidr-sections .source-picker-section-heading {
+  display: flex;
+  align-items: center;
+  min-height: 0;
+  margin: 0 0 0.28rem;
+  padding: 0.28rem 0.38rem 0.22rem;
+  border: 0;
+  color: var(--muted);
+  font-size: 0.66rem;
+  font-weight: 750;
+  line-height: 1.45;
+  letter-spacing: 0.025em;
+}
+#libraryOptionList.is-cidr-sections .source-picker-section-heading::before {
+  content: "";
+  display: inline-block;
+  flex: 0 0 3px;
+  width: 3px;
+  height: 0.9em;
+  margin-right: 0.42rem;
+  border-radius: 2px;
+  background: var(--accent);
+}
+#libraryOptionList.is-cidr-sections .source-picker-section--vps .source-picker-section-heading::before {
+  background: var(--success);
+}
+#libraryOptionList.is-cidr-sections .source-picker-section--carrier .source-picker-section-heading::before {
+  background: var(--warning);
+}
+#libraryOptionList.is-cidr-sections .source-picker-section-heading::after {
+  content: "";
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0.7rem;
+  height: 1px;
+  margin-left: 0.42rem;
+  background: var(--line);
+}
+#libraryOptionList.is-cidr-sections .source-picker-section .source-picker-option {
+  display: flex;
+  margin: 0.16rem 0 0;
+}
+#libraryOptionList.is-cidr-sections .source-picker-section .source-picker-section-heading + .source-picker-option {
+  margin-top: 0.08rem;
+}
+.mobile-network-confirm-message p.mobile-network-confirm-verse {
+  padding-left: 0.42rem;
+  border-left: 2px solid var(--warning-border);
+  font-family: "Noto Serif SC", "Songti SC", "STSong", serif;
+  letter-spacing: 0.025em;
+  line-height: 1.8;
+}
+.mobile-network-confirm-message p.mobile-network-confirm-verse + p.mobile-network-confirm-verse {
+  margin-top: 0.68rem;
 }
