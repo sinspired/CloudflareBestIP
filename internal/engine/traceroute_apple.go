@@ -30,7 +30,7 @@ func traceUDPIPv4(ctx context.Context, target netip.Addr, opts LineTraceOptions)
 
 	udpConn, err := net.ListenUDP("udp4", nil)
 	if err != nil {
-		return nil, false, fmt.Errorf("创建 Go UDPv4 探测套接字失败: %w", err)
+		return nil, false, fmt.Errorf("创建 UDPv4 探测套接字失败: %w", err)
 	}
 	defer udpConn.Close()
 	packetConn := ipv4.NewPacketConn(udpConn)
@@ -62,7 +62,7 @@ func traceUDPIPv6(ctx context.Context, target netip.Addr, opts LineTraceOptions)
 
 	udpConn, err := net.ListenUDP("udp6", nil)
 	if err != nil {
-		return nil, false, fmt.Errorf("创建 Go UDPv6 探测套接字失败: %w", err)
+		return nil, false, fmt.Errorf("创建 UDPv6 探测套接字失败: %w", err)
 	}
 	defer udpConn.Close()
 	packetConn := ipv6.NewPacketConn(udpConn)
@@ -100,7 +100,7 @@ func openAppleICMPPacketConn(useIPv6 bool) (net.PacketConn, error) {
 	file := os.NewFile(uintptr(fd), name)
 	if file == nil {
 		_ = unix.Close(fd)
-		return nil, fmt.Errorf("将 ICMP socket 转为 Go 文件句柄失败")
+		return nil, fmt.Errorf("将 ICMP socket 转为文件句柄失败")
 	}
 	conn, connErr := net.FilePacketConn(file)
 	closeErr := file.Close() // FilePacketConn duplicates the descriptor.

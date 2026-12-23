@@ -27,7 +27,7 @@ func traceUDPIPv4(ctx context.Context, target netip.Addr, opts LineTraceOptions)
 	if len(hops) > 0 {
 		return hops, false, fmt.Errorf("UDP ICMP 错误队列在收到部分跳点后失败，保留已观测路径；不回退到需要 CAP_NET_RAW 的原始 ICMP: %w", err)
 	}
-	return nil, false, fmt.Errorf("Go UDP ICMP 错误队列不可用；为避免要求 CAP_NET_RAW，不尝试原始 ICMP 回退: %w", err)
+	return nil, false, fmt.Errorf("UDP ICMP 错误队列不可用；为避免要求 CAP_NET_RAW，不尝试原始 ICMP 回退: %w", err)
 }
 
 func traceUDPIPv6(ctx context.Context, target netip.Addr, opts LineTraceOptions) ([]LineTraceHop, bool, error) {
@@ -38,7 +38,7 @@ func traceUDPIPv6(ctx context.Context, target netip.Addr, opts LineTraceOptions)
 	if len(hops) > 0 {
 		return hops, false, fmt.Errorf("UDP ICMPv6 错误队列在收到部分跳点后失败，保留已观测路径；不回退到需要 CAP_NET_RAW 的原始 ICMPv6: %w", err)
 	}
-	return nil, false, fmt.Errorf("Go UDP ICMPv6 错误队列不可用；为避免要求 CAP_NET_RAW，不尝试原始 ICMPv6 回退: %w", err)
+	return nil, false, fmt.Errorf("UDP ICMPv6 错误队列不可用；为避免要求 CAP_NET_RAW，不尝试原始 ICMPv6 回退: %w", err)
 }
 
 func traceUDPErrorQueue(ctx context.Context, target netip.Addr, opts LineTraceOptions, useIPv6 bool) ([]LineTraceHop, bool, error) {
@@ -48,7 +48,7 @@ func traceUDPErrorQueue(ctx context.Context, target netip.Addr, opts LineTraceOp
 	}
 	udpConn, err := net.ListenUDP(network, nil)
 	if err != nil {
-		return nil, false, fmt.Errorf("创建 Go UDP 探测套接字失败: %w", err)
+		return nil, false, fmt.Errorf("创建 UDP 探测套接字失败: %w", err)
 	}
 	defer udpConn.Close()
 	if err := enableUDPErrorQueue(udpConn, useIPv6); err != nil {

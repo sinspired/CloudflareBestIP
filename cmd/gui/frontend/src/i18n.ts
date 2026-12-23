@@ -602,7 +602,7 @@ const EN: Record<string, string> = {
   "测速并发数": "Speed-test concurrency",
   "下载测速并发": "Download test concurrency",
   "线路检测并发": "Route detection concurrency",
-  "Go 本地检测并发": "Local Go probe concurrency",
+  "ProxyIP 检测并发": "ProxyIP check concurrency",
   "控制本地 Trace 和 IPv4/IPv6 探测的候选并发；默认 128，最高 512。第二阶段每个候选会并行发起两路连接。": "Controls candidate concurrency for local Trace and IPv4/IPv6 probes. Default: 128; maximum: 512. Each candidate launches two parallel connections in the second stage.",
   "运营商信息查询并发": "IP information lookup concurrency",
   "运营商信息查询并发无效：请输入 1–64 之间的整数。": "Invalid IP information lookup concurrency. Enter an integer between 1 and 64.",
@@ -1394,8 +1394,8 @@ const EN: Record<string, string> = {
   "本地 Trace": "Local Trace",
   "IPv4/IPv6 复核": "IPv4/IPv6 recheck",
   "复用 CDN 扫描": "Reused CDN scan",
-  "Go 本地 Trace": "Local Go Trace",
-  "Go 本地 IPv4/IPv6 探针": "Local Go IPv4/IPv6 probes",
+  "本地 Cloudflare Trace": "Local Cloudflare Trace",
+  "本地 IPv4/IPv6 探针": "Local IPv4/IPv6 probes",
   "在线 API 兜底": "Online API fallback",
   "官方 IP 跳过": "Official IP skipped",
   "本机网络（无 Worker POP）": "Local network (no Worker POP)",
@@ -1633,7 +1633,7 @@ const EN: Record<string, string> = {
   "加载失败": "Load failed",
   "正在运行": "Running",
   "正在准备测速任务...": "Preparing speed test...",
-  "Go 引擎已接收任务，正在准备 IP 列表。": "The Go engine received the task and is preparing the IP list.",
+  "检测任务已接收，正在准备 IP 列表。": "The scan task has been received. Preparing the IP list.",
   "手动模式需要填写自定义 API 地址；自动模式可从 API 服务下拉框选择服务。": "Manual mode requires a custom API URL. In automatic mode, select a service from the API list.",
   "候选地址为空，请粘贴 IP 或选择有效的地址库来源。": "No candidate addresses. Paste IPs or select a valid IP library.",
   "等待有效 ProxyIP": "Waiting for a valid ProxyIP",
@@ -1812,8 +1812,8 @@ const EN: Record<string, string> = {
   "当前线路没有预筛候选": "No pre-screened candidates are available for this route.",
   "精品线路检测中": "Detecting premium routes",
   "正在分析逐跳响应与 ASN 前缀": "Analyzing hop responses and ASN prefixes",
-  "正在准备 BGP 前缀数据并启动 Go 原生逐跳检测": "Preparing BGP prefix data and starting native Go hop-by-hop tracing",
-  "正在执行 Go 原生逐跳检测": "Running native Go hop-by-hop tracing",
+  "正在准备 BGP 前缀数据并启动逐跳线路检测": "Preparing BGP prefix data and starting hop-by-hop route detection",
+  "正在执行逐跳线路检测": "Running hop-by-hop route detection",
   "连通性检测完成": "Connectivity check complete",
   " · 未测速": " · Not speed-tested",
   "尚未生成结果文件": "No result file has been generated yet.",
@@ -1827,10 +1827,10 @@ const EN: Record<string, string> = {
   "当前 CDN 探测配置不是默认 HTTPS Cloudflare Trace；第三方地址不会自动标记为 ProxyIP 可用，可按需验证未确认项。": "The current CDN probe configuration is not the default HTTPS Cloudflare Trace. Third-party addresses are not automatically marked as ProxyIP available; unconfirmed items can be checked manually.",
   "本地未确认的候选已交给所选在线 API 兜底。": "Candidates not confirmed locally were sent to the selected online API as fallback.",
   "未确认项保留为异常，不会直接判为无效；当前未执行在线 API 兜底。": "Unconfirmed items remain errors and are not marked invalid; online API fallback was not run.",
-  "候选已由本地 Go 探测确认，无需在线 API。": "Candidates were confirmed by local Go probes; no online API is needed.",
-  "Go 本地两层检测": "Two-stage local Go check",
-  "Go 本地两层检测（未确认项保留异常）": "Two-stage local Go check (unconfirmed items remain errors)",
-  "Go 本地 ProxyIP 检测": "Local Go ProxyIP check",
+  "候选已由本地探测确认，无需在线 API。": "Candidates were confirmed by local probes; no online API is needed.",
+  "本地两阶段检测": "Two-stage local check",
+  "本地两阶段检测（未确认项保留异常）": "Two-stage local check (unconfirmed items remain errors)",
+  "ProxyIP 本地检测": "Local ProxyIP check",
   "在线 API 兜底检测": "Online API fallback check",
   "本次 ProxyIP 检测已取消或停止，未生成可替换结果；上次完成结果已恢复。": "This ProxyIP check was cancelled or stopped before new replacement results were generated; the previous completed results were restored.",
   "出口 IP 来自成功探针的实际响应。线路信息显示在各条可用结果中。": "Exit IPs come from successful probe responses. Route information is shown in each available result.",
@@ -2139,12 +2139,12 @@ function translateDynamic(source: string): string | undefined {
   }
   match = source.match(/^默认 Cloudflare Trace 已完成：([\d,]+) 个第三方地址直接标记为 ProxyIP 可用，([\d,]+) 个官方 IP 跳过；未额外调用 ProxyIP 检测服务。$/);
   if (match) return `Default Cloudflare Trace complete: ${match[1]} third-party addresses were marked as ProxyIP available, ${match[2]} official IPs were skipped; no separate ProxyIP check service was called.`;
-  match = source.match(/^Go 本地两层优先 · 在线 API 兜底（(.+)）$/);
-  if (match) return `Two-stage local Go first · online API fallback (${translateText(match[1])})`;
+  match = source.match(/^本地两阶段优先 · 在线 API 兜底（(.+)）$/);
+  if (match) return `Two-stage local checks first · online API fallback (${translateText(match[1])})`;
   match = source.match(/^在线 API 检测（(.+)；本地未执行或未解析出候选）$/);
   if (match) return `Online API check (${translateText(match[1])}; local checks were not run or produced no resolved candidates)`;
-  match = source.match(/^(.+?)：本机 Go 首先通过 Cloudflare Trace；未确认的候选再使用本地 IPv4\/IPv6 出口探针。(.*)出口 IP 来自成功探针的实际响应。线路信息显示在各条可用结果中。$/);
-  if (match) return `${translateText(match[1])}: Local Go first checks Cloudflare Trace; candidates not confirmed there are checked with local IPv4/IPv6 egress probes. ${translateText(match[2])} Exit IPs come from successful probe responses. Route information is shown in each available result.`;
+  match = source.match(/^(.+?)：首先通过 Cloudflare Trace；未确认的候选再使用本地 IPv4\/IPv6 出口探针。(.*)出口 IP 来自成功探针的实际响应。线路信息显示在各条可用结果中。$/);
+  if (match) return `${translateText(match[1])}: Cloudflare Trace is checked first; candidates not confirmed there are checked with local IPv4/IPv6 egress probes. ${translateText(match[2])} Exit IPs come from successful probe responses. Route information is shown in each available result.`;
   match = source.match(/^本地 ProxyIP 检测未启动，将使用在线 API 兜底：(.*)$/);
   if (match) return `Local ProxyIP checks did not start; using online API fallback: ${match[1]}`;
   match = source.match(/^\[本地 Cloudflare 连通检测\] 复用 CDN 扫描结果 ([\d,]+) 个，跳过重复连接。$/);
@@ -2163,8 +2163,8 @@ function translateDynamic(source: string): string | undefined {
   if (match) return `[Local IPv4/IPv6 probes] Complete: ${match[1]}/${match[2]} newly available; ${match[3]} remain for online fallback; failures: ${match[4]}.`;
   match = source.match(/^\[ProxyIP 本地检测汇总\] 已确认可用 ([\d,]+)\/([\d,]+)；复用 CDN 结果 ([\d,]+)；本机 Trace 新确认 ([\d,]+)；IPv4\/IPv6 补充通过 ([\d,]+)；仍需在线兜底 ([\d,]+)。$/);
   if (match) return `[ProxyIP local summary] ${match[1]}/${match[2]} confirmed available; ${match[3]} reused from CDN; ${match[4]} newly confirmed by local Trace; ${match[5]} additionally passed IPv4/IPv6 probes; ${match[6]} still need online fallback.`;
-  match = source.match(/^\[ProxyIP Go 本地检测\] 未执行；([\d,]+) 个已解析候选等待在线 API。$/);
-  if (match) return `[Local Go ProxyIP check] Not run; ${match[1]} resolved candidates are waiting for online API checks.`;
+  match = source.match(/^\[ProxyIP 本地检测\] 未执行；([\d,]+) 个已解析候选等待在线 API。$/);
+  if (match) return `[Local ProxyIP check] Not run; ${match[1]} resolved candidates are waiting for online API checks.`;
 
   match = source.match(/^CDN ProxyIP 检测启动失败：(.*)$/);
   if (match) return `Failed to start the CDN ProxyIP check: ${match[1]}`;
@@ -2357,8 +2357,8 @@ function translateDynamic(source: string): string | undefined {
   if (match) return `Starting premium-route detection for ${match[1]} unique result IPs; matching CMIN2 (AS58807), Unicom 9929 (AS9929) and CN2 (AS4809).`;
   match = source.match(/^开始检测精品线路：([\d,]+) 个 ProxyIP 结果地址/);
   if (match) return `Starting premium-route detection for ${match[1]} ProxyIP result addresses (official and third-party).`;
-  match = source.match(/^开始检测精品线路：([\d,]+) 个唯一结果 IP（Go 原生逐跳探测）。$/);
-  if (match) return `Starting Go-native hop-by-hop premium-route detection for ${match[1]} unique result IPs.`;
+  match = source.match(/^开始检测精品线路：([\d,]+) 个唯一结果 IP（逐跳线路检测）。$/);
+  if (match) return `Starting hop-by-hop premium-route detection for ${match[1]} unique result IPs.`;
   match = source.match(/^精品线路逐跳诊断：到达目标 ([\d,]+) · 路径不完整 ([\d,]+) · 无逐跳响应 ([\d,]+) · 超时 ([\d,]+) · 错误 ([\d,]+) · 收到 ([\d,]+) 个跳点响应 · ASN 未识别 ([\d,]+) · BGP 数据就绪 ([\d,]+)\/([\d,]+) 个目标，共 ([\d,]+) 条前缀。(.*)$/);
   if (match) {
     let suffix = match[11] || "";

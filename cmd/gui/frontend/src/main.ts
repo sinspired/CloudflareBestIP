@@ -3904,7 +3904,7 @@ function updateProgress(p: ScanProgress) {
     "premium-route": "线路检测中",
     resolve: "候选 DNS 解析",
     proxyip: isCDNPostProxyCheck ? "CDN ProxyIP 检测中" : "ProxyIP 检测",
-    "proxyip-local": "Go 本地 ProxyIP 检测",
+    "proxyip-local": "ProxyIP 本地检测",
     "proxyip-online": "在线 API 兜底检测",
     mihomo: "Mihomo 真实代理检测",
     "mihomo-inspect-fetch": "下载订阅内容",
@@ -8990,14 +8990,14 @@ function setResultMode(mode: "cdn" | "proxyip" | "mihomo", resetFilter = true) {
   byId<HTMLElement>("metricQualifiedHint").textContent = isProxy ? "同时支持 IPv4 和 IPv6" : proxyIPMode ? "至少一项平台检测通过" : isMihomo ? "至少一项服务检测通过" : "达到最低速度";
   const resultHint = byId<HTMLElement>("resultHint");
   const fullHint = isProxy
-    ? "本机 Go 首先通过 Cloudflare Trace 检测候选；未确认项再使用本地 IPv4/IPv6 出口探针；仍未确认才交由在线 API 兜底。官方 CDN IP 会跳过。此检测不测速。"
+    ? "首先通过 Cloudflare Trace 检测候选；未确认项再使用本地 IPv4/IPv6 出口探针；仍未确认才交由在线 API 兜底。官方 CDN IP 会跳过。此检测不测速。"
     : proxyIPMode
       ? "只显示 ProxyIP 注入结果，原节点基准仅计入汇总；每个候选地址都会独立注入并执行 Trace + Google 204 测活。"
       : isMihomo
         ? "测活通过后继续测速和平台检测；出口 IP 信息仅供参考。"
         : "ProxyIP 状态独立于 CDN 连通性；异常或不支持的地址显示为未检测。";
   resultHint.textContent = isProxy
-    ? "本地 Go 优先 · 在线 API 按需兜底 · 显示出口协议栈与 ASN"
+    ? "本地检测优先 · 在线 API 按需兜底 · 显示出口协议栈与 ASN"
     : isMihomo
       ? "查看测活、平台检测、出口位置和网络信息；卡片内可查看详情"
       : "TXT：IP:端口#名称 · 显示机房、网络类型、速度和延迟";
@@ -9071,8 +9071,8 @@ function setResultMode(mode: "cdn" | "proxyip" | "mihomo", resetFilter = true) {
 
 function proxyCheckProviderLabel(provider: string): string {
   switch (provider.toLowerCase()) {
-    case "local-go": return "Go 本地 IPv4/IPv6 探针";
-    case "local-cdn-trace": return "Go 本地 Trace";
+    case "local-go": return "本地 IPv4/IPv6 探针";
+    case "local-cdn-trace": return "本地 Cloudflare Trace";
     case "local-cdn-scan": return "复用 CDN 扫描";
     case "wasmer": return "内置 Wasmer OTC API";
     case "cloudflarebestip": return "自建 CloudflareBestIP Worker";
@@ -9166,9 +9166,9 @@ function renderProxyIPRow(item: ProxyIPWorkerResult, container: ParentNode) {
   const coloTooltip = item.probe_source === "local-cdn-scan"
     ? `复用前一轮 CDN 扫描的 Cloudflare 边缘连通结果；${item.colo || "该次扫描返回的 POP"} 来自本机网络，不是 Worker 执行机房。`
     : item.probe_source === "local-cdn-trace"
-      ? `本机 Go 强制直连候选 IP，并以 speed.cloudflare.com 作为 TLS SNI / HTTP Host；${item.colo || "Trace"} 是候选返回的 Cloudflare POP，不是 Worker 执行机房。`
+      ? `直接连接候选 IP，并以 speed.cloudflare.com 作为 TLS SNI / HTTP Host；${item.colo || "Trace"} 是候选返回的 Cloudflare POP，不是 Worker 执行机房。`
       : item.probe_source === "local-go"
-      ? `本机 Go 直连候选 IP；${item.colo || "探针返回的 POP"} 是出口探针提供的信息，不代表 Worker 执行机房。`
+      ? `直接连接候选 IP；${item.colo || "探针返回的 POP"} 是出口探针提供的信息，不代表 Worker 执行机房。`
       : item.colo ? `在线检测服务返回的机房（POP）：${item.colo}` : "在线检测服务未提供机房信息";
   appendModeCell(row, "colo", item.colo || (localProbeSource ? "本机网络" : "未获取"), coloTooltip);
   const companyValue = workerExitCompanySummary(item);
@@ -9226,10 +9226,10 @@ function renderProxyIPSummary(summary: ProxyIPTaskSummary) {
     const providerBaseLabel = proxyCheckProviderLabel(summary.provider);
     const providerLabel = (summary.localChecked || 0) > 0
       ? (summary.workerFallback || 0) > 0
-        ? `Go 本地两层优先 · 在线 API 兜底（${providerBaseLabel}）`
+        ? `本地两阶段优先 · 在线 API 兜底（${providerBaseLabel}）`
         : (summary.localChecked || 0) > (summary.localSuccess || 0)
-          ? "Go 本地两层检测（未确认项保留异常）"
-          : "Go 本地两层检测"
+          ? "本地两阶段检测（未确认项保留异常）"
+          : "本地两阶段检测"
       : (summary.workerFallback || 0) > 0
         ? `在线 API 检测（${providerBaseLabel}；本地未执行或未解析出候选）`
         : providerBaseLabel;
@@ -9238,8 +9238,8 @@ function renderProxyIPSummary(summary: ProxyIPTaskSummary) {
       ? "本地未确认的候选已交给所选在线 API 兜底。"
       : hasLocalUnconfirmed
         ? "未确认项保留为异常，不会直接判为无效；当前未执行在线 API 兜底。"
-        : "候选已由本地 Go 探测确认，无需在线 API。";
-    byId<HTMLElement>("resultHint").textContent = `${providerLabel}：本机 Go 首先通过 Cloudflare Trace；未确认的候选再使用本地 IPv4/IPv6 出口探针。${fallbackHint}出口 IP 来自成功探针的实际响应。线路信息显示在各条可用结果中。`;
+        : "候选已由本地探测确认，无需在线 API。";
+    byId<HTMLElement>("resultHint").textContent = `${providerLabel}：首先通过 Cloudflare Trace；未确认的候选再使用本地 IPv4/IPv6 出口探针。${fallbackHint}出口 IP 来自成功探针的实际响应。线路信息显示在各条可用结果中。`;
     const summaryStatus = summary.serviceError || (summary.stopped ? "任务已停止" : `可用 ${summary.success} · 无效 ${invalidCount} · 跳过 ${skippedCount} · 异常/未检测 ${untestedCount}`);
     byId<HTMLElement>("metricOutput").textContent = `${providerLabel} · ${summaryStatus}`;
   }
@@ -9253,7 +9253,7 @@ function proxyIPCSV(items: ProxyIPWorkerResult[]): string {
     const known = item.cloudflare_ip_known === true;
     const status = item.skipped ? "跳过（官方 IP）" : item.runtime_error ? "异常 / 未检测" : item.success ? "可用" : "无效";
     const exits = workerExitRecords(item);
-    const probeSource = item.probe_source === "local-cdn-scan" ? "复用 CDN 扫描" : item.probe_source === "local-cdn-trace" ? "Go 本地 Trace" : item.probe_source === "local-go" ? "Go 本地 IPv4/IPv6 探针" : item.probe_source === "online-api-fallback" ? "在线 API 兜底" : item.skipped ? "官方 IP 跳过" : item.runtime_error ? "未确认" : "在线 API";
+    const probeSource = item.probe_source === "local-cdn-scan" ? "复用 CDN 扫描" : item.probe_source === "local-cdn-trace" ? "本地 Cloudflare Trace" : item.probe_source === "local-go" ? "本地 IPv4/IPv6 探针" : item.probe_source === "online-api-fallback" ? "在线 API 兜底" : item.skipped ? "官方 IP 跳过" : item.runtime_error ? "未确认" : "在线 API";
     rows.push([item.candidate, status, probeSource, item.candidate_ip_family || ipFamilyLabel(item.candidate), item.candidate_network_type || "未获取", known ? item.cloudflare_official ? "官方网段" : "非官方网段" : "未知", [item.candidate_org || "", item.candidate_asn ? (/^as/i.test(item.candidate_asn) ? item.candidate_asn.toUpperCase() : `AS${item.candidate_asn}`) : ""].filter(Boolean).join(" · "), item.inferred_stack || "", workerExitByFamily(item, "IPv4"), workerExitByFamily(item, "IPv6"), workerExitCompanySummary(item), workerExitASNDetails(item), exits.map(exit => [exit.country, exit.region, exit.city].filter(Boolean).join(" / ")).filter(Boolean).join("; "), item.colo || (item.probe_source === "local-go" ? "本机网络（无 Worker POP）" : ""), workerRTT(item.responseTime), item.premium_route_evidence_level === "multi_hop" ? "多跳" : item.premium_route_evidence_level === "single_hop" ? "单跳线索" : "", (item.premium_route_segments || []).map(segment => `${segment.line || segment.asn} TTL${segment.hopStart}${segment.hopEnd !== segment.hopStart ? `-${segment.hopEnd}` : ""} ${premiumRoutePositionLabel(segment.position)} ${premiumRouteVerificationLabel(segment.ripeStatus)}`).join(" | "), proxyIPPremiumRouteTTLCount(item), item.premium_route_matched_responders || 0, item.premium_route_ripe_confirmed_ttls || 0, premiumRouteVerificationLabel(item.premium_route_verification), premiumRoutePositionLabel(item.premium_route_position), workerStageSummary(item), item.skip_reason || item.runtime_error || item.message || ""]);
   }
   return "\uFEFF" + rows.map(row => row.map(csvCell).join(",")).join("\r\n");
@@ -11613,7 +11613,7 @@ async function startScan() {
     await saveAppSettings();
     setRunning(true);
     await ScanService.Start(scanOptions as Parameters<typeof ScanService.Start>[0]);
-    addLog("Go 引擎已接收任务，正在准备 IP 列表。");
+    addLog("检测任务已接收，正在准备 IP 列表。");
   } catch (error) {
     finishResultRun("cdn", hadPreviousResults);
     lastRunEndedWithoutSummary = true;
@@ -12233,6 +12233,11 @@ function setTaskMode(mode: "cdn" | "proxyip" | "mihomo") {
   panel.dataset.taskMode = mode;
   byId<HTMLFormElement>("scanForm").hidden = mode !== "cdn";
   byId<HTMLElement>("proxyipConfig").hidden = mode === "cdn";
+  // The candidate-source panel is shared with Mihomo, but this concurrency
+  // control only applies to standalone ProxyIP detection.
+  document.querySelectorAll<HTMLElement>(".proxyip-mode-only").forEach(element => {
+    element.hidden = mode !== "proxyip";
+  });
   updateModeToolbar();
   document.querySelectorAll<HTMLElement>(".worker-only").forEach(element => { element.hidden = mode !== "proxyip"; });
   syncWorkerEndpointVisibility();
@@ -15086,7 +15091,7 @@ try {
     setRunning(false);
     const checkedCount = summary.results ? summary.results.length : 0;
     const localInfo = (summary.localChecked || 0) > 0
-      ? `；本地 Go 通过 ${summary.localSuccess || 0}/${summary.localChecked}，在线兜底 ${summary.workerFallback || 0}（通过 ${summary.workerFallbackSuccess || 0}）`
+      ? `；本地检测通过 ${summary.localSuccess || 0}/${summary.localChecked}，在线兜底 ${summary.workerFallback || 0}（通过 ${summary.workerFallbackSuccess || 0}）`
       : (summary.workerFallback || 0) > 0 ? `；在线 API 兜底 ${summary.workerFallback} 个` : "";
     addLog(summary.serviceError
       ? `检测服务请求异常：已收到 ${checkedCount}/${summary.total} 个候选结果。原因：${summary.serviceError}`

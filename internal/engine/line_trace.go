@@ -369,7 +369,7 @@ func classifyLineTraceResult(ctxErr, parentErr, traceErr error, reached bool, ho
 	// traceUDPHops stores empty TimedOut placeholders for every silent TTL.
 	// They are not observed hops and must not turn a fully silent trace into
 	// an "incomplete path" result.
-	return "no_route", "Go 原生逐跳探测未收到可解析的 ICMP 跳点响应"
+	return "no_route", "逐跳探测未收到可解析的 ICMP 跳点响应"
 }
 
 type routeProbeSender func(ttl, probeIndex int) (time.Time, error)
@@ -405,7 +405,7 @@ func traceUDPHops(ctx context.Context, opts LineTraceOptions, send routeProbeSen
 			}
 		}
 		if len(remotePorts) == 0 {
-			return hops, false, fmt.Errorf("发送 TTL=%d 的全部 Go UDP 探测包失败: %s", ttl, strings.Join(sendErrors, "; "))
+			return hops, false, fmt.Errorf("发送 TTL=%d 的全部 UDP 探测包失败: %s", ttl, strings.Join(sendErrors, "; "))
 		}
 		deadline := time.Now().Add(opts.ProbeTimeout)
 		observed, reached, err := receive(ttl, remotePorts, sentAt, deadline)
@@ -904,7 +904,7 @@ func tracePremiumRouteIPs(ctx context.Context, ips []string, dataDir string, ref
 	asnIndex, prefixCount := loadLineTraceASNPrefixIndexWithCompleteEvidenceGate(dataDir, true)
 	targets := make([]lineTestTarget, len(unique))
 	for i, ip := range unique {
-		targets[i] = lineTestTarget{ID: "result-" + ip, Name: ip, IP: ip, Provider: "扫描结果", Source: "本机 Go 原生逐跳探测"}
+		targets[i] = lineTestTarget{ID: "result-" + ip, Name: ip, IP: ip, Provider: "扫描结果", Source: "本机逐跳探测"}
 	}
 	traces := make([]LineTraceResult, len(targets))
 	opts := LineTraceOptions{MaxHops: premiumRouteMaxHops, ProbesPerHop: premiumRouteProbesPerHop, ProbeTimeout: premiumRouteProbeTimeout, MaxConcurrent: normalizePremiumRouteConcurrency(maxConcurrent)}
@@ -1455,7 +1455,7 @@ func tracePremiumRouteResults(ctx context.Context, candidates []latencyTestResul
 		now := time.Now()
 		if done == 0 || done == total || now.Sub(progressAt) >= 500*time.Millisecond {
 			progressAt = now
-			message := "正在执行 Go 原生逐跳检测"
+			message := "正在执行逐跳线路检测"
 			if done > 0 {
 				message = fmt.Sprintf("线路检测 %d/%d", done, total)
 			}
@@ -1563,7 +1563,7 @@ func traceCandidateRoutes(ctx context.Context, candidates []latencyTestResult, t
 	ensureASNPrefixCaches(libraries, dataDir)
 	asnIndex, prefixCount := loadLineTraceASNPrefixIndex(dataDir)
 	if prefixCount == 0 {
-		printf("没有可用的本地 BGP 前缀索引，跳过自动 Go 路径 ASN 排序；候选仍按常规测速结果排序。\n")
+		printf("没有可用的本地 BGP 前缀索引，跳过自动路径 ASN 排序；候选仍按常规测速结果排序。\n")
 		return candidates
 	}
 
@@ -1585,7 +1585,7 @@ func traceCandidateRoutes(ctx context.Context, candidates []latencyTestResult, t
 			continue
 		}
 		seenIPs[ip] = struct{}{}
-		selected = append(selected, lineTestTarget{ID: "candidate-" + ip, Name: "测速候选 " + ip, IP: ip, Provider: "Cloudflare 候选", Source: "本机 Go 原生路径探测"})
+		selected = append(selected, lineTestTarget{ID: "candidate-" + ip, Name: "测速候选 " + ip, IP: ip, Provider: "Cloudflare 候选", Source: "本机路径探测"})
 		if len(selected) >= maxAutomaticCandidateRouteTraces {
 			break
 		}
@@ -1647,10 +1647,10 @@ func traceCandidateRoutes(ctx context.Context, candidates []latencyTestResult, t
 		ip := strings.TrimSpace(trace.Target.IP)
 		evidenceByIP[ip] = routeEvidence{status: trace.Status, err: trace.Error, path: path, matched: matched, hops: len(trace.Hops), reached: trace.Reached, hit: len(matched) > 0}
 		if trace.Error != "" {
-			printf("Go 路径探测未完成：%s，状态 %s：%s\n", ip, trace.Status, trace.Error)
+			printf("路径探测未完成：%s，状态 %s：%s\n", ip, trace.Status, trace.Error)
 		}
 		if len(matched) > 0 {
-			printf("Go 路径探测命中目标 ASN：%s -> %s（逐跳地址最长前缀归属；不是完整 AS_PATH 证明）。\n", ip, strings.Join(matched, ", "))
+			printf("路径探测命中目标 ASN：%s -> %s（逐跳地址最长前缀归属；不是完整 AS_PATH 证明）。\n", ip, strings.Join(matched, ", "))
 		}
 	}
 
@@ -1665,7 +1665,7 @@ func traceCandidateRoutes(ctx context.Context, candidates []latencyTestResult, t
 			candidates[index].routeTargetHit = evidence.hit
 		}
 	}
-	printf("本机 Go 路径探测排序：目标 ASN %s；对 TCP/HTTP 存活候选中最快的 %d 个唯一 IP 进行逐跳探测，%d 个观测到目标 ASN 跳点。未命中不代表路径一定不经过目标 ASN（可能受路由器不回应、MPLS 隐藏或 BGP 缓存不全影响）。\n", strings.Join(targetASNs, "/"), len(selected), hitCount)
+	printf("本机路径探测排序：目标 ASN %s；对 TCP/HTTP 存活候选中最快的 %d 个唯一 IP 进行逐跳探测，%d 个观测到目标 ASN 跳点。未命中不代表路径一定不经过目标 ASN（可能受路由器不回应、MPLS 隐藏或 BGP 缓存不全影响）。\n", strings.Join(targetASNs, "/"), len(selected), hitCount)
 	return candidates
 }
 

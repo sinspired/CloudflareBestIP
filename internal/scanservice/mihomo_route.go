@@ -217,7 +217,7 @@ func (s *ScanService) traceMihomoRoutes(ctx context.Context, mode string, tasks 
 				traceRouteIPs = engine.TracePremiumRouteIPsWithPreparedDataAndConcurrency
 			}
 			evidenceByIP = traceRouteIPs(ctx, ips, dataDir, routeConcurrency, func(done, total int) {
-				message := "正在执行 Go 原生逐跳检测"
+				message := "正在执行 逐跳线路检测"
 				if done > 0 {
 					message = fmt.Sprintf("Mihomo 线路检测 %d/%d", done, total)
 				}

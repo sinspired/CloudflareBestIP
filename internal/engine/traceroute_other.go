@@ -31,7 +31,7 @@ func traceUDPIPv4Raw(ctx context.Context, target netip.Addr, opts LineTraceOptio
 	defer icmpConn.Close()
 	udpConn, err := net.ListenUDP("udp4", nil)
 	if err != nil {
-		return nil, false, fmt.Errorf("创建 Go UDP 探测套接字失败: %w", err)
+		return nil, false, fmt.Errorf("创建 UDP 探测套接字失败: %w", err)
 	}
 	defer udpConn.Close()
 	packetConn := ipv4.NewPacketConn(udpConn)
@@ -62,7 +62,7 @@ func traceUDPIPv6Raw(ctx context.Context, target netip.Addr, opts LineTraceOptio
 	defer icmpConn.Close()
 	udpConn, err := net.ListenUDP("udp6", nil)
 	if err != nil {
-		return nil, false, fmt.Errorf("创建 Go UDPv6 探测套接字失败: %w", err)
+		return nil, false, fmt.Errorf("创建 UDPv6 探测套接字失败: %w", err)
 	}
 	defer udpConn.Close()
 	packetConn := ipv6.NewPacketConn(udpConn)

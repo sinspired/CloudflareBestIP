@@ -2230,7 +2230,7 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 		// Optional premium-route tracing remains a separate diagnostic stage.
 		// ProxyIP validity itself was already established by the local-first flow.
 		if localProbesAllowed && ctx.Err() == nil && len(traceIPs) > 0 {
-			s.emit("scan:log", ScanLog{Message: fmt.Sprintf("开始线路检测：%d 个唯一结果 IP（Go 原生逐跳探测）。", len(traceIPs))})
+			s.emit("scan:log", ScanLog{Message: fmt.Sprintf("开始线路检测：%d 个唯一结果 IP（逐跳线路检测）。", len(traceIPs))})
 			dataDir, dataErr := s.applicationDataDir()
 			if dataErr != nil {
 				s.emit("scan:log", ScanLog{Message: "线路检测跳过：" + dataErr.Error()})
@@ -2240,7 +2240,7 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 					traceRouteIPs = engine.TracePremiumRouteIPsWithPreparedDataAndConcurrency
 				}
 				evidence := traceRouteIPs(ctx, traceIPs, dataDir, routeConcurrency, func(done, total int) {
-					message := "正在执行 Go 原生逐跳检测"
+					message := "正在执行 逐跳线路检测"
 					if done > 0 {
 						message = fmt.Sprintf("线路检测 %d/%d", done, total)
 					}

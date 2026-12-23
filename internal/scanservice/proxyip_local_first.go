@@ -313,7 +313,7 @@ func (s *ScanService) runProxyIPLocalFirstFlow(
 		)})
 	} else {
 		fallback = append(fallback, candidates...)
-		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[ProxyIP Go 本地检测] 未执行；%d 个已解析候选等待在线 API。", len(candidates))})
+		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[ProxyIP 本地检测] 未执行；%d 个已解析候选等待在线 API。", len(candidates))})
 	}
 
 	fallback = append(fallback, unresolvedInputs...)
@@ -538,7 +538,7 @@ func localTraceResultToProxyCheckResult(candidate string, trace proxyIPCloudflar
 		Candidate: candidate, Success: true, ProxyIP: host, PortRemote: portNumber,
 		ProbeSource: "local-cdn-trace", Colo: trace.Colo,
 		CloudflareCDNChecked: true, CloudflareCDNOK: true, CloudflareCDNColo: trace.Colo,
-		Message:   "Go 本地 Cloudflare Trace 通过；已确认候选可经 Cloudflare 边缘访问，IPv4/IPv6 出口能力未单独探测",
+		Message:   "本地 Cloudflare Trace 通过；已确认候选可经 Cloudflare 边缘访问，IPv4/IPv6 出口能力未单独探测",
 		TimeStamp: time.Now().UTC().Format(time.RFC3339Nano),
 	}
 	result.Timestamp = result.TimeStamp
@@ -686,7 +686,7 @@ func localResultToProxyCheckResult(candidate string, local edgetunnel.LocalProxy
 	result := edgetunnel.ProxyCheckResult{
 		Candidate: candidate, Success: local.Success, ProxyIP: local.ProxyIP, PortRemote: local.PortRemote, ProbeSource: "local-go",
 		InferredStack: local.InferredStack, SupportsIPv4: local.SupportsIPv4, SupportsIPv6: local.SupportsIPv6,
-		DualStack: local.DualStack, Message: "Go 本地 TCP/TLS/HTTP 探测",
+		DualStack: local.DualStack, Message: "本地 TCP/TLS/HTTP 探测",
 	}
 	if local.ResponseTime > 0 {
 		result.ResponseTime, _ = json.Marshal(float64(local.ResponseTime) / float64(time.Millisecond))
@@ -738,9 +738,9 @@ func localResultToProxyCheckResult(candidate string, local edgetunnel.LocalProxy
 		result.ProbeResults, _ = json.Marshal(probes)
 	}
 	if local.Success {
-		result.Message = "Go 本地探测通过；无需在线 API 复核"
+		result.Message = "本地探测通过；无需在线 API 复核"
 	} else {
-		result.Message = "Go 本地探测未通过；等待在线 API 兜底"
+		result.Message = "本地探测未通过；等待在线 API 兜底"
 	}
 	return result
 }
@@ -902,7 +902,7 @@ func (s *ScanService) runProxyIPOnlineFallback(
 				messageParts = append(messageParts, message)
 			}
 			if localMessage := strings.TrimSpace(localErrors[key]); localMessage != "" {
-				messageParts = append(messageParts, "本地 Go："+truncateDiagnostic(localMessage, 180))
+				messageParts = append(messageParts, "本地探测："+truncateDiagnostic(localMessage, 180))
 			}
 			if len(messageParts) > 0 {
 				row.Message = strings.Join(messageParts, "；")

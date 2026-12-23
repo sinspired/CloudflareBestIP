@@ -666,7 +666,7 @@ func workerHTTPError(resp *http.Response) error {
 		}
 	case http.StatusForbidden:
 		if resp.Header.Get("cf-mitigated") == "challenge" || strings.Contains(strings.ToLower(detail), "just a moment") || strings.Contains(strings.ToLower(detail), "challenge-platform") {
-			return errors.New("请求被 Cloudflare 安全规则拦截（Managed Challenge / WAF，HTTP 403）；Go HTTP 客户端与 WebView 不共享浏览器 Cookie，人工验证产生的 cf_clearance 不会自动传递。可使用已验证的 API 地址，或部署自有 Worker 并绑定 Custom Domain。")
+			return errors.New("请求被 Cloudflare 安全规则拦截（Managed Challenge / WAF，HTTP 403）；应用内 HTTP 客户端与浏览器页面不共享 Cookie，人工验证产生的 cf_clearance 不会自动传递。可使用已验证的 API 地址，或部署自有 Worker 并绑定 Custom Domain。")
 		}
 		return fmt.Errorf("Worker 拒绝访问（HTTP 403）：检查 API 路由、Token、Cloudflare Access 和 WAF 规则。workers.dev 可能触发 Browser Integrity Check；自有 Worker 可考虑 Custom Domain，并仅调整对应 API 路径的安全策略。")
 	case http.StatusTooManyRequests:

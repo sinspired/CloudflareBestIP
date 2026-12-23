@@ -186,7 +186,7 @@ func TestPremiumRouteEvidenceDiagnosticExplainsTraceVisibility(t *testing.T) {
 	}
 
 	silent := PremiumRouteEvidenceDiagnostic(map[string]routeinfo.PremiumRouteEvidence{
-		"192.0.2.4": {Status: "no_route", Error: "Go 原生逐跳探测未收到可解析的 ICMP 跳点响应", ASNDataReady: true},
+		"192.0.2.4": {Status: "no_route", Error: "逐跳探测未收到可解析的 ICMP 跳点响应", ASNDataReady: true},
 	})
 	if !strings.Contains(silent, "未收到逐跳响应") {
 		t.Fatalf("diagnostic should call out a fully silent route trace: %q", silent)
