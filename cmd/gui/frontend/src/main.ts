@@ -10953,27 +10953,27 @@ function recommendedScanPreset(sourceIDs: string[]): {
     downloadTestEnabled: true, description: "多线路 OTC 预筛候选复测",
   };
   if (library?.category === "optimized-line") return {
-    maxThreads: 800, speedTestThreads: 10, requestNum: 100,
+    maxThreads: 400, speedTestThreads: 10, requestNum: 100,
     maxCandidates: 5000, cidrSamples: 64,
     downloadTestEnabled: true, description: "单线路 OTC 预筛候选复测",
   };
   if (library?.id === "ip_TG-CFBest.txt" || library?.id === "ip_BestCF.txt") return {
-    maxThreads: 650, speedTestThreads: 10, requestNum: 80,
+    maxThreads: 200, speedTestThreads: 10, requestNum: 80,
     maxCandidates: 1000, cidrSamples: 64,
     downloadTestEnabled: true, description: "高命中社区优选小样本复测",
   };
   if (library?.id === "ip_TG-Scan.txt" || library?.id === "txt.zip" || library?.id === "cm.txt") return {
-    maxThreads: 800, speedTestThreads: 10, requestNum: 120,
+    maxThreads: 400, speedTestThreads: 10, requestNum: 120,
     maxCandidates: 10000, cidrSamples: 64,
     downloadTestEnabled: true, description: "社区多线路候选池",
   };
   if (library?.category === "community-cdn") return {
-    maxThreads: 700, speedTestThreads: 10, requestNum: 100,
+    maxThreads: 200, speedTestThreads: 10, requestNum: 100,
     maxCandidates: 5000, cidrSamples: 64,
     downloadTestEnabled: true, description: "社区预选 IP 候选复测",
   };
   return {
-    maxThreads: 700, speedTestThreads: 10, requestNum: 100,
+    maxThreads: 200, speedTestThreads: 10, requestNum: 100,
     maxCandidates: 5000, cidrSamples: 64,
     downloadTestEnabled: true, description: "通用候选扫描",
   };
