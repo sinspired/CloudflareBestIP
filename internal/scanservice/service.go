@@ -211,6 +211,7 @@ type ScanSummary struct {
 	OutputFile       string       `json:"outputFile"`
 	ElapsedSeconds   float64      `json:"elapsedSeconds"`
 	Results          []ScanResult `json:"results"`
+	ServiceError     string       `json:"serviceError,omitempty"`
 }
 
 type ScanState struct {
@@ -1449,6 +1450,7 @@ func (s *ScanService) run(ctx context.Context, options ScanOptions, releaseBackg
 	dataDir, dataDirErr := s.applicationDataDir()
 	if dataDirErr != nil {
 		s.emit("scan:error", ScanError{Message: dataDirErr.Error()})
+		s.emit("scan:complete", ScanSummary{ServiceError: dataDirErr.Error(), Results: []ScanResult{}})
 		return
 	}
 	o.DataDir = dataDir
@@ -1523,6 +1525,9 @@ func (s *ScanService) run(ctx context.Context, options ScanOptions, releaseBackg
 	writer.Flush()
 	if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, engine.ErrPreProbeDeclined) {
 		s.emit("scan:error", ScanError{Message: err.Error()})
+		failedSummary := toScanSummary(summary)
+		failedSummary.ServiceError = err.Error()
+		s.emit("scan:complete", failedSummary)
 		return
 	}
 	if summary.Stopped {
@@ -1533,27 +1538,9 @@ func (s *ScanService) run(ctx context.Context, options ScanOptions, releaseBackg
 		s.emit("scan:log", ScanLog{Message: message})
 	}
 	finalSummary := toScanSummary(summary)
-	if summary.Total > 0 {
-		title := "CDN IP 测速完成"
-		if summary.Stopped {
-			title = "CDN IP 测速已停止"
-		}
-		body := fmt.Sprintf("IP:端口 %d 个 · 可用 %d · 达标 %d · %.1f 秒", summary.Total, summary.Alive, summary.Qualified, summary.ElapsedSeconds)
-		if isEnglishNotificationLocale(options.Locale) {
-			title = "CDN IP scan complete"
-			if summary.Stopped {
-				title = "CDN IP scan stopped"
-			}
-			body = fmt.Sprintf("Targets %d · available %d · qualified %d · %.1fs", summary.Total, summary.Alive, summary.Qualified, summary.ElapsedSeconds)
-		}
-		if !summary.Stopped {
-			checked, matched := countPremiumRouteScanResults(finalSummary.Results)
-			if checked > 0 {
-				body = appendPremiumRouteCount(body, options.Locale, matched)
-			}
-		}
-		s.notifyOS(title, body)
-	}
+	// CDN, optional ProxyIP, and deferred route tracing form one user-visible
+	// workflow. The frontend emits a single consolidated app/system notice
+	// after it knows which optional stages actually ran.
 	s.emit("scan:complete", finalSummary)
 }
 
@@ -2139,7 +2126,6 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 	checker = checker.DetectAPI(ctx)
 	summary := ProxyIPTaskSummary{Mode: mode, Provider: string(checker.APIProvider()), Results: make([]edgetunnel.ProxyCheckResult, 0)}
 	summary.Total = len(inputs)
-	premiumRouteChecked, premiumRouteMatches := -1, 0
 	defer func() {
 		localProbesAllowed := true
 		routeEvidencePrepared := false
@@ -2204,7 +2190,6 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 					}
 					s.emit("scan:progress", ScanProgress{Phase: "premium-route", Done: done, Total: total, Alive: summary.Success, Qualified: summary.Success, Message: message})
 				})
-				premiumRouteChecked = len(evidence)
 				summary.PremiumRouteEvidence = evidence
 				if diagnostic := engine.PremiumRouteEvidenceDiagnostic(evidence); diagnostic != "" {
 					s.emit("scan:log", ScanLog{Message: diagnostic})
@@ -2233,7 +2218,6 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 						}
 					}
 				}
-				premiumRouteMatches = countPremiumRouteEvidence(evidence)
 				s.emit("scan:log", ScanLog{Message: fmt.Sprintf("线路识别完成：%d/%d 个唯一结果 IP 发现支持的线路 ASN。", len(matchedIPs), len(evidence))})
 			}
 		}
@@ -2246,41 +2230,8 @@ func (s *ScanService) runProxyIPCheck(ctx context.Context, checker edgetunnel.Pr
 			s.emit("scan:progress", ScanProgress{Phase: "complete", Done: total, Total: total, Alive: summary.Success, Qualified: summary.Success, Message: "ProxyIP 检测已结束"})
 		}
 		summary.ElapsedSeconds = time.Since(started).Seconds()
-		if mode == "proxyip" && summary.ServiceError == "" && summary.Total > 0 {
-			title := "ProxyIP 检测完成"
-			if summary.Stopped {
-				title = "ProxyIP 检测已停止"
-			}
-			body := fmt.Sprintf("有效 %d/%d · 无效 %d · 跳过 %d", summary.Success, summary.Total, summary.Invalid, summary.Skipped)
-			if failures := summary.RuntimeErrors + summary.ResolveErrors; failures > 0 {
-				body += fmt.Sprintf(" · 异常 %d", failures)
-			}
-			if summary.CDNChecked > 0 {
-				body += fmt.Sprintf(" · 本机 CDN %d/%d", summary.CDNReachable, summary.CDNChecked)
-			}
-			body += fmt.Sprintf(" · %.1f 秒", summary.ElapsedSeconds)
-			if isEnglishNotificationLocale(locale) {
-				title = "ProxyIP check complete"
-				if summary.Stopped {
-					title = "ProxyIP check stopped"
-				}
-				body = fmt.Sprintf("Valid %d/%d · invalid %d · skipped %d", summary.Success, summary.Total, summary.Invalid, summary.Skipped)
-				if failures := summary.RuntimeErrors + summary.ResolveErrors; failures > 0 {
-					body += fmt.Sprintf(" · errors %d", failures)
-				}
-				if summary.CDNChecked > 0 {
-					body += fmt.Sprintf(" · local CDN %d/%d", summary.CDNReachable, summary.CDNChecked)
-				}
-				body += fmt.Sprintf(" · %.1fs", summary.ElapsedSeconds)
-			}
-			if !summary.Stopped && premiumRouteChecked > 0 {
-				body = appendPremiumRouteCount(body, locale, premiumRouteMatches)
-			}
-			s.notifyOS(title, body)
-		} else if mode == "cdn" && !summary.Stopped && premiumRouteChecked > 0 {
-			title, body := premiumRouteCompletionNotification(locale, premiumRouteChecked, premiumRouteMatches)
-			s.notifyOS(title, body)
-		}
+		// Do not notify per stage here. In CDN mode this is the optional
+		// continuation of the parent scan, so its result is aggregated by the UI.
 		s.mu.Lock()
 		s.cancel = nil
 		s.mu.Unlock()

@@ -192,7 +192,7 @@ type PremiumRouteSegment = { asn: string; provider: string; line: string; color:
 type PremiumRouteHop = { ttl: number; ip?: string; asn?: string; org?: string; line?: string; provider?: string; color?: string; routeType?: "international" | "backbone"; routeTier?: "premium" | "egress"; replyKind?: string; ripeStatus?: string; rttMillis?: number; timedOut?: boolean; destination?: boolean };
 type ScanSummary = {
   stopped: boolean; total: number; alive: number; qualified: number; speedTestEnabled?: boolean; outputFile: string; elapsedSeconds: number;
-  results: ScanResult[];
+  results: ScanResult[]; serviceError?: string;
 };
 type CDNLibraryCategory = "cidr" | "optimized" | "tri-network" | "community" | "custom";
 type CustomInputSource = { id: string; source: string; kind: "file" | "url" };
@@ -236,7 +236,7 @@ type SubscriptionInfo = { nodeCount: number; nodes: SubscriptionNode[]; profiles
 type MihomoMode = "original" | "proxyip" | "server";
 type MihomoTargetCheck = { status: string; value?: string; detail?: string };
 type MihomoResult = { name: string; protocol: string; uuid?: string; network?: string; path?: string; mode?: string; serviceName?: string; tls?: boolean; reality?: boolean; sni?: string; host?: string; flow?: string; cipher?: string; fingerprint?: string; alpn?: string; server: string; port: number; proxyIP?: string; proxyIPOverride?: boolean; serverNetworkType?: string; proxyIPNetworkType?: string; proxyIPCountry?: string; proxyIPCountryCode?: string; serverIPInfoSource?: string; proxyIPInfoSource?: string; serverCandidate?: string; serverOverride?: boolean; baseline?: boolean; sourceID?: string; proxyIPExitComparison?: string; transportStatus?: string; checks?: Record<string, MihomoTargetCheck>; cloudflare: boolean; cloudflareChecked?: boolean; cloudflareStatusCode?: number; cfExitIPKnown?: boolean; cfExitIPOfficial?: boolean; google?: boolean; googleLatencyMs?: number; cfLocation?: string; cfColo?: string; cfExitIP?: string; cfExitCountry?: string; cfExitCountryCode?: string; cfExitOrg?: string; cfExitASN?: string; cfExitNetworkType?: string; cfExitIPInfoSource?: string; nonCFExitIP?: string; nonCFExitIPCloudflareKnown?: boolean; nonCFExitIPCloudflareOfficial?: boolean; nonCFExitCountry?: string; nonCFExitCountryCode?: string; nonCFExitOrg?: string; nonCFExitASN?: string; nonCFExitNetworkType?: string; nonCFExitIPInfoSource?: string; nonCFExitProbeSource?: string; chatGPT: boolean; chatGPTSession?: boolean; openAIWeb: boolean; openAIAPI?: boolean; openAIClient: boolean; youtube?: string; youtubeFallback?: boolean; googleCountry?: string; netflix: boolean; netflixRegion?: string; netflixStatus?: number; disney: boolean; disneyKnown?: boolean; disneySoon?: boolean; disneyBanned?: boolean; disneyRegion?: string; disneyStage?: string; disneyReason?: string; proxyConfigYAML?: string; shareURI?: string; gemini?: string; geminiFallback?: boolean; tiktok?: string; muse?: string; speedMBps?: number; speedTested?: boolean; latencyMs: number; success: boolean; error?: string; serverRouteEvidence?: PremiumRouteEvidence; proxyIPRouteEvidence?: PremiumRouteEvidence; proxyIPRouteFallback?: boolean };
-type MihomoSummary = { mode?: MihomoMode; stopped: boolean; total: number; success: number; candidateTotal?: number; candidateSuccess?: number; candidateRejected?: number; candidateUntested?: number; candidateTransportFailures?: number; baselineTotal?: number; baselineSuccess?: number; transportFailures?: number; elapsedSeconds: number; results: MihomoResult[]; serviceError?: string };
+type MihomoSummary = { mode?: MihomoMode; stopped: boolean; total: number; success: number; candidateTotal?: number; candidateSuccess?: number; candidateRejected?: number; candidateUntested?: number; candidateTransportFailures?: number; baselineTotal?: number; baselineSuccess?: number; transportFailures?: number; premiumRouteChecked?: number; premiumRouteMatches?: number; elapsedSeconds: number; results: MihomoResult[]; serviceError?: string };
 
 const form = document.querySelector<HTMLFormElement>("#scanForm")!;
 const startButton = document.querySelector<HTMLButtonElement>("#startButton")!;
@@ -2185,9 +2185,12 @@ function hasNewResultOutcome(summary: ResultSummaryOutcome): boolean {
   return !summary.stopped && !summary.serviceError;
 }
 
+let activeRunHasError = false;
+
 function beginResultRun(mode: ResultMode, hadPreviousResults: boolean) {
   activeResultScanMode = mode;
   activeRunHadPreviousResults = hadPreviousResults;
+  activeRunHasError = false;
   lastRunPreservedPreviousResults = false;
   lastRunEndedWithoutSummary = false;
 }
@@ -3167,12 +3170,9 @@ function resetRunLogs() {
   updateUnreadLogUI();
 }
 
-function toastKind(message: string): "error" | "success" | "warning" | null {
+function toastKind(message: string): "error" | "warning" | null {
   if (/^(启动失败：|ProxyIP 任务启动失败：|Mihomo 任务启动失败：|检测服务错误：|错误：|前端异常：|异步异常：|事件监听初始化失败：)/.test(message)) return "error";
-  if (/^(请填写|请先填写|检测参数无效：|节点并发数无效：|端口、并发|检测服务地址无效)/.test(message)) return "warning";
-  if (/^(已停止：|ProxyIP 检测已停止：|Mihomo 实测已停止：)/.test(message)) return "warning";
-  if (/^(完成：|ProxyIP 检测完成：|ProxyIP 检测已完成：|Mihomo 实测完成：)/.test(message)) return "success";
-  if (/^\[ProxyIP (?:无有效结果|未获得有效结论)\]/.test(message)) return "warning";
+  if (/^(请填写|请先填写|检测参数无效：|节点并发数无效：|端口、并发|检测服务地址无效|CDN ProxyIP 检测启动失败：)/.test(message)) return "warning";
   return null;
 }
 
@@ -3244,6 +3244,190 @@ function refreshLocalizedLogUI() {
   flushUnreadLogUI();
 }
 window.addEventListener("app:locale-changed", refreshLocalizedLogUI);
+
+type RouteNotificationStats = { checked: number; matched: number };
+let pendingCDNCompletionNotification: ScanSummary | null = null;
+// Snapshot the route-detection switch for the active run. Notification contents
+// must describe only stages the user enabled for this run, even if they switch
+// tabs or change settings before the completion event arrives.
+let activeRunRouteDetectionEnabled = false;
+
+function isEnglishNotificationLocale(): boolean {
+  return getCurrentLocale().toLowerCase().startsWith("en");
+}
+
+function countCDNRouteNotificationStats(summary: ScanSummary | null | undefined): RouteNotificationStats {
+  const byIP = new Map<string, boolean>();
+  for (const item of summary?.results || []) {
+    const ip = item.ip.trim();
+    if (!ip || !item.premiumRouteStatus?.trim()) continue;
+    const matched = (item.premiumRouteSegments || []).some(segment => segment.routeTier === "premium");
+    byIP.set(ip, Boolean(byIP.get(ip)) || matched);
+  }
+  return { checked: byIP.size, matched: Array.from(byIP.values()).filter(Boolean).length };
+}
+
+function countProxyIPRouteNotificationStats(summary: ProxyIPTaskSummary | null | undefined): RouteNotificationStats {
+  const evidence = summary?.premiumRouteEvidence || {};
+  const entries = Object.entries(evidence);
+  return {
+    checked: entries.length,
+    matched: entries.filter(([, item]) => (item.segments || []).some(segment => segment.routeTier === "premium")).length,
+  };
+}
+
+function countCombinedCDNProxyIPRouteNotificationStats(cdn: ScanSummary | null | undefined, proxy: ProxyIPTaskSummary): RouteNotificationStats {
+  const byIP = new Map<string, boolean>();
+  for (const item of cdn?.results || []) {
+    const ip = item.ip.trim();
+    if (!ip || !item.premiumRouteStatus?.trim()) continue;
+    byIP.set(ip, Boolean(byIP.get(ip)) || (item.premiumRouteSegments || []).some(segment => segment.routeTier === "premium"));
+  }
+  for (const [rawIP, item] of Object.entries(proxy.premiumRouteEvidence || {})) {
+    const ip = rawIP.trim();
+    if (!ip) continue;
+    byIP.set(ip, Boolean(byIP.get(ip)) || (item.segments || []).some(segment => segment.routeTier === "premium"));
+  }
+  return { checked: byIP.size, matched: Array.from(byIP.values()).filter(Boolean).length };
+}
+
+function routeNotificationText(stats: RouteNotificationStats): string {
+  if (stats.checked <= 0) return "";
+  return isEnglishNotificationLocale()
+    ? `Route checked ${stats.checked} IPs · premium-route ${stats.matched}`
+    : `线路已检测 ${stats.checked} 个 IP · 精品线路 ${stats.matched}`;
+}
+
+function dispatchSystemNotification(title: string, body: string) {
+  try {
+    void Events.Emit("app:system-notification", { title, body }).catch(error => {
+      console.warn("系统通知发送失败", error);
+    });
+  } catch (error) {
+    console.warn("系统通知发送失败", error);
+  }
+}
+
+function dispatchTaskCompletionNotification(
+  title: string,
+  body: string,
+  kind: "success" | "warning" | "error" = "success",
+  showInApp = true,
+) {
+  // Notifications are transient, so keep the exact final summary in the run
+  // log as the durable in-app record. Log it once at the shared dispatch point
+  // so CDN + automatic ProxyIP remains a single combined result entry.
+  const summary = body.trim();
+  addLog(`本轮结果通知：${title}${summary ? `：${summary}` : ""}`);
+  if (showInApp) addToast(`${title}：${body}`, kind);
+  dispatchSystemNotification(title, body);
+}
+
+function notifyCDNTaskCompletion(summary: ScanSummary, proxyStageStartFailed = false) {
+  // A declined preflight has no completed work to report. In particular, it
+  // must not generate a fake route count of zero.
+  if (summary.stopped && summary.total === 0 && !summary.serviceError) return;
+  const english = isEnglishNotificationLocale();
+  const failed = Boolean(summary.serviceError);
+  const title = english
+    ? (failed ? "CDN scan error" : summary.stopped ? "CDN scan stopped" : proxyStageStartFailed ? "CDN scan complete · ProxyIP not started" : "CDN scan complete")
+    : (failed ? "CDN 检测异常" : summary.stopped ? "CDN 检测已停止" : proxyStageStartFailed ? "CDN 检测完成 · ProxyIP 未启动" : "CDN 检测完成");
+  const bodyParts: string[] = [];
+  if (!failed || summary.total > 0 || summary.alive > 0) {
+    bodyParts.push(english
+      ? `Available ${summary.alive}/${summary.total}${summary.speedTestEnabled === false ? " · speed test off" : ` · qualified ${summary.qualified}`}`
+      : `可用 ${summary.alive}/${summary.total}${summary.speedTestEnabled === false ? " · 已关闭下载测速" : ` · 达标 ${summary.qualified}`}`);
+  }
+  if (failed) bodyParts.push(english ? "The scan failed; see application logs for details" : "检测未完成，详情请查看运行日志");
+  else if (proxyStageStartFailed) bodyParts.push(english ? "Automatic ProxyIP stage could not start; see application logs" : "自动 ProxyIP 阶段未能启动，详情请查看运行日志");
+  const routeText = activeRunRouteDetectionEnabled
+    ? routeNotificationText(countCDNRouteNotificationStats(summary))
+    : "";
+  if (routeText) bodyParts.push(routeText);
+  dispatchTaskCompletionNotification(title, bodyParts.join(" · ") || (english ? "No results were produced" : "本次未产生检测结果"), failed || proxyStageStartFailed ? "warning" : summary.stopped ? "warning" : "success", !proxyStageStartFailed && (!failed || !activeRunHasError));
+}
+
+function notifyCDNAndProxyIPTaskCompletion(cdn: ScanSummary | null, proxy: ProxyIPTaskSummary) {
+  const english = isEnglishNotificationLocale();
+  const failed = Boolean(proxy.serviceError);
+  const cancelledBeforeCandidates = proxy.stopped && proxy.total === 0 && !failed;
+  const title = english
+    ? (failed ? "CDN + ProxyIP scan incomplete" : proxy.stopped ? "CDN + ProxyIP scan stopped" : "CDN + ProxyIP scan complete")
+    : (failed ? "CDN + ProxyIP 检测未完成" : proxy.stopped ? "CDN + ProxyIP 检测已停止" : "CDN + ProxyIP 检测完成");
+  const bodyParts: string[] = [];
+  if (cdn) {
+    bodyParts.push(english
+      ? `CDN available ${cdn.alive}/${cdn.total}${cdn.speedTestEnabled === false ? "" : ` · qualified ${cdn.qualified}`}`
+      : `CDN 可用 ${cdn.alive}/${cdn.total}${cdn.speedTestEnabled === false ? "" : ` · 达标 ${cdn.qualified}`}`);
+  }
+  if (failed) {
+    if (proxy.total > 0) bodyParts.push(english ? `ProxyIP partial valid ${proxy.success}/${proxy.total}` : `ProxyIP 部分结果有效 ${proxy.success}/${proxy.total}`);
+    bodyParts.push(english ? "ProxyIP stage failed; see application logs" : "ProxyIP 阶段异常，详情请查看运行日志");
+  } else if (cancelledBeforeCandidates) {
+    bodyParts.push(english ? "ProxyIP stage cancelled before candidate checks" : "ProxyIP 阶段在候选探测前已取消");
+  } else {
+    bodyParts.push(english
+      ? `ProxyIP valid ${proxy.success}/${proxy.total}`
+      : `ProxyIP 有效 ${proxy.success}/${proxy.total}`);
+    const errors = (proxy.runtimeErrors || 0) + (proxy.resolveErrors || 0);
+    if (errors > 0) bodyParts.push(english ? `errors ${errors}` : `异常 ${errors}`);
+    if ((proxy.skipped || 0) > 0) bodyParts.push(english ? `skipped ${proxy.skipped}` : `跳过 ${proxy.skipped}`);
+  }
+  const routeText = activeRunRouteDetectionEnabled
+    ? routeNotificationText(countCombinedCDNProxyIPRouteNotificationStats(cdn, proxy))
+    : "";
+  if (routeText) bodyParts.push(routeText);
+  const proxyHasIssues = (proxy.runtimeErrors || 0) + (proxy.resolveErrors || 0) > 0 || (proxy.total > 0 && proxy.success === 0);
+  dispatchTaskCompletionNotification(title, bodyParts.join(" · "), failed || proxy.stopped || proxyHasIssues ? "warning" : "success", !failed || !activeRunHasError);
+}
+
+function notifyProxyIPTaskCompletion(summary: ProxyIPTaskSummary) {
+  if (summary.stopped && summary.total === 0 && !summary.serviceError) return;
+  const english = isEnglishNotificationLocale();
+  const failed = Boolean(summary.serviceError);
+  const title = english
+    ? (failed ? "ProxyIP check error" : summary.stopped ? "ProxyIP check stopped" : "ProxyIP check complete")
+    : (failed ? "ProxyIP 检测异常" : summary.stopped ? "ProxyIP 检测已停止" : "ProxyIP 检测完成");
+  const bodyParts: string[] = [];
+  if (!failed || summary.total > 0) {
+    bodyParts.push(failed
+      ? (english ? `Partial valid ${summary.success}/${summary.total}` : `部分结果有效 ${summary.success}/${summary.total}`)
+      : english ? `Valid ${summary.success}/${summary.total}` : `有效 ${summary.success}/${summary.total}`);
+  }
+  if (failed) bodyParts.push(english ? "The check service did not return a complete result; see application logs" : "检测服务未返回完整结果，详情请查看运行日志");
+  const routeText = activeRunRouteDetectionEnabled
+    ? routeNotificationText(countProxyIPRouteNotificationStats(summary))
+    : "";
+  if (routeText) bodyParts.push(routeText);
+  const proxyHasIssues = (summary.runtimeErrors || 0) + (summary.resolveErrors || 0) > 0 || (summary.total > 0 && summary.success === 0);
+  dispatchTaskCompletionNotification(title, bodyParts.join(" · "), failed || summary.stopped || proxyHasIssues ? "warning" : "success", !failed || !activeRunHasError);
+}
+
+function notifyMihomoTaskCompletion(summary: MihomoSummary) {
+  if (summary.total === 0 && summary.stopped && !summary.serviceError) return;
+  const english = isEnglishNotificationLocale();
+  const failed = Boolean(summary.serviceError);
+  const passed = summary.mode === "proxyip" && summary.candidateSuccess !== undefined ? summary.candidateSuccess : summary.success;
+  const total = summary.mode === "proxyip" && summary.candidateTotal !== undefined ? summary.candidateTotal : summary.total;
+  const title = english
+    ? (failed ? "Mihomo check error" : summary.stopped ? "Mihomo check stopped" : "Mihomo check complete")
+    : (failed ? "Mihomo 实测异常" : summary.stopped ? "Mihomo 实测已停止" : "Mihomo 实测完成");
+  const bodyParts: string[] = [];
+  if (!failed || summary.total > 0) {
+    bodyParts.push(failed
+      ? (english ? `Partial passed ${passed}/${total}` : `部分结果测活通过 ${passed}/${total}`)
+      : english
+        ? `Passed ${passed}/${total} · transport failures ${summary.transportFailures || 0}`
+        : `测活通过 ${passed}/${total} · 传输失败 ${summary.transportFailures || 0}`);
+  }
+  if (failed) bodyParts.push(english ? "The check did not complete; see application logs" : "检测未完成，详情请查看运行日志");
+  if (activeRunRouteDetectionEnabled && (summary.premiumRouteChecked || 0) > 0) {
+    const routeText = routeNotificationText({ checked: summary.premiumRouteChecked || 0, matched: summary.premiumRouteMatches || 0 });
+    if (routeText) bodyParts.push(routeText);
+  }
+  const mihomoHasIssues = summary.total > 0 && passed === 0;
+  dispatchTaskCompletionNotification(title, bodyParts.join(" · "), failed || summary.stopped || mihomoHasIssues ? "warning" : "success", !failed || !activeRunHasError);
+}
 
 function addLog(message: string) {
   storeLogMessage(message);
@@ -10757,6 +10941,7 @@ function scheduleSettingsSave() {
 
 async function startScan() {
   if (running) return;
+  pendingCDNCompletionNotification = null;
   const options = readOptions();
   options.locale = getCurrentLocale();
   // Manual IPs and custom files/URLs belong exclusively to the custom
@@ -10778,6 +10963,7 @@ async function startScan() {
     return;
   }
   const hadPreviousResults = lastSummary !== null;
+  activeRunRouteDetectionEnabled = options.premiumRouteTraceEnabled === true;
   beginResultRun("cdn", hadPreviousResults);
   lastScanRequestNum = options.requestNum;
   lastScanDownloadTestAll = options.downloadTestAll;
@@ -10876,6 +11062,8 @@ async function startProxyIPScan() {
   }
   const detectedProvider = detectProxyCheckProvider(endpointURL);
   const hadPreviousResults = lastProxyIPSummary !== null;
+  const routeTraceEnabled = checked("proxyIPPremiumRouteTraceEnabled");
+  activeRunRouteDetectionEnabled = routeTraceEnabled;
   beginResultRun("proxyip", hadPreviousResults);
   updateScanResultImportButton();
   resultSort = null;
@@ -10896,7 +11084,7 @@ async function startProxyIPScan() {
   try {
     await saveAppSettings();
     setRunning(true);
-    await ScanService.CheckProxyIPInput(`@start|${JSON.stringify({ endpoint, token, provider: "auto", input, routeTraceEnabled: checked("proxyIPPremiumRouteTraceEnabled"), locale: getCurrentLocale() })}`);
+    await ScanService.CheckProxyIPInput(`@start|${JSON.stringify({ endpoint, token, provider: "auto", input, routeTraceEnabled, locale: getCurrentLocale() })}`);
     byId<HTMLElement>("proxyipStatus").textContent = "ProxyIP 检测任务已启动。可使用底部停止按钮取消。";
   } catch (error) {
     finishResultRun("proxyip", hadPreviousResults);
@@ -10910,9 +11098,16 @@ async function startProxyIPScan() {
   }
 }
 
-async function startCDNProxyIPCheck(automatic = false) {
+async function startCDNProxyIPCheck(automatic = false): Promise<boolean> {
+  const routeTraceEnabled = automatic
+    ? activeRunRouteDetectionEnabled
+    : checked("premiumRouteTraceEnabled");
+  if (!automatic) activeRunRouteDetectionEnabled = routeTraceEnabled;
   const previousCDN = reusableCDNSummary();
-  if (running || !previousCDN || !previousCDN.results.length) return;
+  if (running || !previousCDN || !previousCDN.results.length) {
+    if (automatic) addLog("CDN ProxyIP 检测启动失败：CDN 结果不可用或已有检测任务运行。");
+    return false;
+  }
   // Keep CDN's ProxyIP follow-up on the same endpoint normalization path as ProxyIP scans.
   let endpoint = normalizeProxyCheckEndpoint(selectedProxyCheckEndpoint());
   const token = selectedProxyCheckToken();
@@ -10925,14 +11120,15 @@ async function startCDNProxyIPCheck(automatic = false) {
       const message = error instanceof Error ? error.message : String(error);
       addLog(`检测服务地址无效：${message}`);
       focusMobileControl("workerEndpoint");
-      return;
+      return false;
     }
   }
   const eligible = previousCDN.results.filter(item => !(item.cloudflareIPKnown && item.cloudflareOfficial));
   const candidates = Array.from(new Set(eligible.map(formatEndpoint)));
   if (!candidates.length) {
-    if (!automatic) addLog("当前 CDN 结果全部属于 Cloudflare 官方公布网段，无需进行第三方 ProxyIP 探测。");
-    return;
+    if (automatic) addLog("CDN ProxyIP 检测启动失败：没有可提交的候选地址。");
+    else addLog("当前 CDN 结果全部属于 Cloudflare 官方公布网段，无需进行第三方 ProxyIP 探测。");
+    return false;
   }
   try {
     lastRunPreservedPreviousResults = false;
@@ -10944,14 +11140,16 @@ async function startCDNProxyIPCheck(automatic = false) {
     byId<HTMLElement>("metricOutput").textContent = "ProxyIP 检测进行中";
     setCDNProxyIPButtonState("loading");
     addLog(`${automatic ? "CDN 扫描完成，自动" : "手动"}检测 ProxyIP 能力：${candidates.length} 个候选（仅跳过 Cloudflare 官方公布网段；归属未知的地址仍会检测），API：${detectProxyCheckProvider(endpointURL)}。`);
-    const routeTraceIPs = checked("premiumRouteTraceEnabled")
+    const routeTraceIPs = routeTraceEnabled
       ? previousCDN.results.filter(item => !item.premiumRouteStatus).map(item => item.ip)
       : [];
-    await ScanService.CheckProxyIPInput(`@start|${JSON.stringify({ endpoint, token, provider: "auto", input: candidates.join("\n"), mode: "cdn", routeTraceIPs, routeTraceEnabled: checked("premiumRouteTraceEnabled"), locale: getCurrentLocale() })}`);
+    await ScanService.CheckProxyIPInput(`@start|${JSON.stringify({ endpoint, token, provider: "auto", input: candidates.join("\n"), mode: "cdn", routeTraceIPs, routeTraceEnabled, locale: getCurrentLocale() })}`);
+    return true;
   } catch (error) {
     setRunning(false);
     setCDNProxyIPButtonState("check");
     addLog(`CDN ProxyIP 检测启动失败：${String(error)}`);
+    return false;
   }
 }
 
@@ -11288,6 +11486,7 @@ async function startMihomoScan() {
       : "正在解析订阅原始节点并启动真实代理检测…");
   try {
     const options = collectAppSettings();
+    activeRunRouteDetectionEnabled = options.mihomoPremiumRouteTraceEnabled === true;
     options.locale = getCurrentLocale();
     options.taskMode = "mihomo";
     if (mihomoMode !== "original") options.proxyIPCandidates = replacementCandidates.join("\n");
@@ -14077,6 +14276,7 @@ try {
   });
   Events.On("scan:error", event => {
     const message = eventData<{ message: string }>(event).message;
+    activeRunHasError = true;
     addLog(`错误：${message}`);
     setMetricOutcomeTone("error");
     byId<HTMLElement>("metricOutput").textContent = activeRunHadPreviousResults ? t("执行失败 · 原结果已保留") : "执行失败";
@@ -14102,7 +14302,19 @@ try {
     if (!replacePrevious && hadPrevious) {
       setRunning(false);
       addLog(t("本次未产生新结果，已保留上次检测结果。"));
-      showPreservedResultSummary("cdn", "本次 CDN 检测已取消或停止，未生成可替换结果；上次完成结果已恢复。");
+      showPreservedResultSummary("cdn", summary.serviceError
+        ? `CDN 检测异常：${summary.serviceError}；上次完成结果已恢复。`
+        : "本次 CDN 检测已取消或停止，未生成可替换结果；上次完成结果已恢复。");
+      activateResultsView(true);
+      if (summary.serviceError) notifyCDNTaskCompletion(summary);
+      return;
+    }
+    if (!replacePrevious && summary.serviceError) {
+      setRunning(false);
+      const message = `CDN 检测异常：${summary.serviceError}；本次未生成新结果。`;
+      addLog(message);
+      showInterruptedResultState("cdn", message);
+      notifyCDNTaskCompletion(summary);
       activateResultsView(true);
       return;
     }
@@ -14145,11 +14357,20 @@ try {
       }
       const eligibleCount = summary.results.filter(item => !(item.cloudflareIPKnown && item.cloudflareOfficial)).length;
       if (eligibleCount > 0 && checked("autoProxyIPCheck")) {
-        void startCDNProxyIPCheck(true);
+        pendingCDNCompletionNotification = summary;
+        void startCDNProxyIPCheck(true).then(started => {
+          if (!started && pendingCDNCompletionNotification === summary) {
+            pendingCDNCompletionNotification = null;
+            notifyCDNTaskCompletion(summary, true);
+          }
+        });
       } else {
         if (eligibleCount > 0) addLog("已关闭扫描完成后自动检测 ProxyIP；可在结果区手动启动检测。");
         renderSummary(summary);
+        notifyCDNTaskCompletion(summary);
       }
+    } else {
+      notifyCDNTaskCompletion(summary);
     }
   });
   Events.On("proxyip:complete", event => {
@@ -14165,10 +14386,13 @@ try {
           ? `ProxyIP 检测异常：${summary.serviceError}；上次完成结果已恢复。`
           : "本次 ProxyIP 检测已取消或停止，未生成可替换结果；上次完成结果已恢复。");
         activateResultsView(true);
+        if (summary.serviceError) notifyProxyIPTaskCompletion(summary);
         return;
       }
     }
     if (summary.mode === "cdn" && lastSummary) {
+      const notificationCDNSummary = pendingCDNCompletionNotification || lastSummary;
+      pendingCDNCompletionNotification = null;
       const resultsByCandidate = new Map((summary.results || []).map(item => [normalizeCandidateKey(item.candidate), item]));
       const routeEvidence = summary.premiumRouteEvidence || {};
       for (const item of lastSummary.results) {
@@ -14217,6 +14441,7 @@ try {
         : `CDN ProxyIP 检测完成：有效 ${valid} 个、无效 ${invalid} 个、异常 ${untested} 个、跳过 ${skipped} 个。`);
       renderSummary(lastSummary);
       activateResultsView(true);
+      notifyCDNAndProxyIPTaskCompletion(notificationCDNSummary, summary);
       return;
     }
     saveCachedSummary("proxyip", summary);
@@ -14241,6 +14466,7 @@ try {
     mobileDockPercent.textContent = `${percent}%`;
     byId<HTMLElement>("dockPercent").textContent = `${percent}%`;
     activateResultsView(true);
+    notifyProxyIPTaskCompletion(summary);
   });
   Events.On("mihomo:complete", event => {
     const summary = eventData<MihomoSummary>(event);
@@ -14254,6 +14480,7 @@ try {
         ? `Mihomo 实测异常：${summary.serviceError}；上次完成结果已恢复。`
         : "本次 Mihomo 实测已取消或停止，未生成可替换结果；上次完成结果已恢复。");
       activateResultsView(true);
+      if (summary.serviceError) notifyMihomoTaskCompletion(summary);
       return;
     }
     saveCachedSummary("mihomo", summary);
@@ -14276,6 +14503,7 @@ try {
     mobileDockPercent.textContent = "100%";
     byId<HTMLElement>("dockPercent").textContent = "100%";
     activateResultsView(true);
+    notifyMihomoTaskCompletion(summary);
   });
 } catch (error) {
   addLog(`事件监听初始化失败：${String(error)}`);

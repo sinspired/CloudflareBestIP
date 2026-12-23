@@ -204,6 +204,8 @@ type MihomoSummary struct {
 	BaselineSuccess            int            `json:"baselineSuccess"`
 	TransportFailures          int            `json:"transportFailures"`
 	ElapsedSeconds             float64        `json:"elapsedSeconds"`
+	PremiumRouteChecked        int            `json:"premiumRouteChecked,omitempty"`
+	PremiumRouteMatches        int            `json:"premiumRouteMatches,omitempty"`
 	Results                    []MihomoResult `json:"results"`
 	ServiceError               string         `json:"serviceError,omitempty"`
 }
@@ -1449,31 +1451,10 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 	defer func() {
 		summary.Stopped = preflightDeclined || errors.Is(ctx.Err(), context.Canceled)
 		summary.ElapsedSeconds = time.Since(started).Seconds()
-		if summary.Total > 0 && summary.ServiceError == "" {
-			title := "Mihomo 实测完成"
-			if summary.Stopped {
-				title = "Mihomo 实测已停止"
-			}
-			body := fmt.Sprintf("测活通过 %d/%d · 传输失败 %d · %.1f 秒", summary.Success, summary.Total, summary.TransportFailures, summary.ElapsedSeconds)
-			if summary.Mode == "proxyip" {
-				body = fmt.Sprintf("ProxyIP 注入候选测活通过 %d/%d 个，原节点基准通过 %d/%d 个，耗时 %.1f 秒。", summary.CandidateSuccess, summary.CandidateTotal, summary.BaselineSuccess, summary.BaselineTotal, summary.ElapsedSeconds)
-			}
-			if isEnglishNotificationLocale(options.Locale) {
-				title = "Mihomo check complete"
-				if summary.Stopped {
-					title = "Mihomo check stopped"
-				}
-				if summary.Mode == "proxyip" {
-					body = fmt.Sprintf("ProxyIP candidates %d/%d passed · baselines %d/%d passed · %.1fs", summary.CandidateSuccess, summary.CandidateTotal, summary.BaselineSuccess, summary.BaselineTotal, summary.ElapsedSeconds)
-				} else {
-					body = fmt.Sprintf("Nodes %d · passed %d · transport failures %d · %.1fs", summary.Total, summary.Success, summary.TransportFailures, summary.ElapsedSeconds)
-				}
-			}
-			if !summary.Stopped && premiumRouteChecked > 0 {
-				body = appendPremiumRouteCount(body, options.Locale, premiumRouteMatches)
-			}
-			s.notifyOS(title, body)
-		}
+		summary.PremiumRouteChecked = premiumRouteChecked
+		summary.PremiumRouteMatches = premiumRouteMatches
+		// The frontend owns the single completion notification for this whole
+		// task, including optional route tracing. Do not notify per backend stage.
 		s.emit("mihomo:complete", summary)
 	}()
 

@@ -41,6 +41,7 @@ func init() {
 	application.RegisterEvent[string]("app:update-action-error")
 	application.RegisterEvent[struct{}]("app:haptic")
 	application.RegisterEvent[map[string]any]("ios:backgroundTask")
+	application.RegisterEvent[map[string]any]("app:system-notification")
 	application.RegisterEvent[map[string]any]("app:custom-source-files-dropped")
 }
 
@@ -103,6 +104,19 @@ func main() {
 			scanservice.MarkBackgroundExecutionExpired()
 			service.Stop()
 			service.StopLineTrace()
+		}
+	})
+	// The frontend sends one consolidated notification after the complete task
+	// pipeline ends. Stage-level workers intentionally do not notify directly.
+	app.Event.On("app:system-notification", func(event *application.CustomEvent) {
+		data, ok := event.Data.(map[string]any)
+		if !ok {
+			return
+		}
+		title, _ := data["title"].(string)
+		body, _ := data["body"].(string)
+		if title != "" && body != "" && sendNotification != nil {
+			sendNotification(title, body)
 		}
 	})
 

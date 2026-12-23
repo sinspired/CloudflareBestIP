@@ -1948,7 +1948,9 @@ function getPreference(): LanguagePreference {
 
 function translateDynamic(source: string): string | undefined {
   // Dynamic labels used by result cards, status badges and tooltips.
-  let match = source.match(/^Server 下载速度[:：]\s*(.*)$/);
+  let match = source.match(/^本轮结果通知：(.+)$/);
+  if (match) return `Run result notification: ${match[1]}`;
+  match = source.match(/^Server 下载速度[:：]\s*(.*)$/);
   if (match) return `Server download speed: ${match[1]}`;
   match = source.match(/^下载速度：(.*)$/);
   if (match) return `Download speed: ${match[1]}`;
