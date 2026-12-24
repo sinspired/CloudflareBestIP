@@ -1161,10 +1161,10 @@ html[data-effective-theme="dark"] .log-line-success { background: rgba(121, 207,
 .dock-indicator.running, .dock-indicator.preparing { background: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); animation: pulse 1.6s ease-in-out infinite; }
 .dock-indicator.stopping { background: var(--warning); box-shadow: 0 0 0 4px var(--warning-soft); }
 @keyframes pulse { 50% { opacity: 0.50; } }
-.dock-status-copy { display: flex; flex-direction: column; gap: 2px; min-width: 7.5rem; }
+.dock-status-copy { display: flex; flex: 0 1 24rem; flex-direction: column; gap: 2px; min-width: 7.5rem; max-width: 24rem; }
 .dock-status-copy strong { color: var(--ink); font-size: 0.6875rem; font-weight: 680; }
-.dock-status-copy small { color: var(--muted); font-size: 0.5625rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dock-progress { flex: 1 1 5.625rem; min-width: 3.75rem; height: 5px; overflow: hidden; border-radius: 999px; background: var(--surface-inset); }
+.dock-status-copy small { min-width: 0; max-width: 100%; color: var(--muted); font-size: 0.5625rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dock-progress { flex: 1 1 5.625rem; min-width: 4.75rem; height: 5px; overflow: hidden; border-radius: 999px; background: var(--surface-inset); }
 .dock-progress span { display: block; width: 0; height: 100%; border-radius: inherit; background: var(--accent); transition: width 0.16s ease; }
 .dock-percent { min-width: 2.125rem; color: var(--accent); font-size: 0.625rem; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
 
@@ -8248,7 +8248,8 @@ html.no-flex-gap .mobile-network-confirm-actions > * + * { margin-left: 1.25rem;
   background: var(--surface-stage);
 }
 .custom-source-pane-heading { display: block; margin: 0 0 9px; }
-.custom-source-dialog.is-editing .custom-source-pane-heading { display: none; }
+/* Keep the format hint visible while editing; older WebViews also use block flow here. */
+.custom-source-dialog.is-editing .custom-source-pane-heading { display: block; }
 .custom-source-pane-heading strong { display: block; color: var(--ink); font-size: 0.68rem; line-height: 1.25; font-weight: 720; }
 .custom-source-pane-heading span { display: block; margin: 3px 0 0; color: var(--muted); font-size: 0.55rem; line-height: 1.4; }
 .custom-source-editor-toolbar,

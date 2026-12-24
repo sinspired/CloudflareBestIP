@@ -1652,9 +1652,7 @@ function syncCustomSourceDialogMode(): void {
   const manualHeading = customSourceDialog.querySelector<HTMLElement>("#customSourcePanelManual .custom-source-pane-heading strong");
   const manualHint = customSourceDialog.querySelector<HTMLElement>("#customSourcePanelManual .custom-source-pane-heading span");
   if (manualHeading) manualHeading.textContent = t(editingManual ? "编辑 IP 候选" : "添加 IP 候选");
-  if (manualHint) manualHint.textContent = t(editingManual
-    ? "修改当前列表中的 IP；其他列表不受影响。"
-    : "支持 IP、IP:端口、IPv4/IPv6 CIDR、IPv4 通配符（x / * / + / ?；占位段按 0-255 展开）。");
+  if (manualHint) manualHint.textContent = t("支持 IP、IP:端口、IPv4/IPv6 CIDR 和 IPv4 通配符（x/*/+/?，按 0–255 展开）。");
   manualIPListChips.setAttribute("aria-label", t("选择列表"));
   addManualIPListButton.setAttribute("aria-label", t("新建列表"));
   addManualIPListButton.title = t("新建列表");
@@ -2491,14 +2489,14 @@ function firstInvalidCDNOption(): { id: string; label: string; reason: string } 
     { id: "ipInfoConcurrency", label: "运营商信息查询并发", min: 1, max: 64, integer: true },
     { id: "speedLimit", label: "最低速度", min: 0 },
     { id: "requestNum", label: "优选数量", min: 1, integer: true },
-    { id: "maxCandidates", label: "候选 IP 总数上限", min: 0, integer: true },
+    { id: "maxCandidates", label: "候选 IP 上限", min: 0, integer: true },
     { id: "tcpAttempts", label: "TCP 采样次数", min: 1, max: 10, integer: true },
     { id: "speedTestRounds", label: "下载测速轮数", min: 1, max: 5, integer: true },
     { id: "tcpLimit", label: "TCP 延迟上限", min: 0 },
     { id: "httpLimit", label: "HTTP 延迟上限", min: 0 },
     { id: "lossLimit", label: "TCP 丢包率上限", min: 0, max: 1 },
     { id: "multipleNum", label: "测速补偿系数", min: 0.01 },
-    { id: "cidrSamples", label: "内置 CIDR 库每前缀随机抽样数", min: 1, max: 100000, integer: true },
+    { id: "cidrSamples", label: "CIDR 每网段抽样数", min: 1, max: 100000, integer: true },
   ];
   if (selectedDefaultPorts().length === 0) {
     return { id: "defaultPort443", label: "无端口 IP 默认端口", reason: "至少选择一个有效默认端口" };
@@ -3623,11 +3621,13 @@ function refreshLocalizedLogUI() {
     messageButton.title = t("打开完整日志");
   }
   toastStack.querySelectorAll<HTMLButtonElement>(".log-toast-dismiss").forEach(button => button.setAttribute("aria-label", t("关闭通知")));
-  const dockState = byId<HTMLElement>("dockState");
-  if (dockState.dataset.rawText) dockState.textContent = t(dockState.dataset.rawText);
-  const dockDetail = byId<HTMLElement>("dockDetail");
-  if (dockDetail.dataset.rawMessage) dockDetail.textContent = t(dockDetail.dataset.rawMessage);
-  if (startButtonLabel.dataset.rawText) startButtonLabel.textContent = t(startButtonLabel.dataset.rawText);
+  if (running || starting) {
+    const dockState = byId<HTMLElement>("dockState");
+    if (dockState.dataset.rawText) dockState.textContent = t(dockState.dataset.rawText);
+    const dockDetail = byId<HTMLElement>("dockDetail");
+    if (dockDetail.dataset.rawText) dockDetail.textContent = t(dockDetail.dataset.rawText);
+    if (startButtonLabel.dataset.rawText) startButtonLabel.textContent = t(startButtonLabel.dataset.rawText);
+  }
   if (!logDrawerBackdrop.hidden) renderLogHistory();
   flushUnreadLogUI();
 }
@@ -3817,19 +3817,9 @@ function notifyMihomoTaskCompletion(summary: MihomoSummary) {
 
 function addLog(message: string) {
   storeLogMessage(message);
-  if (running && taskMode === "cdn" && activeResultScanMode === "cdn" && /正在查询.*(?:运营商|归属|IP\s*信息|IPInfo|ASN)/i.test(message)) {
-    const title = "IP 归属与运营商查询";
-    const dockState = byId<HTMLElement>("dockState");
-    dockState.dataset.rawText = title;
-    dockState.textContent = t(title);
-    if (isCompactWorkspace()) {
-      startButtonLabel.dataset.rawText = title;
-      startButtonLabel.textContent = t(title);
-    }
-    const dockDetail = byId<HTMLElement>("dockDetail");
-    dockDetail.dataset.rawMessage = message;
-    dockDetail.textContent = t(message);
-  }
+  // Log messages belong in the log drawer, never in the compact progress dock.
+  // In particular, ISP lookup logs can contain long explanations that distort
+  // the dock layout and leave a stale phase label until the next progress event.
   if (logDrawerBackdrop.hidden) {
     unreadLogCount++;
     const level = classifyUnreadLogLevel(message);
@@ -3931,31 +3921,45 @@ function updateProgress(p: ScanProgress) {
     : p.phase === "resolve" && (taskMode === "proxyip" || isCDNPostProxyCheck)
       ? "Worker DNS 解析"
       : phaseTitles[p.phase] || (taskMode === "proxyip" ? "检测服务进行中" : taskMode === "mihomo" ? "Mihomo 检测进行中" : "测速进行中");
-  byId<HTMLElement>("dockState").textContent = t(title);
+  const dockState = byId<HTMLElement>("dockState");
+  dockState.dataset.rawText = title;
+  dockState.textContent = t(title);
   if (isCompactWorkspace()) {
+    startButtonLabel.dataset.rawText = title;
     startButtonLabel.textContent = t(title);
   } else {
-    startButtonLabel.textContent = starting ? "准备中" : stopping ? "正在停止" : "检测中";
+    startButtonLabel.dataset.rawText = starting ? "准备中" : stopping ? "正在停止" : "检测中";
+    startButtonLabel.textContent = t(startButtonLabel.dataset.rawText);
   }
+
+  let dockDetailText = "";
   if (p.phase === "prepare") {
-    byId<HTMLElement>("dockDetail").textContent = p.message || "正在读取 IP 数据";
+    dockDetailText = p.message || "正在读取 IP 数据";
   } else if (p.phase === "mihomo-inspect-fetch" || p.phase === "mihomo-inspect-parse" || p.phase === "mihomo-inspect-complete") {
-    byId<HTMLElement>("dockDetail").textContent = p.message || "正在获取并解析订阅";
+    dockDetailText = p.message || "正在获取并解析订阅";
   } else if (p.phase === "latency") {
-    byId<HTMLElement>("dockDetail").textContent = `已检测 ${p.done.toLocaleString()} / ${p.total.toLocaleString()} 个 IP:端口目标 · 存活 ${p.alive.toLocaleString()} 个`;
+    dockDetailText = `已检测 ${p.done.toLocaleString()} / ${p.total.toLocaleString()} 个 IP:端口目标 · 存活 ${p.alive.toLocaleString()} 个`;
   } else if (isIPInfoPhase) {
-    const progressText = p.total > 0 ? `已查询 ${p.done.toLocaleString()} / ${p.total.toLocaleString()} 个节点` : "正在查询节点归属与运营商";
-    byId<HTMLElement>("dockDetail").textContent = p.message || progressText;
+    // Keep the dock concise. Full ISP lookup messages remain available in logs.
+    dockDetailText = p.total > 0
+      ? `已查询 ${p.done.toLocaleString()} / ${p.total.toLocaleString()} 个节点`
+      : "正在查询节点归属与运营商";
   } else if (p.phase === "premium-route") {
-    const detail = p.message || (p.total > 0 ? `线路检测 ${p.done.toLocaleString()}/${p.total.toLocaleString()}` : "正在分析逐跳响应与 ASN 前缀");
-    byId<HTMLElement>("dockDetail").textContent = t(detail);
+    dockDetailText = p.message || (p.total > 0 ? `线路检测 ${p.done.toLocaleString()}/${p.total.toLocaleString()}` : "正在分析逐跳响应与 ASN 前缀");
   } else if (p.phase === "speed") {
-    byId<HTMLElement>("dockDetail").textContent = speedReachedTarget
+    dockDetailText = speedReachedTarget
       ? `测速阶段已完成 · 达标 ${p.qualified.toLocaleString()} 个 · 进度 100%`
       : `已测速 ${p.done.toLocaleString()} / ${p.total.toLocaleString()} · 存活 ${p.alive.toLocaleString()} · 达标 ${p.qualified.toLocaleString()} 个`;
   } else if (p.phase === "resolve" || p.phase === "proxyip" || p.phase === "proxyip-local" || p.phase === "proxyip-online" || p.phase === "mihomo-resolve" || p.phase === "mihomo-preflight" || p.phase === "mihomo-fetch" || p.phase === "mihomo-parse" || p.phase === "mihomo-build" || p.phase === "mihomo-enrich" || p.phase === "mihomo-finalize") {
-    byId<HTMLElement>("dockDetail").textContent = p.message || `${p.done.toLocaleString()} / ${p.total.toLocaleString()}`;
-  } else if (p.phase === "complete") {
+    dockDetailText = p.message || `${p.done.toLocaleString()} / ${p.total.toLocaleString()}`;
+  }
+  if (dockDetailText) {
+    const dockDetail = byId<HTMLElement>("dockDetail");
+    dockDetail.dataset.rawText = dockDetailText;
+    delete dockDetail.dataset.rawMessage;
+    dockDetail.textContent = t(dockDetailText);
+  }
+  if (p.phase === "complete") {
     byId<HTMLElement>("dockProgress").style.width = "100%";
     startButton.style.setProperty("--scan-progress", "100%");
     mobileDockPercent.textContent = "100%";
@@ -10077,28 +10081,28 @@ function sourceProviderShortName(library: IPLibraryInfo): string {
 }
 
 const carrierCIDRHints: Record<string, string> = {
-  "ip_AS58807_CMIN2_CIDR.txt": "移动国际 · CMIN2 · AS58807，按设置抽样",
-  "ip_AS58453_CMI_CIDR.txt": "移动国际 · CMI · AS58453，按设置抽样",
-  "ip_AS4809_CN2_CIDR.txt": "中国电信 · CN2 · AS4809，按设置抽样",
-  "ip_AS9929_9929_CIDR.txt": "中国联通 · CUII · AS9929，按设置抽样",
-  "ip_AS10099_CUG_CIDR.txt": "中国联通 · CUG · AS10099，按设置抽样",
-  "ip_AS4812_CN2_CIDR.txt": "中国电信上海 · AS4812，按设置抽样",
-  "ip_AS4134_163_CIDR.txt": "中国电信 163 骨干 · AS4134，按设置抽样",
-  "ip_AS4837_Unicom169_CIDR.txt": "中国联通 169 骨干 · AS4837，按设置抽样",
-  "ip_AS9808_MobileBackbone_CIDR.txt": "中国移动骨干 · AS9808，按设置抽样",
-  "ip_AS4538_CERNET_CIDR.txt": "中国教育网 CERNET · AS4538，按设置抽样",
-  "ip_AS7497_CSTNET_CIDR.txt": "中国科技网 CSTNET · AS7497，按设置抽样",
+  "ip_AS58807_CMIN2_CIDR.txt": "CMIN2 · AS58807",
+  "ip_AS58453_CMI_CIDR.txt": "CMI · AS58453",
+  "ip_AS4809_CN2_CIDR.txt": "CN2 · AS4809",
+  "ip_AS9929_9929_CIDR.txt": "CUII · AS9929",
+  "ip_AS10099_CUG_CIDR.txt": "CUG · AS10099",
+  "ip_AS4812_CN2_CIDR.txt": "AS4812",
+  "ip_AS4134_163_CIDR.txt": "AS4134 · 163 骨干",
+  "ip_AS4837_Unicom169_CIDR.txt": "AS4837 · 169 骨干",
+  "ip_AS9808_MobileBackbone_CIDR.txt": "AS9808 · 移动骨干",
+  "ip_AS4538_CERNET_CIDR.txt": "CERNET · AS4538",
+  "ip_AS7497_CSTNET_CIDR.txt": "CSTNET · AS7497",
 };
 
 const vpsCIDRHints: Record<string, string> = {
-  "ip_AS906_DMIT_CIDR.txt": "DMIT（AS906）托管网络，按设置抽样",
-  "ip_AS25820_IT7_CIDR.txt": "搬瓦工相关 IT7 网络（AS25820），按设置抽样",
-  "ip_AS4229_Zenlayer_CIDR.txt": "Zenlayer（AS4229）多地区内容网络，按设置抽样",
-  "ip_AS20473_Vultr_CIDR.txt": "Vultr（AS20473）云主机网络，按设置抽样",
-  "ip_AS16276_OVH_CIDR.txt": "OVHcloud（AS16276）多地区托管网络，按设置抽样",
-  "ip_AS24940_Hetzner_CIDR.txt": "Hetzner（AS24940）欧洲托管网络，按设置抽样",
-  "ip_AS14061_DigitalOcean_CIDR.txt": "DigitalOcean（AS14061）多地区云主机网络，按设置抽样",
-  "ip_AS63473_HostHatch_CIDR.txt": "HostHatch（AS63473）托管网络，按设置抽样",
+  "ip_AS906_DMIT_CIDR.txt": "DMIT · AS906",
+  "ip_AS25820_IT7_CIDR.txt": "IT7 · AS25820",
+  "ip_AS4229_Zenlayer_CIDR.txt": "Zenlayer · AS4229",
+  "ip_AS20473_Vultr_CIDR.txt": "Vultr · AS20473",
+  "ip_AS16276_OVH_CIDR.txt": "OVHcloud · AS16276",
+  "ip_AS24940_Hetzner_CIDR.txt": "Hetzner · AS24940",
+  "ip_AS14061_DigitalOcean_CIDR.txt": "DigitalOcean · AS14061",
+  "ip_AS63473_HostHatch_CIDR.txt": "HostHatch · AS63473",
 };
 
 function libraryOptionHint(library: IPLibraryInfo): string {
@@ -10107,19 +10111,19 @@ function libraryOptionHint(library: IPLibraryInfo): string {
     : sparseOptimizedSourceIDs.has(library.id) ? "候选较少" : "";
   const annotate = (detail: string) => [detail, availabilityHint].filter(Boolean).join(" · ");
   const provider = sourceProviderShortName(library);
-  if (library.id === "cidr-blind-scan-bundle") return "Cloudflare 官方 IPv4 + IPv6 网段，按设置抽样。";
-  if (library.category === "line-cidr-bundle") return "运营商网段分项抽样；可在下方选择具体网络。";
+  if (library.id === "cidr-blind-scan-bundle") return "Cloudflare 官方 IPv4 + IPv6 网段";
+  if (library.category === "line-cidr-bundle") return "运营商网段 · 选择具体网络";
   if (library.category === "optimized-line-bundle") return annotate("移动、电信、联通及云服务商 IP");
   if (library.category === "official-cidr") {
     return library.id === "ip_CFV4_CIDR.txt"
-      ? "Cloudflare 官方 IPv4 地址段，按设置抽样"
-      : "Cloudflare 官方 IPv6 地址段，按设置抽样";
+      ? "Cloudflare 官方 IPv4 网段"
+      : "Cloudflare 官方 IPv6 网段";
   }
   if (library.category === "line-cidr") {
     if (isVPSCIDRSource(library)) return vpsCIDRHints[library.id] || `${library.provider || "VPS"} · ${library.label}网段`;
     return carrierCIDRHints[library.id] || `${library.provider || "运营商"} · ${library.label}地址段`;
   }
-  if (library.format === "CIDR") return "按该网络公布的地址段抽样扫描";
+  if (library.format === "CIDR") return "该网络公布的 CIDR 网段";
   if (library.category === "optimized-line") {
     const routeHints: Record<string, string> = {
       "ip_TG-CMIN2.txt": "中国移动国际 · CMIN2 · AS58807 IP",
@@ -10222,9 +10226,9 @@ function rememberedLibraryForCategory(category: CDNLibraryCategory): string[] {
 }
 
 function libraryScanExplanation(library: IPLibraryInfo): string {
-  if (library.category === "cidr-blind-scan-bundle") return "Cloudflare 官方 IPv4 + IPv6 网段，按设置抽样。";
+  if (library.category === "cidr-blind-scan-bundle") return "Cloudflare 官方 IPv4 + IPv6 网段";
   if (library.category === "official-cidr" || library.category === "line-cidr") return libraryOptionHint(library);
-  if (library.category === "line-cidr-bundle") return "运营商网段分项管理，按设置抽样。";
+  if (library.category === "line-cidr-bundle") return "运营商网段 · 选择具体网络";
   if (library.category === "optimized-line-bundle") return "移动、电信、联通及云服务商 IP。";
   if (library.category === "optimized-line") {
     if (library.id === "ip_TG-CMIN2.txt") return "中国移动国际 · CMIN2 · AS58807 IP";
@@ -10269,8 +10273,8 @@ function syncCDNIPv6OptionUI(): void {
   input.disabled = running || forced;
   if (hint) {
     hint.textContent = forced
-      ? "官方网段盲扫包含 Cloudflare 官方 IPv4 + IPv6，IPv6 已自动开启并锁定。"
-      : "开启后允许所选 IP 地址库中的 IPv6 候选参与扫描；关闭时过滤 IPv6。官方 IPv6 网段会自动开启并锁定。";
+      ? "已选择官方 IPv6 网段，IPv6 自动开启。"
+      : "扫描 IPv6 候选；选择官方 IPv6 网段时自动开启。";
   }
 }
 
@@ -14245,7 +14249,7 @@ function closeCDNLineFallback(accepted: boolean) {
   if (accepted) {
     setSelectedLibraries([pending.cidrID], true);
     scheduleSettingsSave();
-    addLog(`已切换至 ${pending.cidrLabel}，即将使用 CIDR 网段抽样重新启动扫描。`);
+    addLog(`已切换至 ${pending.cidrLabel}，即将改用 CIDR 扫描。`);
     window.setTimeout(() => { void startScan(); }, 80);
     return;
   }
@@ -14947,7 +14951,7 @@ try {
           const title = byId<HTMLElement>("cdnLineFallbackTitle");
           const description = byId<HTMLElement>("cdnLineFallbackDescription");
           if (title) title.textContent = `${pending.optimizedLabel} 暂无预筛候选`;
-          if (description) description.textContent = `当前「${pending.optimizedLabel}」没有可用的 IP:端口候选。可以改用「${pending.cidrLabel}」CIDR 网段进行抽样扫描。`;
+          if (description) description.textContent = `当前「${pending.optimizedLabel}」没有可用候选。可改用「${pending.cidrLabel}」CIDR 扫描。`;
           cdnLineFallbackBackdrop.hidden = false;
           cdnLineFallbackAccept?.focus();
         } else {

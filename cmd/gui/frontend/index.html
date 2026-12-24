@@ -535,7 +535,7 @@
                   <div class="quick-settings">
                     <div class="quick-settings-primary">
                       <div class="field-group"><label for="maxThreads">延迟并发</label><input id="maxThreads" name="maxThreads" type="number" min="1" /></div>
-                      <div class="field-group"><label for="maxCandidates">候选 IP 上限</label><input id="maxCandidates" name="maxCandidates" type="number" min="0" step="1" placeholder="0 = 不限制" /><p class="field-hint">限制本次扫描实际加入队列的唯一 IP 数。设为 0 表示不限（单个 CIDR 无限制展开最多 1,000,000 个地址，避免误输入超大网段）。完整扫描 109.102.0.0/15 需至少设置 131,072。</p></div>
+                      <div class="field-group"><label for="maxCandidates">候选 IP 上限</label><input id="maxCandidates" name="maxCandidates" type="number" min="0" step="1" placeholder="0 = 不限制" /><p class="field-hint">本次最多检测的 IP 数；0 表示不限总量。</p></div>
                       <div class="field-group"><label for="tcpAttempts">TCP 采样</label><input id="tcpAttempts" name="tcpAttempts" type="number" min="1" max="10" /></div>
                     </div>
                     <div class="quick-settings-divider" role="separator" aria-hidden="true"></div>
@@ -627,7 +627,7 @@
                         <div class="field-group"><label for="tcpLimit">TCP 延迟上限 <small>ms</small></label><input id="tcpLimit" name="tcpLimit" type="number" min="0" /></div>
                         <div class="field-group"><label for="httpLimit">HTTP 延迟上限 <small>ms</small></label><input id="httpLimit" name="httpLimit" type="number" min="0" /></div>
                         <div class="field-group"><label for="lossLimit">TCP 丢包率上限 <small>0–1</small></label><input id="lossLimit" name="lossLimit" type="number" min="0" max="1" step="0.05" /></div>
-                        <div class="field-group"><label for="cidrSamples">内置 CIDR 库每前缀随机抽样数</label><input id="cidrSamples" name="cidrSamples" type="number" min="1" max="100000" /><p class="field-hint">仅用于内置 CIDR 地址库（Cloudflare、运营商/ASN 网段），不是检测并发数。自定义手动列表、本地文件和链接中的 CIDR 会按地址顺序展开，数量仅受“候选 IP 上限”限制。例：109.102.0.0/15 共 131,072 个地址；将候选 IP 上限设为 0（不限）即可完整展开。</p></div>
+                        <div class="field-group"><label for="cidrSamples">CIDR 每网段抽样数</label><input id="cidrSamples" name="cidrSamples" type="number" min="1" max="100000" /><p class="field-hint">仅在候选 IP 上限为 0 时生效。</p></div>
                         <div class="field-group"><label for="speedTestRounds">测速轮数</label><input id="speedTestRounds" name="speedTestRounds" type="number" min="1" max="5" /></div>
                         <div class="field-group"><label for="multipleNum">测速补偿系数</label><input id="multipleNum" name="multipleNum" type="number" min="0.01" step="0.1" /></div>
                       </div>
@@ -1133,9 +1133,9 @@
           <span class="mobile-update-kicker">SCAN SOURCE FALLBACK</span>
           <h2 id="cdnLineFallbackTitle">当前线路暂无可用候选</h2>
         </div>
-        <p class="cdn-line-fallback-description" id="cdnLineFallbackDescription">当前精品线路没有可用候选。可以改用对应运营商 CIDR 网段进行抽样扫描。</p>
+        <p class="cdn-line-fallback-description" id="cdnLineFallbackDescription">当前线路无可用候选。可改用对应 CIDR 网段扫描。</p>
         <div class="mobile-update-notes">
-          CIDR 地址空间通常比预筛候选大得多，扫描时间更长、候选数量也更多。系统将采用 CIDR 参数预设，但你手动修改过的参数仍优先保留。抽样盲扫，大海捞针；小扫怡情，大嫂伤身！
+          CIDR 扫描可能较慢，可调整候选 IP 上限。
         </div>
         <div class="mobile-update-actions">
           <button class="mobile-update-later" id="cdnLineFallbackCancel" type="button">取消</button>
@@ -1203,7 +1203,7 @@
           <section class="custom-source-dialog-pane" id="customSourcePanelManual" role="tabpanel" aria-labelledby="customSourceTabManual" data-custom-source-panel="manual">
             <div class="custom-source-pane-heading">
               <strong>添加 IP 候选</strong>
-              <span>支持 IP、IP:端口和 IPv6。</span>
+              <span>支持 IP、IP:端口、IPv4/IPv6 CIDR 和 IPv4 通配符（x/*/+/?，按 0–255 展开）。</span>
             </div>
             <div class="manual-ip-list-picker" id="manualIPListPicker">
               <div class="manual-ip-list-chips" id="manualIPListChips" role="group" aria-label="选择手动 IP 列表">
@@ -1224,7 +1224,7 @@
               </div>
               <button class="custom-source-editor-tool is-clear" type="button" data-custom-source-editor-action="clear" data-custom-source-editor-target="directIP">清空</button>
             </div>
-            <textarea id="directIP" name="directIP" rows="6" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="1.1.1.1:443、192.0.2.0/24、123.x.22.11 或每行一个地址规则"></textarea>
+            <textarea id="directIP" name="directIP" rows="6" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="1.1.1.1:443、192.0.2.0/24、123.x.22.11；每行一个"></textarea>
             <div class="custom-source-pane-footer manual-ip-pane-footer">
               <button class="button button-primary" id="applyManualIPSelection" type="button">添加</button>
             </div>

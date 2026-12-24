@@ -180,6 +180,50 @@ func TestParseOfficialCloudflareCIDRHonorsDedicatedCandidateLimit(t *testing.T) 
 	}
 }
 
+func TestParseOfficialCloudflareCIDRGlobalLimitOverridesPerPrefixBaseline(t *testing.T) {
+	input := strings.NewReader("9.0.0.0/16\n")
+	targets, err := parseOfficialCloudflareCIDR(input, 443, 5000, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(targets); got != 5000 {
+		t.Fatalf("global candidate limit produced %d candidates with per-prefix baseline 1000; want 5000", got)
+	}
+	for _, target := range targets {
+		addr, parseErr := netip.ParseAddr(target.IP)
+		if parseErr != nil || !netip.MustParsePrefix("9.0.0.0/16").Contains(addr) {
+			t.Fatalf("sampled address %q is outside 9.0.0.0/16", target.IP)
+		}
+	}
+}
+
+func TestParseOfficialCloudflareCIDRReassignsBudgetFromSmallPrefixes(t *testing.T) {
+	input := strings.NewReader("9.9.9.0/24\n8.0.0.0/16\n")
+	targets, err := parseOfficialCloudflareCIDR(input, 443, 5000, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(targets); got != 5000 {
+		t.Fatalf("global candidate limit produced %d candidates when prefixes contain enough addresses; want 5000", got)
+	}
+	counts := map[string]int{"9.9.9.0/24": 0, "8.0.0.0/16": 0}
+	for _, target := range targets {
+		addr, parseErr := netip.ParseAddr(target.IP)
+		if parseErr != nil {
+			t.Fatalf("invalid sampled IP %q: %v", target.IP, parseErr)
+		}
+		for cidr := range counts {
+			if netip.MustParsePrefix(cidr).Contains(addr) {
+				counts[cidr]++
+				break
+			}
+		}
+	}
+	if counts["9.9.9.0/24"] != 256 || counts["8.0.0.0/16"] != 4744 {
+		t.Fatalf("small-prefix budget was not reassigned to the larger prefix: %#v", counts)
+	}
+}
+
 func TestParseOfficialCloudflareCIDRSmallBudgetSpreadsAcrossPrefixes(t *testing.T) {
 	input := strings.NewReader("9.9.9.0/24\n8.8.8.0/24\n1.1.1.0/24\n")
 	targets, err := parseOfficialCloudflareCIDR(input, 443, 2, 64)
@@ -1268,7 +1312,7 @@ func TestLocationsJSONSourcesPreferWorkingMirrorBeforeBlockedOrigin(t *testing.T
 	}
 }
 
-func TestParseOfficialCloudflareCIDRHonorsPerPrefixLimitAndTotalLimit(t *testing.T) {
+func TestParseOfficialCloudflareCIDRHonorsGlobalTotalBudget(t *testing.T) {
 	input := strings.NewReader("9.9.9.0/24\n8.8.8.0/24\n1.1.1.0/24\n")
 	targets, err := parseOfficialCloudflareCIDR(input, 443, 4, 2)
 	if err != nil {

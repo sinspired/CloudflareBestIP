@@ -221,8 +221,11 @@ func parseOfficialCloudflareCIDRWithPorts(reader io.Reader, fallbackPorts []int,
 
 // parseCIDRWithPorts uniformly samples globally routable prefixes from any
 // ASN/CIDR list, skipping private, special-use, and reserved ranges. It creates
-// a task for each selected port. CandidateLimit and PerPrefixLimit
-// both count IP addresses rather than IP:port tasks.
+// a task for each selected port. CandidateLimit and PerPrefixLimit count IP
+// addresses rather than IP:port tasks. A positive CandidateLimit is the
+// primary budget and is distributed across prefixes, even when that requires
+// exceeding the configured per-prefix baseline. PerPrefixLimit is used only
+// when no global candidate limit is configured.
 func parseCIDRWithPorts(reader io.Reader, fallbackPorts []int, candidateLimit, perPrefixLimit int) ([]IPPort, error) {
 	if len(fallbackPorts) == 0 {
 		fallbackPorts = []int{443}
@@ -290,30 +293,53 @@ func parseCIDRWithPorts(reader io.Reader, fallbackPorts []int, candidateLimit, p
 	}
 
 	if candidateLimit > 0 {
-		// Respect both the total IP budget and the per-prefix sampling density.
-		// This prevents a large ASN from expanding into hundreds of thousands
-		// of IP:port jobs before the global scan limit is applied.
-		if perPrefixLimit < 1 {
-			perPrefixLimit = candidateLimit
+		// The global candidate limit is authoritative. Distribute the full
+		// budget across prefixes, increasing a prefix's share when smaller
+		// prefixes run out of addresses. CIDRSamples is only a fallback density
+		// when the caller explicitly disables the global limit.
+		allocations := make([]int, len(prefixes))
+		capacities := make([]int, len(prefixes))
+		for index, prefix := range prefixes {
+			capacities[index] = cidrSampleCapacity(prefix, candidateLimit)
 		}
-		maxByPrefix := len(prefixes) * perPrefixLimit
-		totalLimit := min(candidateLimit, maxByPrefix)
-		if totalLimit < len(prefixes) {
-			start := rand.IntN(len(prefixes))
-			for offset := 0; offset < totalLimit; offset++ {
-				addPrefixSamples(prefixes[(start+offset)%len(prefixes)], 1)
-			}
-		} else {
-			quota, remainder := totalLimit/len(prefixes), totalLimit%len(prefixes)
-			for index, prefix := range prefixes {
-				count := min(perPrefixLimit, quota)
-				if index < remainder && count < perPrefixLimit {
-					count++
+		remaining := candidateLimit
+		for remaining > 0 {
+			active := make([]int, 0, len(prefixes))
+			for index := range prefixes {
+				if allocations[index] < capacities[index] {
+					active = append(active, index)
 				}
-				addPrefixSamples(prefix, count)
-				if len(seenIPs) >= totalLimit {
+			}
+			if len(active) == 0 {
+				break
+			}
+			quota := remaining / len(active)
+			if quota < 1 {
+				quota = 1
+			}
+			progress := 0
+			for _, index := range active {
+				share := min(quota, capacities[index]-allocations[index], remaining)
+				if share <= 0 {
+					continue
+				}
+				allocations[index] += share
+				remaining -= share
+				progress += share
+				if remaining == 0 {
 					break
 				}
+			}
+			if progress == 0 {
+				break
+			}
+		}
+		for index, prefix := range prefixes {
+			if allocations[index] > 0 {
+				addPrefixSamples(prefix, allocations[index])
+			}
+			if len(seenIPs) >= candidateLimit {
+				break
 			}
 		}
 	} else {
@@ -325,6 +351,23 @@ func parseCIDRWithPorts(reader io.Reader, fallbackPorts []int, candidateLimit, p
 		}
 	}
 	return result, nil
+}
+
+// cidrSampleCapacity returns the number of distinct addresses available in
+// a prefix, capped at the caller's remaining candidate budget.
+func cidrSampleCapacity(prefix netip.Prefix, budget int) int {
+	if budget <= 0 {
+		return 0
+	}
+	hostBits := prefix.Addr().BitLen() - prefix.Bits()
+	if hostBits >= 63 {
+		return budget
+	}
+	count := uint64(1) << uint(hostBits)
+	if count >= uint64(budget) {
+		return budget
+	}
+	return int(count)
 }
 
 // maxUnboundedWildcardCombinations prevents a typo such as "*.*.*.*" from
@@ -353,7 +396,7 @@ func expandPrefixAddresses(prefix netip.Prefix, limit int) ([]netip.Addr, error)
 			count = addressCount.Int64()
 		}
 		if addressCount.Cmp(big.NewInt(int64(limit))) > 0 {
-			printf("[自定义 CIDR 展开] %s 地址空间共 %s 个 IP；当前剩余候选预算 %d，本次展开 %d 个，其余受候选 IP 上限限制。\n", prefix, addressCount.String(), limit, count)
+			printf("[自定义 CIDR] %s：共 %s 个 IP，本次展开 %d 个（受候选上限限制）。\n", prefix, addressCount.String(), count)
 		}
 	} else {
 		if !addressCount.IsInt64() || addressCount.Int64() > maxUnboundedCIDRExpansion {

@@ -89,6 +89,8 @@ const EN: Record<string, string> = {
   "已有同名列表，请使用其他名称。": "A list with this name already exists. Choose another name.",
   "三个检测页共用此来源库。": "This source library is shared by all three test tabs.",
   "支持 IP、IP:端口和 IPv6。": "Supports IP, IP:port and IPv6.",
+  "支持 IP、IP:端口、IPv4/IPv6 CIDR 和 IPv4 通配符（x/*/+/?，按 0–255 展开）。": "Supports IP, IP:port, IPv4/IPv6 CIDR and IPv4 wildcards (x/*/+/? expand to 0–255).",
+  "1.1.1.1:443、192.0.2.0/24、123.x.22.11；每行一个": "1.1.1.1:443, 192.0.2.0/24, 123.x.22.11; one per line",
   "重命名所选列表": "Rename selected list",
   "添加手动 IP": "Add manual IPs",
   "保存列表修改": "Save list changes",
@@ -265,49 +267,6 @@ const EN: Record<string, string> = {
   "取消扫描": "Cancel scan",
   "确认并继续": "Confirm and continue",
   "VPS / 机房网段": "VPS / data-center ranges",
-  "Cloudflare 官方 IPv4 地址段，按设置抽样。": "Cloudflare official IPv4 ranges, sampled as configured.",
-  "Cloudflare 官方 IPv6 地址段，按设置抽样。": "Cloudflare official IPv6 ranges, sampled as configured.",
-  "移动国际 CMIN2（AS58807）网络，按设置抽样。": "China Mobile International CMIN2 (AS58807) network, sampled as configured.",
-  "移动国际 CMI（AS58453）网络，按设置抽样。": "China Mobile International CMI (AS58453) network, sampled as configured.",
-  "中国电信 CN2（AS4809）网络，按设置抽样。": "China Telecom CN2 (AS4809) network, sampled as configured.",
-  "中国联通 CUII（AS9929）网络，按设置抽样。": "China Unicom CUII (AS9929) network, sampled as configured.",
-  "中国联通 CUG（AS10099）网络，按设置抽样。": "China Unicom CUG (AS10099) network, sampled as configured.",
-  "DMIT（AS906）托管网络，按设置抽样。": "DMIT (AS906) hosting network, sampled as configured.",
-  "搬瓦工相关 IT7 网络（AS25820），按设置抽样。": "IT7 network associated with BandwagonHost (AS25820), sampled as configured.",
-  "Zenlayer（AS4229）多地区内容网络，按设置抽样。": "Zenlayer (AS4229) multi-region content network, sampled as configured.",
-  "Vultr（AS20473）云主机网络，按设置抽样。": "Vultr (AS20473) cloud hosting network, sampled as configured.",
-  "OVHcloud（AS16276）多地区托管网络，按设置抽样。": "OVHcloud (AS16276) multi-region hosting network, sampled as configured.",
-  "Hetzner（AS24940）欧洲托管网络，按设置抽样。": "Hetzner (AS24940) European hosting network, sampled as configured.",
-  "DigitalOcean（AS14061）多地区云主机网络，按设置抽样。": "DigitalOcean (AS14061) multi-region cloud hosting network, sampled as configured.",
-  "HostHatch（AS63473）托管网络，按设置抽样。": "HostHatch (AS63473) hosting network, sampled as configured.",
-  "中国电信上海网络（AS4812），按设置抽样。": "China Telecom Shanghai network (AS4812), sampled as configured.",
-  "中国电信 163 骨干网络（AS4134），按设置抽样。": "China Telecom 163 backbone network (AS4134), sampled as configured.",
-  "中国联通 169 骨干网络（AS4837），按设置抽样。": "China Unicom 169 backbone network (AS4837), sampled as configured.",
-  "中国移动骨干网络（AS9808），按设置抽样。": "China Mobile backbone network (AS9808), sampled as configured.",
-  "中国教育网 CERNET（AS4538），按设置抽样。": "CERNET (AS4538), sampled as configured.",
-  "中国科技网 CSTNET（AS7497），按设置抽样。": "CSTNET (AS7497), sampled as configured.",
-  "Cloudflare 官方 IPv4 + IPv6 网段，按设置抽样。": "Cloudflare official IPv4 + IPv6 ranges, sampled as configured.",
-  "Cloudflare 官方 IPv4 地址段，按设置抽样": "Cloudflare official IPv4 ranges, sampled as configured.",
-  "Cloudflare 官方 IPv6 地址段，按设置抽样": "Cloudflare official IPv6 ranges, sampled as configured.",
-  "DMIT（AS906）托管网络，按设置抽样": "DMIT (AS906) hosting network, sampled as configured.",
-  "搬瓦工相关 IT7 网络（AS25820），按设置抽样": "IT7 network associated with BandwagonHost (AS25820), sampled as configured.",
-  "Zenlayer（AS4229）多地区内容网络，按设置抽样": "Zenlayer (AS4229) multi-region content network, sampled as configured.",
-  "Vultr（AS20473）云主机网络，按设置抽样": "Vultr (AS20473) cloud hosting network, sampled as configured.",
-  "OVHcloud（AS16276）多地区托管网络，按设置抽样": "OVHcloud (AS16276) multi-region hosting network, sampled as configured.",
-  "Hetzner（AS24940）欧洲托管网络，按设置抽样": "Hetzner (AS24940) European hosting network, sampled as configured.",
-  "DigitalOcean（AS14061）多地区云主机网络，按设置抽样": "DigitalOcean (AS14061) multi-region cloud hosting network, sampled as configured.",
-  "HostHatch（AS63473）托管网络，按设置抽样": "HostHatch (AS63473) hosting network, sampled as configured.",
-  "移动国际 · CMIN2 · AS58807，按设置抽样": "China Mobile International · CMIN2 · AS58807, sampled as configured.",
-  "移动国际 · CMI · AS58453，按设置抽样": "China Mobile International · CMI · AS58453, sampled as configured.",
-  "中国电信 · CN2 · AS4809，按设置抽样": "China Telecom · CN2 · AS4809, sampled as configured.",
-  "中国联通 · CUII · AS9929，按设置抽样": "China Unicom · CUII · AS9929, sampled as configured.",
-  "中国联通 · CUG · AS10099，按设置抽样": "China Unicom · CUG · AS10099, sampled as configured.",
-  "中国电信上海 · AS4812，按设置抽样": "China Telecom Shanghai · AS4812, sampled as configured.",
-  "中国电信 163 骨干 · AS4134，按设置抽样": "China Telecom 163 backbone · AS4134, sampled as configured.",
-  "中国联通 169 骨干 · AS4837，按设置抽样": "China Unicom 169 backbone · AS4837, sampled as configured.",
-  "中国移动骨干 · AS9808，按设置抽样": "China Mobile backbone · AS9808, sampled as configured.",
-  "中国教育网 CERNET · AS4538，按设置抽样": "CERNET · AS4538, sampled as configured.",
-  "中国科技网 CSTNET · AS7497，按设置抽样": "CSTNET · AS7497, sampled as configured.",
   "DMIT · AS906": "DMIT · AS906",
   "搬瓦工 / IT7 · AS25820": "Bandwagon / IT7 · AS25820",
   "Zenlayer · AS4229": "Zenlayer · AS4229",
@@ -662,7 +621,7 @@ const EN: Record<string, string> = {
   "IP 地址库": "IP libraries",
   "· 正在加载来源": "· Loading sources",
   "选择来源": "Select sources",
-  "运营商网段执行 CIDR 抽样；优化线路使用 OTC 预筛 IP:端口；社区优选使用已整理的候选 IP。": "Carrier ranges use CIDR sampling; optimized routes use OTC pre-screened IP:port candidates; community lists use curated IPs.",
+  "运营商网段按候选上限扫描；优化线路用预筛 IP；社区来源用精选 IP。": "Carrier ranges follow the candidate limit; optimized routes use pre-screened IPs; community sources use curated IPs.",
   "添加": "Add",
   "直接检测 IP": "Test IPs directly",
   "高级：HTTP Host / 传输路径覆盖": "Advanced: HTTP Host / transport path override",
@@ -693,6 +652,9 @@ const EN: Record<string, string> = {
   "推荐参数": "Recommended settings",
   "延迟并发": "Latency concurrency",
   "候选 IP 上限": "Candidate IP limit",
+  "本次最多检测的 IP 数；0 表示不限总量。": "Maximum IPs to check this scan; 0 = no overall limit.",
+  "CIDR 每网段抽样数": "CIDR samples per prefix",
+  "仅在候选 IP 上限为 0 时生效。": "Applies only when Candidate IP limit is 0.",
   "0 不限": "0 = unlimited",
   "0 = 不限制": "0 = unlimited",
   "TCP 采样": "TCP samples",
@@ -786,8 +748,6 @@ const EN: Record<string, string> = {
   "TCP 丢包率上限": "TCP packet loss limit",
   "测速文件地址": "Speed test file URL",
   "可填写自己的 Worker 下载测速 URL；不写协议时会按候选端口自动使用 HTTP / HTTPS，显式填写协议时需与端口类型匹配。HTTP 端口需要支持 HTTP 的测速地址。测速连接会固定到当前候选 IP:端口。": "Enter your own Worker download-test URL. If the scheme is omitted, HTTP or HTTPS is selected based on the candidate port. An explicit scheme must match the port type. HTTP ports require an HTTP-compatible URL. The connection is pinned to the current candidate IP:port.",
-  "CIDR 随机抽样数": "CIDR random samples",
-  "内置 CIDR 库每前缀随机抽样数": "Built-in CIDR library samples per prefix",
   "IP Info 提供地区和基础网络类型，NoToolkit 补充 ASN 及注册国家；SeeIP、ipapi.is 匿名接口作为补充。免费数据不提供完整的 VPN、代理风险识别，配置 API Key 可获取更详细的分类。全部达标 IP 均会查询；达标不足 20 个时，按 TCP 延迟优先补充至 20 个候选。未开启下载测速时，查询延迟排名前 100 个候选。": "IP Info provides location and basic network type; NoToolkit adds ASN and registered country. SeeIP and ipapi.is are used as supplementary sources. Free data does not fully identify VPN or proxy risks. Add API keys for more detailed classification. All qualified IPs are queried; if fewer than 20 qualify, the fastest TCP candidates are added up to 20. Without download testing, the top 100 candidates by latency are queried.",
 
   // Results and filters
@@ -1181,8 +1141,30 @@ const EN: Record<string, string> = {
   "稍后": "Later",
   "下载更新": "Download update",
   "当前线路暂无可用候选": "No candidates available for this route",
-  "当前精品线路没有可用候选。可以改用对应运营商 CIDR 网段进行抽样扫描。": "No candidates are available for this premium route. You can scan a sample of the corresponding carrier CIDR range instead.",
-  "CIDR 地址空间通常比预筛候选大得多，扫描时间更长、候选数量也更多。系统将采用 CIDR 参数预设，但你手动修改过的参数仍优先保留。抽样盲扫，大海捞针；小扫怡情，大嫂伤身！": "CIDR ranges are usually much larger than pre-screened candidate lists, so scans take longer and produce more candidates. CIDR presets will be applied, while your manual changes are preserved.",
+  "当前线路无可用候选。可改用对应 CIDR 网段扫描。": "No candidates are available for this route. Try scanning the matching CIDR range.",
+  "CIDR 扫描可能较慢，可调整候选 IP 上限。": "CIDR scans may take longer. Adjust the candidate IP limit.",
+  "Cloudflare 官方 IPv4 + IPv6 网段": "Cloudflare official IPv4 + IPv6 ranges",
+  "运营商网段 · 选择具体网络": "Carrier ranges · choose a network",
+  "Cloudflare 官方 IPv4 网段": "Cloudflare official IPv4 ranges",
+  "Cloudflare 官方 IPv6 网段": "Cloudflare official IPv6 ranges",
+  "该网络公布的 CIDR 网段": "Published CIDR ranges for this network",
+  "该网络公布的 CIDR 网段。": "Published CIDR ranges for this network.",
+  "Cloudflare 官方 IPv4 网段。": "Cloudflare official IPv4 ranges.",
+  "Cloudflare 官方 IPv6 网段。": "Cloudflare official IPv6 ranges.",
+  "已选择官方 IPv6 网段，IPv6 自动开启。": "The official IPv6 range is selected. IPv6 is enabled automatically.",
+  "扫描 IPv6 候选；选择官方 IPv6 网段时自动开启。": "Scan IPv6 candidates. Selecting the official IPv6 range enables IPv6 automatically.",
+  "CMIN2 · AS58807": "CMIN2 · AS58807",
+  "CMI · AS58453": "CMI · AS58453",
+  "CN2 · AS4809": "CN2 · AS4809",
+  "CUII · AS9929": "CUII · AS9929",
+  "CUG · AS10099": "CUG · AS10099",
+  "AS4812": "AS4812",
+  "AS4134 · 163 骨干": "AS4134 · 163 backbone",
+  "AS4837 · 169 骨干": "AS4837 · 169 backbone",
+  "AS9808 · 移动骨干": "AS9808 · mobile backbone",
+  "CERNET · AS4538": "CERNET · AS4538",
+  "CSTNET · AS7497": "CSTNET · AS7497",
+  "IT7 · AS25820": "IT7 · AS25820",
   "改用 CIDR 扫描": "Switch to CIDR scan",
 
   // Runtime labels and common status messages
@@ -1214,7 +1196,7 @@ const EN: Record<string, string> = {
   "至少保留一个默认端口": "Keep at least one default port",
   "该模式": "this mode",
   "检测期间不能切换模式": "Mode cannot be changed while a scan is running",
-  "候选 IP 总数上限": "Maximum candidate IPs",
+  "候选 IP 总数上限": "Candidate IP limit",
   "TCP 采样次数": "TCP sample count",
   "下载测速轮数": "Download test rounds",
   "无端口 IP 默认端口": "Default port for IPs without a port",
@@ -1611,8 +1593,6 @@ const EN: Record<string, string> = {
   "Lancelot 社区": "Lancelot community",
   "社区数据源": "Community data source",
   "IP 列表": "IP list",
-  "Cloudflare 官方 IPv4 网段": "Cloudflare official IPv4 ranges",
-  "Cloudflare 官方 IPv6 网段": "Cloudflare official IPv6 ranges",
   "Cloudflare 官方 网段": "Cloudflare official ranges",
   "CMIN2 网段": "CMIN2 ranges",
   "CMI 网段": "CMI ranges",
@@ -2135,6 +2115,14 @@ function translateDynamic(source: string): string | undefined {
 
   // Dynamic operational messages are rendered in the log drawer and toast UI.
   // Keep their variable values intact while translating the surrounding text.
+  match = source.match(/^候选已生成：([\d,]+) 个唯一 IP，([\d,]+) 个 IP:端口任务；候选上限：(.+)。开始检测…$/);
+  if (match) return `Candidates ready: ${match[1]} unique IPs, ${match[2]} IP:port targets; limit: ${translateText(match[3])}. Starting checks…`;
+  match = source.match(/^CIDR：([\d,]+) 个前缀，共 ([\d,]+) 个 IPv4、([\d,]+) 个 IPv6；候选预算 ([\d,]+)。$/);
+  if (match) return `CIDR: ${match[1]} prefixes, ${match[2]} IPv4 and ${match[3]} IPv6 addresses; candidate budget: ${match[4]}.`;
+  match = source.match(/^来源 (.*)：生成 ([\d,]+) 个候选 IP（([\d,]+) 个 IP:端口任务）$/);
+  if (match) return `Source ${translateText(match[1])}: ${match[2]} candidate IPs (${match[3]} IP:port targets)`;
+  match = source.match(/^\[自定义 CIDR\] (.*)：共 ([\d,]+) 个 IP，本次展开 ([\d,]+) 个（受候选上限限制）。$/);
+  if (match) return `[Custom CIDR] ${match[1]}: ${match[2]} IPs total; expanded ${match[3]} (candidate limit applied).`;
   if (source === "已跳过本地 ProxyIP 探测；全部候选改由在线 API 兜底。") {
     return "Local ProxyIP probes were skipped; all candidates will use online API fallback.";
   }
@@ -2195,8 +2183,8 @@ function translateDynamic(source: string): string | undefined {
   if (match) return `Complete: ${match[1]}/${match[2]} available; download testing is disabled.`;
   match = source.match(/^已停止：共检测 ([\d,]+) 个 IP:端口目标，发现 ([\d,]+) 个可用目标，保留 ([\d,]+) 条结果。$/);
   if (match) return `Stopped: checked ${match[1]} IP:port targets, found ${match[2]} available targets and kept ${match[3]} results.`;
-  match = source.match(/^已切换至 (.*)，即将使用 CIDR 网段抽样重新启动扫描。$/);
-  if (match) return `Switched to ${translateText(match[1])}; restarting with sampled CIDR ranges.`;
+  match = source.match(/^已切换至 (.*)，即将改用 CIDR 扫描。$/);
+  if (match) return `Switched to ${translateText(match[1])}; restarting with a CIDR scan.`;
   match = source.match(/^已加入(.*?)另有 ([\d,]+) 个无效链接已跳过。$/);
   if (match) {
     const summary = match[1].replace(/^：/, "").replace(/；$/, "").trim();
@@ -2296,6 +2284,8 @@ function translateDynamic(source: string): string | undefined {
     const manual = match[4] === "未启用" ? "not selected" : match[4] === "已启用，待填写" ? "selected; waiting for input" : "selected";
     return `Selected ${match[1]} items: ${match[2]} local files, ${match[3]} links, manual IP ${manual}.`;
   }
+  match = source.match(/^已选择 ([\d,]+) 项：本地文件 ([\d,]+)，链接 ([\d,]+)，手动 IP 列表 ([\d,]+)\/([\d,]+)。$/);
+  if (match) return `Selected ${match[1]} items: ${match[2]} local files, ${match[3]} links, manual IP lists ${match[4]}/${match[5]}.`;
   match = source.match(/^已选择 ([\d,]+) 项$/);
   if (match) return `Selected ${match[1]} items`;
   match = source.match(/^(.+) · 全部（([\d,]+)）$/);
@@ -2312,6 +2302,8 @@ function translateDynamic(source: string): string | undefined {
   if (match) return `Local files · ${match[1]}`;
   match = source.match(/^内置来源 · ([\d,]+)$/);
   if (match) return `Built-in sources · ${match[1]}`;
+  match = source.match(/^手动 IP · ([\d,]+) 条地址规则（支持 CIDR \/ 通配符）$/);
+  if (match) return `Manual IP · ${match[1]} address rules (CIDR / wildcards supported)`;
   match = source.match(/^手动 IP · ([\d,]+)$/);
   if (match) return `Manual IP · ${match[1]}`;
   match = source.match(/^已输入 ([\d,]+) 个候选$/);
@@ -2788,8 +2780,8 @@ function translateDynamic(source: string): string | undefined {
   if (match) return "Check your network connection or download it in a browser.";
   match = source.match(/^架构$/);
   if (match) return "Architecture";
-  match = source.match(/^当前「(.+)」没有可用的 IP:端口候选。可以改用「(.+)」CIDR 网段进行抽样扫描。$/);
-  if (match) return `No available IP:port candidates for “${translateText(match[1])}”. You can sample-scan CIDR ranges from “${translateText(match[2])}” instead.`;
+  match = source.match(/^当前「(.+)」没有可用候选。可改用「(.+)」CIDR 扫描。$/);
+  if (match) return `No candidates for “${translateText(match[1])}”. Try a CIDR scan from “${translateText(match[2])}”.`;
   match = source.match(/^有效 ([\d,]+) · 无效 ([\d,]+) · 异常 ([\d,]+) · 跳过 ([\d,]+) · (.*)$/);
   if (match) return `${match[1]} valid · ${match[2]} invalid · ${match[3]} errors · ${match[4]} skipped · ${translateText(match[5])}`;
   match = source.match(/^ProxyIP：有效 ([\d,]+) \/ 无效 ([\d,]+) \/ 异常 ([\d,]+) \/ 跳过 ([\d,]+)$/);
