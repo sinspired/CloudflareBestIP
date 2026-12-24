@@ -90,6 +90,8 @@ const EN: Record<string, string> = {
   "三个检测页共用此来源库。": "This source library is shared by all three test tabs.",
   "支持 IP、IP:端口和 IPv6。": "Supports IP, IP:port and IPv6.",
   "支持 IP、IP:端口、IPv4/IPv6 CIDR 和 IPv4 通配符（x/*/+/?，按 0–255 展开）。": "Supports IP, IP:port, IPv4/IPv6 CIDR and IPv4 wildcards (x/*/+/? expand to 0–255).",
+  "预计 {count} 个 IP": "Estimated {count} IPs",
+  "预计至少 {count} 个 IP": "At least {count} IPs estimated",
   "1.1.1.1:443、192.0.2.0/24、123.x.22.11；每行一个": "1.1.1.1:443, 192.0.2.0/24, 123.x.22.11; one per line",
   "重命名所选列表": "Rename selected list",
   "添加手动 IP": "Add manual IPs",

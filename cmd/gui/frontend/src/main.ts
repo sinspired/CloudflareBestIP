@@ -1620,6 +1620,7 @@ function updateCustomSelectionSummary(): void {
 }
 
 function syncCustomSourceDialogMode(): void {
+  updateManualIPCount();
   const editingManual = customSourceDialogMode === "edit-manual";
   const editingURL = customSourceDialogMode === "edit-url";
   customSourceDialog.classList.toggle("is-editing", editingManual || editingURL);
@@ -11837,6 +11838,130 @@ function parseManualCandidateInput(value: string): string[] {
   return Array.from(new Set(value.split(/[\s,;]+/).map(item => item.trim()).filter(Boolean)));
 }
 
+// Decimal-string arithmetic keeps exact CIDR counts (including IPv6 /64 and
+// larger ranges) without BigInt, which may be unavailable in older WebViews.
+const manualIPPowerOfTwo: string[] = ["1"];
+
+function addManualIPCounts(left: string, right: string): string {
+  let i = left.length - 1;
+  let j = right.length - 1;
+  let carry = 0;
+  let result = "";
+  while (i >= 0 || j >= 0 || carry > 0) {
+    const a = i >= 0 ? left.charCodeAt(i) - 48 : 0;
+    const b = j >= 0 ? right.charCodeAt(j) - 48 : 0;
+    const sum = a + b + carry;
+    result = String(sum % 10) + result;
+    carry = Math.floor(sum / 10);
+    i -= 1;
+    j -= 1;
+  }
+  return result;
+}
+
+function manualIPPowerOfTwoCount(exponent: number): string {
+  while (manualIPPowerOfTwo.length <= exponent) {
+    const previous = manualIPPowerOfTwo[manualIPPowerOfTwo.length - 1];
+    manualIPPowerOfTwo.push(addManualIPCounts(previous, previous));
+  }
+  return manualIPPowerOfTwo[exponent];
+}
+
+function isManualIPv4Address(value: string): boolean {
+  const octets = value.split(".");
+  return octets.length === 4 && octets.every(part => /^\d{1,3}$/.test(part) && Number(part) <= 255);
+}
+
+function isManualIPv6Address(value: string): boolean {
+  if (!value.includes(":") || value.includes("%") || value.includes(":::")) return false;
+  const compressionIndex = value.indexOf("::");
+  if (compressionIndex >= 0 && value.indexOf("::", compressionIndex + 2) >= 0) return false;
+  if (compressionIndex < 0 && (value.startsWith(":") || value.endsWith(":"))) return false;
+  const groups = value.split(":" ).filter(Boolean);
+  let groupCount = 0;
+  for (let index = 0; index < groups.length; index += 1) {
+    const group = groups[index];
+    if (group.includes(".")) {
+      if (index !== groups.length - 1 || !isManualIPv4Address(group)) return false;
+      groupCount += 2;
+    } else {
+      if (!/^[0-9a-f]{1,4}$/i.test(group)) return false;
+      groupCount += 1;
+    }
+  }
+  return compressionIndex >= 0 ? groupCount < 8 : groupCount === 8;
+}
+
+function normalizeManualIPCountToken(raw: string): string {
+  let token = raw.toLowerCase();
+  const bracketed = token.match(/^\[([^\]]+)\](?::\d+)?(?:\/(\d+))?$/);
+  if (bracketed) token = bracketed[1] + (bracketed[2] ? `/${bracketed[2]}` : "");
+  // A port is only stripped from dotted IPv4/domain-style tokens. Unbracketed
+  // IPv6 is left intact because its colons are part of the address.
+  const colonCount = (token.match(/:/g) || []).length;
+  if (!token.startsWith("[") && token.includes(".") && colonCount === 1 && /:\d+(?:\/\d+)?$/.test(token)) {
+    token = token.replace(/:\d+(?=\/|$)/, "");
+  }
+  return token;
+}
+
+// Count addresses represented by plain IPs, IPv4 wildcards and CIDR prefixes.
+// Exact duplicate tokens are counted once; overlapping but differently written
+// ranges are not merged, so this remains an estimate of the entered rules.
+function estimateManualIPCount(value: string): string {
+  const tokens = parseManualCandidateInput(value);
+  const seen = new Set<string>();
+  let total = "0";
+  for (const raw of tokens) {
+    const duplicateKey = raw.toLowerCase();
+    if (seen.has(duplicateKey)) continue;
+    seen.add(duplicateKey);
+    const token = normalizeManualIPCountToken(raw);
+
+    const slash = token.lastIndexOf("/");
+    let count = "1";
+    if (slash >= 0) {
+      const host = token.slice(0, slash);
+      const prefixText = token.slice(slash + 1);
+      if (!/^\d+$/.test(prefixText)) continue;
+      const prefix = Number(prefixText);
+      if (host.includes(":")) {
+        if (!isManualIPv6Address(host) || prefix < 0 || prefix > 128) continue;
+        count = manualIPPowerOfTwoCount(128 - prefix);
+      } else {
+        if (!isManualIPv4Address(host) || prefix < 0 || prefix > 32) continue;
+        count = manualIPPowerOfTwoCount(32 - prefix);
+      }
+    } else if (token.includes(".")) {
+      const octets = token.split(".");
+      const wildcardPattern = /^(?:x|\*|\+|\?)$/;
+      if (octets.length === 4 && octets.every(part => wildcardPattern.test(part) || (/^\d{1,3}$/.test(part) && Number(part) <= 255))) {
+        const wildcardCount = octets.filter(part => wildcardPattern.test(part)).length;
+        count = manualIPPowerOfTwoCount(wildcardCount * 8);
+      }
+    } else if (token.includes(":")) {
+      // A literal IPv6 address represents one candidate; CIDR expansion is
+      // handled above. Keep unsupported host text at the legacy estimate of 1.
+      if (isManualIPv6Address(token)) count = "1";
+    }
+    total = addManualIPCounts(total, count);
+  }
+  return total;
+}
+
+function formatManualIPCount(value: string): string {
+  return value.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+}
+
+function updateManualIPCount(): void {
+  const counter = byId<HTMLElement>("manualIPCount");
+  if (!counter) return;
+  const count = estimateManualIPCount(byId<HTMLTextAreaElement>("directIP").value);
+  const label = t("预计 {count} 个 IP").replace("{count}", formatManualIPCount(count));
+  counter.textContent = label;
+  counter.title = label;
+}
+
 function mergeCandidateInputs(...groups: string[][]): string[] {
   const result: string[] = [];
   const seen = new Set<string>();
@@ -13484,7 +13609,10 @@ libraryOptionList.addEventListener("change", event => {
   scheduleSettingsSave();
 });
 
+updateManualIPCount();
+window.addEventListener("app:locale-changed", updateManualIPCount);
 byId<HTMLTextAreaElement>("directIP").addEventListener("input", () => {
+  updateManualIPCount();
   // Editing is separate from enabling: the explicit "加入当前模式" action
   // or the list checkbox controls whether manual candidates are scanned.
   if (activeLibraryCategory === "custom" && !libraryPickerPanel.hidden) renderCDNLibraryOptions();

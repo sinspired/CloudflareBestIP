@@ -8851,8 +8851,23 @@ html.no-flex-gap .manual-ip-list-chip + .manual-ip-list-chip { margin-left: 0; }
 
 /* Manual-IP submit action aligns to the right like the other source actions.
    The picker itself has no enclosing card; each list chip owns its own surface. */
+.manual-ip-count {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0 auto 0 0;
+  padding-left: 2px;
+  color: var(--muted);
+  font-size: 0.58rem;
+  line-height: 1.25;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
 .manual-ip-pane-footer {
-  justify-content: flex-end;
+  justify-content: space-between;
+  align-items: center;
 }
 .manual-ip-pane-footer > #applyManualIPSelection {
   flex: 0 0 auto;
