@@ -523,6 +523,13 @@ html.is-desktop[data-effective-theme="dark"] #mihomoSettings > .mihomo-speed-opt
 .button-primary:hover:not(:disabled) { background: var(--accent-btn-hover); }
 .button-primary:disabled { opacity: 0.52; }
 .button-primary .button-play { width: 0.8125rem; height: 0.8125rem; flex: 0 0 0.8125rem; fill: currentColor; }
+.button-primary .button-loading-glyph { display: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-dasharray: 36 14; transform-origin: 12px 12px; }
+.button-primary[data-running="true"] .button-play-glyph { display: none; }
+.button-primary[data-running="true"] .button-loading-glyph { display: block; animation: scan-button-spin 0.85s linear infinite; }
+@keyframes scan-button-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .button-primary[data-running="true"] .button-loading-glyph { animation: none; }
+}
 .button-stop { border-color: var(--danger-border); background: var(--danger-soft); color: var(--danger); }
 .button-stop:hover:not(:disabled) { border-color: var(--danger); }
 .button-stop:disabled { border-color: var(--line); background: var(--surface-stage); color: var(--muted); opacity: 0.55; }

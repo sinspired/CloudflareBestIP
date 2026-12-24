@@ -71,6 +71,14 @@ type otcAPIResponse struct {
 // JSON `ok` field is the verdict. The worker retries a walled result once with
 // retry=1, matching the public API's browser client behavior.
 func (c ProxyIPChecker) checkOTCAPIManyWithProgress(ctx context.Context, candidates []string, onProgress func(done, total int)) ([]ProxyCheckResult, error) {
+	var detailed func(done, total, alive, dualStack int)
+	if onProgress != nil {
+		detailed = func(done, total, _, _ int) { onProgress(done, total) }
+	}
+	return c.checkOTCAPIManyWithResultProgress(ctx, candidates, detailed)
+}
+
+func (c ProxyIPChecker) checkOTCAPIManyWithResultProgress(ctx context.Context, candidates []string, onProgress func(done, total, alive, dualStack int)) ([]ProxyCheckResult, error) {
 	clean := make([]string, 0, len(candidates))
 	seen := make(map[string]struct{}, len(candidates))
 	for _, candidate := range candidates {
@@ -99,15 +107,23 @@ func (c ProxyIPChecker) checkOTCAPIManyWithProgress(ctx context.Context, candida
 	var wg sync.WaitGroup
 	var progressMu sync.Mutex
 	completed := 0
+	alive := 0
+	dualStack := 0
 	var fatalErr error
 	var fatalOnce sync.Once
-	reportProgress := func() {
+	reportProgress := func(result ProxyCheckResult) {
 		if onProgress == nil {
 			return
 		}
 		progressMu.Lock()
 		completed++
-		onProgress(completed, len(clean))
+		if result.Success {
+			alive++
+			if result.DualStack {
+				dualStack++
+			}
+		}
+		onProgress(completed, len(clean), alive, dualStack)
 		progressMu.Unlock()
 	}
 	for range min(otcAPICheckConcurrency, len(clean)) {
@@ -131,7 +147,7 @@ func (c ProxyIPChecker) checkOTCAPIManyWithProgress(ctx context.Context, candida
 					}
 				}
 				results[index] = result
-				reportProgress()
+				reportProgress(result)
 			}
 		}()
 	}

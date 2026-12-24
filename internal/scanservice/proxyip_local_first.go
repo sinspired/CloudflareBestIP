@@ -65,6 +65,16 @@ type localProxyIPTraceWorkResult struct {
 // network with Cloudflare Trace. Candidates not confirmed by Trace then use
 // the Worker-compatible IPv4/IPv6 probes. Only locally unconfirmed candidates
 // reach the configured online checker.
+func countProxyIPDualStackResults(results []edgetunnel.ProxyCheckResult) int {
+	count := 0
+	for _, result := range results {
+		if result.Success && result.DualStack {
+			count++
+		}
+	}
+	return count
+}
+
 func (s *ScanService) runProxyIPLocalFirstFlow(
 	ctx context.Context,
 	inputs []string,
@@ -186,14 +196,21 @@ func (s *ScanService) runProxyIPLocalFirstFlow(
 				"[本地 Trace] 检测 %d 个候选；并发 %d；TCP/TLS/HTTP 各阶段超时 %s；直接连接候选地址。",
 				len(traceCandidates), min(localConcurrency, len(traceCandidates)), proxyIPCDNTimeout,
 			)})
-			s.emit("scan:progress", ScanProgress{Phase: "proxyip-local", Done: 0, Total: len(traceCandidates), Message: fmt.Sprintf("本地 Trace 0/%d", len(traceCandidates))})
-			traceRecords := runLocalProxyIPTraceChecks(ctx, traceCandidates, localConcurrency, func(done, total int) {
+			traceSuccessBase := summary.Success
+			traceDualStackBase := countProxyIPDualStackResults(summary.Results)
+			s.emit("scan:progress", ScanProgress{
+				Phase: "proxyip-local", Done: 0, Total: len(traceCandidates),
+				Alive: traceSuccessBase, Qualified: traceDualStackBase,
+				Message: fmt.Sprintf("本地 Trace 0/%d", len(traceCandidates)),
+			})
+			traceRecords := runLocalProxyIPTraceChecks(ctx, traceCandidates, localConcurrency, func(done, total, succeeded int) {
 				progressMu.Lock()
 				defer progressMu.Unlock()
 				if done == total || done-lastProgress >= max(1, total/20) {
 					lastProgress = done
 					s.emit("scan:progress", ScanProgress{
 						Phase: "proxyip-local", Done: done, Total: total,
+						Alive: traceSuccessBase + succeeded, Qualified: traceDualStackBase,
 						Message: fmt.Sprintf("本地 Trace %d/%d", done, total),
 					})
 				}
@@ -233,14 +250,21 @@ func (s *ScanService) runProxyIPLocalFirstFlow(
 				"[本地 IPv4/IPv6 探针] Trace 未确认的 %d 个候选进入复核；候选并发 %d（最多 %d 路连接）；每阶段超时 %s。",
 				len(traceFallback), min(localConcurrency, len(traceFallback)), 2*min(localConcurrency, len(traceFallback)), proxyIPLocalTimeout,
 			)})
-			s.emit("scan:progress", ScanProgress{Phase: "proxyip-local", Done: 0, Total: len(traceFallback), Message: fmt.Sprintf("IPv4/IPv6 复核 0/%d", len(traceFallback))})
-			probeRecords := runLocalProxyIPChecks(ctx, traceFallback, localConcurrency, func(done, total int) {
+			probeSuccessBase := summary.Success
+			probeDualStackBase := countProxyIPDualStackResults(summary.Results)
+			s.emit("scan:progress", ScanProgress{
+				Phase: "proxyip-local", Done: 0, Total: len(traceFallback),
+				Alive: probeSuccessBase, Qualified: probeDualStackBase,
+				Message: fmt.Sprintf("IPv4/IPv6 复核 0/%d", len(traceFallback)),
+			})
+			probeRecords := runLocalProxyIPChecks(ctx, traceFallback, localConcurrency, func(done, total, succeeded, dualStack int) {
 				progressMu.Lock()
 				defer progressMu.Unlock()
 				if done == total || done-lastProgress >= max(1, total/20) {
 					lastProgress = done
 					s.emit("scan:progress", ScanProgress{
 						Phase: "proxyip-local", Done: done, Total: total,
+						Alive: probeSuccessBase + succeeded, Qualified: probeDualStackBase + dualStack,
 						Message: fmt.Sprintf("IPv4/IPv6 复核 %d/%d", done, total),
 					})
 				}
@@ -439,7 +463,7 @@ func (s *ScanService) expandProxyIPLocalInputs(ctx context.Context, inputs []str
 	return candidates, unresolved, nil
 }
 
-func runLocalProxyIPTraceChecks(ctx context.Context, candidates []string, concurrency int, onProgress func(done, total int)) []localProxyIPTraceWorkResult {
+func runLocalProxyIPTraceChecks(ctx context.Context, candidates []string, concurrency int, onProgress func(done, total, succeeded int)) []localProxyIPTraceWorkResult {
 	if concurrency <= 0 {
 		concurrency = defaultProxyIPLocalConcurrency
 	}
@@ -451,6 +475,7 @@ func runLocalProxyIPTraceChecks(ctx context.Context, candidates []string, concur
 	jobs := make(chan int)
 	var wg sync.WaitGroup
 	var completed atomic.Int64
+	var succeeded atomic.Int64
 	for range workers {
 		wg.Add(1)
 		go func() {
@@ -461,9 +486,12 @@ func runLocalProxyIPTraceChecks(ctx context.Context, candidates []string, concur
 				}
 				trace, err := probeProxyIPCloudflareTrace(ctx, candidates[index], proxyIPCDNTimeout)
 				results[index] = localProxyIPTraceWorkResult{candidate: candidates[index], trace: trace, checked: true, err: err}
+				if err == nil {
+					succeeded.Add(1)
+				}
 				current := int(completed.Add(1))
 				if onProgress != nil {
-					onProgress(current, len(candidates))
+					onProgress(current, len(candidates), int(succeeded.Load()))
 				}
 			}
 		}()
@@ -479,7 +507,7 @@ feed:
 	close(jobs)
 	wg.Wait()
 	if onProgress != nil {
-		onProgress(int(completed.Load()), len(candidates))
+		onProgress(int(completed.Load()), len(candidates), int(succeeded.Load()))
 	}
 	return results
 }
@@ -632,7 +660,7 @@ func summarizeProxyIPErrorStrings(values []string) string {
 	return strings.Join(parts, " · ")
 }
 
-func runLocalProxyIPChecks(ctx context.Context, candidates []string, concurrency int, onProgress func(done, total int)) []localProxyIPWorkResult {
+func runLocalProxyIPChecks(ctx context.Context, candidates []string, concurrency int, onProgress func(done, total, succeeded, dualStack int)) []localProxyIPWorkResult {
 	if concurrency <= 0 {
 		concurrency = defaultProxyIPLocalConcurrency
 	}
@@ -644,6 +672,8 @@ func runLocalProxyIPChecks(ctx context.Context, candidates []string, concurrency
 	jobs := make(chan int)
 	var wg sync.WaitGroup
 	var completed atomic.Int64
+	var succeeded atomic.Int64
+	var dualStack atomic.Int64
 	for range workers {
 		wg.Add(1)
 		go func() {
@@ -652,9 +682,15 @@ func runLocalProxyIPChecks(ctx context.Context, candidates []string, concurrency
 				candidate := candidates[index]
 				result, checkErr := edgetunnel.CheckProxyIP(ctx, candidate, edgetunnel.ProxyIPProbeConfig{Timeout: proxyIPLocalTimeout})
 				results[index] = localProxyIPWorkResult{candidate: candidate, result: result, err: checkErr}
+				if result.Success {
+					succeeded.Add(1)
+				}
+				if result.Success && result.DualStack {
+					dualStack.Add(1)
+				}
 				current := int(completed.Add(1))
 				if onProgress != nil {
-					onProgress(current, len(candidates))
+					onProgress(current, len(candidates), int(succeeded.Load()), int(dualStack.Load()))
 				}
 			}
 		}()
@@ -677,7 +713,7 @@ feed:
 		}
 	}
 	if onProgress != nil {
-		onProgress(int(completed.Load()), len(candidates))
+		onProgress(int(completed.Load()), len(candidates), int(succeeded.Load()), int(dualStack.Load()))
 	}
 	return results
 }
@@ -862,10 +898,17 @@ func (s *ScanService) runProxyIPOnlineFallback(
 		s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[ProxyIP 在线 API 兜底] 没有可提交的 IP 目标；耗时 %s。", time.Since(fallbackStarted).Round(time.Millisecond))})
 		return
 	}
-	s.emit("scan:progress", ScanProgress{Phase: "proxyip-online", Done: 0, Total: len(uniqueTargets), Message: fmt.Sprintf("在线兜底 0/%d", len(uniqueTargets))})
-	remoteRows, checkErr := checker.CheckBatchWithProgress(ctx, uniqueTargets, func(done, total int) {
+	s.emit("scan:progress", ScanProgress{
+		Phase: "proxyip-online", Done: 0, Total: len(uniqueTargets),
+		Alive: summary.Success, Qualified: countProxyIPDualStackResults(summary.Results),
+		Message: fmt.Sprintf("在线兜底 0/%d", len(uniqueTargets)),
+	})
+	onlineSuccessBase := summary.Success
+	onlineDualStackBase := countProxyIPDualStackResults(summary.Results)
+	remoteRows, checkErr := checker.CheckBatchWithResultProgress(ctx, uniqueTargets, func(done, total, alive, dualStack int) {
 		s.emit("scan:progress", ScanProgress{
 			Phase: "proxyip-online", Done: done, Total: total,
+			Alive: onlineSuccessBase + alive, Qualified: onlineDualStackBase + dualStack,
 			Message: fmt.Sprintf("在线 API 兜底 %s/%s", strconv.Itoa(done), strconv.Itoa(total)),
 		})
 	})
@@ -923,6 +966,11 @@ func (s *ScanService) runProxyIPOnlineFallback(
 		}
 		summary.Results = append(summary.Results, row)
 	}
+	s.emit("scan:progress", ScanProgress{
+		Phase: "proxyip-online", Done: len(uniqueTargets), Total: len(uniqueTargets),
+		Alive: summary.Success, Qualified: countProxyIPDualStackResults(summary.Results),
+		Message: fmt.Sprintf("在线 API 兜底完成 %d/%d", len(uniqueTargets), len(uniqueTargets)),
+	})
 	summary.WorkerFallback = max(summary.WorkerFallback, len(uniqueTargets))
 	if checkErr != nil && ctx.Err() == nil {
 		// A fallback API failure must not turn an otherwise successful local-first

@@ -117,9 +117,11 @@ func TestOTCAPIResolveAndCheckUseBrowserHeadersAndPreserveSeparateVerdicts(t *te
 
 	var progressMu sync.Mutex
 	var progress []int
-	results, err := checker.CheckBatchWithProgress(context.Background(), []string{"198.51.100.2:443", "198.51.100.3:443"}, func(done, total int) {
+	var resultProgress [][4]int
+	results, err := checker.CheckBatchWithResultProgress(context.Background(), []string{"198.51.100.2:443", "198.51.100.3:443"}, func(done, total, alive, dualStack int) {
 		progressMu.Lock()
 		progress = append(progress, done*1000+total)
+		resultProgress = append(resultProgress, [4]int{done, total, alive, dualStack})
 		progressMu.Unlock()
 	})
 	if err != nil {
@@ -155,6 +157,9 @@ func TestOTCAPIResolveAndCheckUseBrowserHeadersAndPreserveSeparateVerdicts(t *te
 	defer progressMu.Unlock()
 	if len(progress) != 2 || progress[0]/1000 == progress[1]/1000 {
 		t.Fatalf("progress callbacks = %#v, want two increasing updates", progress)
+	}
+	if got := resultProgress[len(resultProgress)-1]; got != [4]int{2, 2, 1, 0} {
+		t.Fatalf("final result progress = %#v, want done/total/alive/dual-stack = [2 2 1 0]", got)
 	}
 }
 

@@ -396,6 +396,9 @@ let mihomoMode: MihomoMode = "original";
 // Keep the ProxyIP-only speed-test preference while showing the control as off
 // whenever the selected mode cannot use it.
 let mihomoProgressMax = 0;
+// Keep the user's full candidate count stable while local and online ProxyIP
+// sub-stages report progress against their own smaller batches.
+let proxyIPProgressTotal = 0;
 let lastProxyIPSummary: ProxyIPTaskSummary | null = null;
 let lastMihomoSummary: MihomoSummary | null = null;
 let savedProxyIPLibrary = "__scan_current__";
@@ -2676,8 +2679,12 @@ function showInterruptedResultState(mode: ResultMode, message: string) {
   updateResultActions();
 }
 
-function finishPreflightDeclined(mode: ResultMode, message: string) {
+function finishPreflightDeclined(mode: ResultMode, message: string, notify = true) {
   const hadPreviousResults = hasStoredResultSummary(mode);
+  // A preflight can now begin a result run before awaiting remote candidate
+  // sources. Always close that run here so a later scan is not mistaken for
+  // an interrupted task.
+  finishResultRun(mode, hadPreviousResults);
   lastRunPreservedPreviousResults = hadPreviousResults;
   lastRunEndedWithoutSummary = true;
   setResultMode(mode);
@@ -2685,6 +2692,16 @@ function finishPreflightDeclined(mode: ResultMode, message: string) {
   if (hadPreviousResults) showPreservedResultSummary(mode, message);
   else showInterruptedResultState(mode, message);
   addLog(message);
+  if (notify) {
+    const english = isEnglishNotificationLocale();
+    const title = mode === "proxyip"
+      ? (english ? "ProxyIP check could not start" : "ProxyIP 检测无法启动")
+      : mode === "mihomo"
+        ? (english ? "Mihomo check could not start" : "Mihomo 实测无法启动")
+        : (english ? "CDN scan could not start" : "CDN 检测无法启动");
+    if (!toastKind(message)) addToast(`${title}：${message}`, "warning");
+    dispatchSystemNotification(title, message);
+  }
   activateResultsView(true);
 }
 
@@ -3543,7 +3560,7 @@ function resetRunLogs() {
 
 function toastKind(message: string): "error" | "warning" | null {
   if (/^(启动失败：|ProxyIP 任务启动失败：|Mihomo 任务启动失败：|检测服务错误：|错误：|前端异常：|异步异常：|事件监听初始化失败：)/.test(message)) return "error";
-  if (/^(请填写|请先填写|检测参数无效：|节点并发数无效：|端口、并发|检测服务地址无效|CDN ProxyIP 检测启动失败：)/.test(message)) return "warning";
+  if (/^(请填写|请先填写|请至少选择|没有可用于检测|候选地址为空|检测参数无效：|节点并发数无效：|运营商信息查询并发无效：|端口、并发|检测服务地址无效|未确认项验证无法启动：|CDN ProxyIP 检测启动失败：|部分 ProxyIP 来源读取失败：|部分自定义 ProxyIP 来源读取失败：)/.test(message)) return "warning";
   return null;
 }
 
@@ -3963,8 +3980,12 @@ function updateProgress(p: ScanProgress) {
       byId<HTMLElement>("metricAlive").textContent = lastSummary.alive.toLocaleString();
       byId<HTMLElement>("metricQualified").textContent = speedNotRun ? "未测速" : lastSummary.qualified.toLocaleString();
     }
-  } else if (taskMode === "proxyip" && p.phase === "proxyip") {
-    byId<HTMLElement>("metricTotal").textContent = p.total.toLocaleString();
+  } else if (taskMode === "proxyip" && (
+    p.phase === "prepare" || p.phase === "resolve" || p.phase === "proxyip"
+    || p.phase === "proxyip-local" || p.phase === "proxyip-online" || p.phase === "complete"
+  )) {
+    const total = proxyIPProgressTotal > 0 ? proxyIPProgressTotal : p.total;
+    if (total > 0) byId<HTMLElement>("metricTotal").textContent = total.toLocaleString();
     byId<HTMLElement>("metricAlive").textContent = p.alive.toLocaleString();
     byId<HTMLElement>("metricQualified").textContent = p.qualified.toLocaleString();
   } else if (taskMode === "mihomo" && p.phase === "mihomo") {
@@ -11612,6 +11633,7 @@ async function startScan() {
     setMobileTab("config");
     scrollWorkspaceIntoView("config");
     addLog(`启动失败：${String(error)}`);
+    dispatchSystemNotification("CDN 检测启动失败", String(error));
   }
 }
 
@@ -11627,15 +11649,14 @@ function validateIPInfoConcurrency(): boolean {
 
 async function startProxyIPScan() {
   if (running || !validateIPInfoConcurrency()) return;
-  // Normalize and validate at the request entry point as well as in the input/settings layer.
-  // This prevents a stale or manually restored value from reaching URL construction unchanged.
+  // Normalize and validate the endpoint synchronously before taking the UI
+  // into a running state. No remote work has started if this check fails.
   let endpoint = normalizeProxyCheckEndpoint(selectedProxyCheckEndpoint());
   const token = selectedProxyCheckToken();
   let endpointURL: URL | null = null;
   if (endpoint) {
     try {
       endpointURL = parseProxyCheckEndpoint(endpoint);
-      // Send the exact canonical URL that passed validation to the Go request layer.
       endpoint = endpointURL.href;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -11644,9 +11665,35 @@ async function startProxyIPScan() {
       return;
     }
   }
+
+  const hadPreviousResults = lastProxyIPSummary !== null;
+  const routeTraceEnabled = checked("proxyIPPremiumRouteTraceEnabled");
+  activeRunRouteDetectionEnabled = routeTraceEnabled;
+  let sourceLabel = proxyIPSelectionLabel();
+
+  // Show immediate feedback before awaiting address-book downloads / parsing.
+  // This also makes failures during candidate preparation visible as a task
+  // outcome instead of leaving the user with an apparently unresponsive button.
+  beginResultRun("proxyip", hadPreviousResults, proxyIPHistorySourceLabel(sourceLabel || "来源未记录"));
+  updateScanResultImportButton();
+  resultSort = null;
+  setResultMode("proxyip");
+  updateSortHeaders();
+  resetRunLogs();
+  setResultRunPlaceholder("proxyip", hadPreviousResults, "正在读取候选地址库并准备检测任务。");
+  byId<HTMLElement>("dockProgress").style.width = "0%";
+  startButton.style.setProperty("--scan-progress", "0%");
+  mobileDockPercent.textContent = "0%";
+  byId<HTMLElement>("dockPercent").textContent = "0%";
+  byId<HTMLElement>("dockState").textContent = "正在读取 ProxyIP 候选来源";
+  byId<HTMLElement>("dockDetail").textContent = "正在下载、解析所选地址库并合并候选地址…";
+  byId<HTMLElement>("proxyipStatus").textContent = "正在读取所选候选来源…";
+  proxyIPProgressTotal = 0;
+  setRunning(true, true);
+  activateResultsView(true);
+
   const manualCandidates: string[] = [];
   let libraryCandidates: string[] = [];
-  let sourceLabel = proxyIPSelectionLabel();
   let libraryReadError = "";
   try {
     const selected = await readSelectedProxyIPLibraryCandidates();
@@ -11654,48 +11701,46 @@ async function startProxyIPScan() {
     sourceLabel = selected.label;
   } catch (error) {
     libraryReadError = error instanceof Error ? error.message : String(error);
-    if (manualCandidates.length === 0) {
-      byId<HTMLElement>("proxyipStatus").textContent = `候选来源读取失败：${libraryReadError}`;
-      addLog(`候选来源读取失败：${libraryReadError}`);
-      return;
-    }
-    addLog(`所选地址库读取失败，将只使用手动候选：${libraryReadError}`);
+    byId<HTMLElement>("proxyipStatus").textContent = `候选来源读取失败：${libraryReadError}`;
+    finishPreflightDeclined(
+      "proxyip",
+      `候选来源读取失败：${libraryReadError}。本次 ProxyIP 检测未启动。`,
+      true,
+    );
+    return;
   }
+
   const candidates = mergeCandidateInputs(manualCandidates, libraryCandidates);
   const input = candidates.join("\n");
   if (!input.trim()) {
-    addLog("候选地址为空，请先完成 CDN 优选、上次 ProxyIP 检测，或关闭快捷来源后选择地址库 / 添加自定义 IP。");
+    const message = "候选地址为空，请先完成 CDN 优选、上次 ProxyIP 检测，或关闭快捷来源后选择地址库 / 添加自定义 IP。";
+    byId<HTMLElement>("proxyipStatus").textContent = message;
+    finishPreflightDeclined("proxyip", message, true);
     return;
   }
-  // The remote ProxyIP API may rely on the current system proxy. Warn about
-  // mobile-data usage now, but defer any VPN/TUN warning until after the API
-  // work and local route-evidence downloads have completed.
+
+  proxyIPProgressTotal = candidates.length;
+  byId<HTMLElement>("metricTotal").textContent = proxyIPProgressTotal.toLocaleString();
+  byId<HTMLElement>("metricAlive").textContent = "0";
+  byId<HTMLElement>("metricQualified").textContent = "0";
+  currentHistoryLibraryLabelByMode.proxyip = proxyIPHistorySourceLabel(sourceLabel || "来源未记录");
+
+  // The remote ProxyIP API may rely on the current system proxy. Keep the
+  // button in its preparing state while the mobile confirmation is displayed.
   if (!(await confirmMobileNetworkCaveat("proxyip", false))) {
-    setResultMode("proxyip");
-    finishPreflightDeclined("proxyip", "已取消网络环境 / 流量确认；本次 ProxyIP 检测没有启动，旧结果保持不变。");
+    finishPreflightDeclined(
+      "proxyip",
+      "已取消网络环境 / 流量确认；本次 ProxyIP 检测没有启动，旧结果保持不变。",
+      false,
+    );
     return;
   }
+
   const detectedProvider = detectProxyCheckProvider(endpointURL);
-  const hadPreviousResults = lastProxyIPSummary !== null;
-  const routeTraceEnabled = checked("proxyIPPremiumRouteTraceEnabled");
-  activeRunRouteDetectionEnabled = routeTraceEnabled;
-  beginResultRun("proxyip", hadPreviousResults, proxyIPHistorySourceLabel(sourceLabel || "来源未记录"));
-  updateScanResultImportButton();
-  resultSort = null;
-  setResultMode("proxyip");
-  updateSortHeaders();
-  resetRunLogs();
-  setResultRunPlaceholder("proxyip", hadPreviousResults, "正在请求检测服务并验证候选地址。");
-  byId<HTMLElement>("dockProgress").style.width = "0%";
-  startButton.style.setProperty("--scan-progress", "0%");
-  mobileDockPercent.textContent = "0%";
-  byId<HTMLElement>("dockPercent").textContent = "0%";
-  setRunning(true, true);
-  activateResultsView(true);
-  const sourceNotice = manualCandidates.length
+  addLog(`检测 API：${detectedProvider}。候选优先级按手动输入、所选地址库排列；实际连通性由远程 ProxyIP 检测服务判定。${libraryReadError ? `地址库读取异常：${libraryReadError}。` : ""}${manualCandidates.length
     ? `手动候选 ${manualCandidates.length} 个优先，随后尝试「${sourceLabel}」中的 ${libraryCandidates.length} 个地址。`
-    : `直接使用所选地址库「${sourceLabel}」中的 ${libraryCandidates.length} 个地址。`;
-  addLog(`检测 API：${detectedProvider}。候选优先级按手动输入、所选地址库排列；实际连通性由远程 ProxyIP 检测服务判定。${libraryReadError ? `地址库读取异常：${libraryReadError}。` : ""}${sourceNotice}`);
+    : `直接使用所选地址库「${sourceLabel}」中的 ${libraryCandidates.length} 个地址。`}`);
+
   try {
     await saveAppSettings();
     setRunning(true);
@@ -11705,11 +11750,13 @@ async function startProxyIPScan() {
     finishResultRun("proxyip", hadPreviousResults);
     lastRunEndedWithoutSummary = true;
     setRunning(false);
+    const message = `ProxyIP 任务启动失败：${String(error)}`;
     if (hadPreviousResults) showPreservedResultSummary("proxyip", "ProxyIP 任务启动失败；本次没有生成新结果，已恢复上次结果。");
     else showInterruptedResultState("proxyip", "ProxyIP 任务启动失败，尚未生成结果。请查看日志后重试。");
     setMobileTab("config");
     scrollWorkspaceIntoView("config");
-    addLog(`ProxyIP 任务启动失败：${String(error)}`);
+    addLog(message);
+    dispatchSystemNotification("ProxyIP 任务启动失败", String(error));
   }
 }
 
@@ -11755,22 +11802,29 @@ async function startCDNProxyIPCheck(): Promise<boolean> {
   try {
     lastRunPreservedPreviousResults = false;
     lastRunEndedWithoutSummary = false;
+    // Change both the inline action and the main dock immediately; settings
+    // persistence must not delay the first visible acknowledgement.
+    setCDNProxyIPButtonState("loading");
+    setRunning(true, true);
+    byId<HTMLElement>("dockState").textContent = "CDN ProxyIP 检测准备中";
+    byId<HTMLElement>("dockDetail").textContent = `正在准备验证 ${candidates.length} 个 CDN 地址的反代能力`;
+    byId<HTMLElement>("metricOutput").textContent = "ProxyIP 检测准备中";
+    addLog(`手动验证 ${candidates.length} 个尚未确认的 CDN 候选；优先进行本地检测，必要时才使用在线 API 兜底（${detectProxyCheckProvider(endpointURL)}）。`);
+    const routeTraceIPs = routeTraceEnabled
+      ? previousCDN.results.filter(item => !item.premiumRouteStatus).map(item => item.ip)
+      : [];
     await saveAppSettings();
     setRunning(true);
     byId<HTMLElement>("dockState").textContent = "CDN ProxyIP 检测中";
     byId<HTMLElement>("dockDetail").textContent = `正在检测 ${candidates.length} 个 CDN 地址的反代能力`;
     byId<HTMLElement>("metricOutput").textContent = "ProxyIP 检测进行中";
-    setCDNProxyIPButtonState("loading");
-    addLog(`手动验证 ${candidates.length} 个尚未确认的 CDN 候选；优先进行本地检测，必要时才使用在线 API 兜底（${detectProxyCheckProvider(endpointURL)}）。`);
-    const routeTraceIPs = routeTraceEnabled
-      ? previousCDN.results.filter(item => !item.premiumRouteStatus).map(item => item.ip)
-      : [];
     await ScanService.CheckProxyIPInput(`@start|${JSON.stringify({ endpoint, token, provider: "auto", input: candidates.join("\n"), mode: "cdn", routeTraceIPs, routeTraceEnabled, traceConfirmedCandidates, locale: getCurrentLocale() })}`);
     return true;
   } catch (error) {
     setRunning(false);
     setCDNProxyIPButtonState("check");
     addLog(`CDN ProxyIP 检测启动失败：${String(error)}`);
+    dispatchSystemNotification("CDN ProxyIP 检测启动失败", String(error));
     return false;
   }
 }
@@ -11899,6 +11953,7 @@ async function loadSelectedMihomoCandidates(mode: MihomoMode): Promise<{ candida
   const merged = mergeCandidateInputs(prioritizedManual, library);
   if (!merged.length) throw new Error(libraryError || "没有可用候选地址，请粘贴 IP 或选择有效的地址库。");
   byId<HTMLElement>("proxyipLibraryStatus").textContent = `${manual.length ? `手动候选 ${prioritizedManual.length} 个优先；` : ""}使用「${label}」${library.length ? `补充 ${library.length} 个` : ""}${libraryError ? `；地址库读取失败，已仅使用手动候选：${libraryError}` : ""}`;
+  if (libraryError) addLog(`部分 ProxyIP 来源读取失败；Mihomo 将继续使用手动候选：${libraryError}`);
   return { candidates: merged, sourceLabel: label || "来源未记录" };
 }
 
@@ -12145,6 +12200,7 @@ async function startMihomoScan() {
     setMobileTab("config");
     scrollWorkspaceIntoView("config");
     addLog(`Mihomo 任务启动失败：${String(error)}`);
+    dispatchSystemNotification("Mihomo 任务启动失败", String(error));
   }
 }
 

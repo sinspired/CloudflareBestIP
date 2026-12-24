@@ -275,6 +275,14 @@ func isCloudflareBestIPHealth(body []byte) bool {
 // Worker's three-candidate fan-out. Ten Worker invocations can progress in
 // parallel, keeping each invocation within its six-socket limit.
 func (c ProxyIPChecker) checkCloudflareBestIPManyWithProgress(ctx context.Context, candidates []string, onProgress func(done, total int)) ([]ProxyCheckResult, error) {
+	var detailed func(done, total, alive, dualStack int)
+	if onProgress != nil {
+		detailed = func(done, total, _, _ int) { onProgress(done, total) }
+	}
+	return c.checkCloudflareBestIPManyWithResultProgress(ctx, candidates, detailed)
+}
+
+func (c ProxyIPChecker) checkCloudflareBestIPManyWithResultProgress(ctx context.Context, candidates []string, onProgress func(done, total, alive, dualStack int)) ([]ProxyCheckResult, error) {
 	const (
 		// Keep each request aligned with the Worker's three-candidate fan-out.
 		// Ten parallel Worker invocations provide 30 in-flight candidates.
@@ -311,13 +319,17 @@ func (c ProxyIPChecker) checkCloudflareBestIPManyWithProgress(ctx context.Contex
 
 	var progressMu sync.Mutex
 	completed := 0
-	reportProgress := func(count int) {
-		if onProgress == nil || count <= 0 {
+	alive := 0
+	dualStack := 0
+	reportProgress := func(rows []ProxyCheckResult) {
+		if onProgress == nil || len(rows) == 0 {
 			return
 		}
 		progressMu.Lock()
-		completed += count
-		onProgress(completed, len(clean))
+		completed += len(rows)
+		alive += countProxyCheckSuccesses(rows)
+		dualStack += countProxyCheckDualStack(rows)
+		onProgress(completed, len(clean), alive, dualStack)
 		progressMu.Unlock()
 	}
 
@@ -355,11 +367,11 @@ func (c ProxyIPChecker) checkCloudflareBestIPManyWithProgress(ctx context.Contex
 						rows = append(rows, ProxyCheckResult{Candidate: candidate, RuntimeError: message, Message: requestErr.Error()})
 					}
 					batchResults[index] = rows
-					reportProgress(len(batch))
+					reportProgress(rows)
 					continue
 				}
 				batchResults[index] = correlateCheckBatch(batch, received)
-				reportProgress(len(batch))
+				reportProgress(batchResults[index])
 			}
 		}()
 	}
@@ -398,6 +410,14 @@ func (c ProxyIPChecker) checkToiCFMany(ctx context.Context, candidates []string)
 }
 
 func (c ProxyIPChecker) checkToiCFManyWithProgress(ctx context.Context, candidates []string, onProgress func(done, total int)) ([]ProxyCheckResult, error) {
+	var detailed func(done, total, alive, dualStack int)
+	if onProgress != nil {
+		detailed = func(done, total, _, _ int) { onProgress(done, total) }
+	}
+	return c.checkToiCFManyWithResultProgress(ctx, candidates, detailed)
+}
+
+func (c ProxyIPChecker) checkToiCFManyWithResultProgress(ctx context.Context, candidates []string, onProgress func(done, total, alive, dualStack int)) ([]ProxyCheckResult, error) {
 	const (
 		batchSize       = 3 // each candidate performs two Worker-side outbound probes
 		maxBatchWorkers = 3 // bound concurrent Worker invocations and preserve CF headroom
@@ -420,13 +440,17 @@ func (c ProxyIPChecker) checkToiCFManyWithProgress(ctx context.Context, candidat
 	}
 	var progressMu sync.Mutex
 	completed := 0
-	reportProgress := func(count int) {
-		if onProgress == nil || count <= 0 {
+	alive := 0
+	dualStack := 0
+	reportProgress := func(rows []ProxyCheckResult) {
+		if onProgress == nil || len(rows) == 0 {
 			return
 		}
 		progressMu.Lock()
-		completed += count
-		onProgress(completed, len(clean))
+		completed += len(rows)
+		alive += countProxyCheckSuccesses(rows)
+		dualStack += countProxyCheckDualStack(rows)
+		onProgress(completed, len(clean), alive, dualStack)
 		progressMu.Unlock()
 	}
 	if err := ctx.Err(); err != nil {
@@ -483,7 +507,7 @@ func (c ProxyIPChecker) checkToiCFManyWithProgress(ctx context.Context, candidat
 						})
 					}
 					batchResults[batchIndex] = rows
-					reportProgress(len(batch))
+					reportProgress(rows)
 					continue
 				}
 
@@ -510,7 +534,7 @@ func (c ProxyIPChecker) checkToiCFManyWithProgress(ctx context.Context, candidat
 					})
 				}
 				batchResults[batchIndex] = rows
-				reportProgress(len(batch))
+				reportProgress(rows)
 			}
 		}()
 	}

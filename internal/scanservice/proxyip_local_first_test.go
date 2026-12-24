@@ -11,6 +11,17 @@ import (
 	"github.com/sinspired/CloudflareBestIP/internal/engine"
 )
 
+func TestCountProxyIPDualStackResultsCountsOnlySuccessfulDualStack(t *testing.T) {
+	results := []edgetunnel.ProxyCheckResult{
+		{Candidate: "192.0.2.1:443", Success: true, DualStack: true},
+		{Candidate: "192.0.2.2:443", Success: true, DualStack: false},
+		{Candidate: "192.0.2.3:443", Success: false, DualStack: true},
+	}
+	if got := countProxyIPDualStackResults(results); got != 1 {
+		t.Fatalf("dual-stack count = %d, want 1", got)
+	}
+}
+
 func TestLocalResultToProxyCheckResultPreservesWorkerProbeShape(t *testing.T) {
 	local := edgetunnel.LocalProxyIPResult{
 		Candidate:     "192.0.2.1:443",

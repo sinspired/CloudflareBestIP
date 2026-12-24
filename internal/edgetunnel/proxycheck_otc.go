@@ -77,13 +77,21 @@ func (c ProxyIPChecker) otcEndpoint(provider ProxyCheckProvider) (string, error)
 }
 
 func (c ProxyIPChecker) checkOTCMany(ctx context.Context, candidates []string, provider ProxyCheckProvider) ([]ProxyCheckResult, error) {
-	return c.checkOTCManyWithProgress(ctx, candidates, provider, nil)
+	return c.checkOTCManyWithResultProgress(ctx, candidates, provider, nil)
 }
 
-// checkOTCManyWithProgress reports completed candidate attempts as each
-// bounded API batch returns. Concurrent workers are serialized at the
-// callback so progress values remain monotonic.
 func (c ProxyIPChecker) checkOTCManyWithProgress(ctx context.Context, candidates []string, provider ProxyCheckProvider, onProgress func(done, total int)) ([]ProxyCheckResult, error) {
+	var detailed func(done, total, alive, dualStack int)
+	if onProgress != nil {
+		detailed = func(done, total, _, _ int) { onProgress(done, total) }
+	}
+	return c.checkOTCManyWithResultProgress(ctx, candidates, provider, detailed)
+}
+
+// checkOTCManyWithResultProgress reports completed candidate attempts and
+// cumulative verdict counts as each bounded API batch returns. Concurrent
+// workers are serialized at the callback so progress values remain monotonic.
+func (c ProxyIPChecker) checkOTCManyWithResultProgress(ctx context.Context, candidates []string, provider ProxyCheckProvider, onProgress func(done, total, alive, dualStack int)) ([]ProxyCheckResult, error) {
 	clean := make([]string, 0, len(candidates))
 	seen := make(map[string]struct{}, len(candidates))
 	for _, candidate := range candidates {
@@ -126,20 +134,24 @@ func (c ProxyIPChecker) checkOTCManyWithProgress(ctx context.Context, candidates
 	}
 	var progressMu sync.Mutex
 	completed := 0
-	reportProgress := func(count int) {
-		if onProgress == nil || count <= 0 {
+	alive := 0
+	dualStack := 0
+	reportProgress := func(rows []ProxyCheckResult) {
+		if onProgress == nil || len(rows) == 0 {
 			return
 		}
 		progressMu.Lock()
-		completed += count
+		completed += len(rows)
+		alive += countProxyCheckSuccesses(rows)
+		dualStack += countProxyCheckDualStack(rows)
 		// Keep callback order monotonic even when several batch workers finish
 		// at nearly the same time. Callers only publish a lightweight event.
-		onProgress(completed, len(clean))
+		onProgress(completed, len(clean), alive, dualStack)
 		progressMu.Unlock()
 	}
 	// Invalid or hostname-only entries are already resolved locally and will
 	// not be sent to the OTC API. Count them as completed attempts immediately.
-	reportProgress(len(results))
+	reportProgress(results)
 	if len(eligible) == 0 {
 		return appendOTCResultsInInputOrder(clean, results), nil
 	}
@@ -186,11 +198,11 @@ func (c ProxyIPChecker) checkOTCManyWithProgress(ctx context.Context, candidates
 						})
 					}
 					batchResults[index] = rows
-					reportProgress(len(batch))
+					reportProgress(rows)
 					continue
 				}
 				batchResults[index] = correlateOTCResults(batch, batchResultsForRequest)
-				reportProgress(len(batch))
+				reportProgress(batchResults[index])
 			}
 		}()
 	}

@@ -339,6 +339,10 @@ func (c ProxyIPChecker) CheckMany(ctx context.Context, candidates []string) ([]P
 }
 
 func (c ProxyIPChecker) checkCMLiuMany(ctx context.Context, candidates []string) ([]ProxyCheckResult, error) {
+	return c.checkCMLiuManyWithResultProgress(ctx, candidates, nil)
+}
+
+func (c ProxyIPChecker) checkCMLiuManyWithResultProgress(ctx context.Context, candidates []string, onProgress func(done, total, alive, dualStack int)) ([]ProxyCheckResult, error) {
 	results := make([]ProxyCheckResult, 0, len(candidates))
 	for _, candidate := range candidates {
 		if err := ctx.Err(); err != nil {
@@ -349,8 +353,31 @@ func (c ProxyIPChecker) checkCMLiuMany(ctx context.Context, candidates []string)
 			return results, err
 		}
 		results = append(results, result)
+		if onProgress != nil {
+			onProgress(len(results), len(candidates), countProxyCheckSuccesses(results), countProxyCheckDualStack(results))
+		}
 	}
 	return results, nil
+}
+
+func countProxyCheckSuccesses(results []ProxyCheckResult) int {
+	count := 0
+	for _, result := range results {
+		if result.Success {
+			count++
+		}
+	}
+	return count
+}
+
+func countProxyCheckDualStack(results []ProxyCheckResult) int {
+	count := 0
+	for _, result := range results {
+		if result.Success && result.DualStack {
+			count++
+		}
+	}
+	return count
 }
 
 func normalizeProxyCandidate(candidate string) string {
@@ -583,24 +610,36 @@ func (c ProxyIPChecker) CheckBatch(ctx context.Context, candidates []string) ([]
 	return c.CheckMany(ctx, candidates)
 }
 
-// CheckBatchWithProgress is the progress-aware variant used by long-running
-// tasks. Providers with bounded concurrent batches report incremental
-// completion; simpler providers report once their request returns.
+// CheckBatchWithProgress is the compatibility progress callback used by
+// callers that only need completed/total counts.
 func (c ProxyIPChecker) CheckBatchWithProgress(ctx context.Context, candidates []string, onProgress func(done, total int)) ([]ProxyCheckResult, error) {
+	var detailed func(done, total, alive, dualStack int)
+	if onProgress != nil {
+		detailed = func(done, total, _, _ int) { onProgress(done, total) }
+	}
+	return c.CheckBatchWithResultProgress(ctx, candidates, detailed)
+}
+
+// CheckBatchWithResultProgress reports completed candidates together with the
+// cumulative successful and dual-stack result counts. Concurrent providers
+// serialize callback delivery so all four values remain monotonic.
+func (c ProxyIPChecker) CheckBatchWithResultProgress(ctx context.Context, candidates []string, onProgress func(done, total, alive, dualStack int)) ([]ProxyCheckResult, error) {
 	provider := c.apiProvider()
 	switch provider {
+	case ProxyCheckProviderCMLiu:
+		return c.checkCMLiuManyWithResultProgress(ctx, candidates, onProgress)
 	case ProxyCheckProviderOTCAPI:
-		return c.checkOTCAPIManyWithProgress(ctx, candidates, onProgress)
+		return c.checkOTCAPIManyWithResultProgress(ctx, candidates, onProgress)
 	case ProxyCheckProviderWasmer, ProxyCheckProviderOTC:
-		return c.checkOTCManyWithProgress(ctx, candidates, provider, onProgress)
+		return c.checkOTCManyWithResultProgress(ctx, candidates, provider, onProgress)
 	case ProxyCheckProviderToiCF:
-		return c.checkToiCFManyWithProgress(ctx, candidates, onProgress)
+		return c.checkToiCFManyWithResultProgress(ctx, candidates, onProgress)
 	case ProxyCheckProviderCloudflareBestIP:
-		return c.checkCloudflareBestIPManyWithProgress(ctx, candidates, onProgress)
+		return c.checkCloudflareBestIPManyWithResultProgress(ctx, candidates, onProgress)
 	}
 	results, err := c.CheckBatch(ctx, candidates)
 	if onProgress != nil {
-		onProgress(len(results), len(candidates))
+		onProgress(len(results), len(candidates), countProxyCheckSuccesses(results), countProxyCheckDualStack(results))
 	}
 	return results, err
 }
