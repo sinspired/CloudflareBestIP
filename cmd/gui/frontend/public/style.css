@@ -1156,15 +1156,15 @@ html[data-effective-theme="dark"] .log-line-success { background: rgba(121, 207,
 @supports ((backdrop-filter: blur(14px)) or (-webkit-backdrop-filter: blur(14px))) {
   .action-dock { background: var(--surface-dock-glass); -webkit-backdrop-filter: blur(18px) saturate(1.24); backdrop-filter: blur(18px) saturate(1.24); }
 }
-.dock-status { display: flex; align-items: center; gap: 0.6875rem; flex: 1 1 auto; min-width: 0; }
+.dock-status { display: flex; align-items: center; gap: 0.6875rem; flex: 1 1 0; min-width: 0; }
 .dock-indicator { width: 8px; height: 8px; flex: 0 0 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
 .dock-indicator.running, .dock-indicator.preparing { background: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); animation: pulse 1.6s ease-in-out infinite; }
 .dock-indicator.stopping { background: var(--warning); box-shadow: 0 0 0 4px var(--warning-soft); }
 @keyframes pulse { 50% { opacity: 0.50; } }
-.dock-status-copy { display: flex; flex: 0 1 24rem; flex-direction: column; gap: 2px; min-width: 7.5rem; max-width: 24rem; }
+.dock-status-copy { display: flex; flex: 0 1 max-content; flex-direction: column; gap: 2px; min-width: 7.5rem; max-width: 32%; }
 .dock-status-copy strong { color: var(--ink); font-size: 0.6875rem; font-weight: 680; }
 .dock-status-copy small { min-width: 0; max-width: 100%; color: var(--muted); font-size: 0.5625rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dock-progress { flex: 1 1 5.625rem; min-width: 4.75rem; height: 5px; overflow: hidden; border-radius: 999px; background: var(--surface-inset); }
+.dock-progress { flex: 1 1 0; min-width: 4.75rem; height: 5px; overflow: hidden; border-radius: 999px; background: var(--surface-inset); }
 .dock-progress span { display: block; width: 0; height: 100%; border-radius: inherit; background: var(--accent); transition: width 0.16s ease; }
 .dock-percent { min-width: 2.125rem; color: var(--accent); font-size: 0.625rem; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
 
