@@ -1561,7 +1561,11 @@ func run(preProbeGate func(context.Context) error) error {
 	totalCandidates = len(jobs)
 	uniqueIPs := uniqueProbeIPCount(jobs)
 
-	printf("\n成功获取 %d 个去重 IP，展开为 %d 个 IP:端口检测目标，开始 TCP/HTTP 延迟检测...\n\n", uniqueIPs, len(jobs))
+	candidateLimitLabel := "不限"
+	if config.MaxCandidates > 0 {
+		candidateLimitLabel = strconv.Itoa(config.MaxCandidates)
+	}
+	printf("\n候选解析完成：%d 个唯一 IP，生成 %d 个 IP:端口检测任务（以上是实际候选数量，不是并发数）。自定义手动列表/文件/链接中的 CIDR 已按地址顺序展开，不受每前缀随机抽样数影响；内置 CIDR 地址库仍按每前缀最多 %d 个 IP 随机抽样。全局候选上限 %s；超出时按上限截取。开始 TCP/HTTP 延迟检测...\n\n", uniqueIPs, len(jobs), config.CIDRSamples, candidateLimitLabel)
 	totalResultChan = runLatencyScan(runCtx, jobs)
 	countAlive = len(totalResultChan)
 	if err := runCtx.Err(); err != nil {

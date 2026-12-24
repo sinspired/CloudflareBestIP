@@ -801,7 +801,7 @@ function customInputSourceLabel(source: CustomInputSource | string): string {
 }
 
 function customInputSourceDetails(source: CustomInputSource): string {
-  if (source.kind === "manual") return `手动 IP · ${parseManualCandidateInput(source.source).length} 个候选`;
+  if (source.kind === "manual") return `手动 IP · ${parseManualCandidateInput(source.source).length} 条地址规则（支持 CIDR / 通配符）`;
   // Decode readable URL characters for display. Keep the stored URL untouched
   // so subscription requests and editing continue to use the original value.
   if (source.kind !== "url") return source.source;
@@ -1654,7 +1654,7 @@ function syncCustomSourceDialogMode(): void {
   if (manualHeading) manualHeading.textContent = t(editingManual ? "编辑 IP 候选" : "添加 IP 候选");
   if (manualHint) manualHint.textContent = t(editingManual
     ? "修改当前列表中的 IP；其他列表不受影响。"
-    : "支持 IP、IP:端口和 IPv6。");
+    : "支持 IP、IP:端口、IPv4/IPv6 CIDR、IPv4 通配符（x / * / + / ?；占位段按 0-255 展开）。");
   manualIPListChips.setAttribute("aria-label", t("选择列表"));
   addManualIPListButton.setAttribute("aria-label", t("新建列表"));
   addManualIPListButton.title = t("新建列表");
@@ -1983,7 +1983,7 @@ function addPendingCustomSourceInputs(extraFilePaths: string[] = []): boolean {
 
   if (!manualCandidates.length && !sourceInputs.length) {
     if (pending.manualText) {
-      addToast("请先输入有效 IP 或 IP:端口。", "warning");
+      addToast("请先输入有效 IP、IP:端口、CIDR 或 IPv4 通配符。", "warning");
       byId<HTMLTextAreaElement>("directIP").focus();
     } else if (parsedURLs.invalid.length) {
       addToast(`有 ${parsedURLs.invalid.length} 个链接无法识别，请检查后重试。`, "warning");
@@ -2135,7 +2135,7 @@ function addPendingCustomSourceInputs(extraFilePaths: string[] = []): boolean {
   if (parsedURLs.invalid.length) {
     addToast(`已加入${summary.length ? `：${summary.join("，")}；` : ""}另有 ${parsedURLs.invalid.length} 个无效链接已跳过。`, "warning");
   } else if (isManualEdit) {
-    addToast(`手动 IP 列表已更新，共 ${manualCandidates.length} 个候选。`, "success");
+    addToast(`手动 IP 列表已更新，共 ${manualCandidates.length} 条地址规则。`, "success");
   } else if (!summary.length) {
     addToast("没有新增内容，原有来源保持不变。", "warning");
   } else {
@@ -2498,7 +2498,7 @@ function firstInvalidCDNOption(): { id: string; label: string; reason: string } 
     { id: "httpLimit", label: "HTTP 延迟上限", min: 0 },
     { id: "lossLimit", label: "TCP 丢包率上限", min: 0, max: 1 },
     { id: "multipleNum", label: "测速补偿系数", min: 0.01 },
-    { id: "cidrSamples", label: "CIDR 随机抽样数", min: 1, max: 100000, integer: true },
+    { id: "cidrSamples", label: "内置 CIDR 库每前缀随机抽样数", min: 1, max: 100000, integer: true },
   ];
   if (selectedDefaultPorts().length === 0) {
     return { id: "defaultPort443", label: "无端口 IP 默认端口", reason: "至少选择一个有效默认端口" };

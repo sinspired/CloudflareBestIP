@@ -787,6 +787,7 @@ const EN: Record<string, string> = {
   "测速文件地址": "Speed test file URL",
   "可填写自己的 Worker 下载测速 URL；不写协议时会按候选端口自动使用 HTTP / HTTPS，显式填写协议时需与端口类型匹配。HTTP 端口需要支持 HTTP 的测速地址。测速连接会固定到当前候选 IP:端口。": "Enter your own Worker download-test URL. If the scheme is omitted, HTTP or HTTPS is selected based on the candidate port. An explicit scheme must match the port type. HTTP ports require an HTTP-compatible URL. The connection is pinned to the current candidate IP:port.",
   "CIDR 随机抽样数": "CIDR random samples",
+  "内置 CIDR 库每前缀随机抽样数": "Built-in CIDR library samples per prefix",
   "IP Info 提供地区和基础网络类型，NoToolkit 补充 ASN 及注册国家；SeeIP、ipapi.is 匿名接口作为补充。免费数据不提供完整的 VPN、代理风险识别，配置 API Key 可获取更详细的分类。全部达标 IP 均会查询；达标不足 20 个时，按 TCP 延迟优先补充至 20 个候选。未开启下载测速时，查询延迟排名前 100 个候选。": "IP Info provides location and basic network type; NoToolkit adds ASN and registered country. SeeIP and ipapi.is are used as supplementary sources. Free data does not fully identify VPN or proxy risks. Add API keys for more detailed classification. All qualified IPs are queried; if fewer than 20 qualify, the fastest TCP candidates are added up to 20. Without download testing, the top 100 candidates by latency are queried.",
 
   // Results and filters

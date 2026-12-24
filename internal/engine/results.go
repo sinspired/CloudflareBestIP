@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/big"
 	"math/rand/v2"
 	"net"
 	"net/http"
@@ -76,7 +77,7 @@ func parseIPTargetsWithPortsLimited(reader io.Reader, fallbackPorts []int, limit
 		seenTargets[target] = struct{}{}
 		targets = append(targets, target)
 	}
-	addAddress := func(address netip.Addr) {
+	addAddressWithPorts := func(address netip.Addr, targetPorts []int) {
 		ip := address.Unmap().String()
 		if _, exists := seenIPs[ip]; !exists {
 			if limit > 0 && len(seenIPs) >= limit {
@@ -84,7 +85,10 @@ func parseIPTargetsWithPortsLimited(reader io.Reader, fallbackPorts []int, limit
 			}
 			seenIPs[ip] = struct{}{}
 		}
-		for _, port := range ports {
+		for _, port := range targetPorts {
+			if port < 1 || port > 65535 {
+				continue
+			}
 			target := IPPort{IP: ip, Port: port}
 			if _, exists := seenTargets[target]; exists {
 				continue
@@ -93,6 +97,7 @@ func parseIPTargetsWithPortsLimited(reader io.Reader, fallbackPorts []int, limit
 			targets = append(targets, target)
 		}
 	}
+	addAddress := func(address netip.Addr) { addAddressWithPorts(address, ports) }
 
 	for scanner.Scan() {
 		line := strings.TrimSpace(strings.TrimPrefix(scanner.Text(), "\uFEFF"))
@@ -109,7 +114,14 @@ func parseIPTargetsWithPortsLimited(reader io.Reader, fallbackPorts []int, limit
 		// table (CSV/TSV/semicolon/Markdown). Extract only valid IP and adjacent
 		// port fields; TLS, colo, region, city and latency columns are metadata.
 		if hasDelimitedIPSourceRow(line) {
-			if rowTargets, ok := parseCSVIPTargetLine(line, ports); ok {
+			remaining := 0
+			if limit > 0 {
+				remaining = limit - len(seenIPs)
+				if remaining <= 0 {
+					continue
+				}
+			}
+			if rowTargets, ok := parseCSVIPTargetLine(line, ports, remaining); ok {
 				for _, target := range rowTargets {
 					addTarget(target)
 				}
@@ -118,7 +130,23 @@ func parseIPTargetsWithPortsLimited(reader io.Reader, fallbackPorts []int, limit
 			continue
 		}
 
-		if prefix, err := netip.ParsePrefix(line); err == nil {
+		// A second whitespace-separated field is treated as an explicit port,
+		// including for CIDR and wildcard expressions.
+		if fields := strings.Fields(line); len(fields) == 2 && parseIPSourcePort(fields[1]) > 0 {
+			host := strings.Trim(fields[0], "[]")
+			port := strings.TrimSpace(fields[1])
+			if strings.Contains(host, "/") || strings.Count(host, ".") == 3 {
+				line = host + ":" + port
+			} else {
+				line = net.JoinHostPort(host, port)
+			}
+		}
+
+		if prefix, explicitPort, ok := parsePrefixWithOptionalPort(line); ok {
+			targetPorts := ports
+			if explicitPort > 0 {
+				targetPorts = []int{explicitPort}
+			}
 			remaining := 0
 			if limit > 0 {
 				remaining = limit - len(seenIPs)
@@ -126,13 +154,32 @@ func parseIPTargetsWithPortsLimited(reader io.Reader, fallbackPorts []int, limit
 					continue
 				}
 			}
-			for _, addr := range samplePrefixLimit(prefix, remaining) {
-				addAddress(addr)
+			addresses, expandErr := expandPrefixAddresses(prefix, remaining)
+			if expandErr != nil {
+				return nil, fmt.Errorf("CIDR %s 展开失败: %w", prefix, expandErr)
+			}
+			for _, addr := range addresses {
+				addAddressWithPorts(addr, targetPorts)
 			}
 			continue
 		}
-		if fields := strings.Fields(line); len(fields) == 2 {
-			line = net.JoinHostPort(strings.Trim(fields[0], "[]"), fields[1])
+
+		if limit > 0 && len(seenIPs) >= limit {
+			continue
+		}
+		remaining := 0
+		if limit > 0 {
+			remaining = limit - len(seenIPs)
+		}
+		if expanded, recognized, expandErr := expandIPv4WildcardLine(line, ports, remaining); recognized {
+			if expandErr != nil {
+				printf("跳过无效通配 IP: %s (%v)\n", line, expandErr)
+				continue
+			}
+			for _, target := range expanded {
+				addTarget(target)
+			}
+			continue
 		}
 		if addrPort, err := netip.ParseAddrPort(line); err == nil {
 			port := int(addrPort.Port())
@@ -280,6 +327,315 @@ func parseCIDRWithPorts(reader io.Reader, fallbackPorts []int, candidateLimit, p
 	return result, nil
 }
 
+// maxUnboundedWildcardCombinations prevents a typo such as "*.*.*.*" from
+// materializing billions of addresses when the user explicitly disables the
+// normal candidate cap. A configured candidate limit is still honored first.
+const (
+	maxUnboundedWildcardCombinations = 1_000_000
+	maxUnboundedCIDRExpansion        = 1_000_000
+)
+
+// expandPrefixAddresses enumerates CIDR addresses in ascending order. Custom
+// input is an explicit address list, so it must not inherit the random
+// per-prefix CIDRSamples budget used by built-in network inventories.
+// A positive limit is the caller's remaining global candidate budget. When
+// unlimited, a safety ceiling prevents accidentally expanding IPv6 /0-/108
+// sized ranges into unbounded memory and probe jobs.
+func expandPrefixAddresses(prefix netip.Prefix, limit int) ([]netip.Addr, error) {
+	prefix = prefix.Masked()
+	base := prefix.Addr()
+	hostBits := base.BitLen() - prefix.Bits()
+	addressCount := new(big.Int).Lsh(big.NewInt(1), uint(hostBits))
+	count := int64(0)
+	if limit > 0 {
+		count = int64(limit)
+		if addressCount.IsInt64() && addressCount.Int64() < count {
+			count = addressCount.Int64()
+		}
+		if addressCount.Cmp(big.NewInt(int64(limit))) > 0 {
+			printf("[自定义 CIDR 展开] %s 地址空间共 %s 个 IP；当前剩余候选预算 %d，本次展开 %d 个，其余受候选 IP 上限限制。\n", prefix, addressCount.String(), limit, count)
+		}
+	} else {
+		if !addressCount.IsInt64() || addressCount.Int64() > maxUnboundedCIDRExpansion {
+			return nil, fmt.Errorf("地址空间共 %s 个 IP，超过无上限模式的安全展开限制 %s；请设置候选 IP 总数上限", addressCount.String(), formatInt(maxUnboundedCIDRExpansion))
+		}
+		count = addressCount.Int64()
+	}
+	if count <= 0 {
+		return nil, nil
+	}
+	result := make([]netip.Addr, 0, int(count))
+	address := base
+	for index := int64(0); index < count && prefix.Contains(address); index++ {
+		result = append(result, address)
+		address = address.Next()
+	}
+	return result, nil
+}
+
+// parsePrefixWithOptionalPort accepts CIDR notation with an optional port,
+// e.g. 192.0.2.0/24:8443, 192.0.2.0:8443/24 and 2001:db8::/64:443.
+func parsePrefixWithOptionalPort(value string) (netip.Prefix, int, bool) {
+	value = strings.TrimSpace(value)
+	address, suffix, ok := strings.Cut(value, "/")
+	if !ok {
+		return netip.Prefix{}, 0, false
+	}
+	bitsText := suffix
+	port := 0
+	if bits, portText, hasPort := strings.Cut(suffix, ":"); hasPort {
+		bitsText = bits
+		port = parseIPSourcePort(portText)
+		if port == 0 {
+			return netip.Prefix{}, 0, false
+		}
+	}
+	// Also accept IPv4:port/CIDR and [IPv6]:port/CIDR. Requiring dots or
+	// brackets avoids mistaking the final hextet of an unbracketed IPv6 CIDR
+	// for a port.
+	if index := strings.LastIndex(address, ":"); index >= 0 {
+		addressPart := address[:index]
+		portPart := parseIPSourcePort(address[index+1:])
+		if portPart > 0 && (strings.Contains(addressPart, ".") || strings.HasSuffix(addressPart, "]")) {
+			if port > 0 && port != portPart {
+				return netip.Prefix{}, 0, false
+			}
+			port = portPart
+			address = addressPart
+		}
+	}
+	address = strings.Trim(address, "[]")
+	prefix, err := netip.ParsePrefix(address + "/" + bitsText)
+	if err != nil {
+		return netip.Prefix{}, 0, false
+	}
+	return prefix.Masked(), port, true
+}
+
+// parseIPv4WildcardParts parses four-octet IPv4 templates. The tokens '*',
+// 'x', '+', and '?' each represent the complete 0..255 range; numeric octets
+// remain fixed. An optional CIDR suffix and endpoint port are accepted.
+func parseIPv4WildcardParts(value string) (octets [4]int, wildcard [4]bool, prefixBits int, hasPrefix bool, explicitPort int, recognized bool, err error) {
+	value = strings.TrimSpace(value)
+	address := value
+	suffix := ""
+	if before, after, ok := strings.Cut(value, "/"); ok {
+		address, suffix, hasPrefix = before, after, true
+	}
+
+	bitsText := suffix
+	if hasPrefix {
+		if bits, portText, hasPort := strings.Cut(suffix, ":"); hasPort {
+			bitsText = bits
+			explicitPort = parseIPSourcePort(portText)
+			if explicitPort == 0 {
+				return octets, wildcard, 0, false, 0, true, errors.New("CIDR 后面的端口必须在 1-65535 之间")
+			}
+		}
+	}
+	if index := strings.LastIndex(address, ":"); index >= 0 {
+		portText := address[index+1:]
+		if port := parseIPSourcePort(portText); port > 0 {
+			if explicitPort != 0 && explicitPort != port {
+				return octets, wildcard, 0, false, 0, true, errors.New("地址中指定了两个不同的端口")
+			}
+			explicitPort = port
+			address = address[:index]
+		}
+	}
+
+	parts := strings.Split(address, ".")
+	hasPlaceholder := false
+	for _, part := range parts {
+		switch strings.ToLower(strings.TrimSpace(part)) {
+		case "*", "x", "+", "?":
+			hasPlaceholder = true
+		}
+	}
+	// Do not interpret ordinary IPv6 CIDRs or hostnames as IPv4 templates.
+	if !hasPlaceholder {
+		return octets, wildcard, 0, false, 0, false, nil
+	}
+	if len(parts) != 4 {
+		return octets, wildcard, 0, false, 0, true, errors.New("IPv4 通配符地址必须包含恰好四个段，例如 123.x.22.11")
+	}
+	if hasPrefix {
+		bits, parseErr := strconv.Atoi(bitsText)
+		if parseErr != nil || bits < 0 || bits > 32 {
+			return octets, wildcard, 0, false, 0, true, errors.New("IPv4 CIDR 前缀长度必须在 0-32 之间")
+		}
+		prefixBits = bits
+	}
+	if hasPrefix && suffix != bitsText && explicitPort == 0 {
+		return octets, wildcard, 0, false, 0, true, errors.New("CIDR 后面的端口必须在 1-65535 之间")
+	}
+	for index, part := range parts {
+		part = strings.ToLower(strings.TrimSpace(part))
+		switch part {
+		case "*", "x", "+", "?":
+			wildcard[index] = true
+		default:
+			value, parseErr := strconv.Atoi(part)
+			if parseErr != nil || value < 0 || value > 255 {
+				return octets, wildcard, 0, false, 0, true, fmt.Errorf("IPv4 第 %d 段必须是 0-255 的数字或通配符", index+1)
+			}
+			octets[index] = value
+		}
+	}
+	return octets, wildcard, prefixBits, hasPrefix, explicitPort, true, nil
+}
+
+func expandIPv4WildcardLine(line string, fallbackPorts []int, remainingLimit int) ([]IPPort, bool, error) {
+	octets, wildcard, prefixBits, hasPrefix, explicitPort, recognized, err := parseIPv4WildcardParts(line)
+	if !recognized || err != nil {
+		return nil, recognized, err
+	}
+	ports := fallbackPorts
+	if explicitPort > 0 {
+		ports = []int{explicitPort}
+	}
+	combinations := int64(1)
+	for index, isWildcard := range wildcard {
+		if !isWildcard {
+			continue
+		}
+		relevantBits := 8
+		if hasPrefix {
+			relevantBits = max(0, min(8, prefixBits-index*8))
+		}
+		combinations *= int64(1 << uint(relevantBits))
+	}
+	if remainingLimit > 0 && combinations > int64(remainingLimit) && !hasPrefix {
+		combinations = int64(remainingLimit)
+	}
+	if remainingLimit <= 0 && combinations > maxUnboundedWildcardCombinations {
+		return nil, true, fmt.Errorf("通配符将展开为 %s 个地址，超过无上限模式的安全展开限制 %s；请设置候选 IP 总数上限", strconv.FormatInt(combinations, 10), formatInt(maxUnboundedWildcardCombinations))
+	}
+	capacity := maxUnboundedWildcardCombinations
+	if combinations < int64(capacity) {
+		capacity = int(combinations)
+	}
+	result := make([]IPPort, 0, capacity)
+	seen := make(map[IPPort]struct{})
+	seenIPs := make(map[string]struct{})
+	var walkErr error
+	var walk func(int)
+	walk = func(index int) {
+		if walkErr != nil {
+			return
+		}
+		if remainingLimit > 0 && len(seenIPs) >= remainingLimit {
+			return
+		}
+		if index == 4 {
+			address := netip.AddrFrom4([4]byte{byte(octets[0]), byte(octets[1]), byte(octets[2]), byte(octets[3])})
+			addresses := []netip.Addr{address}
+			if hasPrefix {
+				prefix := netip.PrefixFrom(address, prefixBits).Masked()
+				var expandErr error
+				if remainingLimit > 0 {
+					remaining := remainingLimit - len(seenIPs)
+					if remaining <= 0 {
+						return
+					}
+					addresses, expandErr = expandPrefixAddresses(prefix, remaining)
+				} else {
+					addresses, expandErr = expandPrefixAddresses(prefix, 0)
+					if expandErr == nil && len(seenIPs)+len(addresses) > maxUnboundedCIDRExpansion {
+						expandErr = fmt.Errorf("CIDR/通配符组合超过安全展开限制 %s", formatInt(maxUnboundedCIDRExpansion))
+					}
+				}
+				if expandErr != nil {
+					walkErr = expandErr
+					return
+				}
+			}
+			for _, candidate := range addresses {
+				ip := candidate.String()
+				if _, exists := seenIPs[ip]; exists {
+					continue
+				}
+				if remainingLimit > 0 && len(seenIPs) >= remainingLimit {
+					return
+				}
+				seenIPs[ip] = struct{}{}
+				for _, port := range ports {
+					target := IPPort{IP: ip, Port: port}
+					if _, exists := seen[target]; exists {
+						continue
+					}
+					seen[target] = struct{}{}
+					result = append(result, target)
+				}
+			}
+			return
+		}
+		if wildcard[index] {
+			valueCount, valueStep := 256, 1
+			if hasPrefix {
+				// Wildcard bits after the CIDR prefix do not create a new
+				// network. Enumerate only distinct prefix values, avoiding
+				// pathological repeated work for inputs such as *.*.*.*/0.
+				relevantBits := max(0, min(8, prefixBits-index*8))
+				valueCount = 1 << uint(relevantBits)
+				valueStep = 1 << uint(8-relevantBits)
+			}
+			for value := 0; value < valueCount; value++ {
+				octets[index] = value * valueStep
+				walk(index + 1)
+				if remainingLimit > 0 && len(seenIPs) >= remainingLimit {
+					return
+				}
+			}
+			return
+		}
+		walk(index + 1)
+	}
+	walk(0)
+	if walkErr != nil {
+		return nil, true, walkErr
+	}
+	return result, true, nil
+}
+
+// ParseCustomIPTargets parses inline manual IP input with the same grammar
+// used for local files and HTTP(S) custom sources. Hostnames are intentionally
+// ignored here and can still be resolved by the ProxyIP DNS fallback.
+func ParseCustomIPTargets(input string, fallbackPort, candidateLimit, cidrSamples int) ([]IPPort, error) {
+	if fallbackPort < 1 || fallbackPort > 65535 {
+		fallbackPort = 443
+	}
+	runMu.Lock()
+	defer runMu.Unlock()
+	previous := config
+	defer func() { config = previous }()
+	config.CIDRSamples = cidrSamples
+	if config.CIDRSamples < 1 {
+		config.CIDRSamples = DefaultOptions().CIDRSamples
+	}
+	scanner := bufio.NewScanner(strings.NewReader(input))
+	lineNumber := 0
+	for scanner.Scan() {
+		lineNumber++
+		line := strings.TrimSpace(strings.TrimPrefix(scanner.Text(), "\uFEFF"))
+		if line == "" || strings.HasPrefix(line, "#") || hasDelimitedIPSourceRow(line) {
+			continue
+		}
+		line, _, _ = strings.Cut(line, "#")
+		_, _, _, _, _, recognized, parseErr := parseIPv4WildcardParts(strings.TrimSpace(line))
+		if recognized && parseErr != nil {
+			return nil, fmt.Errorf("第 %d 行：%w", lineNumber, parseErr)
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, err
+	}
+	return parseIPTargetsWithPortsLimited(strings.NewReader(input), []int{fallbackPort}, candidateLimit)
+}
+
+// formatInt keeps parser errors compact without importing formatting state.
+func formatInt(value int) string { return strconv.Itoa(value) }
+
 // hasDelimitedIPSourceRow detects tabular source formats without mistaking
 // ordinary IPv6 addresses or host:port strings for CSV records.
 func hasDelimitedIPSourceRow(line string) bool {
@@ -289,7 +645,7 @@ func hasDelimitedIPSourceRow(line string) bool {
 // parseCSVIPTargetLine accepts CSV, TSV, semicolon-separated and Markdown
 // table rows. The port is read only from the column immediately following the
 // IP; unrelated numeric metadata such as latency is never mistaken for a port.
-func parseCSVIPTargetLine(line string, fallbackPorts []int) ([]IPPort, bool) {
+func parseCSVIPTargetLine(line string, fallbackPorts []int, candidateLimit int) ([]IPPort, bool) {
 	line = strings.TrimSpace(line)
 	line = strings.Trim(line, "|")
 	delimiter := ','
@@ -321,6 +677,7 @@ func parseCSVIPTargetLine(line string, fallbackPorts []int) ([]IPPort, bool) {
 	}
 	result := make([]IPPort, 0, 2)
 	seen := make(map[IPPort]struct{})
+	seenIPs := make(map[string]struct{})
 	for index, raw := range fields {
 		token := cleanIPSourceToken(raw)
 		if token == "" {
@@ -329,6 +686,10 @@ func parseCSVIPTargetLine(line string, fallbackPorts []int) ([]IPPort, bool) {
 		if addrPort, parseErr := netip.ParseAddrPort(token); parseErr == nil {
 			target := IPPort{IP: addrPort.Addr().Unmap().String(), Port: int(addrPort.Port())}
 			if target.Port > 0 && target.Port <= 65535 {
+				if _, exists := seenIPs[target.IP]; !exists && candidateLimit > 0 && len(seenIPs) >= candidateLimit {
+					continue
+				}
+				seenIPs[target.IP] = struct{}{}
 				if _, exists := seen[target]; !exists {
 					seen[target] = struct{}{}
 					result = append(result, target)
@@ -336,28 +697,78 @@ func parseCSVIPTargetLine(line string, fallbackPorts []int) ([]IPPort, bool) {
 				continue
 			}
 		}
+		port := 0
+		if index+1 < len(fields) {
+			port = parseIPSourcePort(fields[index+1])
+		}
+		targetPorts := fallbackPorts
+		if port > 0 {
+			targetPorts = []int{port}
+		}
+		// Table exports may contain a CIDR or wildcard expression in the IP
+		// column, with the port in the adjacent column. Keep the token intact:
+		// an embedded :port takes precedence over a neighboring metadata column.
+		if prefix, explicitPort, ok := parsePrefixWithOptionalPort(token); ok {
+			if explicitPort > 0 {
+				targetPorts = []int{explicitPort}
+			}
+			remaining := candidateLimit
+			if remaining > 0 {
+				remaining -= len(seenIPs)
+				if remaining <= 0 {
+					continue
+				}
+			}
+			addresses, expandErr := expandPrefixAddresses(prefix, remaining)
+			if expandErr != nil {
+				printf("跳过无法展开的表格 CIDR %s：%v\n", token, expandErr)
+			} else {
+				for _, address := range addresses {
+					ip := address.Unmap().String()
+					seenIPs[ip] = struct{}{}
+					for _, targetPort := range targetPorts {
+						target := IPPort{IP: ip, Port: targetPort}
+						if _, exists := seen[target]; !exists {
+							seen[target] = struct{}{}
+							result = append(result, target)
+						}
+					}
+				}
+			}
+			continue
+		}
+		remaining := candidateLimit
+		if remaining > 0 {
+			remaining -= len(seenIPs)
+			if remaining <= 0 {
+				continue
+			}
+		}
+		if expanded, recognized, expandErr := expandIPv4WildcardLine(token, targetPorts, remaining); recognized {
+			if expandErr != nil {
+				printf("跳过无法展开的表格通配地址 %s：%v\n", token, expandErr)
+			} else {
+				for _, target := range expanded {
+					seenIPs[target.IP] = struct{}{}
+					if _, exists := seen[target]; !exists {
+						seen[target] = struct{}{}
+						result = append(result, target)
+					}
+				}
+			}
+			continue
+		}
 		addr, parseErr := netip.ParseAddr(strings.Trim(token, "[]"))
 		if parseErr != nil {
 			continue
 		}
 		addr = addr.Unmap()
-		port := 0
-		if index+1 < len(fields) {
-			port = parseIPSourcePort(fields[index+1])
-		}
-		if port > 0 {
-			target := IPPort{IP: addr.String(), Port: port}
-			if _, exists := seen[target]; !exists {
-				seen[target] = struct{}{}
-				result = append(result, target)
-			}
+		if _, exists := seenIPs[addr.String()]; !exists && candidateLimit > 0 && len(seenIPs) >= candidateLimit {
 			continue
 		}
-		for _, fallbackPort := range fallbackPorts {
-			if fallbackPort < 1 || fallbackPort > 65535 {
-				continue
-			}
-			target := IPPort{IP: addr.String(), Port: fallbackPort}
+		seenIPs[addr.String()] = struct{}{}
+		for _, targetPort := range targetPorts {
+			target := IPPort{IP: addr.String(), Port: targetPort}
 			if _, exists := seen[target]; !exists {
 				seen[target] = struct{}{}
 				result = append(result, target)
@@ -369,7 +780,12 @@ func parseCSVIPTargetLine(line string, fallbackPorts []int) ([]IPPort, bool) {
 
 func cleanIPSourceToken(value string) string {
 	value = strings.TrimSpace(value)
-	value = strings.Trim(value, "*`\"'<>| \t")
+	// Remove Markdown bold wrappers without stripping leading/trailing '*'
+	// octets, which are valid IPv4 wildcard placeholders.
+	if strings.HasPrefix(value, "**") && strings.HasSuffix(value, "**") && len(value) > 4 {
+		value = value[2 : len(value)-2]
+	}
+	value = strings.Trim(value, "`\"'<>| \t")
 	return strings.TrimSpace(value)
 }
 

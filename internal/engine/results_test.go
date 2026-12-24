@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -323,6 +324,63 @@ func TestValidateFlagsAllowsUnlimitedAndLargeCandidateLimits(t *testing.T) {
 	config.MaxCandidates = -1
 	if err := validateFlags(); err == nil {
 		t.Fatal("validateFlags() accepted a negative MaxCandidates")
+	}
+}
+
+func TestCustomCIDRExpansionIgnoresSamplingAndRespectsCandidateLimit(t *testing.T) {
+	previous := config
+	config = DefaultOptions()
+	config.CIDRSamples = 64 // This setting must not cap a user-supplied CIDR list.
+	config.MaxCandidates = 5000
+	config.MaxThreads = 1 // Deliberately unlike the 5,000-address candidate limit.
+	t.Cleanup(func() { config = previous })
+
+	targets, err := parseIPTargetsWithPortsLimited(strings.NewReader("109.102.0.0/15\n"), []int{443}, config.MaxCandidates)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(targets); got != 5000 {
+		t.Fatalf("CIDR produced %d IP:port targets, want the 5,000 global candidate limit (independent of CIDRSamples=%d and MaxThreads=%d)", got, config.CIDRSamples, config.MaxThreads)
+	}
+	prefix := netip.MustParsePrefix("109.102.0.0/15")
+	address := netip.MustParseAddr("109.102.0.0")
+	for index, target := range targets {
+		parsed, parseErr := netip.ParseAddr(target.IP)
+		if parseErr != nil || !prefix.Contains(parsed) {
+			t.Fatalf("expanded address %q is outside %s", target.IP, prefix)
+		}
+		if parsed != address {
+			t.Fatalf("expanded address[%d] = %s, want sequential address %s", index, parsed, address)
+		}
+		address = address.Next()
+	}
+}
+
+func TestCustomCIDRCanExpandEntireSlash15WhenUnlimited(t *testing.T) {
+	previous := config
+	config = DefaultOptions()
+	config.CIDRSamples = 64
+	config.MaxCandidates = 0
+	t.Cleanup(func() { config = previous })
+
+	targets, err := parseIPTargetsWithPortsLimited(strings.NewReader("109.102.0.0/15\n"), []int{443}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := len(targets), 131072; got != want {
+		t.Fatalf("full /15 expansion produced %d targets, want %d", got, want)
+	}
+	if targets[0].IP != "109.102.0.0" || targets[len(targets)-1].IP != "109.103.255.255" {
+		t.Fatalf("unexpected /15 expansion boundaries: first=%s last=%s", targets[0].IP, targets[len(targets)-1].IP)
+	}
+}
+
+func TestUnlimitedCustomCIDRExpansionHasSafetyCeiling(t *testing.T) {
+	previous := config
+	config = DefaultOptions()
+	t.Cleanup(func() { config = previous })
+	if _, err := parseIPTargetsWithPortsLimited(strings.NewReader("2001:db8::/64\n"), []int{443}, 0); err == nil || !strings.Contains(err.Error(), "安全展开限制") {
+		t.Fatalf("expected an unbounded IPv6 prefix to hit the safety ceiling, got %v", err)
 	}
 }
 

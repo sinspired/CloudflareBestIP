@@ -858,6 +858,12 @@ func (s *ScanService) loadSettings() (ScanOptions, error) {
 	}
 	fallbacks := defaults
 	mergeScanOptions(&defaults, saved)
+	// Preserve the documented 0 = unlimited setting when it was explicitly
+	// saved, but migrate older settings files that predate maxCandidates to
+	// the current safe default instead of accidentally enabling unlimited scans.
+	if _, exists := savedFields["maxCandidates"]; !exists {
+		defaults.MaxCandidates = fallbacks.MaxCandidates
+	}
 	if _, exists := savedFields["proxyIPUseOptimizedCandidates"]; !exists {
 		defaults.ProxyIPUseOptimizedCandidates = fallbacks.ProxyIPUseOptimizedCandidates
 	}

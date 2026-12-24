@@ -2,6 +2,7 @@
 package scanservice
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -181,5 +182,58 @@ func TestToScanSummaryPreservesTraceCompatibility(t *testing.T) {
 	got := toScanSummary(engine.Summary{ProxyIPTraceCompatible: true})
 	if !got.ProxyIPTraceCompatible {
 		t.Fatal("CDN scan summary dropped the Trace compatibility marker")
+	}
+}
+
+func TestLooksLikeCustomIPTemplateOrCIDRRecognizesFullWildcardMasks(t *testing.T) {
+	for _, input := range []string{
+		"x.x.x.x",
+		"123.x.x.x",
+		"123.+.22.11:443",
+		"123.?.22.11/24",
+		"123.x.22.11.11",
+	} {
+		if !looksLikeCustomIPTemplateOrCIDR(input) {
+			t.Errorf("expected custom IP expression to be recognized: %q", input)
+		}
+	}
+	for _, input := range []string{
+		"x.foo.example.com",
+		"example.com",
+	} {
+		if looksLikeCustomIPTemplateOrCIDR(input) {
+			t.Errorf("ordinary hostname was mistaken for custom IP expression: %q", input)
+		}
+	}
+}
+
+func TestExpandProxyIPLocalInputsAcceptsCIDRAndWildcardTemplates(t *testing.T) {
+	service := &ScanService{}
+	candidates, unresolved, err := service.expandProxyIPLocalInputs(context.Background(), []string{
+		"203.0.113.x:8443",
+		"198.51.100.0/30:9443",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(unresolved) != 0 {
+		t.Fatalf("unresolved inputs = %v, want none", unresolved)
+	}
+	if len(candidates) != 260 {
+		t.Fatalf("expanded ProxyIP candidates = %d, want 260", len(candidates))
+	}
+	seen := make(map[string]struct{}, len(candidates))
+	for _, candidate := range candidates {
+		seen[candidate] = struct{}{}
+	}
+	for _, candidate := range []string{
+		"203.0.113.0:8443",
+		"203.0.113.255:8443",
+		"198.51.100.0:9443",
+		"198.51.100.3:9443",
+	} {
+		if _, ok := seen[candidate]; !ok {
+			t.Errorf("expanded candidate missing: %s", candidate)
+		}
 	}
 }

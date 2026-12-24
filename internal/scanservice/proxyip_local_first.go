@@ -363,6 +363,60 @@ func (s *ScanService) runProxyIPLocalFirstFlow(
 	summary.Total = max(summary.Total, len(summary.Results))
 }
 
+func looksLikeCustomIPTemplateOrCIDR(input string) bool {
+	input = strings.TrimSpace(input)
+	if strings.Contains(input, "/") || strings.Contains(input, "*") {
+		return true
+	}
+	address := input
+	if index := strings.LastIndex(address, ":"); index >= 0 && !strings.Contains(address[:index], ":") {
+		if _, err := strconv.Atoi(address[index+1:]); err == nil {
+			address = address[:index]
+		}
+	}
+	parts := strings.Split(address, ".")
+	placeholder := false
+	numericParts := 0
+	validOctets := len(parts) == 4
+	for _, part := range parts {
+		part = strings.ToLower(strings.TrimSpace(part))
+		switch part {
+		case "x", "+", "?":
+			placeholder = true
+		default:
+			value, err := strconv.Atoi(part)
+			if err == nil {
+				numericParts++
+				if value < 0 || value > 255 {
+					validOctets = false
+				}
+			} else {
+				validOctets = false
+			}
+		}
+	}
+	// Accept complete masks such as x.x.x.x and partially specified masks
+	// such as 123.x.x.x, while avoiding ordinary hostnames like x.foo.example.
+	return placeholder && (numericParts >= 2 || validOctets)
+}
+
+func dedupeProxyIPCandidateStrings(input []string) []string {
+	seen := make(map[string]struct{}, len(input))
+	result := make([]string, 0, len(input))
+	for _, candidate := range input {
+		key := proxyIPCandidateKey(candidate)
+		if key == "" {
+			continue
+		}
+		if _, exists := seen[key]; exists {
+			continue
+		}
+		seen[key] = struct{}{}
+		result = append(result, candidate)
+	}
+	return result
+}
+
 func (s *ScanService) expandProxyIPLocalInputs(ctx context.Context, inputs []string) (candidates, unresolved []string, err error) {
 	if len(inputs) == 1 && strings.TrimSpace(inputs[0]) == "@default" {
 		items, readErr := s.getDefaultProxyIPCandidates()
@@ -387,10 +441,55 @@ func (s *ScanService) expandProxyIPLocalInputs(ctx context.Context, inputs []str
 	if len(inputs) == 0 {
 		return nil, nil, fmt.Errorf("没有可检测的候选地址")
 	}
+
+	// CIDR and IPv4 wildcard expressions are expanded locally using the same
+	// parser as manual IP / file / URL sources. Ordinary hostnames continue to
+	// the existing DNS resolution path.
+	const maxInlineProxyIPExpansion = 5000
+	inlineCandidates := make([]string, 0)
+	inlineCandidateSeen := make(map[string]struct{})
+	remainingInputs := make([]string, 0, len(inputs))
+	for _, input := range inputs {
+		if ctx.Err() != nil {
+			return nil, nil, ctx.Err()
+		}
+		if !looksLikeCustomIPTemplateOrCIDR(input) {
+			remainingInputs = append(remainingInputs, input)
+			continue
+		}
+		remaining := maxInlineProxyIPExpansion - len(inlineCandidates)
+		if remaining <= 0 {
+			s.emit("scan:log", ScanLog{Message: fmt.Sprintf("自定义 CIDR / 通配符输入已达到 %d 个候选上限，跳过后续 CIDR / 通配符表达式。", maxInlineProxyIPExpansion)})
+			continue
+		}
+		targets, parseErr := engine.ParseCustomIPTargets(input, 443, remaining, engine.DefaultOptions().CIDRSamples)
+		if parseErr != nil {
+			return nil, nil, fmt.Errorf("解析自定义 CIDR / 通配符失败：%w", parseErr)
+		}
+		if len(targets) == 0 {
+			return nil, nil, fmt.Errorf("自定义 CIDR / 通配符没有展开出有效候选地址：%s", input)
+		}
+		for _, target := range targets {
+			candidate := net.JoinHostPort(target.IP, strconv.Itoa(target.Port))
+			key := proxyIPCandidateKey(candidate)
+			if _, exists := inlineCandidateSeen[key]; exists {
+				continue
+			}
+			inlineCandidateSeen[key] = struct{}{}
+			inlineCandidates = append(inlineCandidates, candidate)
+		}
+	}
+	inputs = remainingInputs
 	type resolvedInput struct {
 		index int
 		rows  []string
 		err   error
+	}
+	if len(inputs) == 0 {
+		if len(inlineCandidates) == 0 {
+			return nil, nil, fmt.Errorf("自定义 CIDR / 通配符没有展开出有效候选地址")
+		}
+		return dedupeProxyIPCandidateStrings(inlineCandidates), nil, nil
 	}
 	workers := min(16, len(inputs))
 	jobs := make(chan int)
@@ -433,8 +532,16 @@ func (s *ScanService) expandProxyIPLocalInputs(ctx context.Context, inputs []str
 	if ctx.Err() != nil {
 		return nil, nil, ctx.Err()
 	}
-	candidateSeen := make(map[string]struct{})
+	candidateSeen := make(map[string]struct{}, len(inlineCandidates))
 	unresolvedSeen := make(map[string]struct{})
+	for _, candidate := range inlineCandidates {
+		key := proxyIPCandidateKey(candidate)
+		if _, exists := candidateSeen[key]; exists {
+			continue
+		}
+		candidateSeen[key] = struct{}{}
+		candidates = append(candidates, candidate)
+	}
 	for index, item := range ordered {
 		if item.err != nil || len(item.rows) == 0 {
 			input := strings.TrimSpace(inputs[index])

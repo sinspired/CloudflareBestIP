@@ -498,6 +498,60 @@ func TestSettingsMigrateRetiredProxyIPAPIToAuto(t *testing.T) {
 	}
 }
 
+func TestSettingsPreserveExplicitUnlimitedCandidateLimitAndMigrateMissingField(t *testing.T) {
+	configDir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", configDir)
+	t.Setenv("APPDATA", configDir)
+	t.Setenv("AppData", configDir)
+	t.Setenv("HOME", configDir)
+
+	service := New(nil)
+	path, err := service.settingsFilePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	settings := service.defaultScanOptions()
+	settings.MaxCandidates = 0
+	payload, err := json.Marshal(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := service.loadSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.MaxCandidates != 0 {
+		t.Fatalf("explicit unlimited candidate limit = %d, want 0", loaded.MaxCandidates)
+	}
+
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(payload, &fields); err != nil {
+		t.Fatal(err)
+	}
+	delete(fields, "maxCandidates")
+	legacyPayload, err := json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, legacyPayload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err = service.loadSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.MaxCandidates != service.defaultScanOptions().MaxCandidates {
+		t.Fatalf("legacy settings candidate limit = %d, want safe default %d", loaded.MaxCandidates, service.defaultScanOptions().MaxCandidates)
+	}
+}
+
 func TestSettingsMigrateMissingScanTogglesToEnabled(t *testing.T) {
 	configDir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configDir)

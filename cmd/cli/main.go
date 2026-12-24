@@ -29,7 +29,7 @@ func main() {
 	flag.IntVar(&opts.TCPLimit, "tcplimit", opts.TCPLimit, "TCP 平均延迟上限（ms）")
 	flag.IntVar(&opts.HTTPLimit, "httplimit", opts.HTTPLimit, "HTTP 延迟上限（ms）")
 	flag.Float64Var(&opts.LossLimit, "losslimit", opts.LossLimit, "TCP 丢包率上限（0-1）")
-	flag.IntVar(&opts.CIDRSamples, "cidr-samples", opts.CIDRSamples, "每个 CIDR 随机抽样的 IP 数量")
+	flag.IntVar(&opts.CIDRSamples, "cidr-samples", opts.CIDRSamples, "内置 CIDR 地址库每个前缀随机抽样的 IP 数量")
 	flag.StringVar(&opts.Countries, "country", opts.Countries, "保留国家代码（两位）或 Cloudflare POP 数据中心代码（三位），逗号分隔；任一匹配即保留，留空表示全部")
 	flag.StringVar(&opts.ExcludedCountries, "not", opts.ExcludedCountries, "排除国家代码（两位）或 Cloudflare POP 数据中心代码（三位），逗号分隔；任一匹配即排除")
 	flag.BoolVar(&opts.DownloadIPLib, "iplib", opts.DownloadIPLib, "检查并下载所有 IP 库")
