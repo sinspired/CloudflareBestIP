@@ -117,7 +117,7 @@ jobs:
           retention-days: 7
 
   macos:
-    name: macOS desktop (${{ matrix.arch }})
+    name: ${{ matrix.arch == 'arm64' && 'macOS ARM64 + iOS IPA' || 'macOS Intel' }}
     strategy:
       fail-fast: false
       matrix:
@@ -163,6 +163,134 @@ jobs:
           path: bin/release-assets/*
           if-no-files-found: error
           retention-days: 7
+
+      - name: Install Wails CLI for iOS
+        if: matrix.arch == 'arm64'
+        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+
+      - name: Check iOS signing configuration
+        if: matrix.arch == 'arm64'
+        id: ios-signing
+        env:
+          IOS_CERTIFICATE_P12_BASE64: ${{ secrets.IOS_CERTIFICATE_P12_BASE64 }}
+          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+          IOS_CODESIGN_IDENTITY: ${{ secrets.IOS_CODESIGN_IDENTITY }}
+        shell: bash
+        run: |
+          configured=0
+          for value in "$IOS_CERTIFICATE_P12_BASE64" "$IOS_CERTIFICATE_PASSWORD" "$IOS_PROVISIONING_PROFILE_BASE64" "$IOS_CODESIGN_IDENTITY"; do
+            if [ -n "$value" ]; then configured=$((configured + 1)); fi
+          done
+          if [ "$configured" -ne 0 ] && [ "$configured" -ne 4 ]; then
+            echo 'iOS signing is partially configured. Set all four IOS_* secrets or leave all four empty.' >&2
+            exit 1
+          fi
+          if [ "$configured" -eq 4 ]; then
+            echo 'available=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'available=false' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Import Apple distribution certificate and provisioning profile
+        if: matrix.arch == 'arm64' && steps.ios-signing.outputs.available == 'true'
+        shell: bash
+        env:
+          IOS_CERTIFICATE_P12_BASE64: ${{ secrets.IOS_CERTIFICATE_P12_BASE64 }}
+          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          KEYCHAIN_PATH="$RUNNER_TEMP/build-signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
+          echo "$IOS_CERTIFICATE_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/distribution.p12"
+          echo "$IOS_PROVISIONING_PROFILE_BASE64" | base64 --decode > "$RUNNER_TEMP/profile.mobileprovision"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security import "$RUNNER_TEMP/distribution.p12" -P "$IOS_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security list-keychain -d user -s "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security cms -D -i "$RUNNER_TEMP/profile.mobileprovision" > "$RUNNER_TEMP/profile.plist"
+          /usr/libexec/PlistBuddy -x -c 'Print :Entitlements' "$RUNNER_TEMP/profile.plist" > "$RUNNER_TEMP/distribution.entitlements.plist"
+          /usr/libexec/PlistBuddy -c 'Set :get-task-allow false' "$RUNNER_TEMP/distribution.entitlements.plist"
+
+      - name: Build signed device IPA
+        if: matrix.arch == 'arm64' && steps.ios-signing.outputs.available == 'true'
+        shell: bash
+        env:
+          IOS_CODESIGN_IDENTITY: ${{ secrets.IOS_CODESIGN_IDENTITY }}
+        run: |
+          wails3 task ios:package:ipa \
+            IOS_PLATFORM=device \
+            "GUI_VERSION=${GITHUB_REF_NAME}" \
+            "CODESIGN_IDENTITY=${IOS_CODESIGN_IDENTITY}" \
+            "PROVISIONING_PROFILE=$RUNNER_TEMP/profile.mobileprovision" \
+            "ENTITLEMENTS_FILE=$RUNNER_TEMP/distribution.entitlements.plist"
+          mkdir -p bin/release-assets
+          cp bin/cloudflarebestip.ipa bin/release-assets/CloudflareBestIP-ios-device.ipa
+
+      - name: Build device-target ad-hoc IPA (Apple signing secrets unavailable)
+        if: matrix.arch == 'arm64' && steps.ios-signing.outputs.available != 'true'
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/empty-entitlements.plist" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict/></plist>
+          PLIST
+          wails3 task ios:package IOS_PLATFORM=device CODESIGN_IDENTITY=- \
+            "GUI_VERSION=${GITHUB_REF_NAME}" \
+            "ENTITLEMENTS_FILE=$RUNNER_TEMP/empty-entitlements.plist"
+          mkdir -p bin/release-assets/Payload
+          cp -R bin/cloudflarebestip.app bin/release-assets/Payload/
+          (cd bin/release-assets && zip -qry CloudflareBestIP-ios-device-unsigned.ipa Payload)
+          rm -rf bin/release-assets/Payload
+          cat > bin/release-assets/IOS-SIGNING-REQUIRED.txt <<'TXT'
+          This device IPA cannot be installed directly. The project does not
+          provide an Apple signing identity or provisioning profile.
+
+          Install it with a sideloading tool using your own Apple ID/certificate,
+          or use a compatible method such as TrollStore. For Ad Hoc signing,
+          the provisioning profile must include the target device UDID.
+
+          Bundle ID: com.sinspired.cloudflarebestip
+          iOS version fields are populated from the Git tag during packaging.
+          See docs/ios-signing.md for installation options.
+          TXT
+
+      - name: Verify iOS IPA version metadata
+        if: matrix.arch == 'arm64'
+        shell: bash
+        run: |
+          expected_version="$(go run ./build/tools/verinfo ios-version "$GITHUB_REF_NAME")"
+          ipa="$(find bin/release-assets -maxdepth 1 -type f -name '*.ipa' -print -quit)"
+          test -n "$ipa" || { echo 'iOS IPA was not generated.' >&2; exit 1; }
+
+          extracted="$RUNNER_TEMP/ios-ipa-version-check"
+          mkdir -p "$extracted"
+          unzip -q "$ipa" -d "$extracted"
+          plist="$(find "$extracted/Payload" -maxdepth 2 -name Info.plist -print -quit)"
+          test -n "$plist" || { echo 'Info.plist was not found inside the IPA.' >&2; exit 1; }
+
+          short_version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")
+          bundle_version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")
+          if [ "$short_version" != "$expected_version" ] || [ "$bundle_version" != "$expected_version" ]; then
+            echo "iOS version mismatch: expected $expected_version, got short=$short_version bundle=$bundle_version" >&2
+            exit 1
+          fi
+          echo "Verified iOS IPA version: $short_version ($bundle_version)"
+
+      - name: Upload iOS artifact
+        if: matrix.arch == 'arm64'
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-ios
+          path: |
+            bin/release-assets/*.ipa
+            bin/release-assets/IOS-SIGNING-REQUIRED.txt
+          if-no-files-found: error
+          retention-days: 7
+
 
   linux:
     name: Linux desktop (${{ matrix.arch }})
@@ -384,146 +512,10 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  ios:
-    name: iOS IPA
-    runs-on: macos-latest
-    env:
-      IOS_CERTIFICATE_P12_BASE64: ${{ secrets.IOS_CERTIFICATE_P12_BASE64 }}
-      IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
-      IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
-      IOS_CODESIGN_IDENTITY: ${{ secrets.IOS_CODESIGN_IDENTITY }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Set up Go
-        uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - uses: pnpm/setup@v3
-        with:
-          version: 12
-          runtime: node@22
-          working-directory: cmd/gui/frontend
-          cache: true
-          install: false
-
-      - name: Install Wails CLI
-        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
-
-      - name: Check iOS signing configuration
-        id: ios-signing
-        shell: bash
-        run: |
-          configured=0
-          for value in "$IOS_CERTIFICATE_P12_BASE64" "$IOS_CERTIFICATE_PASSWORD" "$IOS_PROVISIONING_PROFILE_BASE64" "$IOS_CODESIGN_IDENTITY"; do
-            if [ -n "$value" ]; then configured=$((configured + 1)); fi
-          done
-          if [ "$configured" -ne 0 ] && [ "$configured" -ne 4 ]; then
-            echo 'iOS signing is partially configured. Set all four IOS_* secrets or leave all four empty.' >&2
-            exit 1
-          fi
-          if [ "$configured" -eq 4 ]; then
-            echo 'available=true' >> "$GITHUB_OUTPUT"
-          else
-            echo 'available=false' >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Import Apple distribution certificate and provisioning profile
-        if: steps.ios-signing.outputs.available == 'true'
-        shell: bash
-        run: |
-          KEYCHAIN_PATH="$RUNNER_TEMP/build-signing.keychain-db"
-          KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
-          echo "$IOS_CERTIFICATE_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/distribution.p12"
-          echo "$IOS_PROVISIONING_PROFILE_BASE64" | base64 --decode > "$RUNNER_TEMP/profile.mobileprovision"
-          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
-          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-          security import "$RUNNER_TEMP/distribution.p12" -P "$IOS_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
-          security list-keychain -d user -s "$KEYCHAIN_PATH"
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
-          security cms -D -i "$RUNNER_TEMP/profile.mobileprovision" > "$RUNNER_TEMP/profile.plist"
-          /usr/libexec/PlistBuddy -x -c 'Print :Entitlements' "$RUNNER_TEMP/profile.plist" > "$RUNNER_TEMP/distribution.entitlements.plist"
-          /usr/libexec/PlistBuddy -c 'Set :get-task-allow false' "$RUNNER_TEMP/distribution.entitlements.plist"
-
-      - name: Build signed device IPA
-        if: steps.ios-signing.outputs.available == 'true'
-        shell: bash
-        run: |
-          wails3 task ios:package:ipa \
-            IOS_PLATFORM=device \
-            "GUI_VERSION=${GITHUB_REF_NAME}" \
-            "CODESIGN_IDENTITY=${IOS_CODESIGN_IDENTITY}" \
-            "PROVISIONING_PROFILE=$RUNNER_TEMP/profile.mobileprovision" \
-            "ENTITLEMENTS_FILE=$RUNNER_TEMP/distribution.entitlements.plist"
-          mkdir -p bin/release-assets
-          cp bin/cloudflarebestip.ipa bin/release-assets/CloudflareBestIP-ios-device.ipa
-
-      - name: Build device-target ad-hoc IPA (Apple signing secrets unavailable)
-        if: steps.ios-signing.outputs.available != 'true'
-        shell: bash
-        run: |
-          cat > "$RUNNER_TEMP/empty-entitlements.plist" <<'PLIST'
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0"><dict/></plist>
-          PLIST
-          wails3 task ios:package IOS_PLATFORM=device CODESIGN_IDENTITY=- \
-            "GUI_VERSION=${GITHUB_REF_NAME}" \
-            "ENTITLEMENTS_FILE=$RUNNER_TEMP/empty-entitlements.plist"
-          mkdir -p bin/release-assets/Payload
-          cp -R bin/cloudflarebestip.app bin/release-assets/Payload/
-          (cd bin/release-assets && zip -qry CloudflareBestIP-ios-device-unsigned.ipa Payload)
-          rm -rf bin/release-assets/Payload
-          cat > bin/release-assets/IOS-SIGNING-REQUIRED.txt <<'TXT'
-          This device IPA cannot be installed directly. The project does not
-          provide an Apple signing identity or provisioning profile.
-
-          Install it with a sideloading tool using your own Apple ID/certificate,
-          or use a compatible method such as TrollStore. For Ad Hoc signing,
-          the provisioning profile must include the target device UDID.
-
-          Bundle ID: com.sinspired.cloudflarebestip
-          iOS version fields are populated from the Git tag during packaging.
-          See docs/ios-signing.md for installation options.
-          TXT
-
-      - name: Verify iOS IPA version metadata
-        shell: bash
-        run: |
-          expected_version="$(go run ./build/tools/verinfo ios-version "$GITHUB_REF_NAME")"
-          ipa="$(find bin/release-assets -maxdepth 1 -type f -name '*.ipa' -print -quit)"
-          test -n "$ipa" || { echo 'iOS IPA was not generated.' >&2; exit 1; }
-
-          extracted="$RUNNER_TEMP/ios-ipa-version-check"
-          mkdir -p "$extracted"
-          unzip -q "$ipa" -d "$extracted"
-          plist="$(find "$extracted/Payload" -maxdepth 2 -name Info.plist -print -quit)"
-          test -n "$plist" || { echo 'Info.plist was not found inside the IPA.' >&2; exit 1; }
-
-          short_version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")
-          bundle_version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")
-          if [ "$short_version" != "$expected_version" ] || [ "$bundle_version" != "$expected_version" ]; then
-            echo "iOS version mismatch: expected $expected_version, got short=$short_version bundle=$bundle_version" >&2
-            exit 1
-          fi
-          echo "Verified iOS IPA version: $short_version ($bundle_version)"
-
-      - name: Upload iOS artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: release-ios
-          path: bin/release-assets/*
-          if-no-files-found: error
-          retention-days: 7
-
   release:
     name: Publish complete GUI and CLI release
     runs-on: ubuntu-latest
-    needs: [windows, macos, linux, android, ios]
+    needs: [windows, macos, linux, android]
     steps:
       - name: Checkout
         uses: actions/checkout@v7
