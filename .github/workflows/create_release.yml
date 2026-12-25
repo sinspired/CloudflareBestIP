@@ -14,12 +14,8 @@ concurrency:
 
 jobs:
   windows:
-    name: Windows desktop (${{ matrix.arch }})
+    name: Windows desktop (amd64 + arm64)
     runs-on: windows-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [amd64, arm64]
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -29,6 +25,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+
       - uses: pnpm/setup@v3
         with:
           version: 12
@@ -68,50 +65,65 @@ jobs:
 
           Add-Content -Path $env:GITHUB_PATH -Value $upx.DirectoryName
           & $upx.FullName --version
+          if ($LASTEXITCODE -ne 0) {
+            throw 'UPX could not be executed.'
+          }
 
       - name: Install Wails CLI
         shell: pwsh
-        run: go install github.com/wailsapp/wails/v3/cmd/wails3@latest
+        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
 
-      - name: Build Windows installer and portable binary
+      - name: Build Windows installers and portable binaries
         shell: pwsh
         run: |
-          wails3 task windows:package "GUI_VERSION=$env:GITHUB_REF_NAME" "ARCH=${{ matrix.arch }}" "INSTALL_SCOPE=user"
+          $ErrorActionPreference = 'Stop'
+          $architectures = @('amd64', 'arm64')
+          $releaseDir = 'bin/release-assets'
+          New-Item -ItemType Directory -Force $releaseDir | Out-Null
 
-          New-Item -ItemType Directory -Force bin/release-assets | Out-Null
+          foreach ($arch in $architectures) {
+            Write-Host "===== Building Windows $arch ====="
 
-          $installer = Get-ChildItem bin -File -Filter "*-${{ matrix.arch }}-installer.exe" |
-            Select-Object -First 1
-          if (-not $installer) {
-            throw 'Windows installer was not generated in bin/.'
+            # The Taskfile uses GOOS=windows and GOARCH=$arch with CGO disabled,
+            # so one x64 runner can produce both PE architectures.
+            wails3 task windows:package "GUI_VERSION=$env:GITHUB_REF_NAME" "ARCH=$arch" "INSTALL_SCOPE=user"
+            if ($LASTEXITCODE -ne 0) {
+              throw "Windows $arch packaging failed with exit code $LASTEXITCODE."
+            }
+
+            $installer = Get-ChildItem bin -File -Filter "*-$arch-installer.exe" |
+              Select-Object -First 1
+            if (-not $installer -or $installer.Length -eq 0) {
+              throw "Windows $arch installer was not generated in bin/."
+            }
+            Copy-Item $installer.FullName "$releaseDir/CloudflareBestIP-windows-$arch-setup.exe" -Force
+
+            $portable = 'bin/cloudflarebestip.exe'
+            if (-not (Test-Path $portable) -or (Get-Item $portable).Length -eq 0) {
+              throw "Windows $arch portable GUI executable was not generated in bin/."
+            }
+
+            $upxArgs = @('--best')
+            if ($arch -eq 'arm64') {
+              $upxArgs += '--no-lzma'
+            }
+            & upx @upxArgs $portable
+            if ($LASTEXITCODE -ne 0) {
+              throw "UPX compression failed for Windows $arch portable binary."
+            }
+
+            & upx -t $portable
+            if ($LASTEXITCODE -ne 0) {
+              throw "UPX verification failed for Windows $arch portable binary."
+            }
+
+            Copy-Item $portable "$releaseDir/CloudflareBestIP-windows-$arch.exe" -Force
           }
-          Copy-Item $installer.FullName "bin/release-assets/CloudflareBestIP-windows-${{ matrix.arch }}-setup.exe"
 
-          $portable = 'bin/cloudflarebestip.exe'
-          if (-not (Test-Path $portable) -or (Get-Item $portable).Length -eq 0) {
-            throw 'Windows portable GUI executable was not generated in bin/.'
-          }
-
-          $upxArgs = @('--best')
-          if ('${{ matrix.arch }}' -eq 'arm64') {
-            $upxArgs += '--no-lzma'
-          }
-          & upx @upxArgs $portable
-          if ($LASTEXITCODE -ne 0) {
-            throw 'UPX compression failed for Windows portable binary.'
-          }
-
-          & upx -t $portable
-          if ($LASTEXITCODE -ne 0) {
-            throw 'UPX verification failed for Windows portable binary.'
-          }
-
-          Copy-Item $portable "bin/release-assets/CloudflareBestIP-windows-${{ matrix.arch }}.exe"
-
-      - name: Upload Windows artifact
+      - name: Upload Windows artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: release-windows-${{ matrix.arch }}
+          name: release-windows
           path: bin/release-assets/*
           if-no-files-found: error
           retention-days: 7
@@ -146,7 +158,7 @@ jobs:
           install: false
 
       - name: Install Wails CLI
-        run: go install github.com/wailsapp/wails/v3/cmd/wails3@latest
+        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
 
       - name: Build macOS application bundle
         run: |
@@ -427,6 +439,11 @@ jobs:
       - name: Build and verify signed ABI-specific APKs and universal AAB
         if: matrix.arch == 'amd64'
         shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           mkdir -p bin/release-assets
           apksigner="$ANDROID_HOME/build-tools/36.0.0/apksigner"
