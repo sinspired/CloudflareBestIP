@@ -604,7 +604,17 @@ html.is-desktop[data-effective-theme="dark"] #mihomoSettings > .mihomo-speed-opt
 .result-history-current-tag { display: inline-block; margin-left: 0.375rem; padding: 1px 5px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 0.46875rem; vertical-align: 1px; }
 .result-history-current-tag.is-latest-tag { border: 1px solid var(--success-history-chip-border); background: var(--success-history-chip-bg); color: var(--success-history-ink); font-weight: 700; }
 .result-history-empty { margin: 0; padding: 1.25rem 0.5rem; color: var(--muted); font-size: 0.625rem; text-align: center; }
-.result-history-footer { flex: 0 0 auto; margin-top: 0.625rem; padding-top: 0.5rem; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.53125rem; line-height: 1.45; }
+.result-history-footer { display: flex; align-items: flex-start; flex: 0 0 auto; margin-top: 0.625rem; padding-top: 0.5rem; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.53125rem; line-height: 1.5; }
+.result-history-storage-indicator { display: inline-block; flex: 0 0 0.375rem; width: 0.375rem; height: 0.375rem; margin: 0.22rem 0.4rem 0 0.05rem; border-radius: 50%; background: var(--success-history-ink); box-shadow: 0 0 0 3px var(--success-history-chip-bg); }
+#resultHistoryStorageStatus.is-warning { color: var(--warning-ink, var(--warning)); }
+.result-history-footer.is-warning .result-history-storage-indicator { background: var(--warning); }
+.result-history-item-storage { display: inline-block; margin-top: 5px; padding: 2px 6px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 0.46875rem; line-height: 1.35; }
+.result-history-item-storage.is-persistent { border-color: var(--success-border); background: var(--success-soft); color: var(--success); }
+.result-history-item-storage.is-fallback { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent); }
+.result-history-item-storage.is-warning { border-color: var(--warning-border); background: var(--warning-soft); color: var(--warning); }
+.result-history-item-storage.is-saving { border-color: var(--line); background: var(--surface-stage); color: var(--muted); }
+.result-history-item-legacy-warning { display: block; margin-top: 5px; color: var(--warning); font-size: 0.5rem; line-height: 1.4; }
+.result-history-item.is-loading { opacity: 0.68; cursor: progress; }
 
 .run-state { display: inline-flex; align-items: center; justify-content: center; min-height: 1.4375rem; padding: 0.1875rem 0.625rem; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-toolbar); color: var(--muted); font-size: 0.59375rem; font-weight: 650; white-space: nowrap; }
 .run-state.running, .run-state.preparing { color: var(--accent); border-color: var(--accent-border); background: var(--accent-soft); }
@@ -712,11 +722,28 @@ html.is-desktop[data-effective-theme="dark"] #mihomoSettings > .mihomo-speed-opt
 .result-skeleton-preview .skeleton-line-primary { width: 4.5rem; }
 .result-skeleton-preview .skeleton-line-secondary { width: 2.5rem; }
 
-/* Incremental Load More */
-.result-load-more-wrap { grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; padding: 0.375rem 0 0.25rem; }
-.result-load-more-btn { min-height: 1.9375rem; padding: 0 1rem; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-toolbar); color: var(--muted); font-size: 0.65625rem; font-weight: 600; transition: border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease; }
-.result-load-more-btn:hover { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent); }
-.result-table-more-cell { padding: 0.5rem; text-align: center; background: var(--surface-stage); }
+/* Progressive result loading: preserve scroll position while appending bounded batches. */
+.result-load-more-wrap { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; margin-top: 0.25rem; padding: 0.75rem 0 1rem; text-align: center; }
+.result-load-more-wrap .result-pagination-range { display: block; flex: 0 0 100%; margin: 0.125rem 0 0.375rem; }
+.result-load-more-button { min-height: 2rem; margin: 0.25rem; padding: 0 1rem; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-toolbar); color: var(--ink); font-size: 0.625rem; font-weight: 650; }
+.result-load-more-button:hover:not(:disabled) { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent); }
+.result-load-more-button:disabled { opacity: 0.5; }
+.result-load-more-sentinel { display: block; width: 1px; height: 1px; overflow: hidden; }
+.result-load-more-done { display: block; color: var(--muted); font-size: 0.5625rem; }
+.result-pagination-row .result-pagination-cell { padding: 0.25rem; }
+
+
+.result-pagination-wrap { grid-column: 1 / -1; min-width: 0; margin-top: 0.125rem; padding: 0.625rem 0 0.25rem; }
+.result-pagination { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; min-width: 0; text-align: center; }
+.result-pagination-button { min-height: 1.875rem; margin: 0.1875rem 0.25rem; padding: 0 0.75rem; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-toolbar); color: var(--ink); font-size: 0.59375rem; font-weight: 650; transition: border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease; }
+.result-pagination-button:hover:not(:disabled) { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent); }
+.result-pagination-button:disabled { opacity: 0.38; cursor: default; }
+.result-pagination-page-meta { display: inline-flex; align-items: center; margin: 0.1875rem 0.125rem; color: var(--muted); font-size: 0.5625rem; line-height: 1.5; white-space: nowrap; }
+.result-pagination-input { width: 3.25rem; height: 1.75rem; margin: 0 0.25rem; padding: 0.125rem 0.25rem; border: 1px solid var(--line); border-radius: 0.4375rem; background: var(--surface-inset); color: var(--ink); font: inherit; font-variant-numeric: tabular-nums; text-align: center; }
+.result-pagination-input:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+.result-pagination-range { display: inline-block; max-width: 100%; margin: 0.1875rem 0.375rem; color: var(--muted); font-size: 0.53125rem; font-variant-numeric: tabular-nums; line-height: 1.5; }
+.result-pagination-cell { padding: 0.5rem 0.25rem; text-align: center; background: var(--surface-stage); }
+.result-pagination-cell .result-pagination { width: 100%; }
 
 /* Table View */
 .table-wrap { display: none; flex: 1 1 0; min-width: 0; min-height: 0; overflow: auto; border: 1px solid var(--line); border-radius: 0.75rem; background: var(--surface-card); overscroll-behavior: contain; }
@@ -4496,6 +4523,36 @@ html.worker-api-dialog-fallback body { overflow: hidden !important; }
   padding-left: 0.42rem;
   font-size: 0.69rem;
 }
+.scan-parameters-card .scan-availability-value {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 1.95rem;
+  height: 1.95rem;
+  padding: 0 0.48rem;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 0.42rem;
+  background: var(--surface-stage);
+  color: var(--muted);
+  font-size: 0.69rem;
+  font-weight: 680;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.scan-parameters-card .scan-availability-value[data-mode="unlimited"] {
+  border-color: var(--success-border);
+  background: var(--success-soft);
+  color: var(--success);
+}
+.scan-parameters-card .scan-availability-value[data-mode="all"] {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
 .scan-parameters-card .scan-location-filters {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -4550,6 +4607,12 @@ html.worker-api-dialog-fallback body { overflow: hidden !important; }
     height: 1.9rem;
     padding-left: 0.34rem;
     padding-right: 1.5rem;
+    font-size: 0.67rem;
+  }
+  html.is-mobile .scan-parameters-card .scan-availability-value {
+    min-height: 1.9rem;
+    height: 1.9rem;
+    padding: 0 0.38rem;
     font-size: 0.67rem;
   }
   html.is-mobile .scan-parameters-card .scan-location-filters {

@@ -249,6 +249,7 @@ const resultHistoryBackdrop = document.querySelector<HTMLElement>("#resultHistor
 const resultHistoryList = document.querySelector<HTMLElement>("#resultHistoryList")!;
 const resultHistoryCloseButton = document.querySelector<HTMLButtonElement>("#closeResultHistory")!;
 const resultHistoryHint = document.querySelector<HTMLElement>("#resultHistoryHint")!;
+const resultHistoryStorageStatus = document.querySelector<HTMLElement>("#resultHistoryStorageStatus")!;
 const logBox = document.querySelector<HTMLElement>("#logBox")!;
 const resultBody = document.querySelector<HTMLTableSectionElement>("#resultBody")!;
 const resultCards = document.querySelector<HTMLDivElement>("#resultCards")!;
@@ -607,26 +608,238 @@ function resultColumnSpecs(mode = taskMode): SharedColumnSpec[] {
 }
 type ResultMode = "cdn" | "proxyip" | "mihomo";
 type ResultHistorySummary = ScanSummary | ProxyIPTaskSummary | MihomoSummary;
-type ResultHistoryEntry = { id: string; mode: ResultMode; savedAt: number; libraryLabel?: string; premiumRouteCount?: number; summary: ResultHistorySummary };
+type ResultHistoryStorageStatus = "pending" | "indexeddb" | "localstorage" | "session";
+type ResultHistoryEntry = {
+  id: string;
+  mode: ResultMode;
+  savedAt: number;
+  libraryLabel?: string;
+  premiumRouteCount?: number;
+  resultCount: number;
+  summaryText: string;
+  summary?: ResultHistorySummary;
+  storageStatus?: ResultHistoryStorageStatus;
+  legacyLimited?: boolean;
+};
+type StoredResultHistoryRecord = {
+  id: string;
+  mode: ResultMode;
+  savedAt: number;
+  libraryLabel?: string;
+  premiumRouteCount?: number;
+  resultCount: number;
+  summaryText: string;
+  summary: ResultHistorySummary;
+  legacyLimited?: boolean;
+};
 const resultHistoryLimit = 5;
-// TODO: 可能需要优化限制数量
-const resultHistoryResultLimit = 400;
-const resultHistoryStoragePrefix = "cloudflare-best-ip.result-history.v1.";
+const resultHistoryStoragePrefix = "cloudflare-best-ip.result-history.v2.";
+const legacyResultHistoryStoragePrefix = "cloudflare-best-ip.result-history.v1.";
+const resultHistoryFallbackPrefix = "cloudflare-best-ip.result-history-fallback.v1.";
 const resultHistorySelectionPrefix = "cloudflare-best-ip.result-history-selection.v1.";
+const resultDatabaseName = "cfbestip-result-history";
+const resultDatabaseVersion = 1;
+const resultDatabaseStore = "snapshots";
+let resultDatabasePromise: Promise<IDBDatabase | null> | null = null;
+let resultStorageWarningShown = false;
+
+function openResultDatabase(): Promise<IDBDatabase | null> {
+  if (typeof window.indexedDB === "undefined") return Promise.resolve(null);
+  if (!resultDatabasePromise) {
+    resultDatabasePromise = new Promise(resolve => {
+      let settled = false;
+      const finish = (database: IDBDatabase | null) => {
+        if (settled) {
+          if (database) database.close();
+          return;
+        }
+        settled = true;
+        resolve(database);
+      };
+      try {
+        const request = window.indexedDB.open(resultDatabaseName, resultDatabaseVersion);
+        request.onupgradeneeded = () => {
+          const database = request.result;
+          if (!database.objectStoreNames.contains(resultDatabaseStore)) {
+            database.createObjectStore(resultDatabaseStore, { keyPath: "id" });
+          }
+        };
+        request.onsuccess = () => {
+          const database = request.result;
+          database.onversionchange = () => {
+            database.close();
+            resultDatabasePromise = null;
+          };
+          finish(database);
+        };
+        request.onerror = () => finish(null);
+        request.onblocked = () => finish(null);
+      } catch {
+        finish(null);
+      }
+    });
+  }
+  return resultDatabasePromise;
+}
+
+function putResultHistoryRecord(entry: ResultHistoryEntry): Promise<boolean> {
+  const summary = entry.summary;
+  return openResultDatabase().then(database => {
+    if (!database || !summary) return false;
+    return new Promise<boolean>(resolve => {
+      try {
+        const transaction = database.transaction(resultDatabaseStore, "readwrite");
+        const record: StoredResultHistoryRecord = {
+          id: entry.id,
+          mode: entry.mode,
+          savedAt: entry.savedAt,
+          libraryLabel: entry.libraryLabel,
+          premiumRouteCount: entry.premiumRouteCount,
+          resultCount: entry.resultCount,
+          summaryText: entry.summaryText,
+          summary,
+          legacyLimited: entry.legacyLimited,
+        };
+        transaction.objectStore(resultDatabaseStore).put(record);
+        transaction.oncomplete = () => resolve(true);
+        transaction.onerror = () => resolve(false);
+        transaction.onabort = () => resolve(false);
+      } catch {
+        resolve(false);
+      }
+    });
+  });
+}
+
+function getResultHistoryRecord(id: string): Promise<ResultHistorySummary | null> {
+  return openResultDatabase().then(database => {
+    if (!database) return null;
+    return new Promise<ResultHistorySummary | null>(resolve => {
+      try {
+        const request = database.transaction(resultDatabaseStore, "readonly").objectStore(resultDatabaseStore).get(id);
+        request.onsuccess = () => {
+          const record = request.result as StoredResultHistoryRecord | undefined;
+          resolve(record && record.summary && typeof record.summary === "object" ? record.summary : null);
+        };
+        request.onerror = () => resolve(null);
+      } catch {
+        resolve(null);
+      }
+    });
+  });
+}
+
+
+function listResultHistoryRecords(mode: ResultMode): Promise<StoredResultHistoryRecord[]> {
+  return openResultDatabase().then(database => {
+    if (!database) return [];
+    return new Promise<StoredResultHistoryRecord[]>(resolve => {
+      const records: StoredResultHistoryRecord[] = [];
+      try {
+        const request = database.transaction(resultDatabaseStore, "readonly").objectStore(resultDatabaseStore).openCursor();
+        request.onsuccess = () => {
+          const cursor = request.result;
+          if (!cursor) {
+            records.sort((a, b) => b.savedAt - a.savedAt || b.id.localeCompare(a.id));
+            resolve(records.slice(0, resultHistoryLimit));
+            return;
+          }
+          const record = cursor.value as StoredResultHistoryRecord;
+          if (record && record.mode === mode && typeof record.id === "string" && record.summary) records.push(record);
+          cursor.continue();
+        };
+        request.onerror = () => resolve([]);
+      } catch { resolve([]); }
+    });
+  });
+}
+
+function deleteResultHistoryRecord(id: string): Promise<void> {
+  return openResultDatabase().then(database => new Promise<void>(resolve => {
+    if (!database) { resolve(); return; }
+    try {
+      const transaction = database.transaction(resultDatabaseStore, "readwrite");
+      transaction.objectStore(resultDatabaseStore).delete(id);
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => resolve();
+      transaction.onabort = () => resolve();
+    } catch { resolve(); }
+  }));
+}
+
+function pruneStoredResultHistory(mode: ResultMode, keepIDs: Set<string>): Promise<void> {
+  return openResultDatabase().then(database => new Promise<void>(resolve => {
+    if (!database) { resolve(); return; }
+    try {
+      const transaction = database.transaction(resultDatabaseStore, "readwrite");
+      const request = transaction.objectStore(resultDatabaseStore).openCursor();
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) return;
+        const record = cursor.value as { id?: unknown; mode?: unknown };
+        if (record?.mode === mode && typeof record.id === "string" && !keepIDs.has(record.id)) cursor.delete();
+        cursor.continue();
+      };
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => resolve();
+      transaction.onabort = () => resolve();
+    } catch { resolve(); }
+  }));
+}
+
+function resultHistoryResultCount(mode: ResultMode, summary: ResultHistorySummary): number {
+  if (mode === "proxyip") return Array.isArray((summary as ProxyIPTaskSummary).results) ? ((summary as ProxyIPTaskSummary).results || []).length : 0;
+  return Array.isArray((summary as ScanSummary | MihomoSummary).results) ? (summary as ScanSummary | MihomoSummary).results.length : 0;
+}
+
+function isValidResultHistorySummary(mode: ResultMode, summary: unknown): summary is ResultHistorySummary {
+  if (!summary || typeof summary !== "object") return false;
+  const results = (summary as { results?: unknown }).results;
+  return Array.isArray(results) || (mode === "proxyip" && results === null);
+}
+
+function normalizeResultHistoryEntry(item: unknown, mode: ResultMode, requireSummary: boolean): ResultHistoryEntry | null {
+  if (!item || typeof item !== "object") return null;
+  const raw = item as Partial<ResultHistoryEntry>;
+  if (raw.mode !== mode || typeof raw.id !== "string" || !Number.isFinite(raw.savedAt)) return null;
+  const summary = isValidResultHistorySummary(mode, raw.summary) ? raw.summary : undefined;
+  if (requireSummary && !summary) return null;
+  return {
+    id: raw.id,
+    mode,
+    savedAt: Number(raw.savedAt),
+    libraryLabel: typeof raw.libraryLabel === "string" ? raw.libraryLabel : undefined,
+    premiumRouteCount: Number.isFinite(raw.premiumRouteCount) ? Number(raw.premiumRouteCount) : undefined,
+    resultCount: Number.isFinite(raw.resultCount) ? Math.max(0, Math.trunc(Number(raw.resultCount))) : summary ? resultHistoryResultCount(mode, summary) : 0,
+    summaryText: typeof raw.summaryText === "string" ? raw.summaryText : summary ? resultHistorySummaryTextFor(mode, summary) : "",
+    summary,
+    storageStatus: raw.storageStatus === "indexeddb" || raw.storageStatus === "localstorage" || raw.storageStatus === "session" || raw.storageStatus === "pending" ? raw.storageStatus : summary ? "pending" : undefined,
+    legacyLimited: raw.legacyLimited === true,
+  };
+}
+
 function readResultHistory(mode: ResultMode): ResultHistoryEntry[] {
   try {
-    const raw = window.localStorage.getItem(resultHistoryStoragePrefix + mode);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter((item: unknown): item is ResultHistoryEntry => {
-      if (!item || typeof item !== "object") return false;
-      const entry = item as ResultHistoryEntry;
-      if (entry.mode !== mode || typeof entry.id !== "string" || !Number.isFinite(entry.savedAt)
-        || !entry.summary || typeof entry.summary !== "object") return false;
-      const results = (entry.summary as { results?: unknown }).results;
-      return Array.isArray(results) || (mode === "proxyip" && results === null);
-    }).slice(0, resultHistoryLimit);
+    const currentRaw = window.localStorage.getItem(resultHistoryStoragePrefix + mode);
+    if (currentRaw) {
+      const parsed = JSON.parse(currentRaw) as unknown;
+      if (Array.isArray(parsed) && parsed.length) {
+        return parsed.map(item => normalizeResultHistoryEntry(item, mode, false)).filter((item): item is ResultHistoryEntry => item !== null)
+          .sort((a, b) => b.savedAt - a.savedAt || b.id.localeCompare(a.id)).slice(0, resultHistoryLimit);
+      }
+    }
+    // v1 stored complete snapshots inline, but truncated each snapshot to 400
+    // results. Keep those records readable and migrate them to IndexedDB.
+    const legacyRaw = window.localStorage.getItem(legacyResultHistoryStoragePrefix + mode);
+    if (!legacyRaw) return [];
+    const legacyParsed = JSON.parse(legacyRaw) as unknown;
+    if (!Array.isArray(legacyParsed)) return [];
+    return legacyParsed.map(item => {
+      const entry = normalizeResultHistoryEntry(item, mode, true);
+      if (entry && entry.resultCount >= 400) entry.legacyLimited = true;
+      return entry;
+    }).filter((item): item is ResultHistoryEntry => item !== null)
+      .sort((a, b) => b.savedAt - a.savedAt || b.id.localeCompare(a.id)).slice(0, resultHistoryLimit);
   } catch { return []; }
 }
 function readResultHistorySelection(mode: ResultMode): string | null {
@@ -2317,6 +2530,9 @@ function syncCDNTestOptionsUI() {
   const enabled = checked("downloadTestEnabled");
   const controls = ["speedTestThreads", "speedLimit", "requestNum", "speedTestRounds", "multipleNum", "speedTestURL", "downloadTestAll"];
   for (const id of controls) byId<HTMLInputElement>(id).disabled = running || !enabled;
+  const availabilityMode = byId<HTMLOutputElement>("scanAvailabilityMode");
+  availabilityMode.textContent = !enabled ? t("不限") : checked("downloadTestAll") ? t("全部测速") : t("按优选数");
+  availabilityMode.dataset.mode = !enabled ? "unlimited" : checked("downloadTestAll") ? "all" : "preferred";
   const routeDetectionEnabled = checked("premiumRouteTraceEnabled")
     || checked("proxyIPPremiumRouteTraceEnabled")
     || checked("mihomoPremiumRouteTraceEnabled");
@@ -2331,6 +2547,7 @@ byId<HTMLInputElement>("downloadTestEnabled").addEventListener("change", () => {
   syncCDNTestOptionsUI();
   scheduleSettingsSave();
 });
+byId<HTMLInputElement>("downloadTestAll").addEventListener("change", syncCDNTestOptionsUI);
 for (const id of proxyIPLocalConcurrencyInputIDs) {
   const input = byId<HTMLInputElement>(id);
   input.addEventListener("change", () => {
@@ -2548,8 +2765,11 @@ type ResultSummaryOutcome = {
 };
 
 function hasNewResultOutcome(summary: ResultSummaryOutcome): boolean {
-  // Only a clean completion replaces the previous snapshot. In particular,
-  // total=0 is still a valid completed result; stopped/error outcomes are not.
+  // A stop/error ends further work, but must not discard results that already
+  // completed. Keep partial results when available; only fall back to the
+  // previous snapshot when an interrupted run produced nothing usable.
+  if (Array.isArray(summary.results) && summary.results.length > 0) return true;
+  // An empty, clean completion is still a legitimate new result set.
   return !summary.stopped && !summary.serviceError;
 }
 
@@ -6614,10 +6834,31 @@ function filteredMihomoResults(): MihomoResult[] {
   });
 }
 
+type ResultIndexCache = { source: readonly object[] | null; indexes: WeakMap<object, number> };
+const resultIndexCaches: Record<ResultMode, ResultIndexCache> = {
+  cdn: { source: null, indexes: new WeakMap<object, number>() },
+  proxyip: { source: null, indexes: new WeakMap<object, number>() },
+  mihomo: { source: null, indexes: new WeakMap<object, number>() },
+};
+
+function resultIndex(mode: ResultMode, results: readonly object[], item: object): number {
+  const cache = resultIndexCaches[mode];
+  if (cache.source !== results) {
+    const indexes = new WeakMap<object, number>();
+    results.forEach((result, index) => {
+      // Match Array#indexOf semantics if the same object reference appears twice.
+      if (!indexes.has(result)) indexes.set(result, index);
+    });
+    cache.source = results;
+    cache.indexes = indexes;
+  }
+  return cache.indexes.get(item) ?? -1;
+}
+
 function resultKey(item: ScanResult | ProxyIPWorkerResult | MihomoResult): string {
-  if (taskMode === "cdn" && lastSummary) return `cdn:${lastSummary.results.indexOf(item as ScanResult)}`;
-  if (taskMode === "proxyip" && lastProxyIPSummary) return `proxyip:${(lastProxyIPSummary.results || []).indexOf(item as ProxyIPWorkerResult)}`;
-  if (taskMode === "mihomo" && lastMihomoSummary) return `mihomo:${lastMihomoSummary.results.indexOf(item as MihomoResult)}`;
+  if (taskMode === "cdn" && lastSummary) return `cdn:${resultIndex("cdn", lastSummary.results, item)}`;
+  if (taskMode === "proxyip" && lastProxyIPSummary) return `proxyip:${resultIndex("proxyip", lastProxyIPSummary.results || [], item)}`;
+  if (taskMode === "mihomo" && lastMihomoSummary) return `mihomo:${resultIndex("mihomo", lastMihomoSummary.results, item)}`;
   return "";
 }
 
@@ -6628,8 +6869,10 @@ function visibleResultKeys(): string[] {
 
 function updateSelectionUI() {
   const tools = byId<HTMLElement>("selectionTools");
-  const visible = visibleResultKeys();
-  for (const key of Array.from(selectedResultKeys)) if (visible.indexOf(key) < 0) selectedResultKeys.delete(key);
+  const visible = new Set(visibleResultKeys());
+  // Selection may span all pages. Use constant-time membership checks so
+  // selecting tens of thousands of rows does not devolve into O(n²) work.
+  for (const key of Array.from(selectedResultKeys)) if (!visible.has(key)) selectedResultKeys.delete(key);
   const count = selectedResultKeys.size;
   if (count === 0) mobileSelectionMode = false;
   byId<HTMLElement>("resultToolbarMain").dataset.selectionActive = String(count > 0);
@@ -6980,121 +7223,140 @@ function setResultCount(text: string, visible = true) {
 }
 
 /* --------------------------------------------------------------------------
-   Incremental / Lazy Batch Result Renderer (Smooth Mobile & Large-List Scroll)
+   Progressive Result Renderer (automatic batch loading, bounded work per frame)
    -------------------------------------------------------------------------- */
-const RESULT_CARD_RENDER_BATCH = 40;
-const RESULT_DESKTOP_LIST_RENDER_BATCH = 32;
-// Mobile list rows are more layout-heavy than result cards. Render a larger
-// page and start the next page earlier so table reflow happens ahead of the
-// user's finger rather than at the bottom edge of the viewport.
-const RESULT_MOBILE_LIST_RENDER_BATCH = 72;
+const RESULT_CARD_BATCH_SIZE = 60;
+const RESULT_DESKTOP_LIST_BATCH_SIZE = 80;
+const RESULT_MOBILE_LIST_BATCH_SIZE = 50;
 type PendingResultRender = {
   items: ResultItem[];
-  rendered: number;
+  loadedCount: number;
+  batchSize: number;
   view: ResultView;
   colSpan: number;
   renderSlice: (start: number, end: number) => void;
+  loading: boolean;
+  observer: IntersectionObserver | null;
+  footer: HTMLElement | null;
 };
 let pendingResultRender: PendingResultRender | null = null;
-let resultLoadObserver: IntersectionObserver | null = null;
-let resultBatchFrame = 0;
+
+function createResultPageButton(label: string, disabled: boolean, action: () => void, ariaLabel: string): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "result-pagination-button";
+  button.textContent = label;
+  button.disabled = disabled;
+  button.setAttribute("aria-label", ariaLabel);
+  button.addEventListener("click", action);
+  return button;
+}
 
 function clearPendingResultRender() {
-  if (resultBatchFrame) {
-    cancelAnimationFrame(resultBatchFrame);
-    resultBatchFrame = 0;
-  }
-  if (resultLoadObserver) {
-    resultLoadObserver.disconnect();
-    resultLoadObserver = null;
-  }
-  resultCards.querySelectorAll(".result-load-more-wrap").forEach(el => el.parentNode?.removeChild(el));
-  resultBody.querySelectorAll(".result-table-more-row").forEach(el => el.parentNode?.removeChild(el));
+  if (pendingResultRender?.observer) pendingResultRender.observer.disconnect();
+  resultCards.querySelectorAll(".result-pagination-wrap").forEach(el => el.parentNode?.removeChild(el));
+  resultBody.querySelectorAll(".result-pagination-row").forEach(el => el.parentNode?.removeChild(el));
   pendingResultRender = null;
 }
 
-function appendNextResultBatch() {
-  if (resultBatchFrame) {
-    cancelAnimationFrame(resultBatchFrame);
-    resultBatchFrame = 0;
+function appendResultLoadFooter(state: PendingResultRender) {
+  if (state.footer?.parentNode) {
+    const oldRow = state.footer.closest(".result-pagination-row");
+    if (oldRow?.parentNode) oldRow.parentNode.removeChild(oldRow);
+    else state.footer.parentNode.removeChild(state.footer);
   }
-  const state = pendingResultRender;
-  if (!state) return;
-  if (resultLoadObserver) {
-    resultLoadObserver.disconnect();
-    resultLoadObserver = null;
+  const footer = document.createElement("div");
+  footer.className = "result-pagination-wrap result-load-more-wrap";
+  const meta = document.createElement("span");
+  meta.className = "result-pagination-range";
+  meta.textContent = `已展示 ${state.loadedCount.toLocaleString()} / ${state.items.length.toLocaleString()} 条`;
+  footer.appendChild(meta);
+  if (state.loadedCount < state.items.length) {
+    const button = createResultPageButton("加载更多", state.loading, () => loadNextResultBatch(), "加载更多检测结果");
+    button.classList.add("result-load-more-button");
+    footer.appendChild(button);
+    const sentinel = document.createElement("span");
+    sentinel.className = "result-load-more-sentinel";
+    sentinel.setAttribute("aria-hidden", "true");
+    footer.appendChild(sentinel);
+  } else {
+    const done = document.createElement("span");
+    done.className = "result-load-more-done";
+    done.textContent = "已显示全部结果";
+    footer.appendChild(done);
   }
-  resultCards.querySelectorAll(".result-load-more-wrap").forEach(el => el.parentNode?.removeChild(el));
-  resultBody.querySelectorAll(".result-table-more-row").forEach(el => el.parentNode?.removeChild(el));
-
-  const start = state.rendered;
-  const batchSize = state.view === "list"
-    ? (isCompactWorkspace() ? RESULT_MOBILE_LIST_RENDER_BATCH : RESULT_DESKTOP_LIST_RENDER_BATCH)
-    : RESULT_CARD_RENDER_BATCH;
-  const end = Math.min(state.items.length, start + batchSize);
-  if (start < end) {
-    state.renderSlice(start, end);
-    state.rendered = end;
-    // Appending rows can change auto-layout column widths (ProxyIP/Mihomo).
-    // Rebuild the one-row mirror only after a batch, never on every scroll frame.
-    mobileStickyHeaderDirty = true;
-    scheduleMobileStickyResultHeader();
-  }
-  if (state.rendered >= state.items.length) {
-    pendingResultRender = null;
-    return;
-  }
-
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "result-load-more-btn";
-  button.textContent = `加载更多（已显示 ${state.rendered} / ${state.items.length} 条）`;
-  button.addEventListener("click", () => appendNextResultBatch());
-
-  let sentinel: HTMLElement;
+  state.footer = footer;
   if (state.view === "cards") {
-    const wrap = document.createElement("div");
-    wrap.className = "result-load-more-wrap";
-    wrap.appendChild(button);
-    resultCards.appendChild(wrap);
-    sentinel = wrap;
+    resultCards.appendChild(footer);
   } else {
     const row = resultBody.insertRow();
-    row.className = "result-table-more-row";
+    row.className = "result-pagination-row";
     const cell = row.insertCell();
     cell.colSpan = Math.max(1, state.colSpan);
-    cell.className = "result-table-more-cell";
-    cell.appendChild(button);
-    sentinel = row;
+    cell.className = "result-pagination-cell";
+    cell.appendChild(footer);
   }
+  if (state.loadedCount < state.items.length && typeof IntersectionObserver !== "undefined") {
+    const sentinel = footer.querySelector(".result-load-more-sentinel");
+    if (sentinel) {
+      state.observer?.disconnect();
+      const root = state.view === "list" ? resultTableWrap : null;
+      state.observer = new IntersectionObserver(entries => {
+        if (entries.some(entry => entry.isIntersecting)) loadNextResultBatch();
+      }, { root, rootMargin: "500px 0px", threshold: 0 });
+      state.observer.observe(sentinel);
+    }
+  }
+}
 
-  if (typeof IntersectionObserver !== "undefined") {
-    const compact = isCompactWorkspace();
-    const observerRoot = compact ? null : state.view === "list" ? resultTableWrap : resultCards;
-    resultLoadObserver = new IntersectionObserver(entries => {
-      if (entries.some(entry => entry.isIntersecting) && !resultBatchFrame) {
-        // Append one larger list batch before the sentinel reaches the
-        // viewport. Mobile vertical scrolling is delegated to the document.
-        resultBatchFrame = requestAnimationFrame(() => {
-          resultBatchFrame = 0;
-          appendNextResultBatch();
-        });
-      }
-    }, { root: observerRoot, rootMargin: compact && state.view === "list" ? "640px 0px" : compact ? "180px 0px" : "320px 0px" });
-    resultLoadObserver.observe(sentinel);
+function loadNextResultBatch() {
+  const state = pendingResultRender;
+  if (!state || state.loading || state.loadedCount >= state.items.length) return;
+  state.loading = true;
+  state.observer?.disconnect();
+  const start = state.loadedCount;
+  const end = Math.min(state.items.length, start + state.batchSize);
+  // Append only one bounded batch per invocation; avoid replacing existing nodes
+  // so the reader's scroll position remains stable.
+  state.renderSlice(start, end);
+  state.loadedCount = end;
+  state.loading = false;
+  appendResultLoadFooter(state);
+  updateSelectionUI();
+}
+
+function renderResultPage(batchIndex: number) {
+  // Kept as an internal jump helper for selection restoration. A jump renders
+  // batches up to the target without exposing numbered pages to the user.
+  const state = pendingResultRender;
+  if (!state) return;
+  const targetCount = Math.min(state.items.length, Math.max(1, batchIndex + 1) * state.batchSize);
+  if (state.observer) state.observer.disconnect();
+  if (state.view === "cards") clearChildren(resultCards);
+  else clearChildren(resultBody);
+  state.footer = null;
+  state.loadedCount = 0;
+  while (state.loadedCount < targetCount) {
+    const start = state.loadedCount;
+    const end = Math.min(targetCount, start + state.batchSize);
+    state.renderSlice(start, end);
+    state.loadedCount = end;
   }
+  appendResultLoadFooter(state);
+  mobileStickyHeaderDirty = true;
+  scheduleMobileStickyResultHeader();
+  updateSelectionUI();
 }
 
 function ensureResultKeyRendered(key: string) {
   if (!pendingResultRender || !key) return;
   const targetIndex = pendingResultRender.items.findIndex(item => resultKey(item) === key);
   if (targetIndex < 0) return;
-  while (pendingResultRender && pendingResultRender.rendered <= targetIndex) {
-    appendNextResultBatch();
-  }
+  const targetBatch = Math.floor(targetIndex / pendingResultRender.batchSize);
+  if (pendingResultRender.loadedCount <= targetIndex) renderResultPage(targetBatch);
 }
 
-function startIncrementalResultRender<T extends ResultItem>(
+function startPagedResultRender<T extends ResultItem>(
   items: T[],
   view: ResultView,
   colSpan: number,
@@ -7103,17 +7365,30 @@ function startIncrementalResultRender<T extends ResultItem>(
   clearPendingResultRender();
   pendingResultRender = {
     items,
-    rendered: 0,
+    loadedCount: 0,
+    batchSize: view === "cards"
+      ? (isCompactWorkspace() ? 40 : RESULT_CARD_BATCH_SIZE)
+      : isCompactWorkspace() ? RESULT_MOBILE_LIST_BATCH_SIZE : RESULT_DESKTOP_LIST_BATCH_SIZE,
     view,
     colSpan,
+    loading: false,
+    observer: null,
+    footer: null,
     renderSlice: (start, end) => {
       const fragment = document.createDocumentFragment();
       for (let index = start; index < end; index++) renderItem(items[index], fragment);
-      if (view === "cards") resultCards.appendChild(fragment);
-      else resultBody.appendChild(fragment);
+      if (view === "cards") {
+        if (pendingResultRender?.footer?.parentNode === resultCards) resultCards.insertBefore(fragment, pendingResultRender.footer);
+        else resultCards.appendChild(fragment);
+      } else {
+        resultBody.appendChild(fragment);
+      }
     },
   };
-  appendNextResultBatch();
+  const initial = Math.min(items.length, pendingResultRender.batchSize);
+  pendingResultRender.renderSlice(0, initial);
+  pendingResultRender.loadedCount = initial;
+  appendResultLoadFooter(pendingResultRender);
 }
 
 function setResultSkeleton(visible: boolean, phase: "idle" | "loading" = running ? "loading" : "idle") {
@@ -9230,7 +9505,7 @@ function renderProxyIPSummary(summary: ProxyIPTaskSummary) {
       : summary.total === 0 ? "检测服务未解析出候选；检查输入和 DNS 接口。" : "当前筛选条件下没有可显示的结果。");
     renderEmptyResultState(emptyText, "proxyip");
   } else {
-    startIncrementalResultRender(
+    startPagedResultRender(
       items,
       resultView,
       visibleResultColumnCount("proxyip"),
@@ -9397,7 +9672,7 @@ function renderSummary(summary: ScanSummary) {
     updateResultActions();
     return;
   }
-  startIncrementalResultRender(
+  startPagedResultRender(
     items,
     resultView,
     columns.length,
@@ -14299,7 +14574,7 @@ function renderMihomoSummary(summary: MihomoSummary) {
             : "没有可展示的 Mihomo 检测结果。");
     renderEmptyResultState(emptyMsg, "mihomo");
   } else {
-    startIncrementalResultRender(
+    startPagedResultRender(
       items,
       resultView,
       visibleResultColumnCount("mihomo"),
@@ -15159,7 +15434,6 @@ try {
     }
     setRunning(false);
     if (!summary.stopped) applyCDNProxyIPEvidence(summary);
-    if (replacePrevious) saveCachedSummary("cdn", summary);
     if (replacePrevious || summary.results?.length) saveResultHistorySnapshot("cdn", summary);
     renderSummary(summary);
     const speedNotRun = summary.alive > 0 && summary.results.length > 0 && !summary.results.some(item => item.speedTested);
@@ -15243,7 +15517,6 @@ try {
         }
       }
       saveCachedCDNCandidates(lastSummary);
-      saveCachedSummary("cdn", lastSummary);
       saveResultHistorySnapshot("cdn", lastSummary);
       if (lastSummary.results.length) lastCompletedCDNSummary = lastSummary;
       setRunning(false);
@@ -15263,7 +15536,6 @@ try {
       notifyCDNAndProxyIPTaskCompletion(notificationCDNSummary, summary);
       return;
     }
-    saveCachedSummary("proxyip", summary);
     if ((summary.results || []).length || !summary.serviceError) saveResultHistorySnapshot("proxyip", summary);
     renderProxyIPSummary(summary);
     setRunning(false);
@@ -15305,7 +15577,6 @@ try {
       if (summary.serviceError) notifyMihomoTaskCompletion(summary);
       return;
     }
-    saveCachedSummary("mihomo", summary);
     if (summary.results.length || !summary.serviceError) saveResultHistorySnapshot("mihomo", summary);
     renderMihomoSummary(summary);
     setRunning(false);
@@ -16645,20 +16916,19 @@ function readCachedCDNCandidateSummary(): ScanSummary | null {
 }
 
 function readCachedCDNSummary(): ScanSummary | null {
-  // Prefer the compact candidate cache because the full UI summary is capped
-  // at 400 rows, while candidate import can reuse up to 10,000 prior results.
-  const compact = readCachedCDNCandidateSummary();
-  if (compact) return compact;
+  // Read the previous full-summary cache first during one-time migration.
+  // New versions persist complete snapshots in IndexedDB instead.
   try {
     const raw = window.localStorage.getItem(cachedSummaryPrefix + "cdn");
-    if (!raw) return null;
-    const summary = JSON.parse(raw) as ScanSummary;
-    if (!Array.isArray(summary.results) || summary.results.length === 0) return null;
-    applyCDNProxyIPEvidence(summary);
-    return summary;
-  } catch {
-    return null;
-  }
+    if (raw) {
+      const summary = JSON.parse(raw) as ScanSummary;
+      if (Array.isArray(summary.results) && summary.results.length > 0) {
+        applyCDNProxyIPEvidence(summary);
+        return summary;
+      }
+    }
+  } catch { /* continue with the compact candidate cache */ }
+  return readCachedCDNCandidateSummary();
 }
 
 // A stopped run can still contain useful completed targets. Keep the most
@@ -16676,57 +16946,132 @@ function reusableCDNSummary(): ScanSummary | null {
   return cached;
 }
 
-function saveCachedSummary(mode: ResultMode, data: ScanSummary | ProxyIPTaskSummary | MihomoSummary | null) {
-  const key = cachedSummaryPrefix + mode;
-  try {
-    if (!data) {
-      window.localStorage.removeItem(key);
-      return;
-    }
-    const copy: Record<string, unknown> = { ...data };
-    if (Array.isArray(copy.results) && copy.results.length > 400) {
-      copy.results = copy.results.slice(0, 400);
-    }
-    window.localStorage.setItem(key, JSON.stringify(copy));
-  } catch { /* ignore */ }
-}
-
 function cloneResultHistorySummary<T extends ResultHistorySummary>(summary: T): T {
-  const copy = JSON.parse(JSON.stringify(summary)) as T;
-  const mutable = copy as T & { results?: unknown[] | null };
-  if (Array.isArray(mutable.results) && mutable.results.length > resultHistoryResultLimit) {
-    mutable.results = mutable.results.slice(0, resultHistoryResultLimit);
-  }
-  return copy;
+  // JSON cloning is intentionally retained for immutable historical snapshots;
+  // unlike v1, the clone is no longer truncated to 400 rows.
+  return JSON.parse(JSON.stringify(summary)) as T;
 }
 
 function persistResultHistory(mode: ResultMode) {
   const key = resultHistoryStoragePrefix + mode;
-  const entries = resultHistoryByMode[mode];
-  // A large Mihomo snapshot can approach the WebView localStorage quota. Keep
-  // the newest records first and trim the oldest snapshot only when required.
-  while (entries.length > 0) {
-    try {
-      window.localStorage.setItem(key, JSON.stringify(entries));
-      return;
-    } catch {
-      if (entries.length > 1) {
-        entries.pop();
-        continue;
-      }
-      try {
-        const only = entries[0];
-        const summary = only.summary as ResultHistorySummary & { results?: unknown[] | null };
-        if (Array.isArray(summary.results) && summary.results.length > 100) {
-          summary.results = summary.results.slice(0, 100);
-          window.localStorage.setItem(key, JSON.stringify(entries));
-          return;
-        }
-      } catch { /* storage is unavailable; keep the session copy */ }
-      return;
+  const metadata = resultHistoryByMode[mode].map(entry => ({
+    id: entry.id,
+    mode: entry.mode,
+    savedAt: entry.savedAt,
+    libraryLabel: entry.libraryLabel,
+    premiumRouteCount: entry.premiumRouteCount,
+    resultCount: entry.resultCount,
+    summaryText: entry.summaryText,
+    storageStatus: entry.storageStatus || "pending",
+    legacyLimited: entry.legacyLimited === true,
+  }));
+  try {
+    if (metadata.length) window.localStorage.setItem(key, JSON.stringify(metadata));
+    else window.localStorage.removeItem(key);
+  } catch {
+    // The index is small, but some WebViews disable localStorage entirely.
+    // Keep the live session usable; IndexedDB still retains the full snapshots.
+  }
+}
+
+function resultHistoryFallbackKey(entry: Pick<ResultHistoryEntry, "mode" | "id">): string {
+  return `${resultHistoryFallbackPrefix}${entry.mode}.${entry.id}`;
+}
+
+function persistResultHistoryFallback(entry: ResultHistoryEntry): boolean {
+  if (!entry.summary) return false;
+  try {
+    // Older WebViews may not expose IndexedDB. Use localStorage only as a
+    // conservative fallback: avoid pushing multi-megabyte snapshots into a
+    // synchronous storage API or exhausting the space used by app settings.
+    const serialized = JSON.stringify(entry.summary);
+    if (serialized.length > 1_500_000) return false;
+    window.localStorage.setItem(resultHistoryFallbackKey(entry), serialized);
+    entry.storageStatus = "localstorage";
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function readResultHistoryFallback(entry: Pick<ResultHistoryEntry, "mode" | "id">): ResultHistorySummary | null {
+  try {
+    const raw = window.localStorage.getItem(resultHistoryFallbackKey(entry));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as unknown;
+    return isValidResultHistorySummary(entry.mode, parsed) ? parsed : null;
+  } catch { return null; }
+}
+
+function removeResultHistoryFallback(entry: Pick<ResultHistoryEntry, "mode" | "id">) {
+  try { window.localStorage.removeItem(resultHistoryFallbackKey(entry)); } catch { /* storage may be unavailable */ }
+}
+
+function readLegacyResultHistorySummary(entry: Pick<ResultHistoryEntry, "mode" | "id">): ResultHistorySummary | null {
+  try {
+    const raw = window.localStorage.getItem(legacyResultHistoryStoragePrefix + entry.mode);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return null;
+    const legacy = parsed.find(item => item && typeof item === "object" && (item as { id?: unknown }).id === entry.id) as { summary?: unknown } | undefined;
+    return legacy && isValidResultHistorySummary(entry.mode, legacy.summary) ? legacy.summary : null;
+  } catch { return null; }
+}
+
+function updateResultHistoryStorageStatus() {
+  const entries = resultHistoryByMode[taskMode] || [];
+  const hasSessionOnly = entries.some(entry => entry.storageStatus === "session");
+  const hasPending = entries.some(entry => entry.storageStatus === "pending");
+  const hasFallback = entries.some(entry => entry.storageStatus === "localstorage");
+  if (hasSessionOnly) {
+    resultHistoryStorageStatus.textContent = "部分完整快照未能写入本机存储；当前会话仍可查看，建议立即下载备份。";
+    resultHistoryStorageStatus.classList.add("is-warning");
+    resultHistoryStorageStatus.parentElement?.classList.add("is-warning");
+  } else if (hasPending) {
+    resultHistoryStorageStatus.textContent = "正在保存完整检测结果…";
+    resultHistoryStorageStatus.classList.remove("is-warning");
+    resultHistoryStorageStatus.parentElement?.classList.remove("is-warning");
+  } else if (hasFallback) {
+    resultHistoryStorageStatus.textContent = "完整结果已保存到本机兼容存储；保留最近 5 次。";
+    resultHistoryStorageStatus.classList.remove("is-warning");
+    resultHistoryStorageStatus.parentElement?.classList.remove("is-warning");
+  } else if (entries.length) {
+    resultHistoryStorageStatus.textContent = "完整结果已保存在本机数据库；保留最近 5 次。";
+    resultHistoryStorageStatus.classList.remove("is-warning");
+    resultHistoryStorageStatus.parentElement?.classList.remove("is-warning");
+  } else {
+    resultHistoryStorageStatus.textContent = "完整结果保存在本机；每种检测仅保留最近 5 次。";
+    resultHistoryStorageStatus.classList.remove("is-warning");
+    resultHistoryStorageStatus.parentElement?.classList.remove("is-warning");
+  }
+}
+
+async function persistResultHistorySnapshot(entry: ResultHistoryEntry): Promise<void> {
+  if (!entry.summary) return;
+  entry.storageStatus = "pending";
+  updateResultHistoryStorageStatus();
+  const saved = await putResultHistoryRecord(entry);
+  let fallbackSaved = false;
+  if (saved) {
+    entry.storageStatus = "indexeddb";
+    removeResultHistoryFallback(entry);
+  } else if (persistResultHistoryFallback(entry)) {
+    fallbackSaved = true;
+  } else {
+    entry.storageStatus = "session";
+    if (!resultStorageWarningShown) {
+      resultStorageWarningShown = true;
+      addToast("本机存储不可用或空间不足。完整结果暂时只保留在当前会话，请下载备份。", "warning");
     }
   }
-  try { window.localStorage.removeItem(key); } catch { /* storage unavailable */ }
+  if (saved || fallbackSaved) {
+    // The active result summary owns the live data. Keep the history payload
+    // on disk and release this second in-memory copy on large runs.
+    entry.summary = undefined;
+  }
+  persistResultHistory(entry.mode);
+  updateResultHistoryStorageStatus();
+  if (!resultHistoryBackdrop.hidden) renderResultHistoryList();
 }
 
 function persistSelectedHistory(mode: ResultMode) {
@@ -16766,13 +17111,12 @@ function resultHistoryModeLabel(mode: ResultMode): string {
   return mode === "cdn" ? "CDN IP 检测" : mode === "proxyip" ? "ProxyIP 检测" : "Mihomo 实测";
 }
 
-function resultHistorySummaryText(entry: ResultHistoryEntry): string {
-  const summary = entry.summary;
-  if (entry.mode === "cdn") {
+function resultHistorySummaryTextFor(mode: ResultMode, summary: ResultHistorySummary): string {
+  if (mode === "cdn") {
     const item = summary as ScanSummary;
     return `目标 ${item.total.toLocaleString()} · 可用 ${item.alive.toLocaleString()} · 达标 ${item.qualified.toLocaleString()} · 结果 ${item.results.length.toLocaleString()} 条`;
   }
-  if (entry.mode === "proxyip") {
+  if (mode === "proxyip") {
     const item = summary as ProxyIPTaskSummary;
     return `候选 ${item.total.toLocaleString()} · 可用 ${item.success.toLocaleString()} · 结果 ${(item.results || []).length.toLocaleString()} 条`;
   }
@@ -16780,6 +17124,11 @@ function resultHistorySummaryText(entry: ResultHistoryEntry): string {
   const total = item.candidateTotal !== undefined ? item.candidateTotal : item.total;
   const success = item.candidateSuccess !== undefined ? item.candidateSuccess : item.success;
   return `测活通过 ${success.toLocaleString()} / ${total.toLocaleString()} · 结果 ${item.results.length.toLocaleString()} 个节点`;
+}
+
+function resultHistorySummaryText(entry: ResultHistoryEntry): string {
+  if (entry.summaryText) return entry.summaryText;
+  return entry.summary ? resultHistorySummaryTextFor(entry.mode, entry.summary) : `结果 ${entry.resultCount.toLocaleString()} 条`;
 }
 
 function isPremiumRouteHistoryRank(rank: number | null): boolean {
@@ -16802,7 +17151,7 @@ function calculateResultHistoryPremiumRouteCount(mode: ResultMode, summary: Resu
 
 function resultHistoryPremiumRouteCount(entry: ResultHistoryEntry): number {
   if (Number.isFinite(entry.premiumRouteCount)) return Math.max(0, Math.trunc(entry.premiumRouteCount || 0));
-  return calculateResultHistoryPremiumRouteCount(entry.mode, entry.summary);
+  return entry.summary ? calculateResultHistoryPremiumRouteCount(entry.mode, entry.summary) : 0;
 }
 
 function formatResultHistoryDate(timestamp: number): string {
@@ -16811,33 +17160,59 @@ function formatResultHistoryDate(timestamp: number): string {
   } catch { return new Date(timestamp).toLocaleString(); }
 }
 
-function saveResultHistorySnapshot(mode: ResultMode, data: ResultHistorySummary) {
+function saveResultHistorySnapshot(mode: ResultMode, data: ResultHistorySummary, legacyLimited = false) {
   const now = Date.now();
   let entryID = currentHistoryRunIdByMode[mode];
   let existing = entryID ? resultHistoryByMode[mode].find(item => item.id === entryID) : undefined;
-  // Count route matches from the full run before the persisted snapshot is
-  // compacted to the history result limit.
+  // Capture counts and route matches from the full, untruncated result set.
   const premiumRouteCount = calculateResultHistoryPremiumRouteCount(mode, data);
   const snapshot = cloneResultHistorySummary(data);
   const libraryLabel = currentHistoryLibraryLabelByMode[mode] || "来源未记录";
   if (!entryID || !existing) {
     resultHistoryIDCounter++;
     entryID = `${mode}-${now.toString(36)}-${resultHistoryIDCounter.toString(36)}`;
-    existing = { id: entryID, mode, savedAt: now, libraryLabel, premiumRouteCount, summary: snapshot };
+    existing = {
+      id: entryID,
+      mode,
+      savedAt: now,
+      libraryLabel,
+      premiumRouteCount,
+      resultCount: resultHistoryResultCount(mode, snapshot),
+      summaryText: resultHistorySummaryTextFor(mode, snapshot),
+      summary: snapshot,
+      storageStatus: "pending",
+      legacyLimited,
+    };
     resultHistoryByMode[mode].unshift(existing);
   } else {
     existing.summary = snapshot;
     existing.libraryLabel = libraryLabel || existing.libraryLabel || "来源未记录";
     existing.premiumRouteCount = premiumRouteCount;
+    existing.resultCount = resultHistoryResultCount(mode, snapshot);
+    existing.summaryText = resultHistorySummaryTextFor(mode, snapshot);
+    existing.legacyLimited = existing.legacyLimited || legacyLimited;
+    existing.storageStatus = "pending";
   }
   currentHistoryRunIdByMode[mode] = entryID;
-  resultHistoryByMode[mode] = resultHistoryByMode[mode].slice(0, resultHistoryLimit);
-  // A fresh result becomes the active view. Older snapshots remain available
-  // and the oldest one is evicted only when the per-tab limit is exceeded.
+  const beforeTrim = [...resultHistoryByMode[mode]];
+  resultHistoryByMode[mode] = resultHistoryByMode[mode]
+    .sort((a, b) => b.savedAt - a.savedAt || b.id.localeCompare(a.id))
+    .slice(0, resultHistoryLimit);
+  const keptIDs = new Set(resultHistoryByMode[mode].map(item => item.id));
+  beforeTrim.forEach(item => {
+    if (!keptIDs.has(item.id)) {
+      removeResultHistoryFallback(item);
+      void deleteResultHistoryRecord(item.id);
+    }
+  });
+  // A fresh result becomes the active view. Keep exactly the newest five
+  // records; the potentially large payload lives in IndexedDB, not localStorage.
   selectedHistoryIdByMode[mode] = null;
   persistSelectedHistory(mode);
   persistResultHistory(mode);
+  void persistResultHistorySnapshot(existing);
   syncResultHistoryControls();
+  updateResultHistoryStorageStatus();
 }
 
 function syncResultHistoryControls() {
@@ -16955,7 +17330,8 @@ function renderResultHistoryList() {
   const entries = [...(resultHistoryByMode[taskMode] || [])].sort((a, b) => b.savedAt - a.savedAt || b.id.localeCompare(a.id));
   const modeTitle = resultHistoryModeLabel(taskMode);
   const latestID = entries[0]?.id || "";
-  resultHistoryHint.textContent = `${modeTitle} · 最近最多 ${resultHistoryLimit} 次记录`;
+  resultHistoryHint.textContent = `${modeTitle} · 最近 ${resultHistoryLimit} 次完整检测`;
+  updateResultHistoryStorageStatus();
   if (!entries.length) {
     const empty = document.createElement("p");
     empty.className = "result-history-empty";
@@ -17000,10 +17376,30 @@ function renderResultHistoryList() {
     const summary = document.createElement("span");
     summary.className = "result-history-item-summary";
     summary.textContent = `${resultHistorySummaryText(entry)} · 精品线路命中 ${resultHistoryPremiumRouteCount(entry).toLocaleString()}`;
-    button.append(title, time, source, summary);
-    button.setAttribute("aria-label", `${modeTitle}，${latest ? "最新记录，" : ""}${formatResultHistoryDate(entry.savedAt)}，IP 库：${libraryDisplayText}，${resultHistorySummaryText(entry)}，精品线路命中 ${resultHistoryPremiumRouteCount(entry)}`);
+    const storage = document.createElement("span");
+    storage.className = "result-history-item-storage";
+    if (entry.storageStatus === "session") {
+      storage.textContent = "仅当前会话";
+      storage.classList.add("is-warning");
+    } else if (entry.storageStatus === "localstorage") {
+      storage.textContent = "兼容存储";
+      storage.classList.add("is-fallback");
+    } else if (entry.storageStatus === "indexeddb") {
+      storage.textContent = "本机数据库";
+      storage.classList.add("is-persistent");
+    } else {
+      storage.textContent = "正在保存";
+      storage.classList.add("is-saving");
+    }
+    const legacyNote = document.createElement("span");
+    legacyNote.className = "result-history-item-legacy-warning";
+    legacyNote.hidden = !entry.legacyLimited;
+    legacyNote.textContent = "旧版最多保存 400 条，此记录可能不完整";
+    button.append(title, time, source, summary, storage, legacyNote);
+    const legacyAria = entry.legacyLimited ? "，注意：旧版最多保存 400 条，此记录可能不完整" : "";
+    button.setAttribute("aria-label", `${modeTitle}，${latest ? "最新记录，" : ""}${formatResultHistoryDate(entry.savedAt)}，IP 库：${libraryDisplayText}，${resultHistorySummaryText(entry)}，精品线路命中 ${resultHistoryPremiumRouteCount(entry)}${legacyAria}`);
     button.setAttribute("aria-pressed", String(current));
-    button.addEventListener("click", () => showResultHistoryEntry(entry));
+    button.addEventListener("click", () => { void showResultHistoryEntry(entry, button); });
     const listItem = document.createElement("div");
     listItem.setAttribute("role", "listitem");
     listItem.appendChild(button);
@@ -17016,6 +17412,7 @@ function openResultHistory() {
   renderResultHistoryList();
   resultHistoryBackdrop.hidden = false;
   resultHistoryButton.setAttribute("aria-expanded", "true");
+  updateResultHistoryStorageStatus();
   resultHistoryCloseButton.focus();
 }
 
@@ -17036,46 +17433,91 @@ function clearResultHistoryFilters(mode: ResultMode) {
   }
 }
 
-function showResultHistoryEntry(entry: ResultHistoryEntry) {
-  if (running || entry.mode !== taskMode) return;
-  const summary = cloneResultHistorySummary(entry.summary);
-  selectedHistoryIdByMode[entry.mode] = entry.id;
-  persistSelectedHistory(entry.mode);
-  clearResultHistoryFilters(entry.mode);
-  resultFilter.value = "all";
-  resultSort = null;
-  resultSortSelect.value = "none";
-  selectedResultKeys.clear();
-  selectionAnchorKey = "";
-  mobileSelectionMode = false;
-  activeResultScanMode = null;
-  activeRunHadPreviousResults = false;
-  lastRunPreservedPreviousResults = false;
-  lastRunEndedWithoutSummary = false;
-  // Historical snapshots stay immutable; a later scan creates its own entry.
-  currentHistoryRunIdByMode[entry.mode] = null;
-  if (entry.mode === "cdn") {
-    lastSummary = summary as ScanSummary;
-    lastCompletedCDNSummary = lastSummary;
-    setResultMode("cdn", true);
-    renderSummary(lastSummary);
-  } else if (entry.mode === "proxyip") {
-    lastProxyIPSummary = summary as ProxyIPTaskSummary;
-    setResultMode("proxyip", true);
-    renderProxyIPSummary(lastProxyIPSummary);
-  } else {
-    lastMihomoSummary = summary as MihomoSummary;
-    setResultMode("mihomo", true);
-    renderMihomoSummary(lastMihomoSummary);
+async function loadResultHistorySummary(entry: ResultHistoryEntry): Promise<ResultHistorySummary | null> {
+  if (entry.summary) return entry.summary;
+  const indexed = await getResultHistoryRecord(entry.id);
+  if (indexed && isValidResultHistorySummary(entry.mode, indexed)) {
+    entry.summary = indexed;
+    entry.storageStatus = "indexeddb";
+    return indexed;
   }
-  updateSortHeaders();
-  updateSelectionUI();
-  // setRunning derives the status from the selected entry: the newest entry
-  // is shown as a normal completed result, while older entries are historical.
-  setRunning(false);
-  closeResultHistory(false);
-  syncResultHistoryControls();
-  updateResultActions();
+  const fallback = readResultHistoryFallback(entry) || readLegacyResultHistorySummary(entry);
+  if (fallback) {
+    entry.summary = fallback;
+    entry.storageStatus = "localstorage";
+    return fallback;
+  }
+  entry.storageStatus = "session";
+  updateResultHistoryStorageStatus();
+  return null;
+}
+
+async function showResultHistoryEntry(entry: ResultHistoryEntry, button?: HTMLButtonElement) {
+  if (running || entry.mode !== taskMode) return;
+  let loadFailed = false;
+  if (button) {
+    button.disabled = true;
+    button.classList.add("is-loading");
+  }
+  resultHistoryHint.textContent = "正在读取完整检测结果…";
+  try {
+    const summary = await loadResultHistorySummary(entry);
+    if (!summary) {
+      loadFailed = true;
+      resultHistoryHint.textContent = "无法读取这条完整记录。可能是浏览器清理了本机数据，或旧版存储已达到容量上限。";
+      updateResultHistoryStorageStatus();
+      addToast("历史完整结果读取失败；当前记录未能从本机存储恢复。", "warning");
+      return;
+    }
+    const snapshot = cloneResultHistorySummary(summary);
+    if (entry.storageStatus === "indexeddb" || entry.storageStatus === "localstorage") entry.summary = undefined;
+    selectedHistoryIdByMode[entry.mode] = entry.id;
+    persistSelectedHistory(entry.mode);
+    clearResultHistoryFilters(entry.mode);
+    resultFilter.value = "all";
+    resultSort = null;
+    resultSortSelect.value = "none";
+    selectedResultKeys.clear();
+    selectionAnchorKey = "";
+    mobileSelectionMode = false;
+    activeResultScanMode = null;
+    activeRunHadPreviousResults = false;
+    lastRunPreservedPreviousResults = false;
+    lastRunEndedWithoutSummary = false;
+    // Historical snapshots stay immutable; a later scan creates its own entry.
+    currentHistoryRunIdByMode[entry.mode] = null;
+    if (entry.mode === "cdn") {
+      lastSummary = snapshot as ScanSummary;
+      lastCompletedCDNSummary = lastSummary;
+      setResultMode("cdn", true);
+      renderSummary(lastSummary);
+    } else if (entry.mode === "proxyip") {
+      lastProxyIPSummary = snapshot as ProxyIPTaskSummary;
+      setResultMode("proxyip", true);
+      renderProxyIPSummary(lastProxyIPSummary);
+    } else {
+      lastMihomoSummary = snapshot as MihomoSummary;
+      setResultMode("mihomo", true);
+      renderMihomoSummary(lastMihomoSummary);
+    }
+    updateSortHeaders();
+    updateSelectionUI();
+    // setRunning derives the status from the selected entry: the newest entry
+    // is shown as a normal completed result, while older entries are historical.
+    setRunning(false);
+    closeResultHistory(false);
+    syncResultHistoryControls();
+    updateResultActions();
+  } finally {
+    if (button) {
+      button.disabled = false;
+      button.classList.remove("is-loading");
+    }
+    if (!resultHistoryBackdrop.hidden && !loadFailed) {
+      resultHistoryHint.textContent = `${resultHistoryModeLabel(taskMode)} · 最近 ${resultHistoryLimit} 次完整检测`;
+      updateResultHistoryStorageStatus();
+    }
+  }
 }
 
 resultHistoryButton.addEventListener("click", openResultHistory);
@@ -17090,37 +17532,118 @@ document.addEventListener("keydown", event => {
   }
 });
 
-function restoreCachedSummaries() {
-  const read = <T,>(mode: ResultMode): T | null => {
-    try {
-      const raw = window.localStorage.getItem(cachedSummaryPrefix + mode);
-      return raw ? (JSON.parse(raw) as T) : null;
-    } catch {
-      return null;
+async function restoreCachedSummaries() {
+  const modes: ResultMode[] = ["cdn", "proxyip", "mihomo"];
+  const indexedDBAvailable = Boolean(await openResultDatabase());
+
+  // Migrate v1 inline snapshots (which may already contain the old 400-row
+  // truncation) into IndexedDB without applying any further truncation.
+  for (const mode of modes) {
+    if (!resultHistoryByMode[mode].length && indexedDBAvailable) {
+      const storedRecords = await listResultHistoryRecords(mode);
+      resultHistoryByMode[mode] = storedRecords.map(record => ({
+        id: record.id,
+        mode,
+        savedAt: record.savedAt,
+        libraryLabel: record.libraryLabel,
+        premiumRouteCount: record.premiumRouteCount,
+        resultCount: record.resultCount,
+        summaryText: record.summaryText,
+        storageStatus: "indexeddb",
+        legacyLimited: record.legacyLimited === true,
+      }));
+      if (resultHistoryByMode[mode].length) persistResultHistory(mode);
     }
+    const entries = resultHistoryByMode[mode];
+    const preferredID = (selectedHistoryEntry(mode) || latestHistoryEntry(mode))?.id || "";
+    let migratedLegacy = false;
+    let migrationComplete = true;
+    for (const entry of entries) {
+      if (entry.summary) {
+        const saved = indexedDBAvailable && await putResultHistoryRecord(entry);
+        if (saved) {
+          entry.storageStatus = "indexeddb";
+          removeResultHistoryFallback(entry);
+          if (entry.id !== preferredID) entry.summary = undefined;
+        } else if (persistResultHistoryFallback(entry)) {
+          if (entry.id !== preferredID) entry.summary = undefined;
+        } else {
+          entry.storageStatus = "session";
+          migrationComplete = false;
+        }
+        migratedLegacy = true;
+      } else {
+        const fallback = readResultHistoryFallback(entry);
+        if (fallback) {
+          entry.summary = fallback;
+          entry.storageStatus = "localstorage";
+        }
+      }
+    }
+    if (migratedLegacy) {
+      persistResultHistory(mode);
+      if (migrationComplete) {
+        try { window.localStorage.removeItem(legacyResultHistoryStoragePrefix + mode); } catch { /* old storage may be unavailable */ }
+      }
+    }
+    const keepIDs = new Set(entries.map(entry => entry.id));
+    await pruneStoredResultHistory(mode, keepIDs);
+  }
+
+  const loadPreferredHistory = async (mode: ResultMode): Promise<ResultHistorySummary | null> => {
+    let entry = selectedHistoryEntry(mode) || latestHistoryEntry(mode);
+    if (!entry) return null;
+    let summary = await loadResultHistorySummary(entry);
+    if (!summary && selectedHistoryEntry(mode)) {
+      // A stale selection should not block loading the latest valid snapshot.
+      selectedHistoryIdByMode[mode] = null;
+      persistSelectedHistory(mode);
+      entry = latestHistoryEntry(mode);
+      if (entry) summary = await loadResultHistorySummary(entry);
+    }
+    return summary;
   };
-  lastSummary = read<ScanSummary>("cdn");
+
+  lastSummary = await loadPreferredHistory("cdn") as ScanSummary | null;
+  if (!lastSummary) {
+    lastSummary = readCachedCDNSummary();
+    if (lastSummary) saveResultHistorySnapshot("cdn", lastSummary, lastSummary.results.length >= 400);
+  }
   const compactCachedSummary = readCachedCDNCandidateSummary();
-  lastCompletedCDNSummary = compactCachedSummary || (lastSummary?.results?.length ? lastSummary : readCachedCDNSummary());
+  lastCompletedCDNSummary = lastSummary?.results?.length ? lastSummary : compactCachedSummary;
   if (lastSummary?.results?.length && !compactCachedSummary) saveCachedCDNCandidates(lastSummary);
-  lastProxyIPSummary = read<ProxyIPTaskSummary>("proxyip");
-  lastMihomoSummary = read<MihomoSummary>("mihomo");
-  // Migrate the previously cached latest summaries into history on first launch
-  // after this feature is introduced.
-  if (!resultHistoryByMode.cdn.length && lastSummary) saveResultHistorySnapshot("cdn", lastSummary);
-  if (!resultHistoryByMode.proxyip.length && lastProxyIPSummary) saveResultHistorySnapshot("proxyip", lastProxyIPSummary);
-  if (!resultHistoryByMode.mihomo.length && lastMihomoSummary) saveResultHistorySnapshot("mihomo", lastMihomoSummary);
-  const savedCDNHistory = selectedHistoryEntry("cdn");
-  const savedProxyHistory = selectedHistoryEntry("proxyip");
-  const savedMihomoHistory = selectedHistoryEntry("mihomo");
-  if (savedCDNHistory) {
-    lastSummary = cloneResultHistorySummary(savedCDNHistory.summary) as ScanSummary;
-    lastCompletedCDNSummary = lastSummary;
-  } else selectedHistoryIdByMode.cdn = null;
-  if (savedProxyHistory) lastProxyIPSummary = cloneResultHistorySummary(savedProxyHistory.summary) as ProxyIPTaskSummary;
-  else selectedHistoryIdByMode.proxyip = null;
-  if (savedMihomoHistory) lastMihomoSummary = cloneResultHistorySummary(savedMihomoHistory.summary) as MihomoSummary;
-  else selectedHistoryIdByMode.mihomo = null;
+
+  lastProxyIPSummary = await loadPreferredHistory("proxyip") as ProxyIPTaskSummary | null;
+  if (!lastProxyIPSummary) {
+    try {
+      const raw = window.localStorage.getItem(cachedSummaryPrefix + "proxyip");
+      lastProxyIPSummary = raw ? JSON.parse(raw) as ProxyIPTaskSummary : null;
+      if (lastProxyIPSummary) saveResultHistorySnapshot("proxyip", lastProxyIPSummary, (lastProxyIPSummary.results || []).length >= 400);
+    } catch { lastProxyIPSummary = null; }
+  }
+
+  lastMihomoSummary = await loadPreferredHistory("mihomo") as MihomoSummary | null;
+  if (!lastMihomoSummary) {
+    try {
+      const raw = window.localStorage.getItem(cachedSummaryPrefix + "mihomo");
+      lastMihomoSummary = raw ? JSON.parse(raw) as MihomoSummary : null;
+      if (lastMihomoSummary) saveResultHistorySnapshot("mihomo", lastMihomoSummary, lastMihomoSummary.results.length >= 400);
+    } catch { lastMihomoSummary = null; }
+  }
+
+  // Load the selected record if one was explicitly chosen; otherwise the
+  // latest snapshot is the normal current result. Only this one payload per
+  // mode is kept in memory at startup; older history items load on demand.
+  const selectedCDNHistory = selectedHistoryEntry("cdn") || latestHistoryEntry("cdn");
+  const selectedProxyHistory = selectedHistoryEntry("proxyip") || latestHistoryEntry("proxyip");
+  const selectedMihomoHistory = selectedHistoryEntry("mihomo") || latestHistoryEntry("mihomo");
+  if (selectedCDNHistory && lastSummary) selectedCDNHistory.summary = lastSummary;
+  if (selectedProxyHistory && lastProxyIPSummary) selectedProxyHistory.summary = lastProxyIPSummary;
+  if (selectedMihomoHistory && lastMihomoSummary) selectedMihomoHistory.summary = lastMihomoSummary;
+
+  if (!selectedHistoryEntry("cdn")) selectedHistoryIdByMode.cdn = null;
+  if (!selectedHistoryEntry("proxyip")) selectedHistoryIdByMode.proxyip = null;
+  if (!selectedHistoryEntry("mihomo")) selectedHistoryIdByMode.mihomo = null;
   persistSelectedHistory("cdn");
   persistSelectedHistory("proxyip");
   persistSelectedHistory("mihomo");
@@ -17132,8 +17655,9 @@ function restoreCachedSummaries() {
   else if (taskMode === "mihomo" && lastMihomoSummary) renderMihomoSummary(lastMihomoSummary);
   setRunning(false);
   syncResultHistoryControls();
-  // A compact candidate cache can be restored even when the full CDN result
-  // view cache is absent; refresh all import buttons after restoration.
+  updateResultHistoryStorageStatus();
+  // A compact candidate cache remains a fallback for candidate reuse only;
+  // restored result history and all exports use the complete IndexedDB payload.
   updateResultActions();
 }
 
@@ -17157,6 +17681,6 @@ void (async () => {
   if (selectedLibraryIDs.length) applyLibraryAutoDefaults(selectedLibraryIDs);
   if (subscriptionInput.value.trim() && subscriptionParsedInput !== subscriptionInput.value.trim()) await parseSubscriptionInput(false);
   renderProxyIPLibraryOptions();
-  restoreCachedSummaries();
+  await restoreCachedSummaries();
   await saveAppSettings();
 })();

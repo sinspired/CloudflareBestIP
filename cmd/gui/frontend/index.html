@@ -538,13 +538,14 @@
                       <div class="field-group"><label for="maxCandidates">候选 IP 上限</label><input id="maxCandidates" name="maxCandidates" type="number" min="0" step="1" placeholder="0 = 不限制" />
                       <!-- <p class="field-hint">本次最多检测的 IP 数；0 表示不限总量。</p> -->
                       </div>
-                      <div class="field-group"><label for="tcpAttempts">TCP 采样</label><input id="tcpAttempts" name="tcpAttempts" type="number" min="1" max="10" /></div>
+                      <div class="field-group"><label for="tcpAttempts">TCP 采样次数</label><input id="tcpAttempts" name="tcpAttempts" type="number" min="1" max="10" /></div>
+                      <div class="field-group scan-availability-field"><label for="scanAvailabilityMode">可用目标</label><output id="scanAvailabilityMode" class="scan-availability-value" aria-live="polite">不限</output></div>
                     </div>
                     <div class="quick-settings-divider" role="separator" aria-hidden="true"></div>
                     <div class="quick-settings-speed">
                       <div class="field-group"><label for="speedTestThreads">测速并发</label><input id="speedTestThreads" name="speedTestThreads" type="number" min="1" /></div>
                       <div class="field-group"><label for="speedLimit">最低速度 <small>MB/s</small></label><input id="speedLimit" name="speedLimit" type="number" min="0" step="any" /></div>
-                      <div class="field-group"><label for="requestNum">优选数量</label><input id="requestNum" name="requestNum" type="number" min="1" /></div>
+                      <div class="field-group"><label for="requestNum">测速优选数</label><input id="requestNum" name="requestNum" type="number" min="1" /></div>
                     </div>
                     <div class="field-grid two scan-location-filters">
                       <div class="field-group scan-country-filter">
@@ -1158,7 +1159,10 @@
           </button>
         </header>
         <div class="result-history-list" id="resultHistoryList" role="list"></div>
-        <footer class="result-history-footer">选择一条记录后，将直接显示该次检测的统计与结果。</footer>
+        <footer class="result-history-footer">
+          <span class="result-history-storage-indicator" aria-hidden="true"></span>
+          <span id="resultHistoryStorageStatus" role="status" aria-live="polite">完整结果保存在本机；每种检测仅保留最近 5 次。</span>
+        </footer>
       </section>
     </div>
 
