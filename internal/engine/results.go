@@ -1263,7 +1263,7 @@ func runSpeedTests(ctx context.Context, candidates []latencyTestResult) ([]speed
 	if ctx.Err() != nil {
 		println("已收到停止请求，停止派发后续网段；已完成的并发任务均已收尾，剩余网段未扫描。")
 	} else if reachedTarget {
-		printf("\033[32m已达到目标数量 %d，停止派发后续网段；已完成的并发任务均已收尾，剩余网段未扫描。\033[0m\n", config.RequestNum)
+		printf("\033[32m已达到测速打标目标 %d，停止派发后续网段；已完成的并发任务均已收尾，剩余网段未扫描。\033[0m\n", config.RequestNum)
 	}
 	return results, badResults
 }
@@ -1276,7 +1276,7 @@ func renderSpeedProgress(doneGroups, totalGroups, tested, totalCandidates, quali
 	percent := float64(doneGroups) / float64(totalGroups) * 100
 	filled := min(28, int(percent/100*28))
 	bar := strings.Repeat("■", filled) + strings.Repeat("▣", 28-filled)
-	printf("\r\033[2K测速 %s %6.2f%% 网段 %d/%d 目标测速 %d/%d 优选 %d/%d", bar, percent, doneGroups, totalGroups, tested, totalCandidates, qualified, config.RequestNum)
+	printf("\r\033[2K测速 %s %6.2f%% 网段 %d/%d 目标测速 %d/%d 打标目标 %d/%d", bar, percent, doneGroups, totalGroups, tested, totalCandidates, qualified, config.RequestNum)
 }
 
 var ispInfoCache sync.Map     // map[string]*task.ISPInfo; populated for enriched CSV/GUI results.

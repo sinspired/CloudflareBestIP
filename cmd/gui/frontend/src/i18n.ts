@@ -665,6 +665,8 @@ const EN: Record<string, string> = {
   "优选数量": "Preferred count",
   "测速优选数": "Speed-test preferred count",
   "可用目标": "Available targets",
+  "测速打标目标": "Speed-test qualification target",
+  "0 = 不限": "0 = unlimited",
   "不限": "Unlimited",
   "按优选数": "Preferred count",
   "全部测速": "Test all",
@@ -2725,6 +2727,12 @@ function translateDynamic(source: string): string | undefined {
   if (match) return `Preferred-result limit reached (${match[1]}); speed testing ended early`;
   match = source.match(/^已达优选上限（([\d,]+)）$/);
   if (match) return `Preferred-result limit reached (${match[1]})`;
+  match = source.match(/^已达到测速打标目标（([\d,]+) 个），测速提前结束$/);
+  if (match) return `Speed-test qualification target reached (${match[1]}); speed testing ended early`;
+  match = source.match(/^已达测速打标目标（([\d,]+)）$/);
+  if (match) return `Speed-test qualification target reached (${match[1]})`;
+  match = source.match(/^可用目标已达到上限 ([\d,]+)；停止派发后续候选，保留已完成任务中延迟较低的 ([\d,]+) 个目标（本批共完成 ([\d,]+) 个可用目标）。$/);
+  if (match) return `Available-target limit reached (${match[1]}). Further candidates were not dispatched; the ${match[2]} lowest-latency targets were kept from ${match[3]} completed available targets.`;
   match = source.match(/^URI 复制失败：当前筛选后的 ([\d,]+) 个检测结果中，没有包含 shareURI 的节点。请检查后端任务构建及结果回传；详情见日志。$/);
   if (match) return `URI copy failed: none of the ${match[1]} filtered results contains a shareURI. Check backend task construction and result delivery; see the log for details.`;
   match = source.match(/^数据源：(.*)$/);

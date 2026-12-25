@@ -91,6 +91,7 @@ type ScanOptions struct {
 	ProxyIPLocalConcurrency            int                       `json:"proxyIPLocalConcurrency"`
 	SpeedLimit                         float64                   `json:"speedLimit"`
 	RequestNum                         int                       `json:"requestNum"`
+	AvailableTargets                   int                       `json:"availableTargets"`
 	EnableTLS                          bool                      `json:"enableTLS"`
 	TCPLimit                           int                       `json:"tcpLimit"`
 	HTTPLimit                          int                       `json:"httpLimit"`
@@ -1176,7 +1177,7 @@ func (s *ScanService) defaultScanOptions() ScanOptions {
 	return ScanOptions{
 		InputFile: "cidr-blind-scan-bundle", Port: o.DefaultPort, DefaultPorts: engine.DefaultCloudflarePorts(), CustomHTTPSPorts: nil, MaxThreads: o.MaxThreads,
 		SpeedTestThreads: o.SpeedTestThreads, PremiumRouteConcurrency: engine.DefaultPremiumRouteConcurrency, IPInfoConcurrency: engine.DefaultIPInfoConcurrency, ProxyIPLocalConcurrency: defaultProxyIPLocalConcurrency, SpeedLimit: o.SpeedLimit,
-		RequestNum: o.RequestNum, EnableTLS: o.EnableTLS, TCPLimit: o.TCPLimit,
+		RequestNum: o.RequestNum, AvailableTargets: o.AvailableTargets, EnableTLS: o.EnableTLS, TCPLimit: o.TCPLimit,
 		HTTPLimit: o.HTTPLimit, LossLimit: o.LossLimit, SpeedTestURL: o.SpeedTestURL,
 		SNIDomain: o.SNIDomain, HTTPHost: o.HTTPHost, ProbePath: o.ProbePath, TCPAttempts: o.TCPAttempts, SpeedTestRounds: o.SpeedTestRounds,
 		MultipleNum: o.MultipleNum, CIDRSamples: o.CIDRSamples, MaxCandidates: o.MaxCandidates,
@@ -1526,6 +1527,7 @@ func (s *ScanService) run(ctx context.Context, options ScanOptions, releaseBackg
 	}
 	o.SpeedLimit = options.SpeedLimit
 	o.RequestNum = options.RequestNum
+	o.AvailableTargets = options.AvailableTargets
 	o.EnableTLS = options.EnableTLS
 	o.TCPLimit = options.TCPLimit
 	o.HTTPLimit = options.HTTPLimit

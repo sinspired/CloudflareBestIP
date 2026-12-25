@@ -26,6 +26,7 @@ type ScanOptions struct {
 	SpeedTestThreads         int      `json:"speedTestThreads"`
 	SpeedLimit               float64  `json:"speedLimit"`
 	RequestNum               int      `json:"requestNum"`
+	AvailableTargets         int      `json:"availableTargets"`
 	EnableTLS                bool     `json:"enableTLS"`
 	TCPLimit                 int      `json:"tcpLimit"`
 	HTTPLimit                int      `json:"httpLimit"`
@@ -127,7 +128,7 @@ func (s *ScanService) GetDefaults() ScanOptions {
 	return ScanOptions{
 		InputFile: o.File, Port: o.DefaultPort, DefaultPorts: engine.DefaultCloudflarePorts(), CustomHTTPSPorts: nil, MaxThreads: o.MaxThreads,
 		SpeedTestThreads: o.SpeedTestThreads, SpeedLimit: o.SpeedLimit,
-		RequestNum: o.RequestNum, EnableTLS: o.EnableTLS, TCPLimit: o.TCPLimit,
+		RequestNum: o.RequestNum, AvailableTargets: o.AvailableTargets, EnableTLS: o.EnableTLS, TCPLimit: o.TCPLimit,
 		HTTPLimit: o.HTTPLimit, LossLimit: o.LossLimit, SpeedTestURL: o.SpeedTestURL,
 		SNIDomain: o.SNIDomain, HTTPHost: o.HTTPHost, ProbePath: o.ProbePath, TCPAttempts: o.TCPAttempts, SpeedTestRounds: o.SpeedTestRounds,
 		MultipleNum: o.MultipleNum, CIDRSamples: o.CIDRSamples, MaxCandidates: o.MaxCandidates,
@@ -218,6 +219,7 @@ func (s *ScanService) run(ctx context.Context, options ScanOptions) {
 	o.SpeedTestThreads = options.SpeedTestThreads
 	o.SpeedLimit = options.SpeedLimit
 	o.RequestNum = options.RequestNum
+	o.AvailableTargets = options.AvailableTargets
 	o.EnableTLS = options.EnableTLS
 	o.TCPLimit = options.TCPLimit
 	o.HTTPLimit = options.HTTPLimit

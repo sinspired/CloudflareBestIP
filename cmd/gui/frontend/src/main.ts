@@ -202,7 +202,7 @@ type ScanOptions = {
   networkDiagnostics?: MobileNetworkDiagnostics;
   locale?: string;
   inputFile: string; inputFiles: string[]; inputSources: string[]; customSources?: CustomInputSource[]; customSourceFileStatus?: Record<string, boolean>; selectedCustomSourceIDs?: string[]; libraryCategory?: CDNLibraryCategory; directIP: string; manualIPSelected?: boolean; port: number; defaultPorts: number[]; customHttpsPorts: number[]; customHttpsPortStart?: number; customHttpsPortEnd?: number; maxThreads: number; speedTestThreads: number; premiumRouteConcurrency: number; ipInfoConcurrency: number; proxyIPLocalConcurrency: number;
-  speedLimit: number; requestNum: number; enableTLS: boolean; tcpLimit: number; httpLimit: number;
+  speedLimit: number; requestNum: number; availableTargets: number; enableTLS: boolean; tcpLimit: number; httpLimit: number;
   lossLimit: number; speedTestURL: string; sniDomain: string; httpHost: string; probePath: string; tcpAttempts: number; speedTestRounds: number;
   multipleNum: number; countries: string; excludedCountries: string; cidrSamples: number; maxCandidates: number;
   downloadTestAll: boolean; downloadTestEnabled: boolean; autoProxyIPCheck: boolean; premiumRouteTraceEnabled: boolean; proxyIPPremiumRouteTraceEnabled: boolean; mihomoPremiumRouteTraceEnabled: boolean; useIPv6: boolean;
@@ -420,7 +420,7 @@ let lastScanRequestNum = 0;
 let lastScanDownloadTestAll = false;
 
 const scanPresetOverrideStorageKey = "cloudflare-best-ip.scan-preset-overrides.v1";
-const scanPresetFieldIDs = ["maxThreads", "speedTestThreads", "requestNum", "maxCandidates", "cidrSamples", "downloadTestEnabled"] as const;
+const scanPresetFieldIDs = ["maxThreads", "speedTestThreads", "requestNum", "availableTargets", "maxCandidates", "cidrSamples", "downloadTestEnabled"] as const;
 type ScanPresetFieldID = typeof scanPresetFieldIDs[number];
 const manualScanPresetOverrides = new Set<ScanPresetFieldID>();
 let scanPresetOverridesReady = false;
@@ -945,7 +945,7 @@ const legacyMihomoSpeedTestURLs = new Set([
 
 const fallbackOptions: ScanOptions = {
   inputFile: "cidr-blind-scan-bundle", inputFiles: ["cidr-blind-scan-bundle"], inputSources: [], directIP: "", manualIPSelected: false, port: 443, defaultPorts: [443], customHttpsPorts: [], maxThreads: 1000,
-  speedTestThreads: 10, premiumRouteConcurrency: 64, ipInfoConcurrency: 12, proxyIPLocalConcurrency: 128, speedLimit: 1, requestNum: 100, enableTLS: true,
+  speedTestThreads: 10, premiumRouteConcurrency: 64, ipInfoConcurrency: 12, proxyIPLocalConcurrency: 128, speedLimit: 1, requestNum: 100, availableTargets: 0, enableTLS: true,
   tcpLimit: 2000, httpLimit: 9999, lossLimit: 0.5,
   speedTestURL: "speed.cloudflare.com/__down?bytes=200000000", sniDomain: "", httpHost: "", probePath: "", tcpAttempts: 2, speedTestRounds: 1,
   multipleNum: 1, countries: "", excludedCountries: "", cidrSamples: 64, maxCandidates: 5000,
@@ -2530,9 +2530,6 @@ function syncCDNTestOptionsUI() {
   const enabled = checked("downloadTestEnabled");
   const controls = ["speedTestThreads", "speedLimit", "requestNum", "speedTestRounds", "multipleNum", "speedTestURL", "downloadTestAll"];
   for (const id of controls) byId<HTMLInputElement>(id).disabled = running || !enabled;
-  const availabilityMode = byId<HTMLOutputElement>("scanAvailabilityMode");
-  availabilityMode.textContent = !enabled ? t("不限") : checked("downloadTestAll") ? t("全部测速") : t("按优选数");
-  availabilityMode.dataset.mode = !enabled ? "unlimited" : checked("downloadTestAll") ? "all" : "preferred";
   const routeDetectionEnabled = checked("premiumRouteTraceEnabled")
     || checked("proxyIPPremiumRouteTraceEnabled")
     || checked("mihomoPremiumRouteTraceEnabled");
@@ -2540,14 +2537,19 @@ function syncCDNTestOptionsUI() {
   byId<HTMLInputElement>("ipInfoConcurrency").disabled = running;
   for (const id of proxyIPLocalConcurrencyInputIDs) byId<HTMLInputElement>(id).disabled = running;
   byId<HTMLInputElement>("downloadTestEnabled").disabled = running;
+  byId<HTMLInputElement>("availableTargets").disabled = running;
 }
 
 byId<HTMLInputElement>("downloadTestEnabled").addEventListener("change", () => {
   markManualScanPresetOverride("downloadTestEnabled");
+  if (!checked("downloadTestEnabled")) byId<HTMLInputElement>("downloadTestAll").checked = false;
   syncCDNTestOptionsUI();
   scheduleSettingsSave();
 });
-byId<HTMLInputElement>("downloadTestAll").addEventListener("change", syncCDNTestOptionsUI);
+byId<HTMLInputElement>("downloadTestAll").addEventListener("change", () => {
+  syncCDNTestOptionsUI();
+  scheduleSettingsSave();
+});
 for (const id of proxyIPLocalConcurrencyInputIDs) {
   const input = byId<HTMLInputElement>(id);
   input.addEventListener("change", () => {
@@ -2707,7 +2709,8 @@ function firstInvalidCDNOption(): { id: string; label: string; reason: string } 
     { id: "premiumRouteConcurrency", label: "线路检测并发", min: 1, max: 256, integer: true },
     { id: "ipInfoConcurrency", label: "运营商信息查询并发", min: 1, max: 64, integer: true },
     { id: "speedLimit", label: "最低速度", min: 0 },
-    { id: "requestNum", label: "优选数量", min: 1, integer: true },
+    { id: "availableTargets", label: "可用目标", min: 0, integer: true },
+    { id: "requestNum", label: "达标目标", min: 1, integer: true },
     { id: "maxCandidates", label: "候选 IP 上限", min: 0, integer: true },
     { id: "tcpAttempts", label: "TCP 采样次数", min: 1, max: 10, integer: true },
     { id: "speedTestRounds", label: "下载测速轮数", min: 1, max: 5, integer: true },
@@ -2986,7 +2989,7 @@ function scrollWorkspaceIntoView(tab: "config" | "results") {
   window.requestAnimationFrame(() => {
     const target = byId<HTMLElement>(tab === "config" ? "configurationPanel" : "resultsWorkspace");
     const tabsBottom = byId<HTMLElement>("mobileTabs").getBoundingClientRect().bottom;
-    const scrollTop = window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0;
+    const scrollTop = window.scrollY || window.pageYOffset || document.documentElement.scrollTop || document.body.scrollTop || 0;
     const top = target.getBoundingClientRect().top + scrollTop - tabsBottom - 8;
     const reduceMotion = typeof window.matchMedia === "function"
       && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -7223,172 +7226,493 @@ function setResultCount(text: string, visible = true) {
 }
 
 /* --------------------------------------------------------------------------
-   Progressive Result Renderer (automatic batch loading, bounded work per frame)
+   Virtual Result Renderer (bounded DOM window with measured row heights)
    -------------------------------------------------------------------------- */
-const RESULT_CARD_BATCH_SIZE = 60;
-const RESULT_DESKTOP_LIST_BATCH_SIZE = 80;
-const RESULT_MOBILE_LIST_BATCH_SIZE = 50;
 type PendingResultRender = {
   items: ResultItem[];
-  loadedCount: number;
-  batchSize: number;
   view: ResultView;
   colSpan: number;
-  renderSlice: (start: number, end: number) => void;
-  loading: boolean;
-  observer: IntersectionObserver | null;
+  columnsPerRow: number;
+  rowCount: number;
+  rowHeights: number[];
+  heightTree: number[];
+  estimatedRowHeight: number;
+  renderItem: (item: ResultItem, container: ParentNode) => void;
+  firstVisibleRow: number;
+  firstRenderedRow: number;
+  lastRenderedRow: number;
+  scrollElement: HTMLElement | null;
+  useWindowScroll: boolean;
+  scrollHandler: () => void;
+  resizeHandler: () => void;
+  resizeObserver: ResizeObserver | null;
+  renderFrame: number;
+  rendering: boolean;
+  forceRender: boolean;
+  containerTop: number;
+  renderedRows: Map<number, HTMLElement>;
+  topSpacer: HTMLElement | null;
+  bottomSpacer: HTMLElement | null;
   footer: HTMLElement | null;
 };
 let pendingResultRender: PendingResultRender | null = null;
+const RESULT_VIRTUAL_OVERSCAN_PX = 1600;
+const RESULT_CARD_ROW_ESTIMATE = 270;
+const RESULT_TABLE_ROW_ESTIMATE = 40;
 
-function createResultPageButton(label: string, disabled: boolean, action: () => void, ariaLabel: string): HTMLButtonElement {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "result-pagination-button";
-  button.textContent = label;
-  button.disabled = disabled;
-  button.setAttribute("aria-label", ariaLabel);
-  button.addEventListener("click", action);
-  return button;
+function resultVirtualContainer(state: PendingResultRender): HTMLElement {
+  return state.view === "cards" ? resultCards : resultTableWrap;
+}
+
+function refreshResultVirtualContainerTop(state: PendingResultRender) {
+  if (!state.useWindowScroll) return;
+  const container = resultVirtualContainer(state);
+  const scrollY = window.scrollY || window.pageYOffset || 0;
+  const headerInset = state.view === "list"
+    ? (resultTableWrap.querySelector("thead")?.offsetHeight || 0)
+    : 0;
+  state.containerTop = container.getBoundingClientRect().top + scrollY + headerInset;
+}
+
+function resultVirtualScrollPosition(state: PendingResultRender): { top: number; viewport: number } {
+  if (state.useWindowScroll) {
+    const scrollY = window.scrollY || window.pageYOffset || 0;
+    return {
+      top: Math.max(0, scrollY - state.containerTop),
+      viewport: Math.max(1, window.innerHeight || document.documentElement.clientHeight),
+    };
+  }
+  const element = state.scrollElement;
+  return {
+    top: Math.max(0, element?.scrollTop || 0),
+    viewport: Math.max(1, element?.clientHeight || window.innerHeight || 800),
+  };
+}
+
+function setResultVirtualScrollPosition(state: PendingResultRender, top: number) {
+  const next = Math.max(0, top);
+  if (state.useWindowScroll) {
+    const horizontal = window.scrollX || window.pageXOffset || 0;
+    window.scrollTo(horizontal, state.containerTop + next);
+  } else if (state.scrollElement) {
+    state.scrollElement.scrollTop = next;
+  }
+}
+
+function rebuildResultVirtualPrefix(state: PendingResultRender) {
+  const tree = new Array<number>(state.rowCount + 1).fill(0);
+  for (let index = 1; index <= state.rowCount; index++) {
+    tree[index] += Math.max(1, state.rowHeights[index - 1] || state.estimatedRowHeight);
+    const parent = index + (index & -index);
+    if (parent <= state.rowCount) tree[parent] += tree[index];
+  }
+  state.heightTree = tree;
+}
+
+function resultVirtualPrefixHeight(state: PendingResultRender, rowCount: number): number {
+  let index = Math.max(0, Math.min(state.rowCount, rowCount));
+  let total = 0;
+  while (index > 0) {
+    total += state.heightTree[index] || 0;
+    index -= index & -index;
+  }
+  return total;
+}
+
+function updateResultVirtualRowHeight(state: PendingResultRender, rowIndex: number, height: number) {
+  const previous = state.rowHeights[rowIndex] || state.estimatedRowHeight;
+  const next = Math.max(1, height);
+  const delta = next - previous;
+  if (Math.abs(delta) <= 1) return 0;
+  state.rowHeights[rowIndex] = next;
+  for (let index = rowIndex + 1; index <= state.rowCount; index += index & -index) {
+    state.heightTree[index] += delta;
+  }
+  return delta;
+}
+
+function findResultVirtualRow(state: PendingResultRender, offset: number): number {
+  const rowCount = state.rowCount;
+  if (rowCount <= 0) return 0;
+  let index = 0;
+  let total = 0;
+  let bit = 1;
+  while ((bit << 1) <= rowCount) bit <<= 1;
+  for (; bit > 0; bit >>= 1) {
+    const next = index + bit;
+    if (next <= rowCount && total + state.heightTree[next] <= offset) {
+      index = next;
+      total += state.heightTree[next];
+    }
+  }
+  return Math.min(rowCount - 1, index);
+}
+
+function scheduleResultVirtualRender(state: PendingResultRender) {
+  if (pendingResultRender !== state || state.renderFrame) return;
+  state.renderFrame = window.requestAnimationFrame(() => {
+    state.renderFrame = 0;
+    if (pendingResultRender === state) renderResultVirtualWindow(state);
+  });
+}
+
+function observeResultVirtualRow(_state: PendingResultRender, element: HTMLElement, rowIndex: number) {
+  element.dataset.virtualRowIndex = String(rowIndex);
+}
+
+function createResultVirtualSpacer(state: PendingResultRender): HTMLElement {
+  if (state.view === "cards") {
+    const spacer = document.createElement("div");
+    spacer.className = "result-virtual-spacer";
+    spacer.setAttribute("aria-hidden", "true");
+    return spacer;
+  }
+  const row = document.createElement("tr");
+  row.className = "result-virtual-spacer-row";
+  row.setAttribute("aria-hidden", "true");
+  const cell = row.insertCell();
+  cell.colSpan = Math.max(1, state.colSpan);
+  return row;
+}
+
+function setResultVirtualSpacerHeight(state: PendingResultRender, spacer: HTMLElement, height: number) {
+  const safeHeight = `${Math.max(0, height)}px`;
+  if (state.view === "cards") {
+    if (spacer.style.height !== safeHeight) spacer.style.height = safeHeight;
+  } else {
+    const cell = (spacer as HTMLTableRowElement).cells[0];
+    if (cell && cell.style.height !== safeHeight) cell.style.height = safeHeight;
+  }
+}
+
+function createResultVirtualFooter(state: PendingResultRender): HTMLElement {
+  const label = `共 ${state.items.length.toLocaleString()} 条结果 · 仅渲染可视区域`;
+  if (state.view === "cards") {
+    const footer = document.createElement("div");
+    footer.className = "result-pagination-wrap result-load-more-wrap result-virtual-footer";
+    footer.textContent = label;
+    return footer;
+  }
+  const row = document.createElement("tr");
+  row.className = "result-pagination-row result-virtual-footer-row";
+  const cell = row.insertCell();
+  cell.colSpan = Math.max(1, state.colSpan);
+  cell.className = "result-pagination-cell";
+  const footer = document.createElement("div");
+  footer.className = "result-load-more-wrap result-virtual-footer";
+  footer.textContent = label;
+  cell.appendChild(footer);
+  return row;
+}
+
+function createResultVirtualRow(state: PendingResultRender, rowIndex: number): HTMLElement | null {
+  if (state.view === "cards") {
+    const row = document.createElement("div");
+    row.className = "result-virtual-card-row";
+    const itemStart = rowIndex * state.columnsPerRow;
+    const itemEnd = Math.min(state.items.length, itemStart + state.columnsPerRow);
+    for (let itemIndex = itemStart; itemIndex < itemEnd; itemIndex++) {
+      state.renderItem(state.items[itemIndex], row);
+    }
+    observeResultVirtualRow(state, row, rowIndex);
+    return row;
+  }
+  const fragment = document.createDocumentFragment();
+  state.renderItem(state.items[rowIndex], fragment);
+  const row = fragment.firstElementChild as HTMLElement | null;
+  if (row) observeResultVirtualRow(state, row, rowIndex);
+  return row;
+}
+
+function renderResultVirtualWindow(state: PendingResultRender) {
+  if (pendingResultRender !== state || state.rendering) return;
+  const { top, viewport } = resultVirtualScrollPosition(state);
+  const overscan = Math.min(RESULT_VIRTUAL_OVERSCAN_PX, Math.max(900, viewport * 1.25));
+  const firstVisible = state.rowCount ? findResultVirtualRow(state, top) : 0;
+  const start = state.rowCount ? findResultVirtualRow(state, Math.max(0, top - overscan)) : 0;
+  const end = state.rowCount
+    ? Math.min(state.rowCount, findResultVirtualRow(state, top + viewport + overscan) + 1)
+    : 0;
+  if (!state.forceRender && start === state.firstRenderedRow && end === state.lastRenderedRow) return;
+
+  const previousStart = state.firstRenderedRow;
+  const previousEnd = state.lastRenderedRow;
+  state.rendering = true;
+  state.firstVisibleRow = firstVisible;
+  state.firstRenderedRow = start;
+  state.lastRenderedRow = end;
+  state.forceRender = false;
+
+  const container = state.view === "cards" ? resultCards : resultBody;
+  if (!state.topSpacer) state.topSpacer = createResultVirtualSpacer(state);
+  if (!state.bottomSpacer) state.bottomSpacer = createResultVirtualSpacer(state);
+  if (!state.footer) state.footer = createResultVirtualFooter(state);
+
+  const topHeight = start > 0 ? resultVirtualPrefixHeight(state, start) : 0;
+  const bottomHeight = end < state.rowCount
+    ? resultVirtualPrefixHeight(state, state.rowCount) - resultVirtualPrefixHeight(state, end)
+    : 0;
+  setResultVirtualSpacerHeight(state, state.topSpacer, topHeight);
+  setResultVirtualSpacerHeight(state, state.bottomSpacer, bottomHeight);
+
+  // Retain overlapping rows, and only create/remove the rows at the window
+  // edges. In particular, scrolling upward no longer moves every retained
+  // row through insertBefore() on each window expansion.
+  for (const [rowIndex, element] of state.renderedRows) {
+    if (rowIndex >= start && rowIndex < end) continue;
+    state.resizeObserver?.unobserve(element);
+    if (element.parentNode === container) container.removeChild(element);
+    state.renderedRows.delete(rowIndex);
+  }
+
+  if (state.topSpacer.parentNode !== container || container.firstChild !== state.topSpacer) {
+    container.insertBefore(state.topSpacer, container.firstChild);
+  }
+  if (state.footer.parentNode !== container) container.appendChild(state.footer);
+  if (state.bottomSpacer.parentNode !== container || state.bottomSpacer.nextSibling !== state.footer) {
+    container.insertBefore(state.bottomSpacer, state.footer);
+  }
+
+  const newlyCreated: Array<{ index: number; element: HTMLElement }> = [];
+  const retainedStart = Math.max(start, previousStart);
+  const retainedEnd = Math.min(end, previousEnd);
+  const hasRetainedRows = retainedStart < retainedEnd
+    && state.renderedRows.has(retainedStart);
+
+  if (hasRetainedRows) {
+    // Prepend only rows newly exposed above the old window.
+    let reference = state.renderedRows.get(retainedStart)!;
+    for (let rowIndex = retainedStart - 1; rowIndex >= start; rowIndex--) {
+      const row = createResultVirtualRow(state, rowIndex);
+      if (!row) continue;
+      state.renderedRows.set(rowIndex, row);
+      state.resizeObserver?.observe(row);
+      container.insertBefore(row, reference);
+      newlyCreated.push({ index: rowIndex, element: row });
+      reference = row;
+    }
+    // Append only rows newly exposed below the old window.
+    for (let rowIndex = retainedEnd; rowIndex < end; rowIndex++) {
+      const row = createResultVirtualRow(state, rowIndex);
+      if (!row) continue;
+      state.renderedRows.set(rowIndex, row);
+      state.resizeObserver?.observe(row);
+      container.insertBefore(row, state.bottomSpacer);
+      newlyCreated.push({ index: rowIndex, element: row });
+    }
+  } else {
+    // First render or a fast jump with no overlap: build the new window once.
+    for (let rowIndex = start; rowIndex < end; rowIndex++) {
+      const row = createResultVirtualRow(state, rowIndex);
+      if (!row) continue;
+      state.renderedRows.set(rowIndex, row);
+      state.resizeObserver?.observe(row);
+      container.insertBefore(row, state.bottomSpacer);
+      newlyCreated.push({ index: rowIndex, element: row });
+    }
+  }
+  state.rendering = false;
+
+  // Older WebViews without ResizeObserver only measure newly inserted cards;
+  // retained rows have already been measured and need no repeated layout read.
+  if (!state.resizeObserver && newlyCreated.length > 0) {
+    measureResultVirtualRows(state, newlyCreated);
+  }
+}
+
+function measureResultVirtualRows(
+  state: PendingResultRender,
+  rows: Array<{ index: number; element: HTMLElement }>,
+) {
+  if (pendingResultRender !== state || rows.length === 0) return;
+  let adjustment = 0;
+  let changed = false;
+  const { top } = resultVirtualScrollPosition(state);
+  const visibleRow = state.rowCount ? findResultVirtualRow(state, top) : 0;
+  for (const { index: rowIndex, element } of rows) {
+    if (!Number.isInteger(rowIndex) || rowIndex < 0 || rowIndex >= state.rowCount) continue;
+    if (state.renderedRows.get(rowIndex) !== element) continue;
+    const measured = Math.max(1, element.getBoundingClientRect().height);
+    const delta = updateResultVirtualRowHeight(state, rowIndex, measured);
+    if (delta === 0) continue;
+    if (rowIndex < visibleRow) adjustment += delta;
+    changed = true;
+  }
+  if (changed) {
+    if (Math.abs(adjustment) > 1) setResultVirtualScrollPosition(state, top + adjustment);
+    state.forceRender = true;
+    scheduleResultVirtualRender(state);
+  }
+}
+
+function handleResultVirtualMeasurements(state: PendingResultRender, entries: ResizeObserverEntry[]) {
+  if (pendingResultRender !== state || state.rendering) return;
+  const { top } = resultVirtualScrollPosition(state);
+  const visibleRow = state.rowCount ? findResultVirtualRow(state, top) : 0;
+  let adjustment = 0;
+  let changed = false;
+  for (const entry of entries) {
+    const element = entry.target as HTMLElement;
+    const rowIndex = Number(element.dataset.virtualRowIndex);
+    if (!Number.isInteger(rowIndex) || rowIndex < 0 || rowIndex >= state.rowCount) continue;
+    if (state.renderedRows.get(rowIndex) !== element) continue;
+    const boxSize = entry.borderBoxSize;
+    const borderBox = Array.isArray(boxSize) ? boxSize[0] : boxSize;
+    const measured = Math.max(1, Number(borderBox?.blockSize) || element.getBoundingClientRect().height);
+    const delta = updateResultVirtualRowHeight(state, rowIndex, measured);
+    if (delta === 0) continue;
+    if (rowIndex < visibleRow) adjustment += delta;
+    changed = true;
+  }
+  if (!changed) return;
+  if (Math.abs(adjustment) > 1) setResultVirtualScrollPosition(state, top + adjustment);
+  state.forceRender = true;
+  scheduleResultVirtualRender(state);
 }
 
 function clearPendingResultRender() {
-  if (pendingResultRender?.observer) pendingResultRender.observer.disconnect();
-  resultCards.querySelectorAll(".result-pagination-wrap").forEach(el => el.parentNode?.removeChild(el));
-  resultBody.querySelectorAll(".result-pagination-row").forEach(el => el.parentNode?.removeChild(el));
+  const state = pendingResultRender;
+  if (!state) return;
+  if (state.renderFrame) window.cancelAnimationFrame(state.renderFrame);
+  if (state.useWindowScroll) window.removeEventListener("scroll", state.scrollHandler);
+  else state.scrollElement?.removeEventListener("scroll", state.scrollHandler);
+  window.removeEventListener("resize", state.resizeHandler);
+  state.resizeObserver?.disconnect();
   pendingResultRender = null;
 }
 
-function appendResultLoadFooter(state: PendingResultRender) {
-  if (state.footer?.parentNode) {
-    const oldRow = state.footer.closest(".result-pagination-row");
-    if (oldRow?.parentNode) oldRow.parentNode.removeChild(oldRow);
-    else state.footer.parentNode.removeChild(state.footer);
+function updateResultVirtualLayout(state: PendingResultRender) {
+  if (state.view !== "cards") return;
+  const columns = window.innerWidth > 1000 ? 2 : 1;
+  if (columns === state.columnsPerRow) return;
+
+  // Keep the first item in the current visual row anchored when the card grid
+  // changes between one and two columns.
+  const { top } = resultVirtualScrollPosition(state);
+  const oldVisibleRow = state.rowCount ? findResultVirtualRow(state, top) : 0;
+  const oldRowTop = resultVirtualPrefixHeight(state, oldVisibleRow);
+  const offsetWithinRow = Math.max(0, top - oldRowTop);
+  const anchorItemIndex = Math.min(state.items.length - 1, oldVisibleRow * state.columnsPerRow);
+
+  for (const element of state.renderedRows.values()) {
+    state.resizeObserver?.unobserve(element);
+    if (element.parentNode) element.parentNode.removeChild(element);
   }
-  const footer = document.createElement("div");
-  footer.className = "result-pagination-wrap result-load-more-wrap";
-  const meta = document.createElement("span");
-  meta.className = "result-pagination-range";
-  meta.textContent = `已展示 ${state.loadedCount.toLocaleString()} / ${state.items.length.toLocaleString()} 条`;
-  footer.appendChild(meta);
-  if (state.loadedCount < state.items.length) {
-    const button = createResultPageButton("加载更多", state.loading, () => loadNextResultBatch(), "加载更多检测结果");
-    button.classList.add("result-load-more-button");
-    footer.appendChild(button);
-    const sentinel = document.createElement("span");
-    sentinel.className = "result-load-more-sentinel";
-    sentinel.setAttribute("aria-hidden", "true");
-    footer.appendChild(sentinel);
-  } else {
-    const done = document.createElement("span");
-    done.className = "result-load-more-done";
-    done.textContent = "已显示全部结果";
-    footer.appendChild(done);
-  }
-  state.footer = footer;
-  if (state.view === "cards") {
-    resultCards.appendChild(footer);
-  } else {
-    const row = resultBody.insertRow();
-    row.className = "result-pagination-row";
-    const cell = row.insertCell();
-    cell.colSpan = Math.max(1, state.colSpan);
-    cell.className = "result-pagination-cell";
-    cell.appendChild(footer);
-  }
-  if (state.loadedCount < state.items.length && typeof IntersectionObserver !== "undefined") {
-    const sentinel = footer.querySelector(".result-load-more-sentinel");
-    if (sentinel) {
-      state.observer?.disconnect();
-      const root = state.view === "list" ? resultTableWrap : null;
-      state.observer = new IntersectionObserver(entries => {
-        if (entries.some(entry => entry.isIntersecting)) loadNextResultBatch();
-      }, { root, rootMargin: "500px 0px", threshold: 0 });
-      state.observer.observe(sentinel);
-    }
-  }
+  state.renderedRows.clear();
+  state.firstRenderedRow = 0;
+  state.lastRenderedRow = 0;
+  state.columnsPerRow = columns;
+  state.rowCount = Math.ceil(state.items.length / columns);
+  state.estimatedRowHeight = columns === 1 ? 300 : RESULT_CARD_ROW_ESTIMATE;
+  state.rowHeights = Array.from({ length: state.rowCount }, () => state.estimatedRowHeight);
+  rebuildResultVirtualPrefix(state);
+
+  const nextAnchorRow = anchorItemIndex >= 0 ? Math.floor(anchorItemIndex / columns) : 0;
+  const nextOffset = Math.min(offsetWithinRow, Math.max(0, state.estimatedRowHeight - 1));
+  setResultVirtualScrollPosition(state, resultVirtualPrefixHeight(state, nextAnchorRow) + nextOffset);
+  state.forceRender = true;
 }
 
-function loadNextResultBatch() {
-  const state = pendingResultRender;
-  if (!state || state.loading || state.loadedCount >= state.items.length) return;
-  state.loading = true;
-  state.observer?.disconnect();
-  const start = state.loadedCount;
-  const end = Math.min(state.items.length, start + state.batchSize);
-  // Append only one bounded batch per invocation; avoid replacing existing nodes
-  // so the reader's scroll position remains stable.
-  state.renderSlice(start, end);
-  state.loadedCount = end;
-  state.loading = false;
-  appendResultLoadFooter(state);
-  updateSelectionUI();
-}
+function syncResultVirtualScrollStrategy(state: PendingResultRender) {
+  const useWindowScroll = isCompactWorkspace();
+  const scrollElement = useWindowScroll ? null : (state.view === "cards" ? resultCards : resultTableWrap);
+  if (useWindowScroll === state.useWindowScroll && scrollElement === state.scrollElement) return false;
 
-function renderResultPage(batchIndex: number) {
-  // Kept as an internal jump helper for selection restoration. A jump renders
-  // batches up to the target without exposing numbered pages to the user.
-  const state = pendingResultRender;
-  if (!state) return;
-  const targetCount = Math.min(state.items.length, Math.max(1, batchIndex + 1) * state.batchSize);
-  if (state.observer) state.observer.disconnect();
-  if (state.view === "cards") clearChildren(resultCards);
-  else clearChildren(resultBody);
-  state.footer = null;
-  state.loadedCount = 0;
-  while (state.loadedCount < targetCount) {
-    const start = state.loadedCount;
-    const end = Math.min(targetCount, start + state.batchSize);
-    state.renderSlice(start, end);
-    state.loadedCount = end;
-  }
-  appendResultLoadFooter(state);
-  mobileStickyHeaderDirty = true;
-  scheduleMobileStickyResultHeader();
-  updateSelectionUI();
+  const previousTop = resultVirtualScrollPosition(state).top;
+  if (state.useWindowScroll) window.removeEventListener("scroll", state.scrollHandler);
+  else state.scrollElement?.removeEventListener("scroll", state.scrollHandler);
+
+  state.useWindowScroll = useWindowScroll;
+  state.scrollElement = scrollElement;
+  if (state.useWindowScroll) window.addEventListener("scroll", state.scrollHandler, { passive: true });
+  else state.scrollElement?.addEventListener("scroll", state.scrollHandler, { passive: true });
+  refreshResultVirtualContainerTop(state);
+  setResultVirtualScrollPosition(state, previousTop);
+  return true;
 }
 
 function ensureResultKeyRendered(key: string) {
-  if (!pendingResultRender || !key) return;
-  const targetIndex = pendingResultRender.items.findIndex(item => resultKey(item) === key);
+  const state = pendingResultRender;
+  if (!state || !key) return;
+  const targetIndex = state.items.findIndex(item => resultKey(item) === key);
   if (targetIndex < 0) return;
-  const targetBatch = Math.floor(targetIndex / pendingResultRender.batchSize);
-  if (pendingResultRender.loadedCount <= targetIndex) renderResultPage(targetBatch);
+  const targetRow = state.view === "cards" ? Math.floor(targetIndex / state.columnsPerRow) : targetIndex;
+  const targetTop = resultVirtualPrefixHeight(state, targetRow) || 0;
+  setResultVirtualScrollPosition(state, targetTop);
+  renderResultVirtualWindow(state);
 }
 
-function startPagedResultRender<T extends ResultItem>(
+function startVirtualResultRender<T extends ResultItem>(
   items: T[],
   view: ResultView,
   colSpan: number,
   renderItem: (item: T, container: ParentNode) => void,
 ) {
   clearPendingResultRender();
-  pendingResultRender = {
+  const columnsPerRow = view === "cards" ? (window.innerWidth > 1000 ? 2 : 1) : 1;
+  const rowCount = view === "cards" ? Math.ceil(items.length / columnsPerRow) : items.length;
+  const estimatedRowHeight = view === "cards"
+    ? columnsPerRow === 1 ? 300 : RESULT_CARD_ROW_ESTIMATE
+    : RESULT_TABLE_ROW_ESTIMATE;
+  const state: PendingResultRender = {
     items,
-    loadedCount: 0,
-    batchSize: view === "cards"
-      ? (isCompactWorkspace() ? 40 : RESULT_CARD_BATCH_SIZE)
-      : isCompactWorkspace() ? RESULT_MOBILE_LIST_BATCH_SIZE : RESULT_DESKTOP_LIST_BATCH_SIZE,
     view,
     colSpan,
-    loading: false,
-    observer: null,
+    columnsPerRow,
+    rowCount,
+    rowHeights: Array.from({ length: rowCount }, () => estimatedRowHeight),
+    heightTree: [],
+    estimatedRowHeight,
+    renderItem: (item, container) => renderItem(item as T, container),
+    firstVisibleRow: 0,
+    firstRenderedRow: 0,
+    lastRenderedRow: 0,
+    scrollElement: isCompactWorkspace() ? null : (view === "cards" ? resultCards : resultTableWrap),
+    useWindowScroll: isCompactWorkspace(),
+    scrollHandler: () => {},
+    resizeHandler: () => {},
+    resizeObserver: null,
+    renderFrame: 0,
+    rendering: false,
+    forceRender: true,
+    containerTop: 0,
+    renderedRows: new Map<number, HTMLElement>(),
+    topSpacer: null,
+    bottomSpacer: null,
     footer: null,
-    renderSlice: (start, end) => {
-      const fragment = document.createDocumentFragment();
-      for (let index = start; index < end; index++) renderItem(items[index], fragment);
-      if (view === "cards") {
-        if (pendingResultRender?.footer?.parentNode === resultCards) resultCards.insertBefore(fragment, pendingResultRender.footer);
-        else resultCards.appendChild(fragment);
-      } else {
-        resultBody.appendChild(fragment);
-      }
-    },
   };
-  const initial = Math.min(items.length, pendingResultRender.batchSize);
-  pendingResultRender.renderSlice(0, initial);
-  pendingResultRender.loadedCount = initial;
-  appendResultLoadFooter(pendingResultRender);
+  rebuildResultVirtualPrefix(state);
+  // A new filtered/sorted result set starts at its first item rather than
+  // inheriting an old scroll offset from a previous result window.
+  if (state.useWindowScroll) {
+    refreshResultVirtualContainerTop(state);
+    const horizontal = window.scrollX || window.pageXOffset || 0;
+    window.scrollTo(horizontal, state.containerTop);
+  } else if (state.scrollElement) {
+    state.scrollElement.scrollTop = 0;
+  }
+  state.scrollHandler = () => scheduleResultVirtualRender(state);
+  state.resizeHandler = () => {
+    syncResultVirtualScrollStrategy(state);
+    refreshResultVirtualContainerTop(state);
+    updateResultVirtualLayout(state);
+    // Force a bounded re-measure after viewport changes. This also keeps the
+    // fallback accurate on WebViews without ResizeObserver.
+    state.forceRender = true;
+    scheduleResultVirtualRender(state);
+  };
+  pendingResultRender = state;
+  if (view === "cards" && typeof ResizeObserver !== "undefined") {
+    try {
+      state.resizeObserver = new ResizeObserver(entries => handleResultVirtualMeasurements(state, entries));
+    } catch {
+      state.resizeObserver = null;
+    }
+  }
+  if (state.useWindowScroll) window.addEventListener("scroll", state.scrollHandler, { passive: true });
+  else state.scrollElement?.addEventListener("scroll", state.scrollHandler, { passive: true });
+  window.addEventListener("resize", state.resizeHandler);
+  renderResultVirtualWindow(state);
 }
 
 function setResultSkeleton(visible: boolean, phase: "idle" | "loading" = running ? "loading" : "idle") {
@@ -9505,7 +9829,7 @@ function renderProxyIPSummary(summary: ProxyIPTaskSummary) {
       : summary.total === 0 ? "检测服务未解析出候选；检查输入和 DNS 接口。" : "当前筛选条件下没有可显示的结果。");
     renderEmptyResultState(emptyText, "proxyip");
   } else {
-    startPagedResultRender(
+    startVirtualResultRender(
       items,
       resultView,
       visibleResultColumnCount("proxyip"),
@@ -9636,14 +9960,14 @@ function renderSummary(summary: ScanSummary) {
   const reachedLimit = !summary.stopped && !speedNotRun && !downloadAll && requestLimit > 0 && summary.qualified >= requestLimit;
   const limitBadge = byId<HTMLElement>("metricQualifiedLimit");
   limitBadge.hidden = !reachedLimit;
-  limitBadge.title = reachedLimit ? `已达到优选数量上限（${requestLimit} 个），测速提前结束` : "";
+  limitBadge.title = reachedLimit ? `已达到达标目标（${requestLimit} 个），测速提前结束` : "";
   byId<HTMLElement>("metricTotal").textContent = summary.total.toLocaleString();
   byId<HTMLElement>("metricAlive").textContent = summary.alive.toLocaleString();
   byId<HTMLElement>("metricQualifiedLabel").textContent = speedNotRun ? "测速状态" : "达标";
   byId<HTMLElement>("metricQualifiedHint").textContent = speedNotRun
     ? "下载测速未执行，仅完成连通性检测"
     : reachedLimit
-      ? `已达优选上限（${requestLimit}）`
+      ? `已达达标目标（${requestLimit}）`
       : "达到速度阈值";
   byId<HTMLElement>("metricQualified").textContent = speedNotRun ? "未测速" : summary.qualified.toLocaleString();
   setMetricDuration(summary.elapsedSeconds);
@@ -9672,7 +9996,7 @@ function renderSummary(summary: ScanSummary) {
     updateResultActions();
     return;
   }
-  startPagedResultRender(
+  startVirtualResultRender(
     items,
     resultView,
     columns.length,
@@ -10039,7 +10363,7 @@ function readOptions(): ScanOptions {
     sniDomain: value("sniDomain").trim(), httpHost: value("httpHost").trim(), probePath: value("probePath").trim(), tcpAttempts: Number(value("tcpAttempts")), speedTestRounds: Number(value("speedTestRounds")),
     port: firstSelectedDefaultPort(), defaultPorts: selectedDefaultPorts(), customHttpsPorts: [...selectedCustomHTTPSPorts], customHttpsPortStart: Number(value("customHttpsPortStart")) || 0, customHttpsPortEnd: Number(value("customHttpsPortEnd")) || 0, maxThreads: Number(value("maxThreads")),
     speedTestThreads: Number(value("speedTestThreads")), premiumRouteConcurrency: Number(value("premiumRouteConcurrency")), ipInfoConcurrency: Number(value("ipInfoConcurrency")), proxyIPLocalConcurrency: proxyIPLocalConcurrencyValue(), speedLimit: Number(value("speedLimit")),
-    requestNum: Number(value("requestNum")), enableTLS: checked("enableTLS"),
+    requestNum: Number(value("requestNum")), availableTargets: Math.max(0, Math.trunc(Number(value("availableTargets")) || 0)), enableTLS: checked("enableTLS"),
     tcpLimit: Number(value("tcpLimit")), httpLimit: Number(value("httpLimit")),
     lossLimit: Number(value("lossLimit")), speedTestURL: value("speedTestURL").trim(),
     multipleNum: Number(value("multipleNum")), countries: value("countries").trim(),
@@ -11213,20 +11537,20 @@ function selectSource(file: string) {
 }
 
 function recommendedScanPreset(sourceIDs: string[]): {
-  maxThreads: number; speedTestThreads: number; requestNum: number;
+  maxThreads: number; speedTestThreads: number; requestNum: number; availableTargets: number;
   maxCandidates: number; cidrSamples: number; downloadTestEnabled: boolean; description: string;
 } {
   const id = sourceIDs[0] || "";
   const library = libraries.find(item => item.id === id);
   if (library?.category === "cidr-blind-scan-bundle") return {
-    maxThreads: 1000, speedTestThreads: 8, requestNum: 200,
+    maxThreads: 1000, speedTestThreads: 8, requestNum: 200, availableTargets: 0,
     maxCandidates: 120000, cidrSamples: 100000,
     downloadTestEnabled: false, description: "Cloudflare 官方 IPv4 + IPv6 网段盲扫",
   };
   if (library?.category === "official-cidr") {
     const isV6 = library.id === "ip_CFV6_CIDR.txt";
     return {
-      maxThreads: 1000, speedTestThreads: 8, requestNum: 200,
+      maxThreads: 1000, speedTestThreads: 8, requestNum: 200, availableTargets: 0,
       maxCandidates: isV6 ? 120000 : 65000,
       cidrSamples: isV6 ? 100000 : 65000,
       downloadTestEnabled: false,
@@ -11234,37 +11558,37 @@ function recommendedScanPreset(sourceIDs: string[]): {
     };
   }
   if (library?.category === "line-cidr" || library?.category === "line-cidr-bundle") return {
-    maxThreads: 1000, speedTestThreads: 8, requestNum: 200,
+    maxThreads: 1000, speedTestThreads: 8, requestNum: 200, availableTargets: 0,
     maxCandidates: 120000, cidrSamples: 100000,
     downloadTestEnabled: false, description: "运营商 CIDR 大样本盲扫",
   };
   if (library?.category === "optimized-line-bundle") return {
-    maxThreads: 900, speedTestThreads: 12, requestNum: 150,
+    maxThreads: 900, speedTestThreads: 12, requestNum: 150, availableTargets: 0,
     maxCandidates: 10000, cidrSamples: 64,
     downloadTestEnabled: true, description: "多线路 OTC 预筛候选复测",
   };
   if (library?.category === "optimized-line") return {
-    maxThreads: 400, speedTestThreads: 10, requestNum: 100,
+    maxThreads: 400, speedTestThreads: 10, requestNum: 100, availableTargets: 0,
     maxCandidates: 5000, cidrSamples: 64,
     downloadTestEnabled: true, description: "单线路 OTC 预筛候选复测",
   };
   if (library?.id === "ip_TG-CFBest.txt" || library?.id === "ip_BestCF.txt") return {
-    maxThreads: 200, speedTestThreads: 10, requestNum: 80,
+    maxThreads: 200, speedTestThreads: 10, requestNum: 80, availableTargets: 0,
     maxCandidates: 1000, cidrSamples: 64,
     downloadTestEnabled: true, description: "高命中社区优选小样本复测",
   };
   if (library?.id === "ip_TG-Scan.txt" || library?.id === "txt.zip" || library?.id === "cm.txt") return {
-    maxThreads: 400, speedTestThreads: 10, requestNum: 120,
+    maxThreads: 400, speedTestThreads: 10, requestNum: 120, availableTargets: 0,
     maxCandidates: 10000, cidrSamples: 64,
     downloadTestEnabled: true, description: "社区多线路候选池",
   };
   if (library?.category === "community-cdn") return {
-    maxThreads: 200, speedTestThreads: 10, requestNum: 100,
+    maxThreads: 200, speedTestThreads: 10, requestNum: 100, availableTargets: 0,
     maxCandidates: 5000, cidrSamples: 64,
     downloadTestEnabled: true, description: "社区预选 IP 候选复测",
   };
   return {
-    maxThreads: 200, speedTestThreads: 10, requestNum: 100,
+    maxThreads: 200, speedTestThreads: 10, requestNum: 100, availableTargets: 0,
     maxCandidates: 5000, cidrSamples: 64,
     downloadTestEnabled: true, description: "通用候选扫描",
   };
@@ -11326,7 +11650,7 @@ function updateScanPresetStatus() {
 function applyLibraryAutoDefaults(sourceIDs: string[], force = false) {
   const defaults = recommendedScanPreset(sourceIDs);
   const numericFields: Array<Exclude<ScanPresetFieldID, "downloadTestEnabled">> = [
-    "maxThreads", "speedTestThreads", "requestNum", "maxCandidates", "cidrSamples",
+    "maxThreads", "speedTestThreads", "requestNum", "availableTargets", "maxCandidates", "cidrSamples",
   ];
   for (const id of numericFields) {
     if (force || !manualScanPresetOverrides.has(id)) setValue(id, defaults[id]);
@@ -11395,7 +11719,7 @@ async function loadLibraries() {
   }
 }
 function applyDefaults(defaults: ScanOptions) {
-  const keys: Array<keyof ScanOptions> = ["maxThreads", "speedTestThreads", "premiumRouteConcurrency", "ipInfoConcurrency", "speedLimit", "requestNum", "sniDomain", "httpHost", "probePath", "tcpAttempts", "speedTestRounds", "tcpLimit", "httpLimit", "lossLimit", "speedTestURL", "multipleNum", "cidrSamples", "maxCandidates", "countries", "excludedCountries", "ipInfoAPIKey", "ipInfoAPIKeyProxyCheck", "ipInfoAPIKeyIPLocate", "ipInfoAPIKeyIPData"];
+  const keys: Array<keyof ScanOptions> = ["maxThreads", "speedTestThreads", "premiumRouteConcurrency", "ipInfoConcurrency", "speedLimit", "requestNum", "availableTargets", "sniDomain", "httpHost", "probePath", "tcpAttempts", "speedTestRounds", "tcpLimit", "httpLimit", "lossLimit", "speedTestURL", "multipleNum", "cidrSamples", "maxCandidates", "countries", "excludedCountries", "ipInfoAPIKey", "ipInfoAPIKeyProxyCheck", "ipInfoAPIKeyIPLocate", "ipInfoAPIKeyIPData"];
   for (const key of keys) {
     const val = defaults[key] !== undefined && defaults[key] !== null ? defaults[key] : fallbackOptions[key];
     setValue(key, val as string | number);
@@ -14574,7 +14898,7 @@ function renderMihomoSummary(summary: MihomoSummary) {
             : "没有可展示的 Mihomo 检测结果。");
     renderEmptyResultState(emptyMsg, "mihomo");
   } else {
-    startPagedResultRender(
+    startVirtualResultRender(
       items,
       resultView,
       visibleResultColumnCount("mihomo"),

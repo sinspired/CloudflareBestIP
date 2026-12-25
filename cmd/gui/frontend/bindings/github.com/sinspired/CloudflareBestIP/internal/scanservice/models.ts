@@ -150,6 +150,7 @@ export interface ScanOptions {
     "proxyIPLocalConcurrency": number;
     "speedLimit": number;
     "requestNum": number;
+    "availableTargets": number;
     "enableTLS": boolean;
     "tcpLimit": number;
     "httpLimit": number;

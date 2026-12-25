@@ -73,6 +73,7 @@ type Options struct {
 	Domain                        string
 	Token                         string
 	RequestNum                    int
+	AvailableTargets              int // 0 means unlimited successful TCP/HTTP targets.
 	DownloadTestAll               bool
 	IPInfoAPIKey                  string
 	IPInfoAPIKeyProxyCheck        string
@@ -175,7 +176,7 @@ func DefaultOptions() Options {
 		// as the actual availability gate. More samples are still configurable.
 		TCPAttempts: 2, SpeedTestRounds: 1,
 		MultipleNum: 1, TCPLimit: 2000, HTTPLimit: 9999, LossLimit: 0.5,
-		CIDRSamples: 64, MaxCandidates: 5000, RequestNum: 100, UseIPv6: true,
+		CIDRSamples: 64, MaxCandidates: 5000, RequestNum: 100, AvailableTargets: 0, UseIPv6: true,
 	}
 }
 
@@ -1625,6 +1626,9 @@ func validateFlags() error {
 	}
 	if config.RequestNum < 1 {
 		return errors.New("-num 必须大于 0")
+	}
+	if config.AvailableTargets < 0 {
+		return errors.New("-available-targets 不能小于 0；0 表示不限可用目标数量")
 	}
 	if config.SpeedLimit < 0 || config.MultipleNum <= 0 {
 		return errors.New("测速速度和补偿系数参数无效")

@@ -2866,13 +2866,46 @@ func (p *progressDisplay) Finish() {
 	println()
 }
 
+func (p *progressDisplay) FinishEarly(message string) {
+	if p.done > 0 {
+		// The remaining source candidates were intentionally not dispatched.
+		// Report the completed probe batch as 100% instead of leaving the
+		// progress indicator looking like a failed/incomplete scan.
+		p.total = p.done
+	}
+	p.render()
+	println()
+	if message != "" {
+		println(message)
+	}
+	emitProgress(Progress{Phase: "latency", Done: p.done, Total: p.total, Alive: p.success, Message: message})
+}
+
+func limitAvailableTargets(results []latencyTestResult, limit int) []latencyTestResult {
+	if limit <= 0 || len(results) <= limit {
+		return results
+	}
+	// Keep the best completed targets rather than whichever goroutines happened
+	// to finish first. Further tie-breaking is shared with the speed-test stage.
+	sort.SliceStable(results, func(i, j int) bool {
+		return routeEvidencePreferred(results[i], results[j])
+	})
+	return results[:limit]
+}
+
 func runLatencyScan(ctx context.Context, jobs []probeJob) []latencyTestResult {
 	if len(jobs) == 0 {
 		return nil
 	}
 	workers := min(config.MaxThreads, len(jobs))
+	if config.AvailableTargets > 0 {
+		// Bound the in-flight overshoot when the requested number of usable
+		// targets is much smaller than the configured latency concurrency.
+		workers = min(workers, config.AvailableTargets)
+	}
 	jobCh := make(chan probeJob)
 	resultCh := make(chan scanOutcome, workers)
+	stopDispatch := make(chan struct{})
 	var wg sync.WaitGroup
 
 	for range workers {
@@ -2896,17 +2929,21 @@ func runLatencyScan(ctx context.Context, jobs []probeJob) []latencyTestResult {
 		}()
 	}
 	go func() {
+		defer close(jobCh)
 		for _, job := range jobs {
 			select {
 			case jobCh <- job:
 			case <-ctx.Done():
-				break
+				return
+			case <-stopDispatch:
+				return
 			}
 			if ctx.Err() != nil {
-				break
+				return
 			}
 		}
-		close(jobCh)
+	}()
+	go func() {
 		wg.Wait()
 		close(resultCh)
 	}()
@@ -2916,10 +2953,19 @@ func runLatencyScan(ctx context.Context, jobs []probeJob) []latencyTestResult {
 	failureStages := make(map[string]int)
 	partialTCPAttempts := 0
 	httpRetryRecovered := 0
+	targetReached := false
+	dispatchStopped := false
 	for outcome := range resultCh {
 		var detail string
 		if outcome.ok {
 			results = append(results, outcome.result)
+			if config.AvailableTargets > 0 && len(results) >= config.AvailableTargets {
+				targetReached = true
+				if !dispatchStopped {
+					close(stopDispatch)
+					dispatchStopped = true
+				}
+			}
 			if outcome.result.tcpAttempts > 0 && outcome.result.tcpReceived < outcome.result.tcpAttempts {
 				partialTCPAttempts++
 			}
@@ -2942,7 +2988,13 @@ func runLatencyScan(ctx context.Context, jobs []probeJob) []latencyTestResult {
 		}
 		progress.Update(outcome.ok, detail)
 	}
-	progress.Finish()
+	if targetReached {
+		beforeLimit := len(results)
+		results = limitAvailableTargets(results, config.AvailableTargets)
+		progress.FinishEarly(fmt.Sprintf("可用目标已达到上限 %d；停止派发后续候选，保留已完成任务中延迟较低的 %d 个目标（本批共完成 %d 个可用目标）。", config.AvailableTargets, len(results), beforeLimit))
+	} else {
+		progress.Finish()
+	}
 	if len(failureStages) > 0 || partialTCPAttempts > 0 || httpRetryRecovered > 0 {
 		parts := make([]string, 0, len(failureStages)+2)
 		for _, stage := range []string{"tcp_unreachable", "tcp_loss", "tcp_latency", "http_request", "http_transport", "http_body", "http_latency", "http_response", "location_filter", "context", "invalid_target"} {
