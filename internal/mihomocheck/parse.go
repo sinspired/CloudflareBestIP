@@ -100,6 +100,7 @@ func parseMixedSubscription(text string) ([]map[string]any, string, error) {
 		converted, convertErr := mihomoconvert.ConvertsV2Ray([]byte(strings.Join(uriLines, "\n")))
 		if convertErr == nil && len(converted) > 0 {
 			normalizeConvertedMappings(converted)
+			patchMihomoECHOptions(converted, uriLines)
 			mappings = append(mappings, converted...)
 		} else {
 			// If the batch contains an unsupported/malformed URI, retry entries
@@ -109,6 +110,7 @@ func parseMixedSubscription(text string) ([]map[string]any, string, error) {
 				parsed, err := mihomoconvert.ConvertsV2Ray([]byte(line))
 				if err == nil && len(parsed) > 0 {
 					normalizeConvertedMappings(parsed)
+					patchMihomoECHOptions(parsed, []string{line})
 					mappings = append(mappings, parsed...)
 					continue
 				}
@@ -255,6 +257,159 @@ func normalizeConvertedMappings(mappings []map[string]any) {
 	}
 }
 
+// patchMihomoECHOptions restores ECH options omitted by Mihomo's V2Ray URI
+// converter. Mihomo remains responsible for normal URI conversion; this
+// compatibility pass only copies the ECH query parameter from the matching
+// source URI to the converted proxy mapping.
+func patchMihomoECHOptions(mappings []map[string]any, links []string) {
+	if len(mappings) == 0 || len(links) == 0 {
+		return
+	}
+	hasECH := false
+	for _, raw := range links {
+		if strings.Contains(raw, "ech=") {
+			hasECH = true
+			break
+		}
+	}
+	if !hasECH {
+		return
+	}
+
+	type uriECHSource struct {
+		query url.Values
+		name  string
+		used  bool
+	}
+	sources := make(map[string][]*uriECHSource)
+	for _, raw := range links {
+		u, err := url.Parse(strings.TrimSpace(raw))
+		if err != nil {
+			continue
+		}
+		query := u.Query()
+		key := mihomoURIMatchKey(
+			normalizeMihomoProxyType(u.Scheme),
+			u.Hostname(),
+			u.Port(),
+			uriCredential(u),
+		)
+		if key == "" {
+			continue
+		}
+		sources[key] = append(sources[key], &uriECHSource{query: query, name: strings.TrimSpace(u.Fragment)})
+	}
+	if len(sources) == 0 {
+		return
+	}
+
+	for _, mapping := range mappings {
+		typ := normalizeMihomoProxyType(stringValue(mapping["type"]))
+		port := stringValue(mapping["port"])
+		if port == "" {
+			port = strconv.Itoa(intValue(mapping["port"]))
+		}
+		key := mihomoURIMatchKey(typ, stringValue(mapping["server"]), port, mappingCredential(mapping))
+		candidates := sources[key]
+		if len(candidates) == 0 {
+			continue
+		}
+
+		// Prefer an exact fragment/name match when several links share the same
+		// endpoint and credentials; otherwise preserve the converter's input order.
+		name := strings.TrimSpace(stringValue(mapping["name"]))
+		var source *uriECHSource
+		for _, candidate := range candidates {
+			if !candidate.used && candidate.name != "" && candidate.name == name {
+				source = candidate
+				break
+			}
+		}
+		if source == nil {
+			for _, candidate := range candidates {
+				if !candidate.used {
+					source = candidate
+					break
+				}
+			}
+		}
+		if source == nil {
+			continue
+		}
+		source.used = true
+
+		if _, alreadyConverted := mapping["ech-opts"]; alreadyConverted {
+			continue
+		}
+		if echOpts := parseECHParam(source.query.Get("ech")); echOpts != nil {
+			mapping["ech-opts"] = echOpts
+			// ECH is a TLS extension. Some share-link converters do not infer TLS
+			// from ech=, so make the dependency explicit when restoring the option.
+			mapping["tls"] = true
+		}
+	}
+}
+
+func mihomoURIMatchKey(typ, host, port, credential string) string {
+	typ = normalizeMihomoProxyType(typ)
+	host = strings.ToLower(strings.TrimSpace(host))
+	port = strings.TrimSpace(port)
+	if port == "" && (typ == "hysteria2" || typ == "anytls") {
+		port = "443"
+	}
+	if typ == "" || host == "" || port == "" {
+		return ""
+	}
+	return strings.Join([]string{typ, host, port, credential}, "\x00")
+}
+
+func normalizeMihomoProxyType(typ string) string {
+	switch strings.ToLower(strings.TrimSpace(typ)) {
+	case "hy2":
+		return "hysteria2"
+	case "hy":
+		return "hysteria"
+	default:
+		return strings.ToLower(strings.TrimSpace(typ))
+	}
+}
+
+func uriCredential(u *url.URL) string {
+	if u == nil || u.User == nil {
+		return ""
+	}
+	return u.User.Username()
+}
+
+func mappingCredential(mapping map[string]any) string {
+	return first(stringValue(mapping["uuid"]), stringValue(mapping["password"]), stringValue(mapping["token"]))
+}
+
+// parseECHParam converts the common share-link ECH forms into Mihomo's
+// ech-opts structure. A non-empty static value is treated as an encoded
+// ECHConfigList unless it is a boolean or a DNS resolver expression.
+func parseECHParam(raw string) map[string]any {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || strings.EqualFold(raw, "false") || raw == "0" {
+		return nil
+	}
+	if strings.EqualFold(raw, "true") || raw == "1" {
+		return map[string]any{"enable": true}
+	}
+	if plus := strings.IndexByte(raw, '+'); plus > 0 && strings.Contains(raw[plus+1:], "://") {
+		domain := strings.TrimSpace(raw[:plus])
+		opts := map[string]any{"enable": true}
+		if domain != "" && !strings.Contains(domain, "://") {
+			opts["query-server-name"] = domain
+		}
+		return opts
+	}
+	if strings.Contains(raw, "://") {
+		return map[string]any{"enable": true}
+	}
+	return map[string]any{"enable": true, "config": raw}
+}
+
 func parseURIListFallback(text string) ([]map[string]any, error) {
 	scanner := bufio.NewScanner(strings.NewReader(text))
 	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
@@ -383,6 +538,10 @@ func parseProxyURI(line string) (map[string]any, error) {
 		}
 	default:
 		return nil, fmt.Errorf("不支持的代理 URI 协议: %s", scheme)
+	}
+	if echOpts := parseECHParam(query.Get("ech")); echOpts != nil {
+		mapping["tls"] = true
+		mapping["ech-opts"] = echOpts
 	}
 	return mapping, nil
 }

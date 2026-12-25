@@ -609,6 +609,7 @@ type ResultMode = "cdn" | "proxyip" | "mihomo";
 type ResultHistorySummary = ScanSummary | ProxyIPTaskSummary | MihomoSummary;
 type ResultHistoryEntry = { id: string; mode: ResultMode; savedAt: number; libraryLabel?: string; premiumRouteCount?: number; summary: ResultHistorySummary };
 const resultHistoryLimit = 5;
+// TODO: 可能需要优化限制数量
 const resultHistoryResultLimit = 400;
 const resultHistoryStoragePrefix = "cloudflare-best-ip.result-history.v1.";
 const resultHistorySelectionPrefix = "cloudflare-best-ip.result-history-selection.v1.";
