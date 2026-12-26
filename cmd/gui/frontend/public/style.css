@@ -5644,24 +5644,28 @@ input[type="hidden"] {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex: 0 0 1.7rem;
+  flex: 0 0 1.8rem;
   box-sizing: border-box;
-  width: 1.7rem;
-  min-width: 1.7rem;
-  height: 1.7rem;
-  min-height: 1.7rem;
+  width: 1.8rem;
+  min-width: 1.8rem;
+  height: 1.8rem;
+  min-height: 1.8rem;
   margin: 0;
   padding: 0;
-  border: 1px solid var(--line);
-  border-radius: 0.46rem;
-  background: var(--surface-stage);
-  color: var(--ink);
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--accent);
+  opacity: 0.82;
   cursor: pointer;
+  transition: color 120ms ease, opacity 120ms ease;
 }
 .custom-library-source-add:hover,
-.custom-library-source-add-icon:hover { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent); }
+.custom-library-source-add-icon:hover { background: transparent; color: var(--accent); opacity: 1; }
+.custom-library-source-add:focus-visible,
+.custom-library-source-add-icon:focus-visible { outline: 2px solid var(--accent-border); outline-offset: 1px; }
 .custom-library-source-add svg,
-.custom-library-source-add-icon svg { display: block; width: 0.88rem; height: 0.88rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
+.custom-library-source-add-icon svg { display: block; width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 1.55; stroke-linecap: round; stroke-linejoin: round; }
 
 /* ProxyIP/Mihomo shares the complete picker component with CDN; only its opening direction differs. */
 .proxyip-custom-picker-panel.opens-above { top: auto; bottom: calc(100% + 0.28rem); }
@@ -5693,7 +5697,9 @@ input[type="hidden"] {
   .custom-library-source-footer { min-height: 2.12rem; padding-right: 0.1rem; padding-left: 0.1rem; }
   .custom-source-select-visible { min-width: 3.05rem; min-height: 1.55rem; padding-right: 0.3rem; padding-left: 0.3rem; font-size: 0.49rem; }
   .custom-library-source-add,
-  .custom-library-source-add-icon { flex-basis: 1.58rem; width: 1.58rem; min-width: 1.58rem; height: 1.58rem; min-height: 1.58rem; }
+  .custom-library-source-add-icon { flex-basis: 1.52rem; width: 1.52rem; min-width: 1.52rem; height: 1.52rem; min-height: 1.52rem; }
+  .custom-library-source-add svg,
+  .custom-library-source-add-icon svg { width: 0.8rem; height: 0.8rem; }
 }
 
 /* Mobile result heading mirror: the document owns vertical momentum while the
