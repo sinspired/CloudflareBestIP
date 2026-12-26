@@ -679,9 +679,10 @@ func (s *ScanService) applicationBaseDir() (string, error) {
 }
 
 // applicationDataDir keeps generated downloads, caches, scan outputs and
-// temporary files beside portable installations. Installed Windows builds
-// use the current user's LocalAppData, regardless of the install directory.
-// Legacy files are copied from the previous executable-adjacent location;
+// temporary files beside portable installations. A machine-wide Windows
+// installation (for example under Program Files) uses the current user's
+// LocalAppData instead, because standard users cannot write to the install
+// directory. Legacy files are copied from the protected install directory;
 // they are never removed there.
 func (s *ScanService) applicationDataDir() (string, error) {
 	base, err := s.applicationBaseDir()

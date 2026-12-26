@@ -176,6 +176,7 @@ type MihomoResult struct {
 	GeminiFallback                bool                            `json:"geminiFallback,omitempty"`
 	TikTok                        string                          `json:"tiktok,omitempty"`
 	Muse                          string                          `json:"muse,omitempty"`
+	X                             bool                            `json:"x"`
 	SpeedMBps                     float64                         `json:"speedMBps,omitempty"`
 	SpeedTested                   bool                            `json:"speedTested"`
 	LatencyMS                     int64                           `json:"latencyMs"`
@@ -1775,7 +1776,7 @@ func (s *ScanService) runMihomoCheck(ctx context.Context, options ScanOptions) {
 						s.emit("scan:log", ScanLog{Level: "warning", Message: fmt.Sprintf("[测活失败] %s | %s；已跳过测速和解锁检测", label, compactMihomoError(mihomoFirstNonEmpty(result.Checks["transport"].Detail, "未能取得 HTTP 204")))})
 					}
 				} else if result.Success {
-					s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[测活通过] %s | OpenAI=%s | Google=%s | YouTube=%s | Netflix=%s | Disney+=%s | Gemini=%s | TikTok=%s | Muse=%s | %d ms", label, mihomoLogStatus(result.Checks["openai_web"]), mihomoLogStatus(result.Checks["google"]), mihomoLogStatus(result.Checks["youtube"]), mihomoLogStatus(result.Checks["netflix"]), mihomoLogStatusWithDetail(result.Checks["disney"]), mihomoLogStatus(result.Checks["gemini"]), mihomoLogStatus(result.Checks["tiktok"]), mihomoLogStatus(result.Checks["muse"]), result.LatencyMS)})
+					s.emit("scan:log", ScanLog{Message: fmt.Sprintf("[测活通过] %s | OpenAI=%s | Google=%s | YouTube=%s | Netflix=%s | Disney+=%s | Gemini=%s | TikTok=%s | X=%s | Muse=%s | %d ms", label, mihomoLogStatus(result.Checks["openai_web"]), mihomoLogStatus(result.Checks["google"]), mihomoLogStatus(result.Checks["youtube"]), mihomoLogStatus(result.Checks["netflix"]), mihomoLogStatusWithDetail(result.Checks["disney"]), mihomoLogStatus(result.Checks["gemini"]), mihomoLogStatus(result.Checks["tiktok"]), mihomoLogStatus(result.Checks["x"]), mihomoLogStatus(result.Checks["muse"]), result.LatencyMS)})
 					if result.Checks["chatgpt"].Status != "available" {
 						if detail := mihomoFirstNonEmpty(result.Checks["chatgpt"].Detail, result.Checks["chatgpt"].Value); detail != "" {
 							s.emit("scan:log", ScanLog{Level: "warning", Message: fmt.Sprintf("[ChatGPT 检测] %s | %s", label, compactMihomoError(detail))})
@@ -2406,7 +2407,7 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 			result.Error = appendError(result.Error, "ProxyIP Trace 已通过，但 Server 的 Google 204 测活失败："+googleErr.Error())
 			result.Checks["google"] = MihomoTargetCheck{Status: "failed", Value: "Cloudflare Trace 可达，但 Google 204 不通", Detail: mihomoBriefLivenessError(googleErr)}
 			result.Checks["transport"] = MihomoTargetCheck{Status: "failed", Value: "ProxyIP 可访问 Cloudflare，但节点 Server 无法访问 Google", Detail: googleErr.Error()}
-			for _, key := range []string{"chatgpt", "chatgpt_session", "openai_cookies", "openai_ios", "openai_web", "openai_client", "openai_api", "google_country", "youtube", "netflix", "disney", "gemini", "tiktok", "muse", "speed"} {
+			for _, key := range []string{"chatgpt", "chatgpt_session", "openai_cookies", "openai_ios", "openai_web", "openai_client", "openai_api", "google_country", "youtube", "netflix", "disney", "gemini", "tiktok", "muse", "x", "speed"} {
 				result.Checks[key] = MihomoTargetCheck{Status: "not_tested", Value: "未检测", Detail: "Google 204 未通过，已跳过解锁和测速"}
 			}
 			return result
@@ -2415,7 +2416,7 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 		result.Checks["google"] = MihomoTargetCheck{Status: "available", Value: "Google 204 测活通过", Detail: "ProxyIP Trace 与节点 Server 出口分别验证通过"}
 	}
 	// The mode-specific liveness gate is confirmed. Run unlock and speed checks in parallel.
-	targetErrors := make([]string, 16)
+	targetErrors := make([]string, 17)
 	var cloudflareOK, cloudflareReceived bool
 	var cloudflareStatus int
 	var cloudflareLocation, cloudflareIP string
@@ -2430,6 +2431,8 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 	var netflixStatusCode int
 	var tikTokRegion string
 	var museStatus, museRegion string
+	var xStatus mihomocheck.XResult
+	var xErr error
 	var chatGPTErr, cookieErr, clientErr, sessionErr, apiErr error
 	var googleCountryErr, youtubeErr, netflixErr, disneyErr, geminiErr, tikTokErr, museErr error
 	var openAICookiesOK, openAIClientOK bool
@@ -2568,6 +2571,13 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 			}
 			return ""
 		})
+		launch(16, func() string {
+			xStatus, xErr = mihomocheck.CheckX(client.Client)
+			if xErr != nil {
+				return "X: " + xErr.Error()
+			}
+			return ""
+		})
 	}
 	if speedTest {
 		if result.sharedServerSpeedMeasurement != nil && speedOrder >= 0 {
@@ -2683,6 +2693,7 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 	result.Netflix, result.NetflixRegion, result.NetflixStatus = netflixOK, netflixRegion, netflixStatusCode
 	result.TikTok = tikTokRegion
 	result.Muse = museStatus
+	result.X = xStatus.Accessible
 	if googleCountry != "" {
 		result.GoogleCountry = googleCountry
 	}
@@ -2967,8 +2978,18 @@ func runMihomoTask(ctx context.Context, task mihomoTask, mediaCheck, speedTest b
 				result.Checks["muse"] = MihomoTargetCheck{Status: "unknown", Value: "Muse AI 未能判定"}
 			}
 		}
+		switch {
+		case xErr != nil:
+			result.Checks["x"] = makeMihomoTargetCheck(false, "X 待确认", xErr)
+		case xStatus.Accessible:
+			result.Checks["x"] = MihomoTargetCheck{Status: "available", Value: "X 首页可访问", Detail: "X Web 应用页面特征验证通过"}
+		case xStatus.IPv6Unsupported:
+			result.Checks["x"] = MihomoTargetCheck{Status: "unavailable", Value: "IPv6 出口暂不支持", Detail: "X 首页只返回纯文本 IPv6，没有返回 X Web 应用页面；该出口当前无法正常访问 X"}
+		default:
+			result.Checks["x"] = MihomoTargetCheck{Status: "unknown", Value: "X 首页未确认", Detail: "未取得可识别的 X Web 页面；不据此判断为地区封锁"}
+		}
 	} else {
-		for _, key := range []string{"google_country", "youtube", "netflix", "disney", "gemini", "tiktok", "muse"} {
+		for _, key := range []string{"google_country", "youtube", "netflix", "disney", "gemini", "tiktok", "muse", "x"} {
 			result.Checks[key] = MihomoTargetCheck{Status: "not_tested", Value: "未检测", Detail: "已关闭媒体平台检测"}
 		}
 	}

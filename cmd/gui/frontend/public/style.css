@@ -2780,6 +2780,17 @@ html[data-effective-theme="dark"] .mihomo-result-brand-tags .mihomo-brand-chip.s
   filter: none;
   opacity: 1;
 }
+/* X 的官方字标为纯黑；深色主题下单独反转为白色，避免黑标融入深色卡片。 */
+html[data-effective-theme="dark"] .mihomo-result-brand-tags .mihomo-brand-chip.success .mihomo-brand-image[data-brand="x"] {
+  filter: brightness(0) invert(1);
+  opacity: 1;
+}
+
+/* ChatGPT 的官方字标为纯黑；深色主题下单独反转为白色，避免黑标融入深色卡片。 */
+html[data-effective-theme="dark"] .mihomo-result-brand-tags .mihomo-brand-chip.success .mihomo-brand-image[data-brand="openai"] {
+  filter: brightness(0) invert(1);
+  opacity: 1;
+}
 
 /* 深色主题下 YouTube 图标同样保持品牌原色 */
 html[data-effective-theme="dark"] .mihomo-result-brand-tags .mihomo-brand-chip.youtube-premium .mihomo-brand-image,

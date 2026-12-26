@@ -14,5 +14,6 @@ Supported files:
 - `gemini.svg` / `gemini.png`
 - `tiktok.svg` / `tiktok.png`
 - `muse.svg` / `muse.png`
+- `x.svg` / `x.png`
 
 Keep the SVG viewBox or PNG canvas square and leave a small amount of transparent padding around the mark.
