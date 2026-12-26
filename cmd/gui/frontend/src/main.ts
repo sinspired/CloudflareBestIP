@@ -17739,7 +17739,9 @@ function renderResultHistoryList() {
     legacyNote.className = "result-history-item-legacy-warning";
     legacyNote.hidden = !entry.legacyLimited;
     legacyNote.textContent = "旧版最多保存 400 条，此记录可能不完整";
-    button.append(title, time, source, summary, storage, legacyNote);
+    button.append(title, time, source, summary);
+    if (entry.storageStatus !== "indexeddb") button.append(storage);
+    button.append(legacyNote);
     const legacyAria = entry.legacyLimited ? "，注意：旧版最多保存 400 条，此记录可能不完整" : "";
     button.setAttribute("aria-label", `${modeTitle}，${latest ? "最新记录，" : ""}${formatResultHistoryDate(entry.savedAt)}，IP 库：${libraryDisplayText}，${resultHistorySummaryText(entry)}，精品线路命中 ${resultHistoryPremiumRouteCount(entry)}${legacyAria}`);
     button.setAttribute("aria-pressed", String(current));
