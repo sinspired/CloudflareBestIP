@@ -16004,12 +16004,18 @@ const subscriptionNodeEditorInput = byId<HTMLTextAreaElement>("subscriptionNodeE
 const subscriptionEditorFormatHint = byId<HTMLElement>("subscriptionEditorFormatHint");
 const subscriptionURIEditor = byId<HTMLElement>("subscriptionURIEditor");
 const subscriptionURIHighlight = byId<HTMLElement>("subscriptionURIHighlight");
+const subscriptionBase64Toggle = byId<HTMLButtonElement>("subscriptionBase64Toggle");
 const subscriptionEditorFormatButtons = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-subscription-editor-format]"));
 const saveSubscriptionNodeButton = byId<HTMLButtonElement>("saveSubscriptionNode");
 let editingSubscriptionFormat: "yaml" | "uri" = "yaml";
 let editingSubscriptionDrafts: { yaml: string; uri: string } = { yaml: "", uri: "" };
 let editingSubscriptionURIAvailable = false;
 let editingSubscriptionUsesRawURI = false;
+let editingSubscriptionURIDecoded = false;
+type SubscriptionBase64Edit = { kind: "vmess" | "ss-userinfo" | "ss-whole"; original: string; prefix: string; suffix: string; urlSafe: boolean; padded: boolean };
+let editingSubscriptionBase64Edit: SubscriptionBase64Edit | null = null;
+type SubscriptionBase64ImportEdit = { original: string; decoded: string };
+let editingSubscriptionBase64Import: SubscriptionBase64ImportEdit | null = null;
 const inspectSubscriptionButton = byId<HTMLButtonElement>("inspectSubscription");
 const subscriptionViewToggle = byId<HTMLButtonElement>("subscriptionViewToggle");
 let subscriptionNodes: SubscriptionNode[] = [];
@@ -16913,6 +16919,151 @@ subscriptionViewToggle.addEventListener("click", async () => {
   }
 });
 
+// Decode only URI component payloads for editing. Encoded structural delimiters
+// (%26, %23, %3F) remain escaped so they cannot become query/fragment separators.
+function decodeSubscriptionURIComponent(value: string): string {
+  const protectedTokens: string[] = [];
+  const protectedValue = value.replace(/%(26|23|3f)/gi, match => {
+    const token = `\uE000${protectedTokens.length}\uE001`;
+    protectedTokens.push(match.toUpperCase());
+    return token;
+  });
+  let decoded = protectedValue;
+  try { decoded = decodeURIComponent(protectedValue); } catch {
+    // Keep malformed percent sequences visible rather than dropping or repairing them.
+  }
+  return decoded.replace(/\uE000(\d+)\uE001/g, (_match, index: string) => protectedTokens[Number(index)] || _match);
+}
+
+function encodeSubscriptionURIComponent(value: string): string {
+  return encodeURIComponent(value)
+    .replace(/%2F/gi, "/")
+    .replace(/%3A/gi, ":")
+    .replace(/%40/gi, "@");
+}
+
+function transformSubscriptionURI(uri: string, decode: boolean): string {
+  const hashIndex = uri.indexOf("#");
+  const beforeFragment = hashIndex >= 0 ? uri.slice(0, hashIndex) : uri;
+  const fragment = hashIndex >= 0 ? uri.slice(hashIndex + 1) : "";
+  const queryIndex = beforeFragment.indexOf("?");
+  const authority = queryIndex >= 0 ? beforeFragment.slice(0, queryIndex) : beforeFragment;
+  const query = queryIndex >= 0 ? beforeFragment.slice(queryIndex + 1) : "";
+  const transform = decode ? decodeSubscriptionURIComponent : encodeSubscriptionURIComponent;
+  const transformedQuery = queryIndex >= 0
+    ? query.split("&").map(part => {
+        const equalsIndex = part.indexOf("=");
+        if (equalsIndex < 0) return transform(part);
+        return `${transform(part.slice(0, equalsIndex))}=${transform(part.slice(equalsIndex + 1))}`;
+      }).join("&")
+    : "";
+  const transformedFragment = hashIndex >= 0 ? transform(fragment) : "";
+  return `${authority}${queryIndex >= 0 ? `?${transformedQuery}` : ""}${hashIndex >= 0 ? `#${transformedFragment}` : ""}`;
+}
+
+function transformSubscriptionURIList(value: string, decode: boolean): string {
+  return value.split(/(\r?\n)/).map(part =>
+    part.includes("://") ? transformSubscriptionURI(part, decode) : part
+  ).join("");
+}
+
+function decodeSubscriptionBase64(value: string): string {
+  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = normalized + "=".repeat((4 - normalized.length % 4) % 4);
+  const binary = atob(padded);
+  let escaped = "";
+  for (let index = 0; index < binary.length; index++) {
+    const hex = binary.charCodeAt(index).toString(16);
+    escaped += `%${hex.length < 2 ? "0" : ""}${hex}`;
+  }
+  return decodeURIComponent(escaped);
+}
+
+// A whole-subscription Base64 payload decodes to one or more share URIs.
+// Do not confuse it with Base64 embedded inside vmess:// or ss:// links.
+function decodeSubscriptionBase64Import(value: string): string | null {
+  const compact = value.replace(/[\s\uFEFF]+/g, "");
+  if (!compact || !/^[A-Za-z0-9+/_-]+={0,2}$/.test(compact) || compact.length < 8) return null;
+  try {
+    const decoded = decodeSubscriptionBase64(compact).replace(/^\uFEFF/, "").trim();
+    const uriPattern = /(?:^|\r?\n)\s*(?:vless|vmess|trojan|ss|hysteria2|hy2|tuic|socks5?|https?):\/\//im;
+    return uriPattern.test(decoded) ? decoded : null;
+  } catch {
+    return null;
+  }
+}
+
+function encodeSubscriptionBase64(value: string, urlSafe: boolean, padded: boolean): string {
+  const encoded = btoa(unescape(encodeURIComponent(value)));
+  let result = urlSafe ? encoded.replace(/\+/g, "-").replace(/\//g, "_") : encoded;
+  if (!padded) result = result.replace(/=+$/, "");
+  return result;
+}
+
+function findSubscriptionBase64Payload(uri: string): SubscriptionBase64Edit | null {
+  const vmess = uri.match(/^(vmess:\/\/)([^#\s]+)(#.*)?$/i);
+  if (vmess) {
+    try {
+      decodeSubscriptionBase64(vmess[2]);
+      return { kind: "vmess", original: vmess[2], prefix: vmess[1], suffix: vmess[3] || "", urlSafe: /[-_]/.test(vmess[2]), padded: vmess[2].endsWith("=") };
+    } catch { return null; }
+  }
+  const ss = uri.match(/^(ss:\/\/)([^#\s]+)(#.*)?$/i);
+  if (!ss) return null;
+  const authority = ss[2];
+  const at = authority.indexOf("@");
+  const token = at >= 0 ? authority.slice(0, at) : authority;
+  try {
+    decodeSubscriptionBase64(token);
+    return { kind: at >= 0 ? "ss-userinfo" : "ss-whole", original: token, prefix: ss[1], suffix: `${at >= 0 ? authority.slice(at) : ""}${ss[3] || ""}`, urlSafe: /[-_]/.test(token), padded: token.endsWith("=") };
+  } catch { return null; }
+}
+
+function decodeSubscriptionBase64ForEditing(uri: string): { value: string; edit: SubscriptionBase64Edit } | null {
+  const edit = findSubscriptionBase64Payload(uri);
+  if (!edit) return null;
+  const decoded = decodeSubscriptionBase64(edit.original);
+  return { value: edit.kind === "vmess" ? `${edit.prefix}${decoded}${edit.suffix}` : `${edit.prefix}${decoded}${edit.suffix}`, edit };
+}
+
+function encodeSubscriptionBase64AfterEditing(value: string, edit: SubscriptionBase64Edit): string {
+  const prefix = edit.prefix;
+  if (!value.startsWith(prefix)) throw new Error("URI 协议头已被修改，无法自动恢复 Base64；请先恢复协议头");
+  const rest = value.slice(prefix.length);
+  let decodedText = rest;
+  if (edit.kind === "vmess") {
+    const fragmentIndex = rest.lastIndexOf("#");
+    decodedText = fragmentIndex >= 0 ? rest.slice(0, fragmentIndex) : rest;
+    const suffix = fragmentIndex >= 0 ? rest.slice(fragmentIndex) : "";
+    return `${prefix}${encodeSubscriptionBase64(decodedText, edit.urlSafe, edit.padded)}${suffix}`;
+  }
+  if (edit.kind === "ss-userinfo") {
+    const at = rest.lastIndexOf("@");
+    if (at < 0) throw new Error("SS 节点缺少 @ 分隔符，无法恢复 Base64 用户信息");
+    decodedText = rest.slice(0, at);
+    return `${prefix}${encodeSubscriptionBase64(decodedText, edit.urlSafe, edit.padded)}${rest.slice(at)}`;
+  }
+  const fragmentIndex = rest.lastIndexOf("#");
+  decodedText = fragmentIndex >= 0 ? rest.slice(0, fragmentIndex) : rest;
+  const suffix = fragmentIndex >= 0 ? rest.slice(fragmentIndex) : "";
+  return `${prefix}${encodeSubscriptionBase64(decodedText, edit.urlSafe, edit.padded)}${suffix}`;
+}
+
+function updateSubscriptionBase64Toggle() {
+  const visible = editingSubscriptionFormat === "uri";
+  subscriptionBase64Toggle.hidden = !visible;
+  const current = subscriptionNodeEditorInput.value.trim();
+  const hasWholeSubscription = Boolean(editingSubscriptionBase64Import || decodeSubscriptionBase64Import(current));
+  const hasEmbeddedPayload = Boolean(editingSubscriptionBase64Edit || findSubscriptionBase64Payload(current));
+  subscriptionBase64Toggle.disabled = !visible || (!hasWholeSubscription && !hasEmbeddedPayload);
+  subscriptionBase64Toggle.textContent = editingSubscriptionBase64Import ? "恢复原始 Base64" : editingSubscriptionBase64Edit ? "恢复 Base64" : "解码导入";
+  subscriptionBase64Toggle.title = editingSubscriptionBase64Import
+    ? "恢复粘贴前的 Base64 原文"
+    : editingSubscriptionBase64Edit
+      ? "恢复 URI 内嵌的 Base64 字段"
+      : "解码整份 Base64 节点订阅；也支持解码 VMess / Shadowsocks URI 内嵌的 Base64 字段";
+}
+
 function appendURIHighlightText(parent: Node, text: string, className = "") {
   if (!text) return;
   if (!className) {
@@ -16972,7 +17123,10 @@ function renderSubscriptionURIHighlight(value: string) {
       cursor = queryEnd;
     }
     if (cursor < line.length && line[cursor] === "#") {
-      appendURIHighlightText(fragment, line.slice(cursor), "uri-hl-fragment");
+      // Keep the URI fragment delimiter visible, but style the node name
+      // as a compact inline label without changing text metrics or editing.
+      appendURIHighlightText(fragment, "#", "uri-hl-fragment-marker");
+      appendURIHighlightText(fragment, line.slice(cursor + 1), "uri-hl-fragment-name");
       cursor = line.length;
     }
     if (cursor < line.length) appendURIHighlightText(fragment, line.slice(cursor));
@@ -16988,7 +17142,10 @@ async function setSubscriptionEditorFormat(format: "yaml" | "uri") {
   if (format === "uri" && !editingSubscriptionURIAvailable) return;
   if (format !== editingSubscriptionFormat) {
     editingSubscriptionDrafts[editingSubscriptionFormat] = subscriptionNodeEditorInput.value;
-    const activeValue = subscriptionNodeEditorInput.value.trim();
+    const editorValue = subscriptionNodeEditorInput.value.trim();
+    const activeValue = editingSubscriptionFormat === "uri" && editingSubscriptionURIDecoded
+      ? transformSubscriptionURIList(editorValue, false)
+      : editorValue;
     const nodeReference = editingSubscriptionNodeReference;
     if (!activeValue || !nodeReference) return;
     for (const button of subscriptionEditorFormatButtons) button.disabled = true;
@@ -17019,7 +17176,15 @@ async function setSubscriptionEditorFormat(format: "yaml" | "uri") {
     }
   }
   editingSubscriptionFormat = format;
-  subscriptionNodeEditorInput.value = editingSubscriptionDrafts[format];
+  if (format === "uri") {
+    const encodedURI = editingSubscriptionDrafts.uri;
+    subscriptionNodeEditorInput.value = transformSubscriptionURIList(encodedURI, true);
+    editingSubscriptionURIDecoded = true;
+    editingSubscriptionDrafts.uri = subscriptionNodeEditorInput.value;
+  } else {
+    subscriptionNodeEditorInput.value = editingSubscriptionDrafts.yaml;
+    editingSubscriptionURIDecoded = false;
+  }
   renderSubscriptionURIHighlight(subscriptionNodeEditorInput.value);
   for (const button of subscriptionEditorFormatButtons) {
     const active = button.dataset.subscriptionEditorFormat === format;
@@ -17035,12 +17200,13 @@ async function setSubscriptionEditorFormat(format: "yaml" | "uri") {
           : "当前节点无法生成可编辑的分享 URI";
     }
   }
+  updateSubscriptionBase64Toggle();
   subscriptionEditorFormatHint.textContent = format === "yaml"
     ? "当前 YAML 与上一格式同步；编辑后切换格式会重新解析当前内容。保存前会校验单节点配置。"
     : editingSubscriptionUsesRawURI
-      ? "这是编辑输入时保留的原始 URI；保存后重新解析，URI 参数和编码按文本内容保留。"
+      ? "参数值和节点备注已解码为可读文本；保存时会重新进行 URI 编码，结构性分隔符保持安全。"
       : editingSubscriptionURIAvailable
-        ? "这是根据当前编辑内容转换生成的分享 URI，并非原始输入；URI 无法表达的 YAML 专有字段可能在保存后丢失。"
+        ? "参数值已解码为可读文本；保存时会重新进行 URI 编码。部分 YAML 专有字段无法通过 URI 表达。"
         : "当前节点没有可编辑的 URI 表示，请使用 YAML 编辑。";
 }
 
@@ -17058,6 +17224,9 @@ function editSubscriptionNode(index: number) {
     uri: node.rawURI || node.shareURI || "",
   };
   editingSubscriptionUsesRawURI = Boolean(node.rawURI);
+  editingSubscriptionBase64Edit = null;
+  editingSubscriptionBase64Import = null;
+  editingSubscriptionURIDecoded = false;
   editingSubscriptionURIAvailable = Boolean(editingSubscriptionDrafts.uri.trim());
   editingSubscriptionFormat = "yaml";
   subscriptionNodeEditorInput.value = editingSubscriptionDrafts.yaml;
@@ -17079,7 +17248,10 @@ function editSubscriptionNode(index: number) {
 }
 
 subscriptionNodeEditorInput.addEventListener("input", () => {
-  if (editingSubscriptionFormat === "uri") renderSubscriptionURIHighlight(subscriptionNodeEditorInput.value);
+  if (editingSubscriptionFormat === "uri") {
+    renderSubscriptionURIHighlight(subscriptionNodeEditorInput.value);
+    if (!editingSubscriptionBase64Edit) updateSubscriptionBase64Toggle();
+  }
 });
 subscriptionNodeEditorInput.addEventListener("scroll", () => {
   if (editingSubscriptionFormat !== "uri") return;
@@ -17087,9 +17259,112 @@ subscriptionNodeEditorInput.addEventListener("scroll", () => {
   subscriptionURIHighlight.scrollLeft = subscriptionNodeEditorInput.scrollLeft;
 });
 
+subscriptionBase64Toggle.addEventListener("click", () => {
+  if (editingSubscriptionFormat !== "uri") return;
+  const current = subscriptionNodeEditorInput.value.trim();
+  if (editingSubscriptionBase64Import) {
+    subscriptionNodeEditorInput.value = editingSubscriptionBase64Import.original;
+    editingSubscriptionDrafts.uri = editingSubscriptionBase64Import.original;
+    editingSubscriptionBase64Import = null;
+    editingSubscriptionURIDecoded = false;
+    renderSubscriptionURIHighlight(subscriptionNodeEditorInput.value);
+    updateSubscriptionBase64Toggle();
+    subscriptionEditorFormatHint.textContent = "已恢复粘贴前的 Base64 原文。";
+    return;
+  }
+  const imported = decodeSubscriptionBase64Import(current);
+  if (imported) {
+    editingSubscriptionBase64Import = { original: current, decoded: imported };
+    editingSubscriptionBase64Edit = null;
+    editingSubscriptionURIDecoded = true;
+    const readable = transformSubscriptionURIList(imported, true);
+    subscriptionNodeEditorInput.value = readable;
+    editingSubscriptionDrafts.uri = readable;
+    renderSubscriptionURIHighlight(readable);
+    updateSubscriptionBase64Toggle();
+    subscriptionEditorFormatHint.textContent = "已解码整份节点订阅。保存时直接按普通 URI 解析，不会重新编码整份订阅；如果包含多个节点，单节点编辑器会提示数量不匹配，请在订阅输入区导入多节点内容。";
+    subscriptionNodeEditorInput.focus();
+    return;
+  }
+  if (editingSubscriptionBase64Edit) {
+    try {
+      const encoded = encodeSubscriptionBase64AfterEditing(current, editingSubscriptionBase64Edit);
+      subscriptionNodeEditorInput.value = encoded;
+      editingSubscriptionDrafts.uri = encoded;
+      editingSubscriptionBase64Edit = null;
+      renderSubscriptionURIHighlight(encoded);
+      updateSubscriptionBase64Toggle();
+      subscriptionEditorFormatHint.textContent = "已恢复 URI 内嵌的 Base64 编码；保存时将按原始 URI 格式校验。";
+    } catch (error) {
+      addToast(`Base64 编码失败：${String(error)}`, "warning");
+    }
+    return;
+  }
+  const decoded = decodeSubscriptionBase64ForEditing(current);
+  if (!decoded) {
+    addToast("未识别到 Base64 节点订阅或 VMess / Shadowsocks 内嵌 Base64 内容。", "warning");
+    return;
+  }
+  editingSubscriptionBase64Edit = decoded.edit;
+  subscriptionNodeEditorInput.value = decoded.value;
+  editingSubscriptionDrafts.uri = decoded.value;
+  renderSubscriptionURIHighlight(decoded.value);
+  updateSubscriptionBase64Toggle();
+  subscriptionEditorFormatHint.textContent = "已解码 URI 内嵌的 Base64 字段；保存时会自动恢复对应字段的编码。";
+  subscriptionNodeEditorInput.focus();
+});
+
+// Pasting a whole Base64 subscription into the raw-URI editor decodes it in
+// place. The original payload remains available through the restore action.
+subscriptionNodeEditorInput.addEventListener("paste", () => {
+  if (editingSubscriptionFormat !== "uri") return;
+  editingSubscriptionBase64Import = null;
+  window.setTimeout(() => {
+    if (editingSubscriptionFormat !== "uri" || editingSubscriptionBase64Import) return;
+    const current = subscriptionNodeEditorInput.value.trim();
+    const decoded = decodeSubscriptionBase64Import(current);
+    if (!decoded) {
+      if (current.indexOf("://") >= 0) {
+        const readable = transformSubscriptionURIList(current, true);
+        editingSubscriptionURIDecoded = true;
+        subscriptionNodeEditorInput.value = readable;
+        editingSubscriptionDrafts.uri = readable;
+        renderSubscriptionURIHighlight(readable);
+      }
+      updateSubscriptionBase64Toggle();
+      return;
+    }
+    editingSubscriptionBase64Import = { original: current, decoded };
+    editingSubscriptionBase64Edit = null;
+    editingSubscriptionURIDecoded = true;
+    const readable = transformSubscriptionURIList(decoded, true);
+    subscriptionNodeEditorInput.value = readable;
+    editingSubscriptionDrafts.uri = readable;
+    renderSubscriptionURIHighlight(readable);
+    updateSubscriptionBase64Toggle();
+    subscriptionEditorFormatHint.textContent = "检测到整份 Base64 节点订阅，已自动解码。保存时直接解析普通 URI，不会重新编码整份订阅。";
+  }, 0);
+});
+
 for (const button of subscriptionEditorFormatButtons) {
   button.addEventListener("click", () => {
     const format = button.dataset.subscriptionEditorFormat;
+    if (format === "yaml" && editingSubscriptionBase64Import) {
+      editingSubscriptionDrafts.uri = subscriptionNodeEditorInput.value;
+      editingSubscriptionBase64Import = null;
+      updateSubscriptionBase64Toggle();
+    }
+    if (format === "yaml" && editingSubscriptionBase64Edit) {
+      try {
+        const encoded = encodeSubscriptionBase64AfterEditing(subscriptionNodeEditorInput.value, editingSubscriptionBase64Edit);
+        editingSubscriptionDrafts.uri = encoded;
+        subscriptionNodeEditorInput.value = encoded;
+        editingSubscriptionBase64Edit = null;
+      } catch (error) {
+        addToast(`切换格式前恢复 Base64 失败：${String(error)}`, "warning");
+        return;
+      }
+    }
     if (format === "yaml" || format === "uri") void setSubscriptionEditorFormat(format);
   });
 }
@@ -17150,7 +17425,20 @@ saveSubscriptionNodeButton.addEventListener("click", async () => {
     return;
   }
   editingSubscriptionDrafts[editingSubscriptionFormat] = subscriptionNodeEditorInput.value;
-  const editedValue = subscriptionNodeEditorInput.value.trim();
+  let editedValue = subscriptionNodeEditorInput.value.trim();
+  if (editingSubscriptionFormat === "uri") {
+    try {
+      if (editingSubscriptionBase64Edit) {
+        editedValue = encodeSubscriptionBase64AfterEditing(editedValue, editingSubscriptionBase64Edit);
+      }
+      if (editingSubscriptionURIDecoded) editedValue = transformSubscriptionURIList(editedValue, false);
+      editedValue = editedValue.trim();
+    } catch (error) {
+      addToast(`URI 编码失败：${String(error)}`, "error");
+      subscriptionNodeEditorInput.focus();
+      return;
+    }
+  }
   if (!editedValue) {
     addToast("节点内容不能为空", "warning");
     subscriptionNodeEditorInput.focus();
@@ -17168,6 +17456,8 @@ saveSubscriptionNodeButton.addEventListener("click", async () => {
     const updatedNode = { ...info.nodes[0], source: previousSource };
     subscriptionNodes[currentIndex] = updatedNode;
     editingSubscriptionNodeReference = updatedNode;
+    editingSubscriptionBase64Import = null;
+    editingSubscriptionBase64Edit = null;
     await refreshSubscriptionProfileForSource(previousSource);
     syncSubscriptionTextFromCards(`已更新本地解析节点；文本模式保留原始输入：${updatedNode.name || updatedNode.server}`);
     renderSubscriptionChips();

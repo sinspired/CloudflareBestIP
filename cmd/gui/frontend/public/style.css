@@ -1754,6 +1754,9 @@ html.subscription-editor-open, html.subscription-editor-open body { overflow: hi
 .subscription-editor-tabs button { min-height: 1.75rem; padding: 0.25rem 0.625rem; border: 0; border-radius: 0.375rem; background: transparent; color: var(--muted); font-size: 0.5625rem; cursor: pointer; }
 .subscription-editor-tabs button.active { background: var(--surface-floating); color: var(--accent); box-shadow: 0 1px 3px var(--shadow-soft); font-weight: 700; }
 .subscription-editor-tabs button:disabled { opacity: .4; cursor: not-allowed; }
+.subscription-editor-toolbar { display: flex; flex-wrap: wrap; align-items: center; min-width: 0; }
+.subscription-base64-toggle { display: inline-block; min-height: 1.75rem; margin-left: 0.5rem; padding: 0.25rem 0.625rem; border: 1px solid var(--line); border-radius: 0.375rem; background: var(--surface-inset); color: var(--accent); font-size: 0.5625rem; line-height: 1.2; cursor: pointer; vertical-align: middle; }
+.subscription-base64-toggle:disabled { opacity: .45; cursor: not-allowed; }
 .subscription-editor-format-hint { margin: -5px 0 0; color: var(--muted); font-size: 0.5625rem; line-height: 1.45; }
 #subscriptionNodeEditorInput { display: block; box-sizing: border-box; position: relative; z-index: 1; box-sizing: border-box; width: 100%; min-height: 13.75rem; max-height: 58vh; resize: vertical; padding: 0.6875rem; border: 1px solid var(--line); border-radius: 0.5625rem; background: var(--surface-inset); color: var(--ink); font: 0.625rem/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; tab-size: 2; }
 .subscription-uri-editor { position: relative; min-width: 0; }
@@ -1767,7 +1770,8 @@ html.subscription-editor-open, html.subscription-editor-open body { overflow: hi
 .uri-hl-key { color: var(--accent); }
 .uri-hl-equals { color: var(--muted); }
 .uri-hl-value { color: var(--ink); }
-.uri-hl-fragment { color: var(--muted); font-style: italic; }
+.uri-hl-fragment-marker { color: var(--muted); }
+.uri-hl-fragment-name { color: var(--accent); font-weight: 700; background: var(--accent-soft); border-radius: 0.2em; box-shadow: inset 0 -1px 0 var(--accent-border); }
 .subscription-editor-actions { display: flex; justify-content: flex-end; gap: 0.4375rem; }
 @media (max-width: 760px) {
   .subscription-editor { padding: 10px; }
