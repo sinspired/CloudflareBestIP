@@ -16002,6 +16002,8 @@ const subscriptionNodeEditor = byId<HTMLElement>("subscriptionNodeEditor");
 document.body.appendChild(subscriptionNodeEditor);
 const subscriptionNodeEditorInput = byId<HTMLTextAreaElement>("subscriptionNodeEditorInput");
 const subscriptionEditorFormatHint = byId<HTMLElement>("subscriptionEditorFormatHint");
+const subscriptionURIEditor = byId<HTMLElement>("subscriptionURIEditor");
+const subscriptionURIHighlight = byId<HTMLElement>("subscriptionURIHighlight");
 const subscriptionEditorFormatButtons = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-subscription-editor-format]"));
 const saveSubscriptionNodeButton = byId<HTMLButtonElement>("saveSubscriptionNode");
 let editingSubscriptionFormat: "yaml" | "uri" = "yaml";
@@ -16911,6 +16913,77 @@ subscriptionViewToggle.addEventListener("click", async () => {
   }
 });
 
+function appendURIHighlightText(parent: Node, text: string, className = "") {
+  if (!text) return;
+  if (!className) {
+    parent.appendChild(document.createTextNode(text));
+    return;
+  }
+  const span = document.createElement("span");
+  span.className = className;
+  span.textContent = text;
+  parent.appendChild(span);
+}
+
+function renderSubscriptionURIHighlight(value: string) {
+  const visible = editingSubscriptionFormat === "uri";
+  subscriptionURIEditor.classList.toggle("is-uri", visible);
+  if (!visible) {
+    subscriptionURIHighlight.textContent = "";
+    return;
+  }
+
+  const fragment = document.createDocumentFragment();
+  const lines = value.split("\n");
+  lines.forEach((line, lineIndex) => {
+    if (lineIndex) fragment.appendChild(document.createTextNode("\n"));
+    let cursor = 0;
+    const scheme = line.match(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//);
+    if (scheme) {
+      appendURIHighlightText(fragment, scheme[0], "uri-hl-scheme");
+      cursor = scheme[0].length;
+    }
+
+    const fragmentIndex = line.indexOf("#", cursor);
+    const queryIndex = line.indexOf("?", cursor);
+    let bodyEnd = line.length;
+    if (queryIndex >= 0) bodyEnd = queryIndex;
+    if (fragmentIndex >= 0 && fragmentIndex < bodyEnd) bodyEnd = fragmentIndex;
+    appendURIHighlightText(fragment, line.slice(cursor, bodyEnd), "uri-hl-authority");
+    cursor = bodyEnd;
+
+    if (cursor < line.length && line[cursor] === "?") {
+      appendURIHighlightText(fragment, "?", "uri-hl-separator");
+      cursor++;
+      const queryEnd = fragmentIndex >= cursor ? fragmentIndex : line.length;
+      const query = line.slice(cursor, queryEnd);
+      const params = query.split("&");
+      params.forEach((param, index) => {
+        if (index) appendURIHighlightText(fragment, "&", "uri-hl-separator");
+        const equals = param.indexOf("=");
+        if (equals < 0) {
+          appendURIHighlightText(fragment, param, "uri-hl-key");
+        } else {
+          appendURIHighlightText(fragment, param.slice(0, equals), "uri-hl-key");
+          appendURIHighlightText(fragment, "=", "uri-hl-equals");
+          appendURIHighlightText(fragment, param.slice(equals + 1), "uri-hl-value");
+        }
+      });
+      cursor = queryEnd;
+    }
+    if (cursor < line.length && line[cursor] === "#") {
+      appendURIHighlightText(fragment, line.slice(cursor), "uri-hl-fragment");
+      cursor = line.length;
+    }
+    if (cursor < line.length) appendURIHighlightText(fragment, line.slice(cursor));
+  });
+  subscriptionURIHighlight.textContent = "";
+  subscriptionURIHighlight.appendChild(fragment);
+  // Keep an extra line when the user has just entered a trailing newline.
+  if (value.endsWith("\n")) subscriptionURIHighlight.appendChild(document.createTextNode("\u00a0"));
+  subscriptionURIHighlight.scrollTop = subscriptionNodeEditorInput.scrollTop;
+  subscriptionURIHighlight.scrollLeft = subscriptionNodeEditorInput.scrollLeft;
+}
 async function setSubscriptionEditorFormat(format: "yaml" | "uri") {
   if (format === "uri" && !editingSubscriptionURIAvailable) return;
   if (format !== editingSubscriptionFormat) {
@@ -16947,6 +17020,7 @@ async function setSubscriptionEditorFormat(format: "yaml" | "uri") {
   }
   editingSubscriptionFormat = format;
   subscriptionNodeEditorInput.value = editingSubscriptionDrafts[format];
+  renderSubscriptionURIHighlight(subscriptionNodeEditorInput.value);
   for (const button of subscriptionEditorFormatButtons) {
     const active = button.dataset.subscriptionEditorFormat === format;
     button.classList.toggle("active", active);
@@ -16987,6 +17061,7 @@ function editSubscriptionNode(index: number) {
   editingSubscriptionURIAvailable = Boolean(editingSubscriptionDrafts.uri.trim());
   editingSubscriptionFormat = "yaml";
   subscriptionNodeEditorInput.value = editingSubscriptionDrafts.yaml;
+  renderSubscriptionURIHighlight(subscriptionNodeEditorInput.value);
   byId<HTMLElement>("subscriptionNodeEditorTitle").textContent = `编辑节点 · ${node.name || node.server}`;
   void setSubscriptionEditorFormat("yaml");
   const modalSurface = "var(--surface-modal, #ffffff)";
@@ -17002,6 +17077,15 @@ function editSubscriptionNode(index: number) {
   document.documentElement.classList.add("subscription-editor-open");
   subscriptionNodeEditorInput.focus();
 }
+
+subscriptionNodeEditorInput.addEventListener("input", () => {
+  if (editingSubscriptionFormat === "uri") renderSubscriptionURIHighlight(subscriptionNodeEditorInput.value);
+});
+subscriptionNodeEditorInput.addEventListener("scroll", () => {
+  if (editingSubscriptionFormat !== "uri") return;
+  subscriptionURIHighlight.scrollTop = subscriptionNodeEditorInput.scrollTop;
+  subscriptionURIHighlight.scrollLeft = subscriptionNodeEditorInput.scrollLeft;
+});
 
 for (const button of subscriptionEditorFormatButtons) {
   button.addEventListener("click", () => {

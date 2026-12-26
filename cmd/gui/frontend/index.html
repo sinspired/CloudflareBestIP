@@ -380,7 +380,10 @@
                       <div class="subscription-editor-heading"><div><strong id="subscriptionNodeEditorTitle">编辑代理节点</strong><span>直接修改节点原始数据；保存前会重新解析校验</span></div><button type="button" class="subscription-editor-close" data-subscription-editor-close aria-label="关闭">×</button></div>
                       <div class="subscription-editor-tabs" role="group" aria-label="编辑数据格式"><button type="button" data-subscription-editor-format="yaml" class="active" aria-pressed="true">Mihomo YAML</button><button type="button" data-subscription-editor-format="uri" aria-pressed="false">原始 URI</button></div>
                       <p class="subscription-editor-format-hint" id="subscriptionEditorFormatHint">编辑 Mihomo YAML 节点配置；保存前会重新解析并校验。</p>
-                      <textarea id="subscriptionNodeEditorInput" rows="18" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off"></textarea>
+                      <div class="subscription-uri-editor" id="subscriptionURIEditor">
+                        <pre class="subscription-uri-highlight" id="subscriptionURIHighlight" aria-hidden="true"></pre>
+                        <textarea id="subscriptionNodeEditorInput" rows="18" wrap="soft" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off"></textarea>
+                      </div>
                       <div class="subscription-editor-actions"><button type="button" class="button button-secondary" data-subscription-editor-close>取消</button><button type="button" class="button button-primary" id="saveSubscriptionNode">保存修改</button></div>
                     </div>
                   </div>

@@ -1755,12 +1755,25 @@ html.subscription-editor-open, html.subscription-editor-open body { overflow: hi
 .subscription-editor-tabs button.active { background: var(--surface-floating); color: var(--accent); box-shadow: 0 1px 3px var(--shadow-soft); font-weight: 700; }
 .subscription-editor-tabs button:disabled { opacity: .4; cursor: not-allowed; }
 .subscription-editor-format-hint { margin: -5px 0 0; color: var(--muted); font-size: 0.5625rem; line-height: 1.45; }
-#subscriptionNodeEditorInput { width: 100%; min-height: 13.75rem; max-height: 58vh; resize: vertical; padding: 0.6875rem; border: 1px solid var(--line); border-radius: 0.5625rem; background: var(--surface-inset); color: var(--ink); font: 0.625rem/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre; tab-size: 2; }
+#subscriptionNodeEditorInput { display: block; box-sizing: border-box; position: relative; z-index: 1; box-sizing: border-box; width: 100%; min-height: 13.75rem; max-height: 58vh; resize: vertical; padding: 0.6875rem; border: 1px solid var(--line); border-radius: 0.5625rem; background: var(--surface-inset); color: var(--ink); font: 0.625rem/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; tab-size: 2; }
+.subscription-uri-editor { position: relative; min-width: 0; }
+.subscription-uri-highlight { display: none; }
+.subscription-uri-editor.is-uri .subscription-uri-highlight { display: block; position: absolute; z-index: 0; top: 0; right: 0; bottom: 0; left: 0; box-sizing: border-box; min-height: 13.75rem; max-height: 58vh; margin: 0; padding: 0.6875rem; overflow: hidden; border: 1px solid transparent; border-radius: 0.5625rem; background: var(--surface-inset); color: var(--ink); font: 0.625rem/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; tab-size: 2; pointer-events: none; }
+.subscription-uri-editor.is-uri #subscriptionNodeEditorInput { background: transparent; color: transparent; -webkit-text-fill-color: transparent; caret-color: var(--ink); }
+.subscription-uri-editor.is-uri #subscriptionNodeEditorInput::selection { color: var(--ink); background: rgba(80, 140, 230, 0.32); }
+.uri-hl-scheme { color: var(--accent); font-weight: 700; }
+.uri-hl-authority { color: var(--ink); }
+.uri-hl-separator { color: var(--muted); }
+.uri-hl-key { color: var(--accent); }
+.uri-hl-equals { color: var(--muted); }
+.uri-hl-value { color: var(--ink); }
+.uri-hl-fragment { color: var(--muted); font-style: italic; }
 .subscription-editor-actions { display: flex; justify-content: flex-end; gap: 0.4375rem; }
 @media (max-width: 760px) {
   .subscription-editor { padding: 10px; }
   .subscription-editor-form { max-height: 88vh; grid-gap: 0.625rem; gap: 0.625rem; padding: 0.75rem; border-radius: 0.75rem; }
   #subscriptionNodeEditorInput { min-height: 48vh; max-height: 62vh; font-size: 0.6875rem; }
+  .subscription-uri-editor.is-uri .subscription-uri-highlight { min-height: 48vh; max-height: 62vh; font-size: 0.6875rem; }
 }
 
 .subscription-input-stage[hidden] { display: none; }
@@ -9111,3 +9124,20 @@ html.is-mobile .result-virtual-footer {
   line-height: 1.4;
 }
 
+/* Historical result library selections are a read-only view, not live settings. */
+body.is-viewing-history-library #libraryPickerTrigger,
+body.is-viewing-history-library #libraryCategoryFilters,
+body.is-viewing-history-library #librarySearch,
+body.is-viewing-history-library #libraryOptionList,
+body.is-viewing-history-library #applyRecommendedPreset,
+body.is-viewing-history-library #proxyipLibraryFilters,
+body.is-viewing-history-library #proxyipLibrarySelectRow,
+body.is-viewing-history-library #proxyipLibraryOptions,
+body.is-viewing-history-library #proxyipCustomPickerTrigger,
+body.is-viewing-history-library #proxyipCustomPickerPanel,
+body.is-viewing-history-library #directIP,
+body.is-viewing-history-library #subscriptionInput,
+body.is-viewing-history-library #mihomoServerFallbackCandidates {
+  pointer-events: none;
+  opacity: 0.72;
+}
