@@ -609,11 +609,31 @@ function resultColumnSpecs(mode = taskMode): SharedColumnSpec[] {
 type ResultMode = "cdn" | "proxyip" | "mihomo";
 type ResultHistorySummary = ScanSummary | ProxyIPTaskSummary | MihomoSummary;
 type ResultHistoryStorageStatus = "pending" | "indexeddb" | "localstorage" | "session";
+type ResultHistoryLibrarySnapshot = {
+  version: 1;
+  mode: ResultMode;
+  libraryCategory?: CDNLibraryCategory;
+  selectedLibraryIDs?: string[];
+  selectedCustomSourceIDs?: string[];
+  customSources?: CustomInputSource[];
+  directIP?: string;
+  manualIPSelected?: boolean;
+  proxyIPLibraryIDs?: string[];
+  proxyIPCustomSourceIDs?: string[];
+  activeProxyIPTag?: string;
+  proxyIPUseOptimizedCandidates?: boolean;
+  mihomoUseOptimizedCandidates?: boolean;
+  mihomoUsePreviousProxyIPCandidates?: boolean;
+  subscriptionInput?: string;
+  mihomoMode?: MihomoMode;
+  mihomoServerFallbackCandidates?: string;
+};
 type ResultHistoryEntry = {
   id: string;
   mode: ResultMode;
   savedAt: number;
   libraryLabel?: string;
+  librarySnapshot?: ResultHistoryLibrarySnapshot;
   premiumRouteCount?: number;
   resultCount: number;
   summaryText: string;
@@ -626,6 +646,7 @@ type StoredResultHistoryRecord = {
   mode: ResultMode;
   savedAt: number;
   libraryLabel?: string;
+  librarySnapshot?: ResultHistoryLibrarySnapshot;
   premiumRouteCount?: number;
   resultCount: number;
   summaryText: string;
@@ -694,6 +715,7 @@ function putResultHistoryRecord(entry: ResultHistoryEntry): Promise<boolean> {
           mode: entry.mode,
           savedAt: entry.savedAt,
           libraryLabel: entry.libraryLabel,
+          librarySnapshot: entry.librarySnapshot,
           premiumRouteCount: entry.premiumRouteCount,
           resultCount: entry.resultCount,
           summaryText: entry.summaryText,
@@ -729,6 +751,23 @@ function getResultHistoryRecord(id: string): Promise<ResultHistorySummary | null
   });
 }
 
+
+function getResultHistoryLibrarySnapshot(id: string, mode: ResultMode): Promise<ResultHistoryLibrarySnapshot | undefined> {
+  return openResultDatabase().then(database => {
+    if (!database) return undefined;
+    return new Promise<ResultHistoryLibrarySnapshot | undefined>(resolve => {
+      try {
+        const request = database.transaction(resultDatabaseStore, "readonly").objectStore(resultDatabaseStore).get(id);
+        request.onsuccess = () => {
+          const record = request.result as StoredResultHistoryRecord | undefined;
+          const snapshot = record?.librarySnapshot;
+          resolve(snapshot && snapshot.version === 1 && snapshot.mode === mode ? snapshot : undefined);
+        };
+        request.onerror = () => resolve(undefined);
+      } catch { resolve(undefined); }
+    });
+  });
+}
 
 function listResultHistoryRecords(mode: ResultMode): Promise<StoredResultHistoryRecord[]> {
   return openResultDatabase().then(database => {
@@ -12158,6 +12197,7 @@ function scheduleSettingsSave() {
 
 async function startScan() {
   if (running) return;
+  restoreLiveLibrarySelection();
   const options = readOptions();
   options.locale = getCurrentLocale();
   // Manual IPs and custom files/URLs belong exclusively to the custom
@@ -12274,6 +12314,7 @@ function validateIPInfoConcurrency(): boolean {
 
 async function startProxyIPScan() {
   if (running || !validateIPInfoConcurrency()) return;
+  restoreLiveLibrarySelection();
   // Normalize and validate the endpoint synchronously before taking the UI
   // into a running state. No remote work has started if this check fails.
   let endpoint = normalizeProxyCheckEndpoint(selectedProxyCheckEndpoint());
@@ -12809,6 +12850,7 @@ function setMihomoPreparationProgress(percent: number, state: string, detail: st
 
 async function startMihomoScan() {
   if (running || !validateIPInfoConcurrency()) return;
+  restoreLiveLibrarySelection();
   mihomoProgressMax = 0;
   const subscription = subscriptionInput.value.trim();
   const hasCurrentParsedNodes = subscriptionNodes.length > 0 && subscriptionParsedInput === subscription;
@@ -17328,7 +17370,7 @@ function persistResultHistoryFallback(entry: ResultHistoryEntry): boolean {
     // Older WebViews may not expose IndexedDB. Use localStorage only as a
     // conservative fallback: avoid pushing multi-megabyte snapshots into a
     // synchronous storage API or exhausting the space used by app settings.
-    const serialized = JSON.stringify(entry.summary);
+    const serialized = JSON.stringify({ version: 2, summary: entry.summary, librarySnapshot: entry.librarySnapshot });
     if (serialized.length > 1_500_000) return false;
     window.localStorage.setItem(resultHistoryFallbackKey(entry), serialized);
     entry.storageStatus = "localstorage";
@@ -17342,9 +17384,20 @@ function readResultHistoryFallback(entry: Pick<ResultHistoryEntry, "mode" | "id"
   try {
     const raw = window.localStorage.getItem(resultHistoryFallbackKey(entry));
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as unknown;
-    return isValidResultHistorySummary(entry.mode, parsed) ? parsed : null;
+    const parsed = JSON.parse(raw) as { summary?: unknown } | unknown;
+    const summary = parsed && typeof parsed === "object" && "summary" in parsed ? (parsed as { summary: unknown }).summary : parsed;
+    return isValidResultHistorySummary(entry.mode, summary) ? summary : null;
   } catch { return null; }
+}
+
+function readResultHistoryLibrarySnapshotFallback(entry: Pick<ResultHistoryEntry, "mode" | "id">): ResultHistoryLibrarySnapshot | undefined {
+  try {
+    const raw = window.localStorage.getItem(resultHistoryFallbackKey(entry));
+    if (!raw) return undefined;
+    const parsed = JSON.parse(raw) as { librarySnapshot?: ResultHistoryLibrarySnapshot };
+    const snapshot = parsed?.librarySnapshot;
+    return snapshot && snapshot.version === 1 && snapshot.mode === entry.mode ? snapshot : undefined;
+  } catch { return undefined; }
 }
 
 function removeResultHistoryFallback(entry: Pick<ResultHistoryEntry, "mode" | "id">) {
@@ -17504,6 +17557,131 @@ function formatResultHistoryDate(timestamp: number): string {
   } catch { return new Date(timestamp).toLocaleString(); }
 }
 
+function captureResultHistoryLibrarySnapshot(mode: ResultMode, includeAllCustomSources = false): ResultHistoryLibrarySnapshot {
+  const customSelection = new Set(mode === "cdn" ? selectedCustomSourceIDs : selectedProxyIPCustomSourceIDs);
+  const customSourceSnapshot = customInputSources
+    .filter(source => includeAllCustomSources || customSelection.has(source.id))
+    .map(source => ({ ...source }));
+  return {
+    version: 1,
+    mode,
+    ...(mode === "cdn" ? {
+      libraryCategory: activeLibraryCategory,
+      selectedLibraryIDs: [...selectedLibraryIDs],
+      selectedCustomSourceIDs: [...selectedCustomSourceIDs],
+      customSources: customSourceSnapshot,
+      directIP: byId<HTMLTextAreaElement>("directIP").value,
+      manualIPSelected,
+    } : mode === "proxyip" ? {
+      proxyIPLibraryIDs: [...selectedProxyIPLibraryIDs],
+      proxyIPCustomSourceIDs: [...selectedProxyIPCustomSourceIDs],
+      customSources: customSourceSnapshot,
+      activeProxyIPTag,
+      proxyIPUseOptimizedCandidates,
+      mihomoUseOptimizedCandidates,
+      mihomoUsePreviousProxyIPCandidates,
+    } : {
+      subscriptionInput: subscriptionInput.value,
+      mihomoMode,
+      mihomoServerFallbackCandidates: byId<HTMLTextAreaElement>("mihomoServerFallbackCandidates").value,
+    }),
+  };
+}
+
+let liveLibraryStateBeforeHistory: ResultHistoryLibrarySnapshot | null = null;
+let viewingHistoricalLibrary = false;
+let historyLibraryDisabledStates: Array<{ element: HTMLButtonElement | HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement; disabled: boolean }> = [];
+
+function setHistoryLibraryReadOnly(readOnly: boolean) {
+  if (readOnly) {
+    const selector = [
+      "#libraryPickerTrigger", "#libraryCategoryFilters button", "#librarySearch",
+      "#libraryOptionList button", "#libraryOptionList input", "#applyRecommendedPreset",
+      "#proxyipLibraryFilters button", "#proxyipLibrarySelectRow select",
+      "#proxyipLibraryOptions button", "#proxyipLibraryOptions input",
+      "#proxyipCustomPickerTrigger", "#proxyipCustomPickerPanel button", "#proxyipCustomPickerPanel input",
+      "#directIP", "#subscriptionInput", "#mihomoServerFallbackCandidates",
+    ].join(",");
+    historyLibraryDisabledStates = Array.from(document.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(selector))
+      .map(element => ({ element, disabled: element.disabled }));
+    historyLibraryDisabledStates.forEach(item => { item.element.disabled = true; });
+    return;
+  }
+  historyLibraryDisabledStates.forEach(item => { item.element.disabled = item.disabled; });
+  historyLibraryDisabledStates = [];
+}
+
+function renderHistoricalLibrarySelection(snapshot: ResultHistoryLibrarySnapshot) {
+  if (!liveLibraryStateBeforeHistory) liveLibraryStateBeforeHistory = captureResultHistoryLibrarySnapshot(snapshot.mode, true);
+  viewingHistoricalLibrary = true;
+  if (snapshot.mode === "cdn") {
+    if (snapshot.libraryCategory) activeLibraryCategory = snapshot.libraryCategory;
+    selectedLibraryIDs = [...(snapshot.selectedLibraryIDs || [])];
+    selectedCustomSourceIDs = [...(snapshot.selectedCustomSourceIDs || [])];
+    if (snapshot.customSources) customInputSources = snapshot.customSources.map(source => ({ ...source }));
+    if (typeof snapshot.directIP === "string") byId<HTMLTextAreaElement>("directIP").value = snapshot.directIP;
+    manualIPSelected = snapshot.manualIPSelected === true;
+    renderLibraryCategoryFilters();
+    renderCDNLibraryOptions();
+    setLibraryPickerSummary();
+    updateCustomSourceDescription();
+  } else if (snapshot.mode === "proxyip") {
+    selectedProxyIPLibraryIDs = [...(snapshot.proxyIPLibraryIDs || [])];
+    selectedProxyIPCustomSourceIDs = [...(snapshot.proxyIPCustomSourceIDs || [])];
+    if (snapshot.customSources) customInputSources = snapshot.customSources.map(source => ({ ...source }));
+    if (snapshot.activeProxyIPTag) activeProxyIPTag = snapshot.activeProxyIPTag;
+    if (typeof snapshot.proxyIPUseOptimizedCandidates === "boolean") proxyIPUseOptimizedCandidates = snapshot.proxyIPUseOptimizedCandidates;
+    if (typeof snapshot.mihomoUseOptimizedCandidates === "boolean") mihomoUseOptimizedCandidates = snapshot.mihomoUseOptimizedCandidates;
+    if (typeof snapshot.mihomoUsePreviousProxyIPCandidates === "boolean") mihomoUsePreviousProxyIPCandidates = snapshot.mihomoUsePreviousProxyIPCandidates;
+    renderProxyIPLibraryOptions();
+  } else {
+    subscriptionInput.value = snapshot.subscriptionInput || "";
+    if (snapshot.mihomoMode) mihomoMode = snapshot.mihomoMode;
+    byId<HTMLTextAreaElement>("mihomoServerFallbackCandidates").value = snapshot.mihomoServerFallbackCandidates || "";
+  }
+  if (snapshot.mode === "cdn") {
+    sourceDescription.textContent = `历史记录来源快照（只读） · ${sourceDescription.textContent}`;
+  } else if (snapshot.mode === "proxyip") {
+    byId<HTMLElement>("proxyipLibraryStatus").textContent = `历史记录来源快照（只读） · ${proxyIPSelectionLabel()}`;
+  }
+  document.body.classList.add("is-viewing-history-library");
+  setHistoryLibraryReadOnly(true);
+}
+
+function restoreLiveLibrarySelection() {
+  if (!viewingHistoricalLibrary || !liveLibraryStateBeforeHistory) return;
+  const snapshot = liveLibraryStateBeforeHistory;
+  if (snapshot.mode === "cdn") {
+    if (snapshot.libraryCategory) activeLibraryCategory = snapshot.libraryCategory;
+    selectedLibraryIDs = [...(snapshot.selectedLibraryIDs || [])];
+    selectedCustomSourceIDs = [...(snapshot.selectedCustomSourceIDs || [])];
+    if (snapshot.customSources) customInputSources = snapshot.customSources.map(source => ({ ...source }));
+    if (typeof snapshot.directIP === "string") byId<HTMLTextAreaElement>("directIP").value = snapshot.directIP;
+    manualIPSelected = snapshot.manualIPSelected === true;
+    renderLibraryCategoryFilters();
+    renderCDNLibraryOptions();
+    setLibraryPickerSummary();
+    updateCustomSourceDescription();
+  } else if (snapshot.mode === "proxyip") {
+    selectedProxyIPLibraryIDs = [...(snapshot.proxyIPLibraryIDs || [])];
+    selectedProxyIPCustomSourceIDs = [...(snapshot.proxyIPCustomSourceIDs || [])];
+    if (snapshot.customSources) customInputSources = snapshot.customSources.map(source => ({ ...source }));
+    if (snapshot.activeProxyIPTag) activeProxyIPTag = snapshot.activeProxyIPTag;
+    if (typeof snapshot.proxyIPUseOptimizedCandidates === "boolean") proxyIPUseOptimizedCandidates = snapshot.proxyIPUseOptimizedCandidates;
+    if (typeof snapshot.mihomoUseOptimizedCandidates === "boolean") mihomoUseOptimizedCandidates = snapshot.mihomoUseOptimizedCandidates;
+    if (typeof snapshot.mihomoUsePreviousProxyIPCandidates === "boolean") mihomoUsePreviousProxyIPCandidates = snapshot.mihomoUsePreviousProxyIPCandidates;
+    renderProxyIPLibraryOptions();
+  } else {
+    subscriptionInput.value = snapshot.subscriptionInput || "";
+    if (snapshot.mihomoMode) mihomoMode = snapshot.mihomoMode;
+    byId<HTMLTextAreaElement>("mihomoServerFallbackCandidates").value = snapshot.mihomoServerFallbackCandidates || "";
+  }
+  setHistoryLibraryReadOnly(false);
+  liveLibraryStateBeforeHistory = null;
+  viewingHistoricalLibrary = false;
+  document.body.classList.remove("is-viewing-history-library");
+}
+
 function saveResultHistorySnapshot(mode: ResultMode, data: ResultHistorySummary, legacyLimited = false) {
   const now = Date.now();
   let entryID = currentHistoryRunIdByMode[mode];
@@ -17520,6 +17698,7 @@ function saveResultHistorySnapshot(mode: ResultMode, data: ResultHistorySummary,
       mode,
       savedAt: now,
       libraryLabel,
+      librarySnapshot: captureResultHistoryLibrarySnapshot(mode),
       premiumRouteCount,
       resultCount: resultHistoryResultCount(mode, snapshot),
       summaryText: resultHistorySummaryTextFor(mode, snapshot),
@@ -17531,6 +17710,7 @@ function saveResultHistorySnapshot(mode: ResultMode, data: ResultHistorySummary,
   } else {
     existing.summary = snapshot;
     existing.libraryLabel = libraryLabel || existing.libraryLabel || "来源未记录";
+    existing.librarySnapshot = captureResultHistoryLibrarySnapshot(mode);
     existing.premiumRouteCount = premiumRouteCount;
     existing.resultCount = resultHistoryResultCount(mode, snapshot);
     existing.summaryText = resultHistorySummaryTextFor(mode, snapshot);
@@ -17816,6 +17996,12 @@ async function showResultHistoryEntry(entry: ResultHistoryEntry, button?: HTMLBu
       return;
     }
     const snapshot = cloneResultHistorySummary(summary);
+    restoreLiveLibrarySelection();
+    entry.librarySnapshot = entry.librarySnapshot
+      || await getResultHistoryLibrarySnapshot(entry.id, entry.mode)
+      || readResultHistoryLibrarySnapshotFallback(entry);
+    if (entry.librarySnapshot) renderHistoricalLibrarySelection(entry.librarySnapshot);
+    else addToast("这条历史记录没有保存 IP 库选择快照，当前 IP 库保持不变。", "warning");
     if (entry.storageStatus === "indexeddb" || entry.storageStatus === "localstorage") entry.summary = undefined;
     selectedHistoryIdByMode[entry.mode] = entry.id;
     persistSelectedHistory(entry.mode);
@@ -17892,6 +18078,7 @@ async function restoreCachedSummaries() {
         mode,
         savedAt: record.savedAt,
         libraryLabel: record.libraryLabel,
+        librarySnapshot: record.librarySnapshot,
         premiumRouteCount: record.premiumRouteCount,
         resultCount: record.resultCount,
         summaryText: record.summaryText,
