@@ -5644,12 +5644,12 @@ input[type="hidden"] {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex: 0 0 1.8rem;
+  flex: 0 0 1.62rem;
   box-sizing: border-box;
-  width: 1.8rem;
-  min-width: 1.8rem;
-  height: 1.8rem;
-  min-height: 1.8rem;
+  width: 1.62rem;
+  min-width: 1.62rem;
+  height: 1.62rem;
+  min-height: 1.62rem;
   margin: 0;
   padding: 0;
   border: 0;
@@ -5665,7 +5665,7 @@ input[type="hidden"] {
 .custom-library-source-add:focus-visible,
 .custom-library-source-add-icon:focus-visible { outline: 2px solid var(--accent-border); outline-offset: 1px; }
 .custom-library-source-add svg,
-.custom-library-source-add-icon svg { display: block; width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 1.55; stroke-linecap: round; stroke-linejoin: round; }
+.custom-library-source-add-icon svg { display: block; width: 0.84rem; height: 0.84rem; fill: none; stroke: currentColor; stroke-width: 1.55; stroke-linecap: round; stroke-linejoin: round; }
 
 /* ProxyIP/Mihomo shares the complete picker component with CDN; only its opening direction differs. */
 .proxyip-custom-picker-panel.opens-above { top: auto; bottom: calc(100% + 0.28rem); }
@@ -9058,4 +9058,55 @@ html.is-mobile #customSourcePanelManual .custom-source-editor-tool {
 }
 .mobile-network-confirm-message p.mobile-network-confirm-verse + p.mobile-network-confirm-verse {
   margin-top: 0.68rem;
+}
+
+
+/* Virtualized result summary: a compact, consistent footer for card and list views. */
+.result-virtual-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 2rem;
+  margin: 0;
+  padding: 0.55rem 0.5rem 0.7rem;
+  color: var(--muted);
+  font-size: 0.625rem;
+  font-weight: 500;
+  line-height: 1.45;
+  letter-spacing: 0.01em;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.result-virtual-footer-row > .result-pagination-cell {
+  padding: 0;
+}
+.result-virtual-footer-row .result-virtual-footer {
+  margin: 0;
+  padding: 0.55rem 0.5rem 0.7rem;
+}
+@media (max-width: 640px) {
+  .result-virtual-footer {
+    min-height: 1.75rem;
+    padding: 0.45rem 0.25rem 0.6rem;
+    font-size: 0.575rem;
+    line-height: 1.4;
+    font-weight: 500;
+  }
+  .result-virtual-footer-row > .result-pagination-cell {
+    padding: 0;
+  }
+  .result-virtual-footer-row .result-virtual-footer {
+    padding: 0.45rem 0.25rem 0.6rem;
+    font-size: 0.575rem;
+  }
+}
+html.is-mobile .result-virtual-footer {
+  min-height: 1.75rem;
+  padding: 0.45rem 0.25rem 0.6rem;
+  font-size: 0.575rem;
+  line-height: 1.4;
 }
