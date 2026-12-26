@@ -3587,16 +3587,18 @@ function isLogNearBottom(): boolean {
   return logBox.scrollHeight - logBox.scrollTop - logBox.clientHeight <= 36;
 }
 
-function appendFormattedLogText(line: HTMLElement, message: string) {
+const logAbsolutePathPattern = /[A-Za-z]:[\\/](?:[^<>:"|?*\r\n]+[\\/])*[^<>:"|?*\r\n]*?\.(?:csv|txt|json|ya?ml|log|zip|zst|exe|dll|conf|toml|dat|db|pem|crt|key|md|html|xml|bin|tar|gz|bak|ini|cfg|go|js|ts|css|ps1|sh)(?=$|[\s),;，。])/gi;
+
+function appendTokenizedLogText(line: HTMLElement, message: string) {
   logTokenPattern.lastIndex = 0;
   let cursor = 0;
   let match: RegExpExecArray | null;
   while ((match = logTokenPattern.exec(message)) !== null) {
-    const token = document.createElement("span");
     const prefix = match[1] || match[3] || match[5] || match[7] || "";
     const tokenValue = match[2] || match[4] || match[6] || match[8] || "";
     const tokenStart = match.index + prefix.length;
     if (tokenStart > cursor) line.appendChild(document.createTextNode(message.slice(cursor, tokenStart)));
+    const token = document.createElement("span");
     const kind = match[2] || match[4] ? "ip" : match[6] ? "file" : "number";
     token.className = `log-token log-token-${kind}`;
     token.textContent = tokenValue;
@@ -3604,6 +3606,24 @@ function appendFormattedLogText(line: HTMLElement, message: string) {
     cursor = match.index + match[0].length;
   }
   if (cursor < message.length) line.appendChild(document.createTextNode(message.slice(cursor)));
+}
+
+function appendFormattedLogText(line: HTMLElement, message: string) {
+  // Parse absolute Windows paths before IPs and numbers. The path matcher allows
+  // spaces and Unicode, and stops at the delimiter after a recognized extension.
+  logAbsolutePathPattern.lastIndex = 0;
+  let cursor = 0;
+  let match: RegExpExecArray | null;
+  while ((match = logAbsolutePathPattern.exec(message)) !== null) {
+    if (match.index > cursor) appendTokenizedLogText(line, message.slice(cursor, match.index));
+    const token = document.createElement("span");
+    token.className = "log-token log-token-file";
+    token.textContent = match[0];
+    token.title = match[0];
+    line.appendChild(token);
+    cursor = match.index + match[0].length;
+  }
+  if (cursor < message.length) appendTokenizedLogText(line, message.slice(cursor));
 }
 
 function createLogLine(message: string): HTMLElement {

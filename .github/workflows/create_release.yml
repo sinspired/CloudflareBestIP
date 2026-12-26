@@ -98,6 +98,13 @@ jobs:
             }
             Copy-Item $installer.FullName "$releaseDir/CloudflareBestIP-windows-$arch-setup.exe" -Force
 
+            # Build a distinct portable binary. The NSIS installer above must
+            # never package the portable-mode executable.
+            wails3 task windows:build "GUI_VERSION=$env:GITHUB_REF_NAME" "ARCH=$arch" "EXTRA_TAGS=portable"
+            if ($LASTEXITCODE -ne 0) {
+              throw "Windows $arch portable build failed with exit code $LASTEXITCODE."
+            }
+
             $portable = 'bin/cloudflarebestip.exe'
             if (-not (Test-Path $portable) -or (Get-Item $portable).Length -eq 0) {
               throw "Windows $arch portable GUI executable was not generated in bin/."

@@ -643,6 +643,15 @@ func isRetiredProxyCheckEndpoint(raw string) bool {
 	}
 }
 
+func isDevelopmentRun() bool {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return false
+	}
+	_, err = os.Stat(filepath.Join(cwd, "go.mod"))
+	return err == nil
+}
+
 func (s *ScanService) applicationBaseDir() (string, error) {
 	if application.System.IsMobile() {
 		base := strings.TrimSpace(application.Mobile.StoragePath())
@@ -651,10 +660,12 @@ func (s *ScanService) applicationBaseDir() (string, error) {
 		}
 		return base, nil
 	}
-	if cwd, err := os.Getwd(); err == nil {
-		if _, statErr := os.Stat(filepath.Join(cwd, "go.mod")); statErr == nil {
-			return filepath.Abs(cwd)
+	if isDevelopmentRun() {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return "", err
 		}
+		return filepath.Abs(cwd)
 	}
 	executable, err := os.Executable()
 	if err != nil {
@@ -667,19 +678,46 @@ func (s *ScanService) applicationBaseDir() (string, error) {
 	return filepath.Abs(base)
 }
 
-// applicationDataDir keeps all generated downloads, caches, scan outputs and
-// temporary files under one data/ folder beside the desktop application (or
-// inside mobile private storage). It also migrates legacy root-level files.
+// applicationDataDir keeps generated downloads, caches, scan outputs and
+// temporary files beside portable installations. Installed Windows builds
+// use the current user's LocalAppData, regardless of the install directory.
+// Legacy files are copied from the previous executable-adjacent location;
+// they are never removed there.
 func (s *ScanService) applicationDataDir() (string, error) {
 	base, err := s.applicationBaseDir()
 	if err != nil {
 		return "", err
 	}
-	dataDir := filepath.Join(base, "data")
+
+	dataBase := base
+	copyLegacy := false
+	// The installer and portable builds intentionally use different data
+	// locations even though they share the same application source.
+	// Development runs keep using the repository directory.
+	if runtime.GOOS == "windows" && !application.System.IsMobile() && !isPortableBuild() && !isDevelopmentRun() {
+		// Wails v3 PathDataHome resolves the current user's LocalAppData on Windows.
+		userData := strings.TrimSpace(application.Path(application.PathDataHome))
+		if userData == "" {
+			return "", errors.New("Wails 未能解析当前用户的数据目录")
+		}
+		dataBase = filepath.Join(userData, "Sinspired", "Cloudflare Best IP")
+		copyLegacy = true
+	}
+
+	dataDir := filepath.Join(dataBase, "data")
 	if err := engine.EnsureDataLayout(dataDir); err != nil {
 		return "", err
 	}
-	if err := migrateLegacyAppData(base, dataDir); err != nil {
+	if copyLegacy {
+		// Previous releases may already have created data/ beside the EXE.
+		// Copy it first so existing lists and results survive the path change.
+		if err := copyLegacyDirectory(filepath.Join(base, "data"), dataDir); err != nil {
+			return "", fmt.Errorf("复制旧数据目录失败: %w", err)
+		}
+		if err := migrateLegacyAppDataCopy(base, dataDir); err != nil {
+			return "", err
+		}
+	} else if err := migrateLegacyAppData(base, dataDir); err != nil {
 		return "", err
 	}
 	return dataDir, nil
@@ -759,6 +797,101 @@ func legacyResultFolder(name string) string {
 	default:
 		return "cdn"
 	}
+}
+
+// copyLegacyFile copies a legacy file without modifying the protected
+// installation directory. A newer source replaces an older destination.
+func copyLegacyFile(source, destination string) error {
+	if err := os.MkdirAll(filepath.Dir(destination), 0o700); err != nil {
+		return err
+	}
+	sourceInfo, err := os.Stat(source)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	if destinationInfo, statErr := os.Stat(destination); statErr == nil && !sourceInfo.ModTime().After(destinationInfo.ModTime()) {
+		return nil
+	} else if statErr != nil && !errors.Is(statErr, os.ErrNotExist) {
+		return statErr
+	}
+	body, err := os.ReadFile(source)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(destination, body, sourceInfo.Mode().Perm())
+}
+
+func copyLegacyDirectory(sourceDir, destinationDir string) error {
+	entries, err := os.ReadDir(sourceDir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		source := filepath.Join(sourceDir, entry.Name())
+		destination := filepath.Join(destinationDir, entry.Name())
+		if entry.IsDir() {
+			if err := copyLegacyDirectory(source, destination); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := copyLegacyFile(source, destination); err != nil {
+			return fmt.Errorf("复制旧文件 %s 失败: %w", source, err)
+		}
+	}
+	return nil
+}
+
+func migrateLegacyAppDataCopy(baseDir, dataDir string) error {
+	entries, err := os.ReadDir(baseDir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		lower := strings.ToLower(name)
+		source := filepath.Join(baseDir, name)
+		if entry.IsDir() {
+			var destination string
+			switch lower {
+			case "source-cache":
+				destination = filepath.Join(dataDir, "cache", "sources")
+			case "tmp":
+				destination = filepath.Join(dataDir, "tmp")
+			}
+			if destination != "" {
+				if err := copyLegacyDirectory(source, destination); err != nil {
+					return err
+				}
+			}
+			continue
+		}
+		var destination string
+		switch {
+		case lower == "locations.json":
+			destination = filepath.Join(dataDir, "cache", name)
+		case strings.HasPrefix(lower, "ip_") && (strings.HasSuffix(lower, ".txt") || strings.HasSuffix(lower, ".csv") || strings.HasSuffix(lower, ".zip") || strings.HasSuffix(lower, ".list") || strings.HasSuffix(lower, ".dat") || strings.HasSuffix(lower, ".cache-revision") || strings.HasSuffix(lower, ".evidence.json")):
+			destination = filepath.Join(dataDir, "ip-lists", name)
+		case lower == "ip.txt" || lower == "txt.zip" || lower == "cm.txt":
+			destination = filepath.Join(dataDir, "ip-lists", name)
+		case lower == "scan_ips.txt" || lower == "scan_ips.csv" || lower == "cf_ips.csv" || lower == "proxyip.csv":
+			destination = filepath.Join(dataDir, "cache", "sources", name)
+		case (strings.HasPrefix(lower, "result_") || lower == "result.csv") && strings.HasSuffix(lower, ".csv"):
+			destination = filepath.Join(dataDir, "results", legacyResultFolder(name), name)
+		}
+		if destination != "" {
+			if err := copyLegacyFile(source, destination); err != nil {
+				return fmt.Errorf("复制旧文件 %s 失败: %w", source, err)
+			}
+		}
+	}
+	return engine.EnsureDataLayout(dataDir)
 }
 
 func migrateLegacyAppData(baseDir, dataDir string) error {
