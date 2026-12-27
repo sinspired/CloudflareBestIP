@@ -301,22 +301,7 @@ html.worker-api-dialog-fallback[data-effective-theme="dark"] .worker-api-source-
 html.no-flex-gap .worker-api-source-links { margin: -0.175rem; }
 html.no-flex-gap .worker-api-source-link { margin: 0.175rem; }
 
-@supports ((backdrop-filter: blur(16px)) or (-webkit-backdrop-filter: blur(16px))) {
-  html.is-mobile[data-effective-theme="light"] .scan-parameters-card {
-    background: var(--surface-card-glass);
-    border-color: var(--glass-edge);
-    box-shadow: var(--glass-rim-shadow);
-    -webkit-backdrop-filter: blur(18px) saturate(1.32);
-    backdrop-filter: blur(18px) saturate(1.32);
-  }
-}
-html.is-mobile[data-effective-theme="dark"] .scan-parameters-card {
-  border-color: var(--line);
-  background: var(--surface-card);
-  box-shadow: var(--mobile-glass-shadow);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
+/* Mobile scan-parameter card material is normalized in the shared flat-surface block below. */
 
 html.worker-api-dialog-fallback,
 html.worker-api-dialog-fallback body { overflow: hidden !important; }
@@ -5568,177 +5553,50 @@ html.is-mobile .log-toast-success {
 }
 
 /* ========================================================================
-   Round 13 — unify mobile mode surfaces and soften result controls
-   Prefer translucent fills and inner glass light over visible outlines.
-   Keep semantic states, layout, desktop rules, and focus accessibility.
+   Mobile glass surfaces — restrained depth, no reflective top edge
+   Use color layers and soft ambient shadows instead of visible card outlines.
+   Enable real backdrop blur only when the WebView reports support.
    ======================================================================== */
 @media (max-width: 760px) {
   html.is-mobile {
-    --mobile-glass-light-rim: inset 0 1px 0 rgba(255, 255, 255, 0.58), inset 0 -1px 0 rgba(255, 255, 255, 0.12);
-    --mobile-glass-light-depth: 0 2px 8px rgba(34, 49, 64, 0.035);
-    --mobile-control-fill: rgba(255, 255, 255, 0.20);
-    --mobile-control-rim: rgba(88, 105, 123, 0.035);
-  }
-  html.is-mobile[data-effective-theme="dark"] {
-    --mobile-glass-light-rim: inset 0 1px 0 rgba(255, 255, 255, 0.035), inset 0 -1px 0 rgba(0, 0, 0, 0.10);
-    --mobile-glass-light-depth: 0 2px 8px rgba(0, 0, 0, 0.13);
-    --mobile-control-fill: rgba(255, 255, 255, 0.025);
-    --mobile-control-rim: rgba(211, 225, 241, 0.035);
-  }
-
-  /* The three task modes share one card-material recipe. The CDN mode was
-     already close to this; apply the same surface to ProxyIP and Mihomo too. */
-  html.is-mobile #scanForm > .field-group,
-  html.is-mobile #scanForm > .quick-settings,
-  html.is-mobile #scanForm > .toggle-row,
-  html.is-mobile #scanForm > .advanced-settings,
-  html.is-mobile #proxyipConfig > .field-group,
-  html.is-mobile #proxyipConfig > .worker-advanced,
-  html.is-mobile #proxyipConfig > .mihomo-options,
-  html.is-mobile #mihomoSettings > .field-group,
-  html.is-mobile #mihomoSettings > .mihomo-options,
-  html.is-mobile #mihomoSettings > .mihomo-speed-option,
-  html.is-mobile #mihomoSettings > .mihomo-tuning-card,
-  html.is-mobile .scan-parameters-card {
-    border-color: var(--mobile-glass-border);
-    border-width: 0.75px;
-    border-style: solid;
-    box-shadow: var(--mobile-glass-light-rim), var(--mobile-glass-light-depth);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-
-  /* A slightly brighter top rim gives light glass the same liquid edge
-     definition that the dark theme already has, without drawing a frame. */
-  html.is-mobile[data-effective-theme="light"] #scanForm > .field-group,
-  html.is-mobile[data-effective-theme="light"] #scanForm > .quick-settings,
-  html.is-mobile[data-effective-theme="light"] #scanForm > .toggle-row,
-  html.is-mobile[data-effective-theme="light"] #scanForm > .advanced-settings,
-  html.is-mobile[data-effective-theme="light"] #proxyipConfig > .field-group,
-  html.is-mobile[data-effective-theme="light"] #proxyipConfig > .worker-advanced,
-  html.is-mobile[data-effective-theme="light"] #proxyipConfig > .mihomo-options,
-  html.is-mobile[data-effective-theme="light"] #mihomoSettings > .field-group,
-  html.is-mobile[data-effective-theme="light"] #mihomoSettings > .mihomo-options,
-  html.is-mobile[data-effective-theme="light"] #mihomoSettings > .mihomo-speed-option,
-  html.is-mobile[data-effective-theme="light"] #mihomoSettings > .mihomo-tuning-card,
-  html.is-mobile[data-effective-theme="light"] .scan-parameters-card {
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.66),
-                inset 0 -1px 0 rgba(255, 255, 255, 0.16),
-                0 2px 8px rgba(34, 49, 64, 0.032);
-  }
-
-  /* Segmented controls: the shared capsule is a filled surface, not a border.
-     Active tabs use a soft raised fill; inactive tabs stay transparent. */
-  html.is-mobile .proxyip-filter-tabs,
-  html.is-mobile .subscription-source-tabs,
-  html.is-mobile .mihomo-mode-options,
-  html.is-mobile .mihomo-dual-route-tabs {
-    border-color: transparent;
-    background: var(--mobile-control-fill);
-    box-shadow: inset 0 1px 2px rgba(20, 32, 45, 0.035), var(--mobile-glass-light-rim);
-  }
-  html.is-mobile .proxyip-filter-tab.active,
-  html.is-mobile .subscription-source-tab.active,
-  html.is-mobile .mihomo-mode-options label.is-active,
-  html.is-mobile .mihomo-dual-route-tab.is-active,
-  html.is-mobile .mihomo-dual-route-tab[aria-selected="true"] {
-    border-color: transparent;
-    box-shadow: 0 1px 3px rgba(20, 32, 45, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.26);
-  }
-  html.is-mobile .mihomo-dual-route-tab + .mihomo-dual-route-tab {
-    border-left-color: transparent;
-  }
-
-  /* The Config / Results switch should not have a hard bottom rule. Keep a
-     faint glass seam and the active indicator as the primary navigation cue. */
-  html.is-mobile .mobile-tabs {
-    border-bottom-color: transparent;
-    box-shadow: inset 0 -1px 0 rgba(120, 137, 153, 0.035);
-  }
-  html.is-mobile[data-effective-theme="dark"] .mobile-tabs {
-    box-shadow: inset 0 -1px 0 rgba(220, 232, 245, 0.035);
-  }
-
-  /* Result toolbar actions, help affordance, and idle state are quiet filled
-     controls rather than outlined pills. Running/completed/warning states keep
-     their semantic fills and readable foregrounds. */
-  html.is-mobile .result-toolbar-group-actions > button,
-  html.is-mobile .result-export-menu > summary,
-  html.is-mobile .result-column-settings > summary,
-  html.is-mobile .result-country-filter > summary,
-  html.is-mobile .result-view-switch,
-  html.is-mobile .result-help-button {
-    border-color: transparent;
-    background: var(--mobile-control-fill);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
-  }
-  html.is-mobile .result-toolbar-group-actions > button:hover:not(:disabled),
-  html.is-mobile .result-export-menu > summary:hover,
-  html.is-mobile .result-export-menu[open] > summary,
-  html.is-mobile .result-column-settings > summary:hover,
-  html.is-mobile .result-column-settings[open] > summary,
-  html.is-mobile .result-country-filter > summary:hover,
-  html.is-mobile .result-country-filter[open] > summary,
-  html.is-mobile .result-help-button:hover {
-    border-color: transparent;
-    background: var(--surface-hover);
-  }
-  html.is-mobile .result-toolbar-group-actions > button:focus-visible,
-  html.is-mobile .result-export-menu > summary:focus-visible,
-  html.is-mobile .result-column-settings > summary:focus-visible,
-  html.is-mobile .result-country-filter > summary:focus-visible,
-  html.is-mobile .result-help-button:focus-visible {
-    outline: none;
-    box-shadow: var(--quiet-focus-halo);
-  }
-
-  html.is-mobile .run-state {
-    border-color: transparent;
-    background: var(--mobile-control-fill);
-    box-shadow: none;
-  }
-  html.is-mobile .run-state.running,
-  html.is-mobile .run-state.preparing,
-  html.is-mobile .run-state.completed,
-  html.is-mobile .run-state.history,
-  html.is-mobile .run-state.stopping,
-  html.is-mobile .run-state.stopped {
-    border-color: transparent;
-  }
-}
-/* ========================================================================
-   Round 14 — remove visible mobile strokes from library chips and results
-   Use filled surfaces, soft inner glass light, and faint depth instead.
-   Keep state semantics, interaction, layout geometry, and desktop CSS intact.
-   ======================================================================== */
-@media (max-width: 760px) {
-  html.is-mobile {
-    --mobile-soft-card-rim: inset 0 1px 0 rgba(255, 255, 255, 0.66), inset 0 -1px 0 rgba(255, 255, 255, 0.12);
-    --mobile-soft-card-shadow: 0 2px 9px rgba(31, 48, 65, 0.045), 0 1px 2px rgba(31, 48, 65, 0.025);
+    --mobile-soft-card-rim: none;
+    --mobile-soft-card-shadow: 0 2px 8px rgba(31, 48, 65, 0.038), 0 1px 2px rgba(31, 48, 65, 0.018);
+    --mobile-soft-card-hover-shadow: 0 3px 10px rgba(31, 48, 65, 0.052), 0 1px 3px rgba(31, 48, 65, 0.024);
+    --mobile-soft-card-accent-shadow: 0 2px 8px rgba(var(--accent-rgb), 0.075), 0 1px 2px rgba(var(--accent-rgb), 0.035);
+    --mobile-result-card-shadow: 0 -1px 3px rgba(31, 48, 65, 0.016), -1px 1px 4px rgba(31, 48, 65, 0.024), 0 3px 11px rgba(31, 48, 65, 0.048), 0 1px 2px rgba(31, 48, 65, 0.022);
+    --mobile-result-card-hover-shadow: 0 -1px 3px rgba(31, 48, 65, 0.018), -1px 1px 5px rgba(31, 48, 65, 0.030), 0 4px 12px rgba(31, 48, 65, 0.058), 0 1px 3px rgba(31, 48, 65, 0.026);
+    --mobile-control-shadow: 0 1px 3px rgba(31, 48, 65, 0.045);
     --mobile-result-divider: rgba(91, 107, 123, 0.045);
     --mobile-result-divider-mid: rgba(91, 107, 123, 0.060);
+    --mobile-result-card-divider: rgba(91, 107, 123, 0.035);
     --mobile-source-chip-fill: rgba(255, 255, 255, 0.42);
     --mobile-source-chip-shadow: rgba(31, 48, 65, 0.035);
-    /* A visibly soft neutral fill for unselected library category pills. */
     --mobile-source-category-chip-fill: var(--surface-stage);
     --mobile-source-category-chip-shadow: rgba(31, 48, 65, 0.035);
+    --mobile-parameter-divider: rgba(91, 107, 123, 0.026);
+    --mobile-parameter-divider-mid: rgba(91, 107, 123, 0.042);
   }
-
   html.is-mobile[data-effective-theme="dark"] {
-    /* Retain the accepted dark-glass edge and depth character. */
-    --mobile-soft-card-rim: inset 0 1px 0 rgba(255, 255, 255, 0.035), inset 0 -1px 0 rgba(0, 0, 0, 0.12);
-    --mobile-soft-card-shadow: 0 2px 9px rgba(0, 0, 0, 0.16), 0 1px 2px rgba(0, 0, 0, 0.10);
+    --mobile-soft-card-shadow: 0 2px 8px rgba(0, 0, 0, 0.14), 0 1px 2px rgba(0, 0, 0, 0.075);
+    --mobile-soft-card-hover-shadow: 0 3px 10px rgba(0, 0, 0, 0.19), 0 1px 3px rgba(0, 0, 0, 0.10);
+    --mobile-soft-card-accent-shadow: 0 2px 8px rgba(0, 0, 0, 0.17), 0 1px 2px rgba(0, 0, 0, 0.09);
+    --mobile-result-card-shadow: 0 -1px 3px rgba(0, 0, 0, 0.10), -1px 1px 4px rgba(0, 0, 0, 0.12), 0 3px 11px rgba(0, 0, 0, 0.17), 0 1px 2px rgba(0, 0, 0, 0.085);
+    --mobile-result-card-hover-shadow: 0 -1px 3px rgba(0, 0, 0, 0.12), -1px 1px 5px rgba(0, 0, 0, 0.14), 0 4px 12px rgba(0, 0, 0, 0.20), 0 1px 3px rgba(0, 0, 0, 0.10);
+    --mobile-control-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
     --mobile-result-divider: rgba(205, 219, 234, 0.040);
     --mobile-result-divider-mid: rgba(205, 219, 234, 0.055);
+    --mobile-result-card-divider: rgba(205, 219, 234, 0.032);
     --mobile-source-chip-fill: rgba(255, 255, 255, 0.035);
     --mobile-source-chip-shadow: rgba(0, 0, 0, 0.10);
     --mobile-source-category-chip-fill: rgba(255, 255, 255, 0.035);
     --mobile-source-category-chip-shadow: transparent;
+    --mobile-parameter-divider: rgba(205, 219, 234, 0.024);
+    --mobile-parameter-divider-mid: rgba(205, 219, 234, 0.038);
   }
 
-  /* One final material recipe for the real top-level cards in all three modes.
-     The previous passes only lowered border opacity; the physical stroke was
-     still visible and individual nested surfaces kept their own shadows. */
+  /* Shared material for the three configuration modes and result cards.
+     Keep the perimeter invisible; depth comes from the surface and a soft
+     outer shadow. No inset highlight is used on any card. */
   html.is-mobile[data-effective-theme] #scanForm > .field-group,
   html.is-mobile[data-effective-theme] #scanForm > .quick-settings,
   html.is-mobile[data-effective-theme] #scanForm > .toggle-row,
@@ -5750,69 +5608,112 @@ html.is-mobile .log-toast-success {
   html.is-mobile[data-effective-theme] #mihomoSettings > .field-group,
   html.is-mobile[data-effective-theme] #mihomoSettings > .mihomo-options,
   html.is-mobile[data-effective-theme] #mihomoSettings > .mihomo-speed-option,
-  html.is-mobile[data-effective-theme] #mihomoSettings > .mihomo-tuning-card {
-    border-color: transparent;
+  html.is-mobile[data-effective-theme] #mihomoSettings > .mihomo-tuning-card,
+  html.is-mobile[data-effective-theme] .scan-parameters-card,
+  html.is-mobile[data-effective-theme] .metric-card,
+  html.is-mobile[data-effective-theme] .activity-panel,
+  html.is-mobile[data-effective-theme] .result-card,
+  html.is-mobile[data-effective-theme] .result-skeleton {
+    border-color: transparent !important;
     border-width: 0.75px;
     border-style: solid;
     border-radius: var(--mobile-card-radius, 1.125rem);
-    background: var(--mobile-glass-bg, var(--surface-card));
-    box-shadow: var(--mobile-soft-card-rim), var(--mobile-soft-card-shadow);
+    background: var(--mobile-glass-bg, var(--surface-card)) !important;
+    background-image: none !important;
+    box-shadow: var(--mobile-soft-card-shadow) !important;
+    filter: none !important;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
 
-  /* Library category filters and tag filters share .source-category-chip.
-     Their fill and typography communicate selection; no perimeter stroke is
-     needed. The neutral shadow keeps each capsule legible against the card. */
+  /* Result IP cards stay borderless. A diffuse upper ambient shadow restores
+     their top edge while a slightly fuller lower/left shadow keeps them legible
+     against the workspace without creating a visible frame. */
+  html.is-mobile[data-effective-theme] .result-card:not(.result-selected):not(.result-card-opened) {
+    border-color: transparent !important;
+    box-shadow: var(--mobile-result-card-shadow) !important;
+  }
+  html.is-mobile[data-effective-theme] .result-card:not(.result-selected):not(.result-card-opened):hover {
+    border-color: transparent !important;
+    box-shadow: var(--mobile-result-card-hover-shadow) !important;
+  }
+  html.is-mobile[data-effective-theme] .result-card.result-selected {
+    border-color: transparent !important;
+    background: var(--accent-soft) !important;
+    background-image: none !important;
+    box-shadow: var(--mobile-soft-card-accent-shadow) !important;
+  }
+  html.is-mobile[data-effective-theme] .result-card.result-card-opened {
+    border-color: transparent !important;
+    box-shadow: var(--mobile-soft-card-hover-shadow) !important;
+  }
+
+  /* Segmented controls use quiet fills and a tiny outer shadow on the active
+     segment only. This is ambient depth, not a top-edge reflection. */
+  html.is-mobile .proxyip-filter-tabs,
+  html.is-mobile .subscription-source-tabs,
+  html.is-mobile .mihomo-mode-options,
+  html.is-mobile .mihomo-dual-route-tabs {
+    box-shadow: none !important;
+  }
+  html.is-mobile .proxyip-filter-tab.active,
+  html.is-mobile .subscription-source-tab.active,
+  html.is-mobile .mihomo-mode-options label.is-active,
+  html.is-mobile .mihomo-dual-route-tab.is-active,
+  html.is-mobile .mihomo-dual-route-tab[aria-selected="true"] {
+    box-shadow: var(--mobile-control-shadow) !important;
+  }
+
+  /* Keep toolbar and result actions as soft filled controls. Their later
+     interaction reset removes all inset/gloss effects; only outer depth returns. */
+  html.is-mobile .result-toolbar-group-actions > button,
+  html.is-mobile .result-export-menu > summary,
+  html.is-mobile .result-column-settings > summary,
+  html.is-mobile .result-country-filter > summary,
+  html.is-mobile .result-view-switch,
+  html.is-mobile .result-help-button,
+  html.is-mobile .result-card-copy,
+  html.is-mobile .result-card-debug-row .result-card-mini-btn,
+  html.is-mobile .manual-ip-list-chip,
+  html.is-mobile .font-scale-preset,
+  html.is-mobile .accent-swatch {
+    background-image: none !important;
+  }
+  html.is-mobile .result-card-copy,
+  html.is-mobile .result-card-debug-row .result-card-mini-btn {
+    border-color: transparent;
+    background: var(--mobile-source-chip-fill);
+  }
+
+  /* Unselected IP-library categories retain their very faint surface and
+     ambient shadow; the selected chip is distinguished by theme color alone. */
   html.is-mobile .source-category-chip {
     border-color: transparent;
     background: var(--mobile-source-category-chip-fill);
     color: var(--muted);
-    box-shadow: 0 1px 2px var(--mobile-source-category-chip-shadow);
+    box-shadow: 0 1px 2px var(--mobile-source-category-chip-shadow) !important;
   }
   html.is-mobile .source-category-chip:hover:not(:disabled) {
     border-color: transparent;
     background: var(--surface-hover);
     color: var(--ink);
-    box-shadow: 0 1px 2px var(--mobile-source-category-chip-shadow);
+    box-shadow: 0 1px 2px var(--mobile-source-category-chip-shadow) !important;
   }
   html.is-mobile .source-category-chip.active,
   html.is-mobile .source-category-chip[aria-pressed="true"] {
     border-color: transparent;
     background: var(--accent-soft);
     color: var(--accent);
-    box-shadow: none;
-  }
-  html.is-mobile .source-category-chip:focus-visible {
-    outline: none;
-    box-shadow: var(--quiet-focus-halo), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+    box-shadow: none !important;
   }
 
-  /* Result cards: remove the outline entirely. A faint surface shadow and an
-     inner top reflection provide enough separation from the result workspace. */
-  html.is-mobile .result-card {
+  html.is-mobile .mihomo-identity-grid {
     border-color: transparent;
-    border-width: 0.75px;
-    background: var(--mobile-glass-bg, var(--surface-card));
-    box-shadow: var(--mobile-soft-card-rim), var(--mobile-soft-card-shadow);
-    transition: background-color 0.14s ease, box-shadow 0.14s ease;
-  }
-  html.is-mobile .result-card:not(.result-selected):not(.result-card-opened):hover {
-    border-color: transparent;
-    box-shadow: var(--mobile-soft-card-rim), 0 3px 10px rgba(31, 48, 65, 0.065);
-  }
-  html.is-mobile .result-card.result-selected {
-    border-color: transparent;
-    background: var(--accent-soft);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24),
-                0 2px 9px rgba(49, 108, 157, 0.085);
-  }
-  html.is-mobile .result-card.result-card-opened {
-    border-color: transparent;
-    box-shadow: var(--mobile-soft-card-rim), 0 3px 11px rgba(49, 108, 157, 0.075);
+    background: var(--surface-stage);
+    box-shadow: var(--mobile-soft-card-shadow) !important;
   }
 
-  /* Speed and latency stay as plain text fields, not nested metric tiles. */
+  /* Speed and latency remain plain text, not nested tiles. */
   html.is-mobile .result-card-field.metric {
     min-height: 0;
     padding: 0;
@@ -5821,63 +5722,21 @@ html.is-mobile .log-toast-success {
     background: transparent;
     box-shadow: none;
   }
-  html.is-mobile .mihomo-identity-grid {
-    border-color: transparent;
-    background: var(--surface-stage);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.20),
-                0 1px 4px var(--mobile-source-chip-shadow);
+  html.is-mobile .result-card-group-title,
+  html.is-mobile .result-card-copy-strip,
+  html.is-mobile .result-card-details,
+  html.is-mobile .result-card-footer {
+    border-top-color: var(--mobile-result-card-divider) !important;
+    box-shadow: none;
   }
-
-  /* Result labels keep their existing success/warning/error fills and text,
-     but neutral and semantic capsules no longer carry a hard rectangular rim. */
   html.is-mobile .result-card-badge,
   html.is-mobile .result-service-tag,
   html.is-mobile .proxyip-property-badge,
   html.is-mobile .mihomo-route-network-badge {
     border-color: transparent;
   }
-  html.is-mobile .result-card-copy,
-  html.is-mobile .result-card-debug-row .result-card-mini-btn {
-    border-color: transparent;
-    background: var(--mobile-source-chip-fill);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.20),
-                0 1px 3px var(--mobile-source-chip-shadow);
-  }
 
-  /* Replace card-internal solid borders with a fading light seam. This keeps
-     the result hierarchy readable without drawing full-width dividing rules. */
-  html.is-mobile .result-card-group-title,
-  html.is-mobile .result-card-copy-strip,
-  html.is-mobile .result-card-details,
-  html.is-mobile .result-card-footer {
-    border-top-color: transparent;
-    border-top-width: 0;
-    background-image: linear-gradient(
-      90deg,
-      transparent 0%,
-      var(--mobile-result-divider) 12%,
-      var(--mobile-result-divider-mid) 50%,
-      var(--mobile-result-divider) 88%,
-      transparent 100%
-    );
-    background-repeat: no-repeat;
-    background-position: left top;
-    background-size: 100% 1px;
-  }
-  html.is-mobile .result-card-group-title:first-child {
-    background-image: none;
-  }
-  html.is-mobile .result-card-group-title {
-    box-shadow: none;
-  }
-  html.is-mobile .result-card-copy-strip,
-  html.is-mobile .result-card-details,
-  html.is-mobile .result-card-footer {
-    box-shadow: none;
-  }
-
-  /* Table/history separators remain available for row tracking, but use a
-     softer line than the former global --quiet-divider token. */
+  /* Internal dividers remain as low-contrast separators, not card outlines. */
   html.is-mobile .table-wrap th,
   html.is-mobile .result-history-header,
   html.is-mobile .mobile-sticky-result-table th {
@@ -5889,54 +5748,50 @@ html.is-mobile .log-toast-success {
   }
   html.is-mobile .result-history-item {
     border-color: transparent;
-    box-shadow: var(--mobile-soft-card-rim), 0 1px 4px var(--mobile-source-chip-shadow);
+    box-shadow: var(--mobile-soft-card-shadow) !important;
+  }
+
+  /* The two separators inside the scan-parameter card should group fields,
+     not read as visible section borders. Keep a faint center for orientation. */
+  html.is-mobile .scan-parameters-card .quick-settings-divider,
+  html.is-mobile .quick-settings > .scan-location-filters::before {
+    background-color: var(--mobile-parameter-divider);
+    background-image: linear-gradient(
+      90deg,
+      transparent 0%,
+      var(--mobile-parameter-divider) 10%,
+      var(--mobile-parameter-divider-mid) 50%,
+      var(--mobile-parameter-divider) 90%,
+      transparent 100%
+    );
   }
 }
 
-
-/* Round 14 cascade correction: match the specificity of the legacy mobile
-   result-card selectors that previously kept a faint perimeter visible. */
-@media (max-width: 760px) {
-  html.is-mobile[data-effective-theme] .result-card:not(.result-selected):not(.result-card-opened) {
-    border-color: transparent;
-    box-shadow: var(--mobile-soft-card-rim), var(--mobile-soft-card-shadow);
-  }
-  html.is-mobile[data-effective-theme] .result-card:not(.result-selected):not(.result-card-opened):hover {
-    border-color: transparent;
-    box-shadow: var(--mobile-soft-card-rim), 0 3px 10px rgba(31, 48, 65, 0.065);
-  }
-  html.is-mobile[data-effective-theme] .result-card.result-selected {
-    border-color: transparent;
-    background: var(--accent-soft);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24),
-                0 2px 9px rgba(49, 108, 157, 0.085);
-  }
-  html.is-mobile[data-effective-theme="dark"] .result-card.result-selected {
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035),
-                0 2px 9px rgba(0, 0, 0, 0.18);
-  }
-  html.is-mobile[data-effective-theme] .result-card.result-card-opened {
-    border-color: transparent;
-    box-shadow: var(--mobile-soft-card-rim), 0 3px 11px rgba(49, 108, 157, 0.075);
-  }
-  html.is-mobile[data-effective-theme="dark"] .result-card.result-card-opened {
-    box-shadow: var(--mobile-soft-card-rim), 0 3px 11px rgba(0, 0, 0, 0.18);
-  }
-
-  html.is-mobile[data-effective-theme] .result-card-badge.success,
-  html.is-mobile[data-effective-theme] .result-card-badge.qualified,
-  html.is-mobile[data-effective-theme] .result-card-badge.failed,
-  html.is-mobile[data-effective-theme] .result-card-badge.unknown,
-  html.is-mobile[data-effective-theme] .result-service-tag.success,
-  html.is-mobile[data-effective-theme] .result-service-tag.partial,
-  html.is-mobile[data-effective-theme] .result-service-tag.failed,
-  html.is-mobile[data-effective-theme] .result-service-tag.unknown,
-  html.is-mobile[data-effective-theme] .proxyip-property-badge.valid,
-  html.is-mobile[data-effective-theme] .proxyip-status-pill.valid,
-  html.is-mobile[data-effective-theme] .proxyip-status-pill.invalid,
-  html.is-mobile[data-effective-theme] .proxyip-status-pill.error,
-  html.is-mobile[data-effective-theme] .proxyip-status-pill.skipped {
-    border-color: transparent;
+/* Use actual backdrop blur only when the current WebView advertises support.
+   The opaque theme surface above remains the fallback for older Android/iOS. */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  @media (max-width: 760px) {
+    html.is-mobile[data-effective-theme] #scanForm > .field-group,
+    html.is-mobile[data-effective-theme] #scanForm > .quick-settings,
+    html.is-mobile[data-effective-theme] #scanForm > .toggle-row,
+    html.is-mobile[data-effective-theme] #scanForm > .advanced-settings,
+    html.is-mobile[data-effective-theme] #scanForm > .scan-parameters-card,
+    html.is-mobile[data-effective-theme] #proxyipConfig > .field-group,
+    html.is-mobile[data-effective-theme] #proxyipConfig > .worker-advanced,
+    html.is-mobile[data-effective-theme] #proxyipConfig > .mihomo-options,
+    html.is-mobile[data-effective-theme] #mihomoSettings > .field-group,
+    html.is-mobile[data-effective-theme] #mihomoSettings > .mihomo-options,
+    html.is-mobile[data-effective-theme] #mihomoSettings > .mihomo-speed-option,
+    html.is-mobile[data-effective-theme] #mihomoSettings > .mihomo-tuning-card,
+    html.is-mobile[data-effective-theme] .scan-parameters-card,
+    html.is-mobile[data-effective-theme] .metric-card,
+    html.is-mobile[data-effective-theme] .activity-panel,
+    html.is-mobile[data-effective-theme] .result-card,
+    html.is-mobile[data-effective-theme] .result-skeleton {
+      background: var(--surface-card-glass) !important;
+      -webkit-backdrop-filter: blur(14px) saturate(1.14);
+      backdrop-filter: blur(14px) saturate(1.14);
+    }
   }
 }
 
@@ -7916,8 +7771,8 @@ html.no-flex-gap .mihomo-result-card > .result-card-footer .result-card-mini-btn
   outline-offset: 0 !important;
 }
 
-/* Mobile controls use flat surfaces: no browser tap flash, inset top sheen,
-   gradient gloss, or shadow halo. Keep their existing background colors. */
+/* Mobile button-like controls use flat surfaces: no browser tap flash,
+   inset top sheen, gradient gloss or raised shadow. Keep theme fills intact. */
 @media (max-width: 760px) {
   html.is-mobile button,
   html.is-mobile input[type="button"],
@@ -7926,10 +7781,10 @@ html.no-flex-gap .mihomo-result-card > .result-card-footer .result-card-mini-btn
   html.is-mobile [role="button"],
   html.is-mobile a.button,
   html.is-mobile .button,
+  html.is-mobile [class*="button"],
+  html.is-mobile [class*="-btn"],
   html.is-mobile summary,
-  html.is-mobile .dock-actions > *,
-  html.is-mobile .dock-actions > *::before,
-  html.is-mobile .dock-actions > *::after {
+  html.is-mobile .dock-actions > * {
     -webkit-tap-highlight-color: transparent !important;
     outline: none !important;
     outline-style: none !important;
@@ -7937,6 +7792,130 @@ html.no-flex-gap .mihomo-result-card > .result-card-footer .result-card-mini-btn
     outline-offset: 0 !important;
     background-image: none !important;
     box-shadow: none !important;
+  }
+
+  /* Several controls are labels/divs styled as buttons rather than <button>s. */
+  html.is-mobile .proxyip-filter-tab,
+  html.is-mobile .subscription-source-tab,
+  html.is-mobile .mihomo-mode-options label,
+  html.is-mobile .mihomo-dual-route-tab,
+  html.is-mobile .source-category-chip,
+  html.is-mobile .result-view-switch button,
+  html.is-mobile .manual-ip-list-chip,
+  html.is-mobile .default-port-chip > span,
+  html.is-mobile .font-scale-preset,
+  html.is-mobile .accent-swatch,
+  html.is-mobile .result-card-copy,
+  html.is-mobile .result-card-mini-btn {
+    -webkit-tap-highlight-color: transparent !important;
+    background-image: none !important;
+    box-shadow: none !important;
+  }
+
+  /* The IP-library category chip keeps its previously approved, barely visible
+     neutral ambient shadow; no inset/top highlight is used. */
+  html.is-mobile .source-category-chip {
+    box-shadow: 0 1px 2px var(--mobile-source-category-chip-shadow) !important;
+  }
+  html.is-mobile .source-category-chip.active,
+  html.is-mobile .source-category-chip[aria-pressed="true"] {
+    box-shadow: none !important;
+  }
+
+  /* Restore a trace of ambient depth to selected/filled controls without any
+     inset edge, gloss gradient, focus ring or pseudo-element highlight. */
+  html.is-mobile .task-mode-switch button.active,
+  html.is-mobile .proxyip-filter-tab.active,
+  html.is-mobile .subscription-source-tab.active,
+  html.is-mobile .mihomo-mode-options label.is-active,
+  html.is-mobile .mihomo-dual-route-tab.is-active,
+  html.is-mobile .mihomo-dual-route-tab[aria-selected="true"],
+  html.is-mobile .result-toolbar-group-actions > button,
+  html.is-mobile .result-export-menu > summary,
+  html.is-mobile .result-column-settings > summary,
+  html.is-mobile .result-country-filter > summary,
+  html.is-mobile .result-view-switch,
+  html.is-mobile .result-help-button,
+  html.is-mobile .result-card-copy,
+  html.is-mobile .result-card-debug-row .result-card-mini-btn,
+  html.is-mobile .dock-actions .button-stop,
+  html.is-mobile .dock-actions .dock-log-button {
+    border-color: transparent !important;
+    box-shadow: var(--mobile-control-shadow) !important;
+  }
+  html.is-mobile .proxyip-filter-tab.active,
+  html.is-mobile .subscription-source-tab.active,
+  html.is-mobile .mihomo-mode-options label.is-active,
+  html.is-mobile .mihomo-dual-route-tab.is-active,
+  html.is-mobile .mihomo-dual-route-tab[aria-selected="true"] {
+    border-color: transparent !important;
+  }
+  html.is-mobile .result-toolbar-group-actions > button,
+  html.is-mobile .result-export-menu > summary,
+  html.is-mobile .result-column-settings > summary,
+  html.is-mobile .result-country-filter > summary,
+  html.is-mobile .result-view-switch,
+  html.is-mobile .result-help-button,
+  html.is-mobile .result-card-copy,
+  html.is-mobile .result-card-debug-row .result-card-mini-btn {
+    border-color: transparent !important;
+  }
+  html.is-mobile .source-category-chip.active,
+  html.is-mobile .source-category-chip[aria-pressed="true"] {
+    box-shadow: none !important;
+  }
+
+  /* Clear decorative pseudo-element gloss, but retain functional progress
+     fills that use background-color on the dock's running-action ::before. */
+  html.is-mobile button::before,
+  html.is-mobile button::after,
+  html.is-mobile .proxyip-filter-tab::before,
+  html.is-mobile .proxyip-filter-tab::after,
+  html.is-mobile .subscription-source-tab::before,
+  html.is-mobile .subscription-source-tab::after,
+  html.is-mobile .mihomo-mode-options label::before,
+  html.is-mobile .mihomo-mode-options label::after,
+  html.is-mobile .mihomo-dual-route-tab::before,
+  html.is-mobile .mihomo-dual-route-tab::after,
+  html.is-mobile .result-card-copy::before,
+  html.is-mobile .result-card-copy::after,
+  html.is-mobile .result-card-mini-btn::before,
+  html.is-mobile .result-card-mini-btn::after,
+  html.is-mobile input[type="button"]::before,
+  html.is-mobile input[type="button"]::after,
+  html.is-mobile input[type="submit"]::before,
+  html.is-mobile input[type="submit"]::after,
+  html.is-mobile input[type="reset"]::before,
+  html.is-mobile input[type="reset"]::after,
+  html.is-mobile [role="button"]::before,
+  html.is-mobile [role="button"]::after,
+  html.is-mobile .button::before,
+  html.is-mobile .button::after,
+  html.is-mobile [class*="button"]::before,
+  html.is-mobile [class*="button"]::after,
+  html.is-mobile [class*="-btn"]::before,
+  html.is-mobile [class*="-btn"]::after,
+  html.is-mobile summary::before,
+  html.is-mobile summary::after {
+    background-image: none !important;
+    box-shadow: none !important;
+    border-top-color: transparent !important;
+    -webkit-tap-highlight-color: transparent !important;
+  }
+
+  /* Final mobile-only result-card states. The accent hairline/fill is enough;
+     selection and opened states no longer lift or reflect light. */
+  html.is-mobile[data-effective-theme] .result-card.result-selected,
+  html.is-mobile[data-effective-theme] .result-card.result-selected:focus,
+  html.is-mobile[data-effective-theme] .result-card.result-selected:focus-visible {
+    border-color: transparent !important;
+    background-color: var(--accent-soft) !important;
+    background-image: none !important;
+    box-shadow: var(--mobile-soft-card-accent-shadow) !important;
+  }
+  html.is-mobile[data-effective-theme] .result-card.result-card-opened {
+    border-color: transparent !important;
+    box-shadow: var(--mobile-soft-card-hover-shadow) !important;
   }
 
   html.is-mobile button:focus,
@@ -8056,9 +8035,15 @@ html.is-mobile .task-mode-switch button.active:active {
   appearance: none !important;
   -webkit-tap-highlight-color: transparent !important;
 }
+html.is-mobile .task-mode-switch {
+  border-color: transparent !important;
+  background: var(--surface-stage) !important;
+  box-shadow: none !important;
+}
 html.is-mobile .task-mode-switch button.active {
-  background-color: transparent !important;
+  background-color: var(--accent-soft) !important;
   color: var(--accent) !important;
+  box-shadow: var(--mobile-control-shadow, 0 1px 3px rgba(31, 48, 65, 0.045)) !important;
 }
 
 /* Flat mobile actions: remove inset top sheen from both idle and running

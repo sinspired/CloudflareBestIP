@@ -484,6 +484,17 @@ html:not([data-effective-theme="dark"]) .subscription-node-card { background: va
 .source-picker-chevron { flex: 0 0 auto; color: var(--muted); font-size: 0.78rem; font-weight: 650; line-height: 1; transition: transform 0.15s ease; margin-top: -4px; }
 .source-picker-trigger[aria-expanded="true"] .source-picker-chevron { transform: rotate(180deg); }
 
+@media (max-width: 760px) {
+  html.is-mobile #libraryPickerTrigger[aria-expanded="false"],
+  html.is-mobile #libraryPickerTrigger[aria-expanded="false"]:hover,
+  html.is-mobile #libraryPickerTrigger[aria-expanded="false"]:focus,
+  html.is-mobile #libraryPickerTrigger[aria-expanded="false"]:active {
+    border-color: transparent;
+    background: var(--surface-inset);
+    box-shadow: 0 1px 2px var(--shadow-soft);
+  }
+}
+
 
 .source-picker-option { display: flex; justify-content: space-between; width: 100%; min-width: 0; border: 1px solid transparent; background: var(--surface-floating); color: var(--ink); text-align: left; cursor: pointer; }
 .source-picker-option:hover { background: var(--surface-stage); }

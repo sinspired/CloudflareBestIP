@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Mobile Native App Layout (iOS 26 Liquid Glass Primary + M3 Assist)
+   Mobile App Layout (iOS and Android WebView)
    ========================================================================== */
 @media (max-width: 760px) {
   html.is-mobile {
@@ -11,7 +11,7 @@
     --mobile-glass-dock-bg: var(--surface-dock);
     --mobile-glass-dock-shadow: 0 10px 28px var(--shadow-soft), 0 -2px 12px var(--ambient-glow);
     /* Follow the active theme accent instead of hardcoding a blue glow. */
-    --mobile-top-ambient-glow: rgba(var(--accent-rgb), 0.20);
+    --mobile-top-ambient-glow: rgba(var(--accent-rgb), 0.22);
   }
 
   html.is-mobile, html.is-mobile body { height: auto; min-height: 100%; overflow-x: visible; overflow-y: visible; }
@@ -22,8 +22,13 @@
     /* Android keeps its existing scroll clearance; iOS overrides this below. */
     padding-bottom: 74px; padding-bottom: calc(74px + env(safe-area-inset-bottom, 0px));
     background-image:
-      radial-gradient(ellipse 100% 44% at 90% -12%, var(--mobile-top-ambient-glow), transparent 62%),
+      radial-gradient(ellipse 108% 56% at 92% -8%, var(--mobile-top-ambient-glow), transparent 68%),
       radial-gradient(ellipse 80% 24% at 18% 106%, var(--ambient-glow), transparent 56%);
+    /* Keep the top-right accent wash tied to the viewport, not the varying
+       scroll-content height of CDN, ProxyIP, Mihomo and the results view. */
+    background-size: 100% 100vh, 100% 100%;
+    background-position: top center, bottom center;
+    background-repeat: no-repeat, no-repeat;
   }
 
   /* Compact Liquid Glass Header Stack (44 + 40 + 34 = 118px) */
@@ -50,7 +55,7 @@
   html.is-mobile .rail-bottom { display: none !important; }
   html.is-mobile .task-mode-switch {
     display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-gap: 3px; gap: 3px;
-    width: 100%; height: 34px; padding: 3px; border: 1px solid var(--mobile-glass-border); border-radius: 999px; background: var(--surface-inset);
+    width: 100%; height: 34px; padding: 3px; border: 1px solid transparent; border-radius: 999px; background: var(--surface-stage);
   }
   html.is-mobile .task-mode-switch button { flex-direction: row; min-height: 26px; height: 26px; padding: 0 6px; border: 0; border-radius: 999px; font-size: 0.71875rem; gap: 4px; }
   html.is-mobile .task-mode-switch button.active { background: var(--surface-floating); border: 0; color: var(--accent); box-shadow: 0 1px 4px var(--shadow-soft); }
@@ -59,7 +64,7 @@
   html.is-mobile .mobile-tabs {
     position: fixed; top: 84px; top: calc(84px + env(safe-area-inset-top, 0px)); right: 0; left: 0; z-index: 120;
     display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-gap: 8px; gap: 8px; height: 34px;
-    margin: 0; padding: 0 14px 2px; border-bottom: 1px solid var(--line); background: var(--surface-chrome);
+    margin: 0; padding: 0 14px 2px; border-bottom: 1px solid transparent; background: var(--surface-chrome);
   }
   html.is-mobile .mobile-tabs button {
     position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
@@ -69,10 +74,12 @@
   html.is-mobile .mobile-tabs button.active { color: var(--accent); font-weight: 700; }
   html.is-mobile .mobile-tabs button.active::after { content: ""; position: absolute; right: 26%; bottom: -2px; left: 26%; height: 2.5px; border-radius: 999px; background: var(--accent); }
   @supports ((backdrop-filter: blur(12px)) or (-webkit-backdrop-filter: blur(12px))) {
-    html.is-mobile .topbar, html.is-mobile .task-mode-toolbar, html.is-mobile .mobile-tabs {
+    html.is-mobile .topbar,
+    html.is-mobile .task-mode-toolbar,
+    html.is-mobile .mobile-tabs {
       background: var(--surface-chrome-glass);
-      -webkit-backdrop-filter: blur(18px) saturate(1.28);
-      backdrop-filter: blur(18px) saturate(1.28);
+      -webkit-backdrop-filter: blur(14px) saturate(1.14);
+      backdrop-filter: blur(14px) saturate(1.14);
     }
   }
 
@@ -237,7 +244,7 @@
   html.is-mobile .result-card-field.metric strong { font-size: 0.8125rem; }
   html.is-mobile .result-card-mini-btn { height: 1.875rem; font-size: 0.65625rem; }
 
-  /* Mobile iOS 26 Liquid Glass (Light: Crisp Frosted Edge; Dark: Restrained Smoked Chrome) */
+  /* Mobile floating action dock */
   html.is-mobile .action-dock {
     position: fixed; z-index: 180;
     right: 0.75rem; right: calc(0.75rem + env(safe-area-inset-right, 0px));
@@ -247,80 +254,15 @@
     border: 1px solid var(--mobile-glass-border); border-radius: 999px;
     background: var(--mobile-glass-dock-bg);
   }
-  @supports ((backdrop-filter: blur(16px)) or (-webkit-backdrop-filter: blur(16px))) {
-    html.is-mobile #scanForm > .field-group,
-    html.is-mobile #proxyipConfig > .field-group,
-    html.is-mobile #proxyipConfig > .mihomo-options,
-    html.is-mobile #mihomoSettings > .field-group,
-    html.is-mobile #mihomoSettings > .mihomo-options,
-    html.is-mobile #mihomoSettings > .mihomo-speed-option,
-    html.is-mobile #mihomoSettings > .mihomo-tuning-card,
-    html.is-mobile .metric-card,
-    html.is-mobile .activity-panel,
-    html.is-mobile .log-drawer,
-    html.is-mobile .mobile-update-dialog {
-      background: var(--surface-card-glass);
-      border-color: var(--glass-edge);
-      box-shadow: var(--glass-rim-shadow);
-      -webkit-backdrop-filter: blur(18px) saturate(1.32);
-      backdrop-filter: blur(18px) saturate(1.32);
-    }
-    html.is-mobile #scanForm > .quick-settings,
-    html.is-mobile #scanForm > .toggle-row,
-    html.is-mobile #scanForm > .advanced-settings,
-    html.is-mobile #proxyipConfig > .worker-advanced {
-      background: var(--surface-card-glass);
-      border-color: var(--glass-edge);
-      box-shadow: var(--glass-rim-shadow);
-      -webkit-backdrop-filter: blur(18px) saturate(1.32);
-      backdrop-filter: blur(18px) saturate(1.32);
-    }
-    html.is-mobile .result-card,
-    html.is-mobile .result-skeleton {
-      background: var(--surface-card-glass);
-      border-color: var(--glass-edge);
-      box-shadow: var(--glass-rim-shadow);
-    }
+  /* Keep a stable opaque fallback; use restrained glass only when the
+     active WebView exposes backdrop-filter support (iOS or newer Android). */
+  @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
     html.is-mobile .action-dock {
       background: var(--surface-dock-glass);
-      border-color: var(--glass-edge);
-      box-shadow: var(--glass-rim-shadow);
-      -webkit-backdrop-filter: blur(22px) saturate(1.42);
-      backdrop-filter: blur(22px) saturate(1.42);
-    }
-    html.is-mobile[data-effective-theme="dark"] #scanForm > .field-group,
-    html.is-mobile[data-effective-theme="dark"] #proxyipConfig > .field-group,
-    html.is-mobile[data-effective-theme="dark"] #proxyipConfig > .mihomo-options,
-    html.is-mobile[data-effective-theme="dark"] #mihomoSettings > .field-group,
-    html.is-mobile[data-effective-theme="dark"] #mihomoSettings > .mihomo-options,
-    html.is-mobile[data-effective-theme="dark"] #mihomoSettings > .mihomo-speed-option,
-    html.is-mobile[data-effective-theme="dark"] #mihomoSettings > .mihomo-tuning-card,
-    html.is-mobile[data-effective-theme="dark"] .metric-card,
-    html.is-mobile[data-effective-theme="dark"] .activity-panel,
-    html.is-mobile[data-effective-theme="dark"] .result-card,
-    html.is-mobile[data-effective-theme="dark"] .result-skeleton {
-      background: var(--surface-card);
-      border-color: var(--line);
-      box-shadow: var(--mobile-glass-shadow);
-      -webkit-backdrop-filter: none;
-      backdrop-filter: none;
-    }
-    html.is-mobile[data-effective-theme="dark"] #scanForm > .quick-settings,
-    html.is-mobile[data-effective-theme="dark"] #scanForm > .toggle-row,
-    html.is-mobile[data-effective-theme="dark"] #scanForm > .advanced-settings,
-    html.is-mobile[data-effective-theme="dark"] #proxyipConfig > .worker-advanced {
-      background: var(--surface-card);
-      border-color: var(--line);
-      box-shadow: var(--mobile-glass-shadow);
-      -webkit-backdrop-filter: none;
-      backdrop-filter: none;
-    }
-    html.is-mobile[data-effective-theme="dark"] .action-dock {
-      background: var(--surface-dock-glass);
-      border-color: var(--line);
+      border-color: transparent;
       box-shadow: var(--mobile-glass-dock-shadow);
-      -webkit-backdrop-filter: blur(16px) saturate(1.22);
-      backdrop-filter: blur(16px) saturate(1.22);
+      -webkit-backdrop-filter: blur(18px) saturate(1.18);
+      backdrop-filter: blur(18px) saturate(1.18);
     }
   }
   /*
