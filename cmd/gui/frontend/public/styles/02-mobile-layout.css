@@ -1,0 +1,378 @@
+/* ==========================================================================
+   Mobile Native App Layout (iOS 26 Liquid Glass Primary + M3 Assist)
+   ========================================================================== */
+@media (max-width: 760px) {
+  html.is-mobile {
+    --mobile-card-radius: 1.125rem;
+    --mobile-card-padding-y: 0.6875rem;
+    --mobile-card-padding-x: 0.75rem;
+    --mobile-glass-bg: var(--surface-card);
+    --mobile-glass-stage: var(--surface-stage);
+    --mobile-glass-dock-bg: var(--surface-dock);
+    --mobile-glass-dock-shadow: 0 10px 28px var(--shadow-soft), 0 -2px 12px var(--ambient-glow);
+    /* Follow the active theme accent instead of hardcoding a blue glow. */
+    --mobile-top-ambient-glow: rgba(var(--accent-rgb), 0.20);
+  }
+
+  html.is-mobile, html.is-mobile body { height: auto; min-height: 100%; overflow-x: visible; overflow-y: visible; }
+  html.is-mobile .desktop-titlebar, html.is-mobile .window-controls { display: none !important; }
+  html.is-mobile .app-shell {
+    display: block; height: auto; min-height: 100vh; min-height: 100dvh;
+    padding-top: 118px; padding-top: calc(118px + env(safe-area-inset-top, 0px));
+    /* Android keeps its existing scroll clearance; iOS overrides this below. */
+    padding-bottom: 74px; padding-bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+    background-image:
+      radial-gradient(ellipse 100% 44% at 90% -12%, var(--mobile-top-ambient-glow), transparent 62%),
+      radial-gradient(ellipse 80% 24% at 18% 106%, var(--ambient-glow), transparent 56%);
+  }
+
+  /* Compact Liquid Glass Header Stack (44 + 40 + 34 = 118px) */
+  html.is-mobile .topbar {
+    position: fixed; top: 0; right: 0; left: 0; z-index: 130; height: 44px; height: calc(44px + env(safe-area-inset-top, 0px));
+    padding-top: env(safe-area-inset-top, 0px); padding-right: 11px; padding-left: 14px;
+    border-bottom: 0; background: var(--surface-mobile-topbar, var(--surface-chrome));
+  }
+  html.is-mobile .brand-icon { width: 24px; height: 24px; flex-basis: 24px; border-radius: 7px; }
+  html.is-mobile .brand-header { gap: 5px; }
+  html.is-mobile .mobile-app-version { max-width: 74px; padding: 2px 5px; font-size: 0.5625rem; }
+  html.is-mobile .brand-copy strong { gap: 5px; font-size: 0.8125rem; }
+  html.is-mobile .app-version { max-width: 74px; padding: 2px 5px; font-size: 0.5625rem; }
+  html.is-mobile .brand-copy small { display: none; }
+  html.is-mobile .github-link, html.is-mobile .theme-toggle, html.is-mobile .accent-picker-trigger { width: 30px; height: 30px; border-radius: 9px; }
+  html.is-mobile .main-content { display: block; height: auto; padding: 10px 11px 12px; overflow: visible; }
+  html.is-mobile .workspace-shell, html.is-mobile .workspace-content { display: block; height: auto; }
+
+  html.is-mobile .task-mode-toolbar {
+    position: fixed; top: 44px; top: calc(44px + env(safe-area-inset-top, 0px)); right: 0; left: 0; z-index: 125;
+    display: block; width: auto; min-width: 0; height: 40px; margin: 0; padding: 3px 12px;
+    border: 0; border-radius: 0; background: var(--surface-chrome); box-shadow: none;
+  }
+  html.is-mobile .rail-bottom { display: none !important; }
+  html.is-mobile .task-mode-switch {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-gap: 3px; gap: 3px;
+    width: 100%; height: 34px; padding: 3px; border: 1px solid var(--mobile-glass-border); border-radius: 999px; background: var(--surface-inset);
+  }
+  html.is-mobile .task-mode-switch button { flex-direction: row; min-height: 26px; height: 26px; padding: 0 6px; border: 0; border-radius: 999px; font-size: 0.71875rem; gap: 4px; }
+  html.is-mobile .task-mode-switch button.active { background: var(--surface-floating); border: 0; color: var(--accent); box-shadow: 0 1px 4px var(--shadow-soft); }
+  html.is-mobile .task-mode-switch .mode-icon { width: 13px; height: 13px; flex-basis: 13px; }
+
+  html.is-mobile .mobile-tabs {
+    position: fixed; top: 84px; top: calc(84px + env(safe-area-inset-top, 0px)); right: 0; left: 0; z-index: 120;
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-gap: 8px; gap: 8px; height: 34px;
+    margin: 0; padding: 0 14px 2px; border-bottom: 1px solid var(--line); background: var(--surface-chrome);
+  }
+  html.is-mobile .mobile-tabs button {
+    position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    height: 31px; border: 0; border-radius: 0; background: transparent; color: var(--muted); font-size: 0.75rem; font-weight: 620;
+  }
+  html.is-mobile .mobile-tabs button svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  html.is-mobile .mobile-tabs button.active { color: var(--accent); font-weight: 700; }
+  html.is-mobile .mobile-tabs button.active::after { content: ""; position: absolute; right: 26%; bottom: -2px; left: 26%; height: 2.5px; border-radius: 999px; background: var(--accent); }
+  @supports ((backdrop-filter: blur(12px)) or (-webkit-backdrop-filter: blur(12px))) {
+    html.is-mobile .topbar, html.is-mobile .task-mode-toolbar, html.is-mobile .mobile-tabs {
+      background: var(--surface-chrome-glass);
+      -webkit-backdrop-filter: blur(18px) saturate(1.28);
+      backdrop-filter: blur(18px) saturate(1.28);
+    }
+  }
+
+  html.is-mobile .workspace-grid { display: block; }
+  html.is-mobile .workspace-grid[data-mobile-tab="config"] .activity-workspace { display: none; }
+  html.is-mobile .workspace-grid[data-mobile-tab="results"] .configuration-panel { display: none; }
+
+  /* Compact Refined Settings Cards & Sleek Controls */
+  html.is-mobile .configuration-panel { display: block; height: auto; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; overflow: visible; }
+  html.is-mobile .configuration-panel > #scanForm,
+  html.is-mobile .configuration-panel > #proxyipConfig { display: block; flex: none; height: auto; min-height: 0; overflow: visible; padding: 0; }
+  html.is-mobile .configuration-panel > #scanForm > * + *,
+  html.is-mobile .configuration-panel > #proxyipConfig > * + * { margin-top: 0.5625rem; }
+  html.is-mobile #scanForm > .field-group,
+  html.is-mobile #scanForm > .quick-settings,
+  html.is-mobile #scanForm > .toggle-row,
+  html.is-mobile #scanForm > .advanced-settings,
+  html.is-mobile #proxyipConfig > .field-group,
+  html.is-mobile #proxyipConfig > .worker-advanced,
+  html.is-mobile #proxyipConfig > .mihomo-options,
+  html.is-mobile #mihomoSettings > .field-group,
+  html.is-mobile #mihomoSettings > .mihomo-options,
+  html.is-mobile #mihomoSettings > .mihomo-speed-option,
+  html.is-mobile #mihomoSettings > .mihomo-tuning-card {
+    padding: var(--mobile-card-padding-y) var(--mobile-card-padding-x);
+    border: 1px solid var(--mobile-glass-border);
+    border-radius: var(--mobile-card-radius);
+    background: var(--mobile-glass-bg);
+    box-shadow: var(--mobile-glass-shadow);
+  }
+  html.is-mobile #scanForm > .quick-settings,
+  html.is-mobile #scanForm > .toggle-row,
+  html.is-mobile #scanForm > .advanced-settings,
+  html.is-mobile #proxyipConfig > .worker-advanced { background: var(--mobile-glass-bg); }
+  html.is-mobile .mihomo-options { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+  html.is-mobile .mihomo-media-option {
+    min-height: 0; padding: 0; border: 0; border-radius: 0;
+    background: transparent; box-shadow: none;
+  }
+  html.is-mobile .mihomo-speed-option {
+    min-height: 0; padding: var(--mobile-card-padding-y) var(--mobile-card-padding-x);
+    border: 1px solid var(--mobile-glass-border); border-radius: var(--mobile-card-radius);
+    background: var(--mobile-glass-bg); box-shadow: var(--mobile-glass-shadow);
+  }
+  html.is-mobile .mihomo-speed-option + .mihomo-speed-option { margin-top: 0.1rem; }
+  html.is-mobile .mihomo-tuning-card { padding: var(--mobile-card-padding-y) var(--mobile-card-padding-x); }
+  html.is-mobile .mihomo-tuning-card-heading { min-height: 1.375rem; margin-bottom: 0.5rem; font-size: 0.71875rem; }
+  html.is-mobile .mihomo-option-hint { margin-left: 1.65rem; font-size: 0.625rem; }
+  html.is-mobile .worker-api-source-dialog { width: calc(100vw - 1.25rem); max-height: calc(100vh - 2rem); max-height: calc(100dvh - 2rem); padding: 0.72rem 0.72rem 0.78rem; }
+  html.is-mobile .mihomo-concurrency-grid { gap: 0.5625rem; }
+  html.is-mobile .mihomo-speed-settings { max-width: none; margin-top: 2px; }
+  html.is-mobile .mihomo-speed-settings .field-group + .field-group { margin-top: 0.375rem; }
+  html.is-mobile #scanForm > .advanced-settings { border: 1px solid var(--mobile-glass-border); box-shadow: var(--mobile-glass-shadow); }
+  html.is-mobile .advanced-grid { background: transparent; border: 0; padding: 0.4375rem 0 2px; }
+  html.is-mobile .field-group > label,
+  html.is-mobile .source-custom-field > label { font-size: 0.71875rem; margin-bottom: 0.3125rem; }
+  html.is-mobile .field-group > label em, html.is-mobile .field-group > label small,
+  html.is-mobile .source-custom-field > label em, html.is-mobile .source-custom-field > label small { font-size: 0.625rem; }
+  html.is-mobile .subscription-field-heading .subscription-field-title { font-size: 0.71875rem; margin-bottom: 0; }
+  html.is-mobile .field-hint { font-size: 0.59375rem; margin-top: 0.25rem; line-height: 1.4; }
+  html.is-mobile .source-row { grid-template-columns: minmax(0, 1fr) auto; gap: 0.4375rem; }
+  html.is-mobile .field-group input:not([type="checkbox"]):not([type="radio"]) { min-height: 2.0625rem; height: 2.0625rem; padding: 0.3125rem 0.625rem; font-size: 0.75rem; border-radius: 0.5625rem; }
+  html.is-mobile .field-group textarea { min-height: 3rem; height: auto; padding: 0.4375rem 0.625rem; font-size: 0.75rem; border-radius: 0.5625rem; }
+  html.is-mobile #directIP { min-height: 3.125rem; height: 3.125rem; }
+  html.is-mobile .proxyip-candidate-field textarea { min-height: 6rem; height: 6rem; }
+  html.is-mobile #subscriptionInput { min-height: 5.5rem; height: 5.5rem; }
+  html.is-mobile .custom-select-trigger { min-height: 2rem; height: 2rem; padding: 0.25rem 0.625rem; font-size: 0.71875rem; border-radius: 0.5625rem; }
+  html.is-mobile .custom-select-listbox { border-radius: 0.875rem; padding: 0.25rem; }
+  html.is-mobile .custom-select-option { min-height: 1.875rem; padding: 0.375rem 0.625rem; font-size: 0.71875rem; border-radius: 0.5rem; }
+  html.is-mobile .button-secondary { min-height: 2rem; height: 2rem; padding: 0 0.6875rem; border-radius: 0.5625rem; font-size: 0.71875rem; }
+  html.is-mobile .quick-settings { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-gap: 0.5rem 0.5625rem; gap: 0.5rem 0.5625rem; }
+  html.is-mobile .quick-settings > .scan-location-filters {
+    grid-column: 1 / -1; margin: 0.125rem 0 0; padding-top: 0.625rem; border-top: 1px solid var(--line);
+  }
+  html.is-mobile .scan-location-filters .scan-country-filter { padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+  html.is-mobile .quick-settings .field-group > label { font-size: 0.65625rem; margin-bottom: 0.25rem; }
+  html.is-mobile .quick-settings input[type="number"], html.is-mobile .advanced-grid input[type="number"] { min-height: 1.875rem; height: 1.875rem; padding: 0.1875rem 1.5rem 0.1875rem 0.5625rem; font-size: 0.75rem; border-radius: 0.5rem; }
+  html.is-mobile .number-input-stepper { width: 1.25rem; top: 2px; right: 2px; bottom: 2px; border-radius: 0.375rem; }
+  html.is-mobile .number-step-button { font-size: 0.625rem; }
+  html.is-mobile .settings-section-heading { flex-direction: column; gap: 2px; padding: 0.125rem 0.25rem 0; }
+  html.is-mobile .settings-section-heading strong { font-size: 0.75rem; }
+  html.is-mobile .settings-section-heading span { font-size: 0.625rem; white-space: normal; }
+  html.is-mobile .toggle { font-size: 0.71875rem; min-height: 1.625rem; gap: 0.4375rem; }
+  html.is-mobile .toggle span { width: 1.9375rem; height: 1.125rem; flex: 0 0 1.9375rem; }
+  html.is-mobile .toggle span::after { left: 2px; width: 0.8125rem; height: 0.8125rem; }
+  html.is-mobile .toggle input:checked + span::after { transform: translate(0.8125rem, -50%); }
+  html.is-mobile .cdn-scan-toggles { gap: 0.25rem 0.625rem; }
+  html.is-mobile .advanced-settings > summary { min-height: 1.875rem; font-size: 0.71875rem; }
+  html.is-mobile .advanced-settings > summary span { font-size: 0.625rem; }
+
+  /* Mobile Results & Uniform Toolbar Icons */
+  html.is-mobile .activity-workspace { display: block; }
+  html.is-mobile .activity-workspace > * + * { margin-top: 0.5625rem; }
+  html.is-mobile .metric-card { border: 1px solid var(--mobile-glass-border); background: var(--mobile-glass-bg); }
+  html.is-mobile .metric-limit-pill { padding: 0 0.25rem; font-size: 0.5rem; }
+  html.is-mobile .metric-card small { display: none; }
+
+  html.is-mobile .activity-panel { display: block; padding: 0.75rem; border: 1px solid var(--mobile-glass-border); border-radius: var(--mobile-card-radius, 1.125rem); background: var(--mobile-glass-bg); box-shadow: var(--mobile-glass-shadow); }
+  html.is-mobile[data-effective-theme="light"] #scanForm > .field-group,
+  html.is-mobile[data-effective-theme="light"] #scanForm > .quick-settings,
+  html.is-mobile[data-effective-theme="light"] #scanForm > .toggle-row,
+  html.is-mobile[data-effective-theme="light"] #scanForm > .advanced-settings,
+  html.is-mobile[data-effective-theme="light"] #proxyipConfig > .field-group,
+  html.is-mobile[data-effective-theme="light"] #proxyipConfig > .worker-advanced,
+  html.is-mobile[data-effective-theme="light"] #proxyipConfig > .mihomo-options,
+  html.is-mobile[data-effective-theme="light"] #mihomoSettings > .field-group,
+  html.is-mobile[data-effective-theme="light"] #mihomoSettings > .mihomo-options,
+  html.is-mobile[data-effective-theme="light"] #mihomoSettings > .mihomo-speed-option,
+  html.is-mobile[data-effective-theme="light"] #mihomoSettings > .mihomo-tuning-card,
+  html.is-mobile[data-effective-theme="light"] .metric-card,
+  html.is-mobile[data-effective-theme="light"] .activity-panel,
+  html.is-mobile[data-effective-theme="light"] .result-card {
+    border-color: var(--line);
+    box-shadow: 0 0 0 1px rgba(34, 45, 58, 0.025), 0 5px 16px rgba(24, 36, 50, 0.065);
+  }
+  html.is-mobile .activity-panel-title h2 { font-size: 0.875rem; }
+  html.is-mobile .activity-panel-title .result-hint { white-space: normal; font-size: 0.625rem; }
+
+  html.is-mobile .result-heading { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch; justify-content: flex-start; gap: 0.4375rem; margin-bottom: 0.5625rem; }
+  html.is-mobile .result-heading-copy { position: static; display: block; width: 100%; max-width: 100%; min-width: 0; height: auto; overflow: hidden; clip: auto; white-space: nowrap; flex: 0 1 auto; }
+  html.is-mobile .result-count-pill { display: block; width: 100%; max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.65625rem; line-height: 1.35; color: var(--muted); }
+  html.is-mobile .result-tools { flex: 0 0 auto; width: 100%; min-width: 0; }
+  html.is-mobile .result-toolbar-group-view, html.is-mobile .result-toolbar-group-filter { flex: 0 0 auto; }
+  html.is-mobile .result-toolbar-group-filter .custom-select-resultSortSelect,
+  html.is-mobile .result-toolbar-group-filter .custom-select-resultFilter,
+  html.is-mobile #resultColumnSettings,
+  html.is-mobile #resultCountryFilter { width: 2rem; min-width: 2rem; height: 2rem; flex: 0 0 2rem; }
+  html.is-mobile .result-column-settings > summary,
+  html.is-mobile .result-country-filter > summary,
+  html.is-mobile .custom-select-trigger.custom-select-icon-trigger {
+    width: 2rem; min-width: 2rem; height: 2rem; min-height: 2rem; padding: 0;
+    border: 1px solid var(--line); border-radius: 0.625rem;
+    background: var(--surface-toolbar); color: var(--muted);
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  html.is-mobile .result-column-settings > summary:hover,
+  html.is-mobile .result-column-settings[open] > summary,
+  html.is-mobile .result-country-filter > summary:hover,
+  html.is-mobile .result-country-filter > summary.active,
+  html.is-mobile .result-country-filter[open] > summary,
+  html.is-mobile .custom-select-trigger.custom-select-icon-trigger:hover,
+  html.is-mobile .custom-select-trigger.custom-select-icon-trigger.is-open,
+  html.is-mobile .custom-select-trigger.custom-select-icon-trigger.is-active {
+    border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent);
+  }
+  html.is-mobile .result-export-menu-panel { right: 0; min-width: 9.75rem; }
+  html.is-mobile .selection-tools > span { margin-right: 4px; }
+
+  html.is-mobile .activity-columns, html.is-mobile .result-section { display: block; flex: none; width: 100%; max-width: 100%; min-width: 0; height: auto; min-height: 0; overflow: visible; }
+  html.is-mobile .result-skeleton { display: flex; flex: none; margin-top: 2px; }
+  html.is-mobile .result-cards { display: none; flex: none; height: auto; min-height: 0; grid-template-columns: minmax(0, 1fr); padding: 2px 0 4px; overflow: visible; }
+  html.is-mobile #resultSection[data-view="cards"] .result-cards { display: grid; }
+  html.is-mobile .result-virtual-card-row { grid-template-columns: minmax(0, 1fr); }
+  html.is-mobile .result-card { padding: 0.75rem; border: 1px solid var(--mobile-glass-border); border-radius: 1.125rem; gap: 0.5rem; }
+  html.is-mobile .result-service-tag { border-radius: 0.5rem; }
+  html.is-mobile .result-card-copy { border-radius: 0.5625rem; width: 1.625rem; height: 1.625rem; flex-basis: 1.625rem; }
+  html.is-mobile .result-card-title { font-size: 0.8125rem; }
+  html.is-mobile .result-card-subtitle { font-size: 0.625rem; }
+  html.is-mobile .result-card-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-gap: 0.5rem 0.6875rem; gap: 0.5rem 0.6875rem; }
+  html.is-mobile .result-card-field small { font-size: 0.59375rem; }
+  html.is-mobile .result-card-field strong { font-size: 0.71875rem; }
+  html.is-mobile .result-card-field.metric strong { font-size: 0.8125rem; }
+  html.is-mobile .result-card-mini-btn { height: 1.875rem; font-size: 0.65625rem; }
+
+  /* Mobile iOS 26 Liquid Glass (Light: Crisp Frosted Edge; Dark: Restrained Smoked Chrome) */
+  html.is-mobile .action-dock {
+    position: fixed; z-index: 180;
+    right: 0.75rem; right: calc(0.75rem + env(safe-area-inset-right, 0px));
+    bottom: 0.625rem; bottom: calc(0.625rem + env(safe-area-inset-bottom, 0px));
+    left: 0.75rem; left: calc(0.75rem + env(safe-area-inset-left, 0px));
+    display: block; padding: 0.3125rem;
+    border: 1px solid var(--mobile-glass-border); border-radius: 999px;
+    background: var(--mobile-glass-dock-bg);
+  }
+  @supports ((backdrop-filter: blur(16px)) or (-webkit-backdrop-filter: blur(16px))) {
+    html.is-mobile #scanForm > .field-group,
+    html.is-mobile #proxyipConfig > .field-group,
+    html.is-mobile #proxyipConfig > .mihomo-options,
+    html.is-mobile #mihomoSettings > .field-group,
+    html.is-mobile #mihomoSettings > .mihomo-options,
+    html.is-mobile #mihomoSettings > .mihomo-speed-option,
+    html.is-mobile #mihomoSettings > .mihomo-tuning-card,
+    html.is-mobile .metric-card,
+    html.is-mobile .activity-panel,
+    html.is-mobile .log-drawer,
+    html.is-mobile .mobile-update-dialog {
+      background: var(--surface-card-glass);
+      border-color: var(--glass-edge);
+      box-shadow: var(--glass-rim-shadow);
+      -webkit-backdrop-filter: blur(18px) saturate(1.32);
+      backdrop-filter: blur(18px) saturate(1.32);
+    }
+    html.is-mobile #scanForm > .quick-settings,
+    html.is-mobile #scanForm > .toggle-row,
+    html.is-mobile #scanForm > .advanced-settings,
+    html.is-mobile #proxyipConfig > .worker-advanced {
+      background: var(--surface-card-glass);
+      border-color: var(--glass-edge);
+      box-shadow: var(--glass-rim-shadow);
+      -webkit-backdrop-filter: blur(18px) saturate(1.32);
+      backdrop-filter: blur(18px) saturate(1.32);
+    }
+    html.is-mobile .result-card,
+    html.is-mobile .result-skeleton {
+      background: var(--surface-card-glass);
+      border-color: var(--glass-edge);
+      box-shadow: var(--glass-rim-shadow);
+    }
+    html.is-mobile .action-dock {
+      background: var(--surface-dock-glass);
+      border-color: var(--glass-edge);
+      box-shadow: var(--glass-rim-shadow);
+      -webkit-backdrop-filter: blur(22px) saturate(1.42);
+      backdrop-filter: blur(22px) saturate(1.42);
+    }
+    html.is-mobile[data-effective-theme="dark"] #scanForm > .field-group,
+    html.is-mobile[data-effective-theme="dark"] #proxyipConfig > .field-group,
+    html.is-mobile[data-effective-theme="dark"] #proxyipConfig > .mihomo-options,
+    html.is-mobile[data-effective-theme="dark"] #mihomoSettings > .field-group,
+    html.is-mobile[data-effective-theme="dark"] #mihomoSettings > .mihomo-options,
+    html.is-mobile[data-effective-theme="dark"] #mihomoSettings > .mihomo-speed-option,
+    html.is-mobile[data-effective-theme="dark"] #mihomoSettings > .mihomo-tuning-card,
+    html.is-mobile[data-effective-theme="dark"] .metric-card,
+    html.is-mobile[data-effective-theme="dark"] .activity-panel,
+    html.is-mobile[data-effective-theme="dark"] .result-card,
+    html.is-mobile[data-effective-theme="dark"] .result-skeleton {
+      background: var(--surface-card);
+      border-color: var(--line);
+      box-shadow: var(--mobile-glass-shadow);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+    html.is-mobile[data-effective-theme="dark"] #scanForm > .quick-settings,
+    html.is-mobile[data-effective-theme="dark"] #scanForm > .toggle-row,
+    html.is-mobile[data-effective-theme="dark"] #scanForm > .advanced-settings,
+    html.is-mobile[data-effective-theme="dark"] #proxyipConfig > .worker-advanced {
+      background: var(--surface-card);
+      border-color: var(--line);
+      box-shadow: var(--mobile-glass-shadow);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+    html.is-mobile[data-effective-theme="dark"] .action-dock {
+      background: var(--surface-dock-glass);
+      border-color: var(--line);
+      box-shadow: var(--mobile-glass-dock-shadow);
+      -webkit-backdrop-filter: blur(16px) saturate(1.22);
+      backdrop-filter: blur(16px) saturate(1.22);
+    }
+  }
+  /*
+   * iOS edge-to-edge scrolling:
+   * - The dock is a fixed overlay, so cards scroll underneath it.
+   * - Keep only enough trailing scroll space to reveal the last control 10px
+   *   above the dock: main-content already contributes 12px bottom padding;
+   *   the dock's outer height is 52px (40px controls + 10px padding + 2px border).
+   * - Add the system safe area after that, so the page background reaches the
+   *   Home Indicator while interactive content can scroll clear of the dock.
+   */
+  html.is-ios .app-shell {
+    padding-bottom: 50px;
+    padding-bottom: calc(50px + env(safe-area-inset-bottom, 0px));
+  }
+  html.is-ios .action-dock {
+    bottom: 0.625rem;
+    bottom: max(env(safe-area-inset-bottom, 0px), 0.625rem);
+  }
+  html.is-mobile .dock-status { display: none !important; }
+  html.is-mobile .dock-actions { display: flex; align-items: center; gap: 0.4375rem; width: 100%; }
+  html.is-mobile .dock-log-button,
+  html.is-mobile .dock-actions .button-stop {
+    position: relative; flex: 0 0 2.5rem; width: 2.5rem; min-width: 2.5rem; height: 2.5rem; min-height: 2.5rem; padding: 0;
+    border-radius: 50%; background: var(--surface-floating); border: 1px solid var(--line); box-shadow: 0 2px 6px var(--shadow-soft);
+  }
+  html.is-mobile .dock-log-button > svg,
+  html.is-mobile .dock-actions .button-stop .button-stop-icon { width: 1.0625rem; height: 1.0625rem; flex: 0 0 1.0625rem; }
+  html.is-mobile .dock-log-button .dock-log-label,
+  html.is-mobile .dock-actions .button-stop > span { display: none; }
+  html.is-mobile .dock-log-button #logUnreadBadge {
+    position: absolute; top: -3px; right: -3px; min-width: 1rem; height: 1rem; padding: 0 0.25rem;
+    border: 1.5px solid var(--surface-card); font-size: 0.5625rem; line-height: 0.875rem; text-align: center;
+    box-shadow: 0 1px 4px var(--shadow-soft);
+  }
+
+  html.is-mobile .dock-actions .button-primary {
+    position: relative; flex: 1 1 auto; min-width: 0; height: 2.5rem; min-height: 2.5rem; padding: 0 0.875rem;
+    border-radius: 999px; overflow: hidden; isolation: isolate; justify-content: center;
+  }
+  html.is-mobile .dock-actions .button-primary[data-running="true"] { justify-content: flex-start; background: var(--surface-inset); border-color: var(--accent-border); color: var(--ink); box-shadow: none; }
+  html.is-mobile .dock-actions .button-primary[data-running="true"]::before { content: ""; position: absolute; top: 0; bottom: 0; left: 0; z-index: 0; width: var(--scan-progress, 0%); background: var(--accent-soft); border-right: 2px solid var(--accent); transition: width 0.2s ease; pointer-events: none; }
+  html.is-mobile .dock-actions .button-primary > * { position: relative; z-index: 1; }
+  html.is-mobile .dock-actions .button-primary .button-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.78125rem; font-weight: 680; }
+  html.is-mobile .dock-actions .button-primary[data-running="true"] .button-play { color: var(--accent); }
+  html.is-mobile .mobile-dock-percent { display: inline-block; flex: 0 0 auto; min-width: 2rem; margin-left: auto; color: var(--accent); font-size: 0.6875rem; font-weight: 700; text-align: right; }
+
+  html.is-mobile .log-drawer-backdrop { align-items: flex-end; justify-content: center; padding: 1rem 0.625rem 4.625rem; padding-top: calc(1rem + env(safe-area-inset-top, 0px)); padding-bottom: calc(4.625rem + env(safe-area-inset-bottom, 0px)); }
+  html.is-mobile .log-drawer { width: 100%; min-width: 0; height: 74vh; height: min(74vh, 660px); padding: 0.875rem 0.75rem 0.75rem; border: 1px solid var(--mobile-glass-border); border-radius: 1.125rem; background: var(--surface-card); }
+  html.is-mobile .log-toast { border-top-color: var(--mobile-glass-border); border-right-color: var(--mobile-glass-border); border-bottom-color: var(--mobile-glass-border); background: var(--surface-modal); box-shadow: var(--mobile-glass-shadow); }
+  html.is-mobile .mobile-update-dialog { border-color: var(--mobile-glass-border); background: var(--surface-modal); box-shadow: 0 24px 64px var(--shadow-soft); }
+  html.is-mobile .log-drawer-header { padding: 0.25rem 0.125rem 0.6875rem; }
+  html.is-mobile .toast-stack { right: 0.75rem; left: 0.75rem; width: auto; max-width: none; bottom: 4.5rem; bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px)); }
+}
+

@@ -1,0 +1,102 @@
+/* Unified CIDR sections and the persistent custom-source picker. */
+
+.source-picker-section-divider {
+  height: 1px;
+  margin: 0.22rem 0.32rem;
+  background: var(--line);
+}
+
+
+.custom-source-empty { color: var(--muted); font-size: 0.56rem; line-height: 1.5; text-align: center; }
+/* Refined custom-source picker: quiet rows, clear sections and mobile-first URL entry. */
+
+
+.custom-source-empty { margin: 0.25rem 0.15rem; padding: 0.85rem 0.65rem; border: 1px dashed var(--line-strong); border-radius: 0.55rem; background: var(--surface-stage); }
+
+/* Compact shared multi-source pickers and icon-only add affordances. */
+.source-add-icon-button {
+  flex: 0 0 1.9rem;
+  padding: 0 !important;
+  display: inline-grid;
+  place-items: center;
+}
+.source-add-icon-button svg{
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+
+.source-category-merge-option {
+  border: 1px solid transparent;
+  background: var(--surface-floating);
+  color: var(--ink);
+}
+.source-category-merge-option > input {
+  flex: 0 0 auto;
+  width: 0.88rem;
+  height: 0.88rem;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.source-category-merge-option > input:focus:not(:focus-visible) { outline: none !important; box-shadow: none !important; }
+.source-picker-option:focus:not(:focus-visible) { outline: none !important; box-shadow: none !important; }
+.source-category-merge-copy { display: grid; min-width: 0; }
+.source-category-merge-copy strong { font-weight: 740; }
+.source-category-merge-copy small { color: var(--muted); }
+
+
+.custom-source-method-manual {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+}
+.custom-source-method-manual .custom-source-method-icon { grid-row: 1 / span 2; }
+.custom-source-method-manual .custom-source-method-copy { grid-column: 2; }
+.custom-source-method-manual textarea {
+  grid-column: 2;
+  width: 100%;
+  min-width: 0;
+  min-height: 4.25rem;
+  resize: vertical;
+  padding: 0.42rem 0.52rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 0.45rem;
+  background: var(--surface-inset);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.55rem;
+  line-height: 1.5;
+}
+.custom-source-method-manual textarea:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 2px var(--accent-soft); }
+.api-key-group {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.58rem;
+  border: 1px solid var(--line);
+  border-radius: 0.55rem;
+  background: var(--surface-stage);
+}
+.api-key-group-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 0.25rem 0.6rem; }
+.api-key-group-heading strong { color: var(--ink); font-size: 0.6rem; }
+.api-key-group-heading span { color: var(--muted); font-size: 0.49rem; }
+.api-key-grid { margin: 0; }
+.scan-country-filter { margin-top: 0.28rem; }
+
+@media (max-width: 640px) {
+  .custom-source-method-manual { grid-template-columns: auto minmax(0, 1fr); }
+}
+
+
+/* Final compact pass for the shared custom source pickers. */
+
+
+.source-add-icon-button { flex-basis: 1.72rem; width: 1.72rem !important; min-width: 1.72rem !important; height: 1.8rem !important; min-height: 1.8rem !important; }
+.source-add-icon-button svg { width: 0.96rem; height: 0.96rem; }
+.proxyip-library-field-label { display: block; margin: 0 0 0.28rem; color: var(--ink); font-size: 0.59375rem; font-weight: 650; line-height: 1.3; }
+
+
+@media (max-width: 640px) {
+  .source-add-icon-button { flex-basis: 1.72rem; width: 1.72rem !important; min-width: 1.72rem !important; }
+}
+

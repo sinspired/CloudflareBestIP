@@ -1,41 +1,20 @@
 // cmd/gui/frontend/src/main.ts
 import './polyfills';
-import { Events, Window } from "@wailsio/runtime";
+import { Events } from "@wailsio/runtime";
 import { ScanService } from "../bindings/github.com/sinspired/CloudflareBestIP/internal/scanservice";
 import { markdownToHTML } from "./utils/markdown";
 import { getCurrentLocale, initI18n, t } from "./i18n";
+import { applyCompatibilityClasses, detectRuntime } from "./runtime/compatibility";
+import { setupWindowControls } from "./window/controls";
+import { setupWindowSizePersistence } from "./window/size-persistence";
+import { createResultHistoryDatabase, type ResultHistoryDatabaseRecord } from "./storage/result-history-database";
 
-function supportsFlexGap(): boolean {
-  const probe = document.createElement("div");
-  const first = document.createElement("div");
-  const second = document.createElement("div");
-  probe.style.display = "flex";
-  probe.style.flexDirection = "column";
-  probe.style.rowGap = "1px";
-  probe.style.position = "absolute";
-  probe.style.visibility = "hidden";
-  first.style.height = "1px";
-  second.style.height = "1px";
-  probe.appendChild(first);
-  probe.appendChild(second);
-  document.body.appendChild(probe);
-  const supported = probe.scrollHeight === 3;
-  document.body.removeChild(probe);
-  return supported;
-}
-
-if (!supportsFlexGap()) document.documentElement.classList.add("no-flex-gap");
+// Keep feature detection and platform classes before UI initialization.
+applyCompatibilityClasses();
+const { isMobileRuntime, isWindowsDesktop } = detectRuntime();
 
 // Initialize language before rendering dynamic interface labels.
 initI18n();
-
-const isTouchMac = navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
-const isIOSRuntime = /iPhone|iPad|iPod/i.test(navigator.userAgent) || isTouchMac;
-const isMobileRuntime = /Android/i.test(navigator.userAgent) || isIOSRuntime;
-const isWindowsDesktop = /Windows NT/i.test(navigator.userAgent) && !isMobileRuntime;
-document.documentElement.classList.toggle("is-mobile", isMobileRuntime);
-document.documentElement.classList.toggle("is-ios", isIOSRuntime);
-document.documentElement.classList.toggle("is-desktop", !isMobileRuntime);
 
 const appVersion = typeof __APP_VERSION__ !== "undefined" && __APP_VERSION__ ? __APP_VERSION__ : "dev";
 const appVersionLabel = appVersion === "dev" || appVersion === "unknown"
@@ -46,144 +25,13 @@ document.querySelectorAll<HTMLElement>("[data-app-version]").forEach(element => 
   element.title = appVersion;
 });
 
-function setupWindowControls() {
-  if (isMobileRuntime) return;
-  const minimiseButtons = document.querySelectorAll<HTMLButtonElement>("[data-window-action='minimise']");
-  const maximiseButtons = document.querySelectorAll<HTMLButtonElement>("[data-window-action='maximise']");
-  const closeButtons = document.querySelectorAll<HTMLButtonElement>("[data-window-action='close']");
-  if (!minimiseButtons.length && !maximiseButtons.length && !closeButtons.length) return;
+// Window integration runs after platform and version labels are initialized.
+setupWindowControls(isMobileRuntime, isWindowsDesktop);
+setupWindowSizePersistence(isMobileRuntime);
 
-  const runWindowAction = async (action: () => unknown) => {
-    try {
-      await action();
-    } catch (error) {
-      console.warn("窗口操作失败", error);
-    }
-  };
 
-  const updateMaximiseState = async () => {
-    try {
-      const maximised = await Window.IsMaximised();
-      maximiseButtons.forEach(button => {
-        button.setAttribute("aria-label", maximised ? "还原" : "最大化");
-        button.title = maximised ? "还原" : "最大化";
-        button.innerHTML = maximised
-          ? '<svg viewBox="0 0 16 16" aria-hidden="true"><g transform="translate(3.5 3.5) scale(0.0105)"><path d="M682.666667 227.541333A113.792 113.792 0 0 1 796.458667 341.333333v568.874667A113.792 113.792 0 0 1 682.666667 1024H113.792A113.792 113.792 0 0 1 0 910.208V341.333333a113.792 113.792 0 0 1 113.792-113.792H682.666667zM682.666667 341.333333H113.792v568.874667H682.666667V341.333333z m227.541333-341.333333A113.792 113.792 0 0 1 1024 113.792V682.666667a113.792 113.792 0 0 1-113.792 113.792v-682.666667h-682.666667A113.792 113.792 0 0 1 341.333333 0h568.874667z" fill="currentColor" stroke="none"/></g></svg>'
-          : '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx=".8"/></svg>';
-      });
-    } catch {
-      // Browser preview mode
-    }
-  };
 
-  minimiseButtons.forEach(button => button.addEventListener("click", () => {
-    void runWindowAction(() => Window.Minimise());
-  }));
-  maximiseButtons.forEach(button => button.addEventListener("click", () => {
-    void runWindowAction(async () => {
-      if (await Window.IsMaximised()) await Window.Restore();
-      else await Window.Maximise();
-      await updateMaximiseState();
-    });
-  }));
-  closeButtons.forEach(button => button.addEventListener("click", () => {
-    void runWindowAction(() => Window.Close());
-  }));
 
-  if (!isWindowsDesktop) {
-    document.querySelectorAll<HTMLElement>(".desktop-titlebar, .topbar").forEach(titlebar => {
-      titlebar.addEventListener("dblclick", event => {
-        const target = event.target as Element | null;
-        if (target && target.closest("a, button, input, select, textarea, .accent-picker")) return;
-        void runWindowAction(async () => {
-          if (await Window.IsMaximised()) await Window.Restore();
-          else await Window.Maximise();
-          await updateMaximiseState();
-        });
-      });
-    });
-  }
-
-  window.addEventListener("resize", () => { void updateMaximiseState(); });
-  void updateMaximiseState();
-}
-
-setupWindowControls();
-
-const WINDOW_SIZE_ENABLED_KEY = "cfbestip.remember-window-size.v1";
-const WINDOW_SIZE_STORAGE_KEY = "cfbestip.window-size.v1";
-
-function setupWindowSizePersistence() {
-  if (isMobileRuntime) return;
-
-  const controls = Array.from(document.querySelectorAll<HTMLInputElement>("[data-remember-window-size]"));
-  if (!controls.length) return;
-
-  let enabled = true;
-  let initialized = false;
-  let resizeTimer = 0;
-
-  try {
-    const savedPreference = localStorage.getItem(WINDOW_SIZE_ENABLED_KEY);
-    if (savedPreference !== null) enabled = savedPreference === "true";
-  } catch { /* Keep the default enabled state if storage is unavailable. */ }
-
-  const syncControls = () => controls.forEach(control => { control.checked = enabled; });
-  syncControls();
-
-  const saveCurrentSize = async () => {
-    if (!enabled || !initialized) return;
-    try {
-      if (await Window.IsMaximised() || await Window.IsFullscreen() || await Window.IsMinimised()) return;
-      const { width, height } = await Window.Size();
-      if (!enabled || !Number.isInteger(width) || !Number.isInteger(height) || width < 760 || height < 560) return;
-      localStorage.setItem(WINDOW_SIZE_STORAGE_KEY, JSON.stringify({ width, height }));
-    } catch { /* Browser preview or a closing native window. */ }
-  };
-
-  const scheduleSave = () => {
-    if (!enabled || !initialized) return;
-    window.clearTimeout(resizeTimer);
-    resizeTimer = window.setTimeout(() => { void saveCurrentSize(); }, 250);
-  };
-
-  window.addEventListener("resize", scheduleSave);
-
-  controls.forEach(control => control.addEventListener("change", () => {
-    enabled = control.checked;
-    syncControls();
-    try {
-      localStorage.setItem(WINDOW_SIZE_ENABLED_KEY, String(enabled));
-      if (enabled) void saveCurrentSize();
-      else {
-        window.clearTimeout(resizeTimer);
-        localStorage.removeItem(WINDOW_SIZE_STORAGE_KEY);
-      }
-    } catch { /* Storage may be unavailable. */ }
-  }));
-
-  void (async () => {
-    try {
-      if (!enabled) return;
-      const raw = localStorage.getItem(WINDOW_SIZE_STORAGE_KEY);
-      if (!raw) return;
-      const saved = JSON.parse(raw) as { width?: number; height?: number };
-      const { width: savedWidth, height: savedHeight } = saved;
-      if (typeof savedWidth !== "number" || typeof savedHeight !== "number" ||
-          !Number.isInteger(savedWidth) || !Number.isInteger(savedHeight) ||
-          savedWidth < 760 || savedHeight < 560 || savedWidth > 10000 || savedHeight > 10000) return;
-
-      const availableWidth = window.screen?.availWidth || 0;
-      const availableHeight = window.screen?.availHeight || 0;
-      const maxWidth = availableWidth > 0 ? Math.max(760, availableWidth - 24) : savedWidth;
-      const maxHeight = availableHeight > 0 ? Math.max(560, availableHeight - 24) : savedHeight;
-      await Window.SetSize(Math.min(savedWidth, maxWidth), Math.min(savedHeight, maxHeight));
-    } catch { /* Browser preview or an unavailable native window. */ }
-    finally { initialized = true; }
-  })();
-}
-
-setupWindowSizePersistence();
 
 type ScanProgress = { phase: string; done: number; total: number; alive: number; qualified: number; message?: string };
 type ProxyIPStatus = "valid" | "invalid" | "untested" | "skipped";
@@ -641,18 +489,7 @@ type ResultHistoryEntry = {
   storageStatus?: ResultHistoryStorageStatus;
   legacyLimited?: boolean;
 };
-type StoredResultHistoryRecord = {
-  id: string;
-  mode: ResultMode;
-  savedAt: number;
-  libraryLabel?: string;
-  librarySnapshot?: ResultHistoryLibrarySnapshot;
-  premiumRouteCount?: number;
-  resultCount: number;
-  summaryText: string;
-  summary: ResultHistorySummary;
-  legacyLimited?: boolean;
-};
+type StoredResultHistoryRecord = ResultHistoryDatabaseRecord<ResultHistorySummary, ResultHistoryLibrarySnapshot, ResultMode>;
 const resultHistoryLimit = 5;
 const resultHistoryStoragePrefix = "cloudflare-best-ip.result-history.v2.";
 const legacyResultHistoryStoragePrefix = "cloudflare-best-ip.result-history.v1.";
@@ -661,170 +498,35 @@ const resultHistorySelectionPrefix = "cloudflare-best-ip.result-history-selectio
 const resultDatabaseName = "cfbestip-result-history";
 const resultDatabaseVersion = 1;
 const resultDatabaseStore = "snapshots";
-let resultDatabasePromise: Promise<IDBDatabase | null> | null = null;
+const resultHistoryDatabase = createResultHistoryDatabase<ResultHistorySummary, ResultHistoryLibrarySnapshot, ResultMode>(
+  resultDatabaseName,
+  resultDatabaseVersion,
+  resultDatabaseStore,
+);
+const putResultHistoryRecord = (entry: ResultHistoryEntry): Promise<boolean> => {
+  if (!entry.summary) return Promise.resolve(false);
+  const record: StoredResultHistoryRecord = {
+    id: entry.id,
+    mode: entry.mode,
+    savedAt: entry.savedAt,
+    libraryLabel: entry.libraryLabel,
+    librarySnapshot: entry.librarySnapshot,
+    premiumRouteCount: entry.premiumRouteCount,
+    resultCount: entry.resultCount,
+    summaryText: entry.summaryText,
+    summary: entry.summary,
+    legacyLimited: entry.legacyLimited,
+  };
+  return resultHistoryDatabase.put(record);
+};
+const getResultHistoryRecord = (id: string): Promise<ResultHistorySummary | null> => resultHistoryDatabase.getSummary(id);
+const getResultHistoryLibrarySnapshot = (id: string, mode: ResultMode): Promise<ResultHistoryLibrarySnapshot | undefined> =>
+  resultHistoryDatabase.getLibrarySnapshot(id, mode);
+const listResultHistoryRecords = (mode: ResultMode): Promise<StoredResultHistoryRecord[]> =>
+  resultHistoryDatabase.list(mode, resultHistoryLimit);
+const deleteResultHistoryRecord = (id: string): Promise<void> => resultHistoryDatabase.remove(id);
+const pruneStoredResultHistory = (mode: ResultMode, keepIDs: Set<string>): Promise<void> => resultHistoryDatabase.prune(mode, keepIDs);
 let resultStorageWarningShown = false;
-
-function openResultDatabase(): Promise<IDBDatabase | null> {
-  if (typeof window.indexedDB === "undefined") return Promise.resolve(null);
-  if (!resultDatabasePromise) {
-    resultDatabasePromise = new Promise(resolve => {
-      let settled = false;
-      const finish = (database: IDBDatabase | null) => {
-        if (settled) {
-          if (database) database.close();
-          return;
-        }
-        settled = true;
-        resolve(database);
-      };
-      try {
-        const request = window.indexedDB.open(resultDatabaseName, resultDatabaseVersion);
-        request.onupgradeneeded = () => {
-          const database = request.result;
-          if (!database.objectStoreNames.contains(resultDatabaseStore)) {
-            database.createObjectStore(resultDatabaseStore, { keyPath: "id" });
-          }
-        };
-        request.onsuccess = () => {
-          const database = request.result;
-          database.onversionchange = () => {
-            database.close();
-            resultDatabasePromise = null;
-          };
-          finish(database);
-        };
-        request.onerror = () => finish(null);
-        request.onblocked = () => finish(null);
-      } catch {
-        finish(null);
-      }
-    });
-  }
-  return resultDatabasePromise;
-}
-
-function putResultHistoryRecord(entry: ResultHistoryEntry): Promise<boolean> {
-  const summary = entry.summary;
-  return openResultDatabase().then(database => {
-    if (!database || !summary) return false;
-    return new Promise<boolean>(resolve => {
-      try {
-        const transaction = database.transaction(resultDatabaseStore, "readwrite");
-        const record: StoredResultHistoryRecord = {
-          id: entry.id,
-          mode: entry.mode,
-          savedAt: entry.savedAt,
-          libraryLabel: entry.libraryLabel,
-          librarySnapshot: entry.librarySnapshot,
-          premiumRouteCount: entry.premiumRouteCount,
-          resultCount: entry.resultCount,
-          summaryText: entry.summaryText,
-          summary,
-          legacyLimited: entry.legacyLimited,
-        };
-        transaction.objectStore(resultDatabaseStore).put(record);
-        transaction.oncomplete = () => resolve(true);
-        transaction.onerror = () => resolve(false);
-        transaction.onabort = () => resolve(false);
-      } catch {
-        resolve(false);
-      }
-    });
-  });
-}
-
-function getResultHistoryRecord(id: string): Promise<ResultHistorySummary | null> {
-  return openResultDatabase().then(database => {
-    if (!database) return null;
-    return new Promise<ResultHistorySummary | null>(resolve => {
-      try {
-        const request = database.transaction(resultDatabaseStore, "readonly").objectStore(resultDatabaseStore).get(id);
-        request.onsuccess = () => {
-          const record = request.result as StoredResultHistoryRecord | undefined;
-          resolve(record && record.summary && typeof record.summary === "object" ? record.summary : null);
-        };
-        request.onerror = () => resolve(null);
-      } catch {
-        resolve(null);
-      }
-    });
-  });
-}
-
-
-function getResultHistoryLibrarySnapshot(id: string, mode: ResultMode): Promise<ResultHistoryLibrarySnapshot | undefined> {
-  return openResultDatabase().then(database => {
-    if (!database) return undefined;
-    return new Promise<ResultHistoryLibrarySnapshot | undefined>(resolve => {
-      try {
-        const request = database.transaction(resultDatabaseStore, "readonly").objectStore(resultDatabaseStore).get(id);
-        request.onsuccess = () => {
-          const record = request.result as StoredResultHistoryRecord | undefined;
-          const snapshot = record?.librarySnapshot;
-          resolve(snapshot && snapshot.version === 1 && snapshot.mode === mode ? snapshot : undefined);
-        };
-        request.onerror = () => resolve(undefined);
-      } catch { resolve(undefined); }
-    });
-  });
-}
-
-function listResultHistoryRecords(mode: ResultMode): Promise<StoredResultHistoryRecord[]> {
-  return openResultDatabase().then(database => {
-    if (!database) return [];
-    return new Promise<StoredResultHistoryRecord[]>(resolve => {
-      const records: StoredResultHistoryRecord[] = [];
-      try {
-        const request = database.transaction(resultDatabaseStore, "readonly").objectStore(resultDatabaseStore).openCursor();
-        request.onsuccess = () => {
-          const cursor = request.result;
-          if (!cursor) {
-            records.sort((a, b) => b.savedAt - a.savedAt || b.id.localeCompare(a.id));
-            resolve(records.slice(0, resultHistoryLimit));
-            return;
-          }
-          const record = cursor.value as StoredResultHistoryRecord;
-          if (record && record.mode === mode && typeof record.id === "string" && record.summary) records.push(record);
-          cursor.continue();
-        };
-        request.onerror = () => resolve([]);
-      } catch { resolve([]); }
-    });
-  });
-}
-
-function deleteResultHistoryRecord(id: string): Promise<void> {
-  return openResultDatabase().then(database => new Promise<void>(resolve => {
-    if (!database) { resolve(); return; }
-    try {
-      const transaction = database.transaction(resultDatabaseStore, "readwrite");
-      transaction.objectStore(resultDatabaseStore).delete(id);
-      transaction.oncomplete = () => resolve();
-      transaction.onerror = () => resolve();
-      transaction.onabort = () => resolve();
-    } catch { resolve(); }
-  }));
-}
-
-function pruneStoredResultHistory(mode: ResultMode, keepIDs: Set<string>): Promise<void> {
-  return openResultDatabase().then(database => new Promise<void>(resolve => {
-    if (!database) { resolve(); return; }
-    try {
-      const transaction = database.transaction(resultDatabaseStore, "readwrite");
-      const request = transaction.objectStore(resultDatabaseStore).openCursor();
-      request.onsuccess = () => {
-        const cursor = request.result;
-        if (!cursor) return;
-        const record = cursor.value as { id?: unknown; mode?: unknown };
-        if (record?.mode === mode && typeof record.id === "string" && !keepIDs.has(record.id)) cursor.delete();
-        cursor.continue();
-      };
-      transaction.oncomplete = () => resolve();
-      transaction.onerror = () => resolve();
-      transaction.onabort = () => resolve();
-    } catch { resolve(); }
-  }));
-}
 
 function resultHistoryResultCount(mode: ResultMode, summary: ResultHistorySummary): number {
   if (mode === "proxyip") return Array.isArray((summary as ProxyIPTaskSummary).results) ? ((summary as ProxyIPTaskSummary).results || []).length : 0;
@@ -15364,9 +15066,8 @@ const openUpdateModal = () => {
   if (!pendingAppUpdate || !updateBackdrop) return;
   updateBackdrop.hidden = false;
   renderDesktopUpdaterProgress();
-  // Some older Android WebViews can throw when focus is moved into a freshly
-  // displayed fixed-position dialog. Showing the dialog must not depend on it.
-  try { updateLater?.focus(); } catch { /* Keep the update dialog visible. */ }
+  // Do not autofocus an action button when the updater opens. Older WebViews
+  // can leave a persistent theme-colored focus rectangle after this call.
 };
 
 const closeUpdateModal = () => {
@@ -18463,7 +18164,7 @@ document.addEventListener("keydown", event => {
 
 async function restoreCachedSummaries() {
   const modes: ResultMode[] = ["cdn", "proxyip", "mihomo"];
-  const indexedDBAvailable = Boolean(await openResultDatabase());
+  const indexedDBAvailable = await resultHistoryDatabase.isAvailable();
 
   // Migrate v1 inline snapshots (which may already contain the old 400-row
   // truncation) into IndexedDB without applying any further truncation.

@@ -1,0 +1,142 @@
+/* Legacy WebView fallbacks: enabled only when the flex-gap feature test fails. */
+html.no-flex-gap .help-page-header > * + * { margin-left: 1rem; }
+html.no-flex-gap .help-back-button svg { margin-right: 0.375rem; }
+html.no-flex-gap .help-nav-item + .help-nav-item { margin-top: 0.4375rem; }
+html.no-flex-gap .help-nav-note-mark { margin-right: 0.5rem; }
+html.no-flex-gap .help-hero-art { margin-left: 1.25rem; }
+html.no-flex-gap .help-clinic-intro-icon { margin-right: 0.6875rem; }
+html.no-flex-gap .help-section-heading > p { margin-left: 0.75rem; }
+html.no-flex-gap .help-article-card > * + * { margin-top: 0.75rem; }
+html.no-flex-gap .help-article-card > .help-article-note,
+html.no-flex-gap .help-article-card > .help-article-action { margin-top: auto; }
+html.no-flex-gap .help-article-head > * + * { margin-left: 0.625rem; }
+html.no-flex-gap .help-article-sources a { margin: 0 0.25rem; }
+html.no-flex-gap .help-page-footer > * + * { margin-left: 0.75rem; }
+
+@media (max-width: 760px) {
+  html.no-flex-gap.is-mobile .help-page-header > * + * { margin-left: 0.625rem; }
+  html.no-flex-gap.is-mobile .help-page-layout > * + * { margin-top: 0.625rem; }
+  html.no-flex-gap.is-mobile .help-page-nav .help-nav-item + .help-nav-item { margin-top: 0; }
+  html.no-flex-gap.is-mobile .help-nav-item .help-nav-icon { margin-right: 0.375rem; }
+  html.no-flex-gap.is-mobile .help-back-button svg { margin-right: 0; }
+  html.no-flex-gap.is-mobile .help-hero-art { margin-left: 0.75rem; }
+  html.no-flex-gap.is-mobile .help-section-heading > p { margin: 0.1875rem 0 0; }
+  html.no-flex-gap.is-mobile .help-article-card > * + * { margin-top: 0.625rem; }
+  html.no-flex-gap.is-mobile .help-article-card > .help-article-note,
+  html.no-flex-gap.is-mobile .help-article-card > .help-article-action { margin-top: auto; }
+}
+
+
+/* Legacy WebView: align the list-column and result-filter triggers using the
+   same outer control box as the other toolbar buttons. The no-flex-gap class
+   is only applied when the browser lacks Flexbox gap support. */
+@media (max-width: 760px) {
+  html.no-flex-gap.is-mobile #resultColumnSettings,
+  html.no-flex-gap.is-mobile #resultCountryFilter,
+  html.no-flex-gap.is-mobile .result-toolbar-group-filter > .custom-select-resultFilter {
+    display: block;
+    box-sizing: border-box;
+    width: 1.75rem;
+    min-width: 1.75rem;
+    max-width: 1.75rem;
+    height: 1.75rem;
+    min-height: 1.75rem;
+    max-height: 1.75rem;
+    flex: 0 0 1.75rem;
+    align-self: center;
+    margin: 0;
+  }
+
+  html.no-flex-gap.is-mobile #resultColumnSettings > summary,
+  html.no-flex-gap.is-mobile #resultCountryFilter > #resultCountryFilterTrigger,
+  html.no-flex-gap.is-mobile .result-toolbar-group-filter > .custom-select-resultFilter > .custom-select-trigger.custom-select-icon-trigger {
+    display: flex;
+    box-sizing: border-box;
+    align-items: center;
+    justify-content: center;
+    width: 1.75rem;
+    min-width: 1.75rem;
+    max-width: 1.75rem;
+    height: 1.75rem;
+    min-height: 1.75rem;
+    max-height: 1.75rem;
+    margin: 0;
+    padding: 0;
+    line-height: 1;
+  }
+}
+
+/* Dense proxy metadata and mobile list rendering. */
+.subscription-node-metadata { display: block; max-width: 100%; overflow: hidden; color: var(--muted); font: 0.46875rem/1.35 ui-monospace, SFMono-Regular, Consolas, monospace; text-overflow: ellipsis; white-space: nowrap; }
+.subscription-node-pill .subscription-node-metadata { max-width: min(260px, 60vw); font-size: 0.4375rem; }
+.mihomo-list-node-name { display: grid; grid-gap: 3px; gap: 3px; min-width: 0; }
+.mihomo-list-node-name > span { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mihomo-list-node-meta { display: block; max-width: 28rem; overflow: hidden; color: var(--muted); font: 0.5rem/1.35 ui-monospace, SFMono-Regular, Consolas, monospace; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 760px) {
+  .mihomo-list-node-meta { max-width: 12rem; font-size: 0.46875rem; }
+}
+/* Mihomo uses the same shared result-card primitives as CDN and ProxyIP. */
+.result-skeleton.is-empty .result-skeleton-indicator { background: var(--muted); opacity: 0.8; box-shadow: none; animation: none; }
+.result-skeleton.is-empty .result-skeleton-preview { display: none; }
+
+/* Compact SVG-only clear-candidates action. */
+.proxyip-import-actions .proxyip-clear-icon { flex: 0 0 2.35rem; width: 2.35rem; min-width: 2.35rem; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.proxyip-import-actions .proxyip-clear-icon svg { width: 1rem; height: 1rem; }
+
+
+.mihomo-diagnostics { grid-column: 1 / -1; min-width: 0; margin-top: 0.125rem; border: 1px solid var(--line); border-radius: 0.5rem; background: var(--surface-stage); }
+.mihomo-diagnostics > summary { padding: 0.4375rem 0.5625rem; color: var(--muted); font-size: 0.5625rem; font-weight: 650; cursor: pointer; user-select: none; }
+.mihomo-diagnostics[open] > summary { border-bottom: 1px solid var(--line); color: var(--ink); }
+.mihomo-diagnostics-body { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-gap: 0.5rem 0.625rem; gap: 0.5rem 0.625rem; padding: 0.5625rem; }
+.mihomo-diagnostic-field strong { font-size: 0.5625rem; font-weight: 650; line-height: 1.45; overflow-wrap: anywhere; user-select: text; }
+.mihomo-diagnostic-detail { color: var(--muted); font-size: 0.5rem; line-height: 1.45; overflow-wrap: anywhere; user-select: text; }
+.mihomo-timeout-grid { margin-top: 0.5rem; }
+@media (max-width: 760px) { .mihomo-timeout-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .mihomo-diagnostics-body { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+
+.mihomo-result-brand-tags { align-items: center; flex-wrap: wrap; gap: 0.375rem; }
+.mihomo-result-brand-tags .result-service-tag { display: inline-flex; align-items: center; gap: 0.28rem; min-height: 1.5rem; padding-inline: 0.45rem; }
+.mihomo-brand-logo { width: 0.9rem; height: 0.9rem; flex: 0 0 0.9rem; fill: currentColor; stroke: currentColor; stroke-width: 1.1; stroke-linecap: round; stroke-linejoin: round; }
+.mihomo-brand-logo text { fill: currentColor; stroke: none; font-family: Arial, sans-serif; }
+.mihomo-result-brand-tags .result-service-tag.failed .mihomo-brand-logo { opacity: 0.9; }
+
+.mihomo-measurement-row { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-gap: 0.5rem 0.75rem; gap: 0.5rem 0.75rem; }
+.mihomo-measurement-row .result-card-field.metric { min-width: 0; }
+.mihomo-measurement-row .metric-cloudflare.is-success strong { color: var(--success); }
+.mihomo-measurement-row .metric-cloudflare.is-failed strong { color: var(--danger); }
+.mihomo-measurement-row .metric-cloudflare.is-unknown strong { color: var(--muted); }
+
+
+.mihomo-endpoint-value { display: flex; align-items: center; min-width: 0; max-width: 100%; }
+.mihomo-endpoint-address { display: block; flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.mihomo-route-network-badge { display: inline-flex; flex: 0 0 auto; align-items: center; padding: 0.08rem 0.32rem; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-stage); color: var(--muted); font-size: 0.5rem; line-height: 1.35; white-space: nowrap; }
+.mihomo-route-network-badge.is-residential { border-color: var(--success-border); background: var(--success-soft); color: var(--success); }
+.mihomo-route-network-badge.is-mobile { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent); }
+.mihomo-route-network-badge.is-data-center { border-color: var(--line); background: var(--surface-toolbar); color: var(--muted); }
+.mihomo-replaced-field-label { display: inline-flex; align-items: center; }
+.mihomo-replaced-icon { display: inline-block; margin-left: 0.2rem; width: 0.72rem; height: 0.72rem; flex: 0 0 0.72rem; fill: none; stroke: var(--accent); stroke-width: 1.55; stroke-linecap: round; stroke-linejoin: round; vertical-align: -0.1rem; }
+.no-flex-gap .mihomo-endpoint-value > .mihomo-route-network-badge { margin-left: 0.35rem; }
+
+.mihomo-transport-params { display: grid; gap: 0.25rem; min-width: 0; width: 100%; }
+.mihomo-transport-param { display: grid; grid-template-columns: 3.25rem minmax(0, 1fr); align-items: start; gap: 0.4rem; min-width: 0; }
+.mihomo-transport-param-label { color: var(--muted); font-size: 0.625rem; font-weight: 650; line-height: 1.45; }
+.mihomo-transport-param-value { display: flex; align-items: flex-start; gap: 0.25rem; min-width: 0; color: var(--ink); font-size: 0.65625rem; font-weight: 640; line-height: 1.45; }
+.mihomo-transport-param-value-text { display: block; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mihomo-transport-params.is-collapsed .mihomo-transport-param:nth-child(n + 2) { display: none; }
+.mihomo-transport-params.is-expanded .mihomo-transport-param-value-text { overflow: visible; overflow-wrap: anywhere; white-space: normal; }
+.mihomo-transport-params-toggle { display: inline-flex; flex: 0 0 1rem; align-items: center; justify-content: center; width: 1rem; height: 1rem; margin: 0; padding: 0; border: 0; border-radius: 0.25rem; background: transparent; color: var(--muted); cursor: pointer; opacity: 0.72; }
+.mihomo-transport-params-toggle:hover { background: var(--surface-stage); color: var(--ink); opacity: 1; }
+.mihomo-transport-params-toggle:focus-visible { outline: 2px solid var(--accent-border); outline-offset: 2px; }
+.mihomo-transport-params-toggle svg { display: block; width: 0.75rem; height: 0.75rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transition: transform 0.16s ease; }
+.mihomo-transport-params.is-expanded .mihomo-transport-params-toggle svg { transform: rotate(180deg); }
+.mihomo-exit-network-type strong,
+.mihomo-network-type-cell-value { display: inline-flex; width: fit-content; max-width: 100%; padding: 0.12rem 0.42rem; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-stage); }
+.mihomo-exit-network-type.is-residential strong,
+.mihomo-network-type-cell-value.is-residential { border-color: var(--success-border); background: var(--success-soft); color: var(--success); }
+.mihomo-exit-network-type.is-mobile strong,
+.mihomo-network-type-cell-value.is-mobile { border-color: var(--network-mobile-border); background: var(--network-mobile-soft); color: var(--network-mobile); }
+.mihomo-measurement-row .metric-speed { min-width: 0; overflow: hidden; }
+.mihomo-measurement-row .metric-speed small { display: block; min-width: 0; white-space: nowrap; font-size: 0.5rem; overflow: hidden; text-overflow: ellipsis; }
+.mihomo-measurement-row .metric-speed strong { display: block; width: 100%; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 0.65625rem; }
+
+
