@@ -88,11 +88,10 @@
   --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-switch: cubic-bezier(0.34, 1.56, 0.64, 1);
 
-  /* Follow the selected accent theme with an ultra-low-contrast scrollbar. */
-  --scrollbar-thumb: rgba(120, 130, 145, 0.12);
-  
-  --scrollbar-thumb-hover: rgba(120, 130, 145, 0.18);
-  
+  /* Use the active theme accent at low opacity for both scrollbar axes. */
+  --scrollbar-thumb: rgba(var(--accent-rgb), 0.06);
+  --scrollbar-thumb-hover: rgba(var(--accent-rgb), 0.19);
+
   --wails-draggable: no-drag;
 }
 
