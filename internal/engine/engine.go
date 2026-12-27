@@ -889,7 +889,7 @@ type featureLine struct {
 	Line string
 }
 
-// featureLines align ASN labels with the NTrace / ip-Batch-Track route taxonomy.
+// featureLines align ASN labels with the NTrace
 // They classify network ownership only; an ASN label is not proof of end-to-end
 // route quality or a specific carrier product.
 var featureLines = map[string]featureLine{

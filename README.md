@@ -208,7 +208,6 @@ CDN 来源分为官方网段盲扫、运营商 CIDR、精品线路 IP:端口、�
 
 ### 线路与 CIDR 参考项目
 
-- [Raymond520888/ip-Batch-Track](https://github.com/Raymond520888/ip-Batch-Track)：参考其运营商线路与 ASN 映射。
 - [ipverse/as-ip-blocks](https://github.com/ipverse/as-ip-blocks)：当前运营商 CIDR 的主要聚合前缀来源。
 - [RouteViews ASN API](https://api.routeviews.org/docs/)：独立的路由观测补充来源；匿名请求需限制为每秒 1 次，且只覆盖其参与的部分全球采集视图。
 - [nxtrace/NTrace-core](https://github.com/nxtrace/NTrace-core)：路由跟踪与网络测量工具。

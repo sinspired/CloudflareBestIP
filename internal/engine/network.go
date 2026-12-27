@@ -2180,7 +2180,6 @@ func parseIPVersePrefixList(reader io.Reader, wantedASN string) ([]string, error
 }
 
 // supplementalASNCIDRSeeds are deliberately partial route hints from
-// Raymond520888/ip-Batch-Track. They are never described as complete ASN space
 // and are only merged alongside live IPVerse/RIPEstat/RouteViews announcements;
 // a seed-only result is never written or treated as current BGP evidence.
 var supplementalASNCIDRSeeds = map[string][]string{
