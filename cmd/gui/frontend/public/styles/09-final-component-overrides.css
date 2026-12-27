@@ -5719,6 +5719,9 @@ html.is-mobile .log-toast-success {
     --mobile-result-divider-mid: rgba(91, 107, 123, 0.060);
     --mobile-source-chip-fill: rgba(255, 255, 255, 0.42);
     --mobile-source-chip-shadow: rgba(31, 48, 65, 0.035);
+    /* A visibly soft neutral fill for unselected library category pills. */
+    --mobile-source-category-chip-fill: var(--surface-stage);
+    --mobile-source-category-chip-shadow: rgba(31, 48, 65, 0.035);
   }
 
   html.is-mobile[data-effective-theme="dark"] {
@@ -5729,6 +5732,8 @@ html.is-mobile .log-toast-success {
     --mobile-result-divider-mid: rgba(205, 219, 234, 0.055);
     --mobile-source-chip-fill: rgba(255, 255, 255, 0.035);
     --mobile-source-chip-shadow: rgba(0, 0, 0, 0.10);
+    --mobile-source-category-chip-fill: rgba(255, 255, 255, 0.035);
+    --mobile-source-category-chip-shadow: transparent;
   }
 
   /* One final material recipe for the real top-level cards in all three modes.
@@ -5761,25 +5766,22 @@ html.is-mobile .log-toast-success {
      needed. The neutral shadow keeps each capsule legible against the card. */
   html.is-mobile .source-category-chip {
     border-color: transparent;
-    background: var(--mobile-source-chip-fill);
+    background: var(--mobile-source-category-chip-fill);
     color: var(--muted);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24),
-                0 1px 3px var(--mobile-source-chip-shadow);
+    box-shadow: 0 1px 2px var(--mobile-source-category-chip-shadow);
   }
   html.is-mobile .source-category-chip:hover:not(:disabled) {
     border-color: transparent;
     background: var(--surface-hover);
     color: var(--ink);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.30),
-                0 1px 4px var(--mobile-source-chip-shadow);
+    box-shadow: 0 1px 2px var(--mobile-source-category-chip-shadow);
   }
   html.is-mobile .source-category-chip.active,
   html.is-mobile .source-category-chip[aria-pressed="true"] {
     border-color: transparent;
     background: var(--accent-soft);
     color: var(--accent);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28),
-                0 1px 4px var(--mobile-source-chip-shadow);
+    box-shadow: none;
   }
   html.is-mobile .source-category-chip:focus-visible {
     outline: none;
@@ -6234,14 +6236,18 @@ html[data-effective-theme="dark"] #mobileUpdateDialog .mobile-update-meta {
    ======================================================================== */
 
 /* Source category pills (including CIDR blind scan and premium routes):
-   use restrained fills, not a bright top-glass shine. */
+   keep the perimeter quiet. Desktop and dark mode stay flat; mobile light mode
+   retains its deliberately faint, neutral surface and depth from Round 14. */
 .source-category-chip,
 .source-category-chip:hover,
 .source-category-chip.active,
 .source-category-chip[aria-pressed="true"] {
   border-color: transparent !important;
-  box-shadow: none !important;
 }
+html:not(.is-mobile) .source-category-chip,
+html:not(.is-mobile) .source-category-chip:hover,
+html:not(.is-mobile) .source-category-chip.active,
+html:not(.is-mobile) .source-category-chip[aria-pressed="true"],
 html[data-effective-theme="dark"] .source-category-chip,
 html[data-effective-theme="dark"] .source-category-chip:hover,
 html[data-effective-theme="dark"] .source-category-chip.active,
@@ -8124,4 +8130,19 @@ html[data-effective-theme] #mobileUpdateDialog #mobileUpdateLater:active {
   appearance: none !important;
   -webkit-tap-highlight-color: transparent !important;
   -webkit-focus-ring-color: transparent !important;
+}
+
+/* ========================================================================
+   iOS WebView — prevent automatic input zoom without changing the viewport.
+   WKWebView zooms focused text controls when their computed font is below 16px.
+   Scope this to editable controls only; buttons, toggles and decorative inputs
+   keep their compact mobile typography. This also covers generated editors.
+   ======================================================================== */
+html.is-ios input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="image"]):not([type="file"]):not([type="color"]):not([type="range"]):not([type="hidden"]),
+html.is-ios textarea,
+html.is-ios select,
+html.is-ios [contenteditable="true"],
+html.is-ios [role="textbox"] {
+  font-size: 16px !important;
+  line-height: 1.25 !important;
 }
