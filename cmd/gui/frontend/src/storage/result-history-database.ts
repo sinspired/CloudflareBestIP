@@ -108,7 +108,7 @@ export function createResultHistoryDatabase<TSummary, TSnapshot extends { versio
           request.onsuccess = () => {
             const record = request.result as ResultHistoryDatabaseRecord<TSummary, TSnapshot, TMode> | undefined;
             const snapshot = record && record.librarySnapshot;
-            resolve(snapshot && (snapshot.version === 1 || snapshot.version === 2) && snapshot.mode === mode ? snapshot : undefined);
+            resolve(snapshot && snapshot.version === 1 && snapshot.mode === mode ? snapshot : undefined);
           };
           request.onerror = () => resolve(undefined);
         } catch { resolve(undefined); }
