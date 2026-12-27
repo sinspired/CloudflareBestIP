@@ -1051,7 +1051,6 @@ html[data-effective-theme="dark"] .cf-cloud-proxyip { color: #31ae72; }
 html.is-mobile .appearance-window-size-section { display: none; }
 
 .font-scale-meta { display: inline-flex; align-items: center; gap: 0.3125rem; }
-.font-scale-readout { padding: 1px 0.375rem; border: 1px solid var(--accent-border); border-radius: 999px; background: var(--accent-soft); color: var(--accent); font: 700 0.5625rem/1.35 ui-monospace, SFMono-Regular, Consolas, monospace; }
 .font-scale-reset { padding: 1px 0.3125rem; border: 0; border-radius: 0.3125rem; background: transparent; color: var(--muted); font-size: 0.53125rem; font-weight: 600; }
 .font-scale-reset:hover { color: var(--accent); background: var(--accent-soft); }
 
@@ -1615,7 +1614,7 @@ html[data-effective-theme="dark"] .log-line-success { background: rgba(121, 207,
     position: relative; flex: 1 1 auto; min-width: 0; height: 2.5rem; min-height: 2.5rem; padding: 0 0.875rem;
     border-radius: 999px; overflow: hidden; isolation: isolate; justify-content: center;
   }
-  html.is-mobile .dock-actions .button-primary[data-running="true"] { justify-content: flex-start; background: var(--surface-inset); border-color: var(--accent-border); color: var(--ink); box-shadow: inset 0 1px 2px var(--shadow-soft); }
+  html.is-mobile .dock-actions .button-primary[data-running="true"] { justify-content: flex-start; background: var(--surface-inset); border-color: var(--accent-border); color: var(--ink); box-shadow: none; }
   html.is-mobile .dock-actions .button-primary[data-running="true"]::before { content: ""; position: absolute; top: 0; bottom: 0; left: 0; z-index: 0; width: var(--scan-progress, 0%); background: var(--accent-soft); border-right: 2px solid var(--accent); transition: width 0.2s ease; pointer-events: none; }
   html.is-mobile .dock-actions .button-primary > * { position: relative; z-index: 1; }
   html.is-mobile .dock-actions .button-primary .button-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.78125rem; font-weight: 680; }
@@ -1987,9 +1986,71 @@ html:not([data-effective-theme="dark"]) .subscription-node-card { background: va
   html.is-mobile .result-toolbar-main[data-selection-active="true"] {
     flex-wrap: wrap;
   }
-  html.is-mobile .result-toolbar-group-view { display: flex; align-items: center; flex: 0 0 auto; min-width: 0; min-height: 2rem; margin: 0; }
-  html.is-mobile .result-toolbar-group-filter { display: flex; align-items: center; justify-content: flex-start; flex: 1 1 auto; min-width: 0; min-height: 2rem; gap: 5px; margin: 0; }
-  html.is-mobile #resultToolbarActions { display: flex; align-items: center; justify-content: flex-end; flex: 0 0 auto; flex-wrap: nowrap; min-width: 0; min-height: 2rem; gap: 5px; margin: 0 0 0 auto; }
+  html.is-mobile .result-toolbar-group-view,
+  html.is-mobile .result-toolbar-group-filter,
+  html.is-mobile #resultToolbarActions {
+    display: flex;
+    align-items: center;
+    align-self: center;
+    height: 2rem;
+    min-height: 2rem;
+    box-sizing: border-box;
+    margin-top: 0;
+    margin-bottom: 0;
+  }
+  html.is-mobile .result-toolbar-group-view { flex: 0 0 auto; min-width: 0; margin-left: 0; }
+  html.is-mobile .result-toolbar-group-filter { flex: 1 1 auto; min-width: 0; justify-content: flex-start; gap: 5px; }
+  html.is-mobile #resultToolbarActions { flex: 0 0 auto; flex-wrap: nowrap; min-width: 0; justify-content: flex-end; gap: 5px; margin-left: auto; }
+  html.is-mobile #resultViewToggle {
+    /* The desktop default is display:none; keep the mobile override explicit
+       so later legacy rules cannot hide the only mobile view-switch control. */
+    display: inline-flex !important;
+    visibility: visible !important;
+    align-items: center;
+    justify-content: center;
+    align-self: center;
+    position: relative;
+    top: auto;
+    box-sizing: border-box;
+    width: 2rem;
+    min-width: 2rem;
+    max-width: 2rem;
+    height: 2rem;
+    min-height: 2rem;
+    max-height: 2rem;
+    flex: 0 0 2rem;
+    margin: 0;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 0.625rem;
+    background: transparent;
+    background-image: none;
+    color: var(--muted);
+    box-shadow: none;
+    line-height: 0;
+    vertical-align: top;
+    -webkit-appearance: none;
+    appearance: none;
+  }
+  html.is-mobile #resultViewToggle[aria-pressed="true"] { color: var(--accent); }
+  html.is-mobile #resultViewToggle svg {
+    display: block;
+    width: 1.125rem;
+    height: 1.125rem;
+    flex: 0 0 1.125rem;
+    margin: 0;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  html.is-mobile #resultColumnSettings > summary svg,
+  html.is-mobile #mobileSortTools .custom-select-icon-trigger svg,
+  html.is-mobile #resultCountryFilter > summary svg {
+    width: 1.125rem;
+    height: 1.125rem;
+  }
   html.is-mobile .mobile-sort-tools { display: flex; align-items: center; flex: 0 0 auto; min-width: 0; }
   html.is-mobile #resultColumnSettings,
   html.is-mobile #resultCountryFilter,
@@ -2113,47 +2174,6 @@ html:not([data-effective-theme="dark"]) .subscription-node-card { background: va
 
 @media (max-width: 760px) {
   html.is-mobile .result-view-switch { display: none !important; }
-
-  /* Center the view toggle with the other controls in the existing toolbar row. */
-  html.is-mobile .result-toolbar-group-view,
-  html.no-flex-gap.is-mobile .result-toolbar-group-view { align-items: center; }
-
-  /* Match the neighboring 27x28px icon controls exactly. */
-  html.is-mobile #resultViewToggle {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 1.6875rem;
-    min-width: 1.6875rem;
-    max-width: 1.6875rem;
-    height: 1.75rem;
-    min-height: 1.75rem;
-    max-height: 1.75rem;
-    flex: 0 0 1.6875rem;
-    padding: 0;
-    box-sizing: border-box;
-    border: 1px solid var(--line);
-    border-radius: 0.5625rem;
-    background: var(--surface-toolbar);
-    color: var(--muted);
-    box-shadow: none;
-  }
-  html.is-mobile #resultViewToggle:hover {
-    border-color: var(--accent-border);
-    background: var(--accent-soft);
-    color: var(--accent);
-  }
-  html.is-mobile #resultViewToggle svg {
-    display: block;
-    width: 0.9375rem;
-    height: 0.9375rem;
-    flex: 0 0 0.9375rem;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.8;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-  }
   html.is-mobile #resultViewToggle span {
     position: absolute;
     width: 1px;
@@ -3457,8 +3477,6 @@ html.is-mobile .help-nav-item > * + * { margin-left: 0.375rem; }
 }
 
 
-.worker-api-choice-row { display: grid; grid-template-columns: minmax(0, 1fr) 2rem; align-items: center; gap: 0.34rem; }
-.worker-api-choice-row select { min-width: 0; }
 .worker-api-custom-toggle {
   display: inline-flex;
   align-items: center;
@@ -3478,7 +3496,6 @@ html.is-mobile .help-nav-item > * + * { margin-left: 0.375rem; }
 .worker-api-custom-toggle:hover,
 .worker-api-custom-toggle.active { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent); }
 .worker-api-custom-toggle:focus-visible { outline: 2px solid var(--accent-border); outline-offset: 2px; }
-.worker-api-choice-row + .field-hint { margin-top: 0.2rem; }
 
 /* Mihomo test mode: three equal-width segmented pills with one contextual note. */
 .mihomo-mode-options {
@@ -3527,9 +3544,6 @@ html.is-mobile .help-nav-item > * + * { margin-left: 0.375rem; }
 
 
 .source-group .source-description { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-/* ProxyIP API service and custom endpoint controls. */
-.worker-api-choice-row { grid-template-columns: minmax(0, 1fr); }
 
 /* Segmented Mihomo mode switch: shared capsule surface and vertical centering. */
 .mihomo-mode-options {
@@ -3758,23 +3772,26 @@ html.is-mobile .help-nav-item > * + * { margin-left: 0.375rem; }
   .advanced-settings-section-ports .default-port-chip > span { padding-inline: 0.2rem; font-size: 0.52rem; }
 }
 
-/* ProxyIP API service information uses a native dialog top layer so it is not
-   clipped by the configuration panel, scroll viewport or mobile safe area. */
+/* ProxyIP API selector and source-info action. Use a button margin instead of
+   CSS gap so older Android/iOS WebViews keep the same spacing. */
 .worker-api-choice-row {
   position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 2rem;
+  display: flex;
   align-items: center;
-  gap: 0;
 }
-.worker-api-choice-row > select { min-width: 0; }
+.worker-api-choice-row > select {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.worker-api-choice-row + .field-hint { margin-top: 0.2rem; }
 .worker-api-info-trigger {
   display: inline-flex;
+  flex: 0 0 1.7rem;
   align-items: center;
   justify-content: center;
-  justify-self: end;
   width: 1.7rem;
   height: 1.7rem;
+  margin-left: 0.34rem;
   padding: 0;
   border: 1px solid var(--line);
   border-radius: 0.48rem;
@@ -4349,19 +4366,22 @@ html.worker-api-dialog-fallback,
 html.worker-api-dialog-fallback body { overflow: hidden !important; }
 @media (max-width: 760px) {
   html.is-mobile .scan-parameters-card .settings-section-heading > * + * { margin-left: 0; }
-  html.is-mobile .worker-api-choice-row {
-    grid-template-columns: minmax(0, 1fr) 2.25rem;
-    gap: 0.5rem;
-  }
   html.is-mobile .worker-api-choice-row > select {
-    min-height: 2.25rem;
+    box-sizing: border-box;
     height: 2.25rem;
+    min-height: 2.25rem;
     border-radius: 0.625rem;
   }
-  html.is-mobile .worker-api-info-trigger {
-    width: 2.25rem;
-    height: 2.25rem;
+  html.is-mobile .worker-api-choice-row > .worker-api-info-trigger {
+    box-sizing: border-box;
+    flex-basis: 2rem;
+    width: 2rem;
+    height: 2rem;
+    min-width: 2rem;
+    min-height: 2rem;
+    padding: 0;
     border-radius: 0.625rem;
+    line-height: 1;
   }
 }
 
@@ -8011,7 +8031,8 @@ html.is-mobile .result-card-copy {
 }
 html.is-mobile .result-card-fields {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.64rem 0.72rem;
+  grid-gap: 0.4rem 0.6rem;
+  gap: 0.4rem 0.6rem;
 }
 html.is-mobile .result-card-field small {
   font-size: 0.56rem;
@@ -8020,11 +8041,12 @@ html.is-mobile .result-card-field strong {
   font-size: 0.7rem;
 }
 html.is-mobile .result-card-field.metric {
-  min-height: 3.1rem;
-  padding: 0.48rem 0.54rem;
-  border: 1px solid color-mix(in srgb, var(--line) 74%, transparent);
-  border-radius: 0.64rem;
-  background: var(--surface-stage);
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 html.is-mobile .result-card-field.metric strong {
   font-size: 0.82rem;
@@ -9156,3 +9178,3602 @@ body.is-viewing-history-library #mihomoServerFallbackCandidates {
   pointer-events: none;
   opacity: 0.72;
 }
+
+/* ========================================================================
+   Third-pass quiet glass refinement
+   Preserve every existing surface fill and component state. This layer only
+   softens outlines and adds restrained depth; legacy-safe CSS declarations.
+   ======================================================================== */
+:root {
+  --quiet-glass-edge: rgba(88, 105, 123, 0.12);
+  --quiet-glass-inset: inset 0 1px 0 rgba(255, 255, 255, 0.46);
+  --quiet-glass-shadow: 0 2px 8px rgba(25, 40, 56, 0.035), 0 1px 2px rgba(25, 40, 56, 0.025);
+  --quiet-glass-hover: 0 4px 12px rgba(25, 40, 56, 0.055), 0 1px 3px rgba(25, 40, 56, 0.03);
+}
+
+html[data-effective-theme="dark"] {
+  --quiet-glass-edge: rgba(211, 225, 241, 0.105);
+  --quiet-glass-inset: inset 0 1px 0 rgba(255, 255, 255, 0.028);
+  --quiet-glass-shadow: 0 3px 10px rgba(0, 0, 0, 0.13), 0 1px 2px rgba(0, 0, 0, 0.10);
+  --quiet-glass-hover: 0 5px 14px rgba(0, 0, 0, 0.19), 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+
+/* Dock selection is conveyed by its existing accent foreground only. */
+.task-mode-switch button.active,
+html.is-mobile .task-mode-switch button.active {
+  background: transparent;
+  border-color: transparent;
+  color: var(--accent);
+  box-shadow: none;
+}
+
+/* Large containers: barely visible glass rim, with depth doing most of the
+   separation. No background/background-color declarations in this layer. */
+.task-mode-toolbar,
+.panel,
+.activity-panel,
+.log-drawer,
+.table-wrap,
+.result-skeleton {
+  border-color: var(--quiet-glass-edge);
+  box-shadow: var(--quiet-glass-shadow);
+}
+
+/* Result cards are intentionally quieter than general panels: retain their
+   original border geometry and fills, soften only the stroke and shadow. */
+.result-card {
+  border-color: var(--quiet-glass-edge);
+  box-shadow: var(--quiet-glass-inset), 0 1px 5px rgba(25, 40, 56, 0.025);
+}
+html[data-effective-theme="dark"] .result-card {
+  box-shadow: var(--quiet-glass-inset), 0 1px 5px rgba(0, 0, 0, 0.10);
+}
+.result-card:not(.result-selected):not(.result-card-opened):hover {
+  box-shadow: var(--quiet-glass-inset), var(--quiet-glass-hover);
+}
+
+/* Four summary capsules: explicitly leave their theme-provided fills intact. */
+.metric-card {
+  border-color: var(--quiet-glass-edge);
+  box-shadow: var(--quiet-glass-inset), var(--quiet-glass-shadow);
+}
+
+/* Nested groups keep their original fills and layout; only reduce the hard
+   edge. Avoid adding floating shadows to every nested control. */
+.quick-settings,
+.toggle-row,
+.advanced-settings,
+.advanced-grid,
+.default-port-group,
+.custom-https-ports-card,
+.mihomo-identity-grid,
+.worker-advanced {
+  border-color: var(--quiet-glass-edge);
+  box-shadow: var(--quiet-glass-inset);
+}
+
+.desktop-titlebar,
+.topbar,
+.action-dock {
+  border-color: var(--quiet-glass-edge);
+}
+
+@media (max-width: 760px) {
+  html.is-mobile .action-dock {
+    border-color: var(--quiet-glass-edge);
+    box-shadow: var(--quiet-glass-inset), var(--quiet-glass-hover);
+  }
+
+  html.is-mobile .metric-card,
+  html.is-mobile .result-card,
+  html.is-mobile .activity-panel,
+  html.is-mobile .result-skeleton,
+  html.is-mobile .log-drawer,
+  html.is-mobile .scan-parameters-card {
+    border-color: var(--quiet-glass-edge);
+  }
+
+  /* Keep the existing mobile surface colors and shadows where they are part
+     of the theme; do not replace mobile-glass-bg or semantic pill fills. */
+}
+
+/* ========================================================================
+   Fourth-pass divider and rim refinement
+   Keep original surface fills and semantic colors. Internal separators use
+   softer hairlines; cards retain a readable glass rim and restrained depth.
+   All declarations below use legacy-safe CSS (no gap/color-mix dependency).
+   ======================================================================== */
+:root {
+  --quiet-glass-edge: rgba(88, 105, 123, 0.10);
+  --quiet-divider: rgba(91, 107, 123, 0.13);
+  --quiet-divider-soft: rgba(91, 107, 123, 0.085);
+  --quiet-card-depth: 0 1px 5px rgba(25, 40, 56, 0.025), 0 1px 2px rgba(25, 40, 56, 0.018);
+}
+
+html[data-effective-theme="dark"] {
+  --quiet-glass-edge: rgba(211, 225, 241, 0.095);
+  --quiet-divider: rgba(205, 219, 234, 0.12);
+  --quiet-divider-soft: rgba(205, 219, 234, 0.075);
+  --quiet-card-depth: 0 2px 7px rgba(0, 0, 0, 0.12), 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+/* Configuration cards: maintain the existing card colors, refine only rim
+   visibility and depth. Nested groups should not look like cards inside cards. */
+.advanced-settings-section {
+  border-color: var(--quiet-glass-edge);
+  box-shadow: var(--quiet-glass-inset), var(--quiet-card-depth);
+}
+.advanced-settings-section .default-port-group,
+.advanced-settings-section .custom-https-ports-card,
+.advanced-grid,
+.mihomo-diagnostics,
+.mihomo-route-details {
+  border-color: var(--quiet-glass-edge);
+}
+.advanced-settings-section .default-port-group,
+.advanced-settings-section .custom-https-ports-card {
+  box-shadow: var(--quiet-glass-inset);
+}
+
+/* Horizontal section dividers: keep a one-pixel fallback, then soften the
+   center line toward both ends so it separates content without boxing it in. */
+.quick-settings-divider,
+html.is-mobile .scan-parameters-card .quick-settings-divider,
+.source-picker-section-divider,
+.source-picker-soft-divider {
+  background-color: var(--quiet-divider-soft);
+  background-image: linear-gradient(90deg, transparent 0%, var(--quiet-divider-soft) 9%, var(--quiet-divider) 50%, var(--quiet-divider-soft) 91%, transparent 100%);
+  opacity: 1;
+}
+
+.quick-settings-divider {
+  height: 1px;
+  margin: 0.2rem 0;
+}
+html.is-mobile .scan-parameters-card .quick-settings-divider {
+  height: 1px;
+  margin: 0.14rem 0;
+}
+
+.quick-settings > .scan-location-filters {
+  border-top-color: var(--quiet-divider);
+}
+.advanced-settings-section-heading,
+.advanced-settings-section .default-port-group > strong {
+  border-bottom-color: var(--quiet-divider);
+}
+.advanced-settings-section-heading {
+  padding-bottom: 0.38rem;
+}
+
+/* Result cards: soften internal field-group and action/details separators,
+   while keeping their spacing and information hierarchy unchanged. */
+.result-card-group-title,
+.result-card-copy-strip,
+.result-card-details,
+.result-card-footer,
+.result-history-footer {
+  border-top-color: var(--quiet-divider);
+}
+.result-card-group-title {
+  border-top-style: solid;
+}
+
+/* List/table rows: subtle separators remain visible across the full row.
+   Selected/hover fills continue to come from the existing state rules. */
+.table-wrap th {
+  border-bottom-color: var(--quiet-divider);
+}
+.result-history-header {
+  border-bottom-color: var(--quiet-divider);
+}
+.result-history-item {
+  border-color: var(--quiet-glass-edge);
+}
+.table-wrap td {
+  border-top-color: var(--quiet-divider-soft);
+}
+.mobile-sticky-result-table th {
+  border-bottom-color: var(--quiet-divider);
+}
+.mobile-sticky-result-table td {
+  border-top-color: var(--quiet-divider-soft);
+}
+
+/* Source-picker separators and expandable detail headers use the same quiet
+   hairline language as configuration sections and result lists. */
+.source-picker-section-heading::after {
+  background: var(--quiet-divider-soft);
+}
+.mihomo-diagnostics[open] > summary,
+.mihomo-route-details[open] > summary {
+  border-bottom-color: var(--quiet-divider);
+}
+.mihomo-dual-route-tabs {
+  border-bottom-color: var(--quiet-divider);
+}
+.mihomo-dual-route-tab + .mihomo-dual-route-tab {
+  border-left-color: var(--quiet-divider-soft);
+}
+
+.configuration-panel[data-task-mode="mihomo"] .mihomo-settings.has-candidate-source {
+  border-bottom-color: var(--quiet-divider);
+}
+.custom-library-source-footer {
+  border-top-color: var(--quiet-divider);
+}
+
+/* ========================================================================
+   Fifth-pass control refinement
+   Ease accent-colored rims on selected source controls and soften the scan
+   parameter divider. Preserve all existing surface fills and state colors.
+   Legacy-safe: rgba(), borders, shadows and linear-gradient only.
+   ======================================================================== */
+:root {
+  --quiet-control-edge: rgba(88, 105, 123, 0.075);
+  --quiet-control-inset: inset 0 1px 0 rgba(255, 255, 255, 0.40);
+  --quiet-focus-halo: 0 0 0 2px rgba(49, 108, 157, 0.15);
+  --quiet-parameter-divider: rgba(91, 107, 123, 0.045);
+  --quiet-parameter-divider-mid: rgba(91, 107, 123, 0.070);
+}
+
+html[data-effective-theme="dark"] {
+  --quiet-control-edge: rgba(211, 225, 241, 0.072);
+  --quiet-control-inset: inset 0 1px 0 rgba(255, 255, 255, 0.026);
+  --quiet-focus-halo: 0 0 0 2px rgba(110, 168, 220, 0.19);
+  --quiet-parameter-divider: rgba(205, 219, 234, 0.042);
+  --quiet-parameter-divider-mid: rgba(205, 219, 234, 0.066);
+}
+
+/* The four primary scan parameters and the speed-related fields should read
+   as one grouped panel, not as two boxes split by a strong rule. */
+.quick-settings-divider,
+html.is-mobile .scan-parameters-card .quick-settings-divider {
+  height: 1px;
+  margin: 0.16rem 0;
+  background-color: var(--quiet-parameter-divider);
+  background-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--quiet-parameter-divider) 10%,
+    var(--quiet-parameter-divider-mid) 50%,
+    var(--quiet-parameter-divider) 90%,
+    transparent 100%
+  );
+}
+
+.mihomo-tuning-card .mihomo-timeout-grid {
+  border-top-color: var(--quiet-parameter-divider);
+}
+.configuration-panel[data-task-mode="mihomo"] .mihomo-settings.has-candidate-source {
+  border-bottom-color: var(--quiet-parameter-divider);
+}
+
+/* Selected controls retain their current accent foreground and fill. Only the
+   perimeter becomes a neutral glass edge, so selection stays clear but calm. */
+.source-category-chip:hover,
+.source-category-chip.active,
+.proxyip-candidate-preset:hover:not(:disabled),
+.proxyip-candidate-preset.active,
+.source-picker-option.active,
+.custom-library-source:hover,
+.custom-library-source.selected,
+.custom-source-select-visible:hover:not(:disabled),
+.custom-source-select-visible[aria-pressed="true"],
+.default-port-chip input:checked + span {
+  border-color: var(--quiet-control-edge);
+}
+
+.source-category-chip.active,
+.proxyip-candidate-preset.active,
+.source-picker-option.active,
+.custom-library-source.selected,
+.custom-source-select-visible[aria-pressed="true"],
+.default-port-chip input:checked + span {
+  box-shadow: var(--quiet-control-inset);
+}
+
+/* Opening a picker is an interaction state, not a call for a bright accent
+   outline. Keep the existing selected surface and remove the strong halo. */
+.source-picker-trigger:hover,
+.source-picker-trigger[aria-expanded="true"] {
+  border-color: var(--quiet-control-edge);
+}
+.source-picker-trigger[aria-expanded="true"] {
+  box-shadow: var(--quiet-control-inset);
+}
+
+/* Pressed footer controls keep their original accent-soft fill and foreground;
+   only the perimeter is neutralized. */
+.custom-source-select-visible[aria-pressed="true"] {
+  border-color: var(--quiet-control-edge);
+}
+
+/* Add-source affordances remain discoverable without an accent-colored rim. */
+.source-add-icon-button {
+  border-color: var(--quiet-control-edge);
+  box-shadow: var(--quiet-control-inset);
+}
+.source-add-icon-button:hover:not(:disabled) {
+  border-color: var(--quiet-control-edge);
+  background: var(--surface-hover);
+  color: var(--accent);
+}
+.custom-library-source-add:focus-visible,
+.custom-library-source-add-icon:focus-visible,
+.source-add-icon-button:focus-visible {
+  outline: none;
+  box-shadow: var(--quiet-control-inset), var(--quiet-focus-halo);
+}
+
+/* The recommendation action remains accent-colored as an action, but its
+   perimeter no longer competes with the four input controls. */
+.scan-parameters-card .scan-preset-reset {
+  border-color: var(--quiet-control-edge);
+}
+.scan-parameters-card .scan-preset-reset:hover:not(:disabled) {
+  border-color: var(--quiet-control-edge);
+}
+.scan-parameters-card .scan-preset-reset:focus-visible {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  box-shadow: var(--quiet-focus-halo);
+}
+
+/* Custom-source manager: retain its panel, tab and editor surfaces while
+   making the outer glass seams and internal separator less mechanical. */
+.custom-source-dialog-panel {
+  border-color: var(--quiet-glass-edge);
+}
+.custom-source-dialog-heading {
+  border-bottom-color: var(--quiet-divider-soft);
+}
+.custom-source-dialog-tabs {
+  border-color: var(--quiet-control-edge);
+}
+.custom-source-dialog-tab.active {
+  border-color: var(--quiet-control-edge);
+  box-shadow: var(--quiet-control-inset), 0 1px 3px rgba(20, 28, 38, 0.055);
+}
+.custom-source-dialog-pane {
+  border-color: var(--quiet-glass-edge);
+}
+.custom-source-pane-footer {
+  border-top-color: var(--quiet-divider-soft);
+}
+.custom-source-file-drop {
+  border-color: var(--quiet-glass-edge);
+}
+.custom-library-source-footer {
+  border-top-color: var(--quiet-divider-soft);
+}
+
+/* The small help affordance beside Results should feel attached to the title,
+   not like a separate accent button. Keep a clear keyboard-only focus halo. */
+.result-help-button {
+  border-color: var(--quiet-control-edge);
+  box-shadow: var(--quiet-control-inset);
+}
+.result-help-button:hover {
+  border-color: var(--quiet-control-edge);
+  color: var(--accent);
+}
+.result-help-button:focus-visible {
+  border-color: var(--quiet-control-edge);
+  color: var(--accent);
+  outline: none;
+  box-shadow: var(--quiet-control-inset), var(--quiet-focus-halo);
+}
+
+/* ========================================================================
+   Sixth-pass input, nested-surface and interaction-state refinement
+   Preserve existing fills and semantics. Keep all base styling legible in
+   older WebViews; blur is never required. Legacy-safe declarations only.
+   ======================================================================== */
+:root {
+  --quiet-input-edge: rgba(88, 105, 123, 0.13);
+  --quiet-input-inset: inset 0 1px 0 rgba(255, 255, 255, 0.52);
+  --quiet-input-focus: 0 0 0 2px rgba(49, 108, 157, 0.14);
+  --quiet-nested-edge: rgba(88, 105, 123, 0.065);
+  --quiet-nested-inset: inset 0 1px 0 rgba(255, 255, 255, 0.30);
+}
+
+html[data-effective-theme="dark"] {
+  --quiet-input-edge: rgba(211, 225, 241, 0.13);
+  --quiet-input-inset: inset 0 1px 0 rgba(255, 255, 255, 0.035);
+  --quiet-input-focus: 0 0 0 2px rgba(110, 168, 220, 0.18);
+  --quiet-nested-edge: rgba(211, 225, 241, 0.06);
+  --quiet-nested-inset: inset 0 1px 0 rgba(255, 255, 255, 0.018);
+}
+
+/* Text, URL and numeric fields: keep their original surface colors while
+   replacing the hard default stroke with a quiet glass rim. */
+input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="image"]):not([type="file"]):not([type="color"]):not([type="range"]):not([type="hidden"]),
+textarea,
+.custom-https-port-entry input,
+.custom-https-port-range-entry input {
+  border-color: var(--quiet-input-edge);
+  box-shadow: var(--quiet-input-inset);
+}
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="image"]):not([type="file"]):not([type="color"]):not([type="range"]):not([type="hidden"]):hover:not(:disabled),
+textarea:hover:not(:disabled),
+.custom-https-port-entry input:hover:not(:disabled),
+.custom-https-port-range-entry input:hover:not(:disabled) {
+  border-color: var(--quiet-glass-edge);
+}
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="image"]):not([type="file"]):not([type="color"]):not([type="range"]):not([type="hidden"]):focus,
+textarea:focus,
+.custom-https-port-entry input:focus,
+.custom-https-port-range-entry input:focus {
+  border-color: var(--quiet-glass-edge);
+  outline: none;
+  box-shadow: var(--quiet-input-inset), var(--quiet-input-focus);
+}
+
+input:disabled,
+textarea:disabled,
+.custom-select-trigger:disabled,
+.number-step-button:disabled {
+  box-shadow: none;
+}
+
+/* Custom selects: open state uses the same quiet rim as focused text fields;
+   the existing menu surface and selected option colors remain untouched. */
+.custom-select-trigger {
+  border-color: var(--quiet-input-edge);
+  box-shadow: var(--quiet-input-inset);
+}
+.custom-select-trigger:hover:not(:disabled),
+.custom-select-trigger.is-open {
+  border-color: var(--quiet-glass-edge);
+}
+.custom-select-trigger.is-open {
+  box-shadow: var(--quiet-input-inset), var(--quiet-input-focus);
+}
+.custom-select-trigger:focus-visible {
+  outline: none;
+  border-color: var(--quiet-glass-edge);
+  box-shadow: var(--quiet-input-inset), var(--quiet-input-focus);
+}
+
+/* Number steppers: the outer control reads as part of the input, not a
+   second boxed widget. The tiny center seam remains for button separation. */
+.number-input-stepper {
+  border-color: var(--quiet-nested-edge);
+  box-shadow: var(--quiet-input-inset);
+}
+.number-step-button + .number-step-button {
+  border-top-color: var(--quiet-nested-edge);
+}
+.number-step-button:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--accent);
+}
+.number-step-button:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--quiet-glass-edge);
+}
+
+/* Nested configuration groups: keep the existing fills and grouping, but
+   avoid stacking a full-strength card outline on every inner surface. */
+.quick-settings .field-grid,
+.advanced-settings-section .default-port-group,
+.advanced-settings-section .custom-https-ports-card,
+.advanced-settings-section .mihomo-tuning-card,
+.worker-advanced,
+.mihomo-diagnostics,
+.mihomo-route-details {
+  border-color: var(--quiet-nested-edge);
+  box-shadow: var(--quiet-nested-inset);
+}
+.worker-advanced[open] > summary,
+.mihomo-diagnostics[open] > summary,
+.mihomo-route-details[open] > summary {
+  border-bottom-color: var(--quiet-divider-soft);
+}
+
+/* The Worker source-copy action was missed by the previous control passes.
+   Preserve its accent-soft fill and foreground; quiet only the perimeter. */
+.worker-copy-source-button {
+  border: 1px solid var(--quiet-control-edge);
+  box-shadow: var(--quiet-control-inset);
+}
+.worker-copy-source-button:hover:not(:disabled) {
+  border-color: var(--quiet-control-edge);
+  background: var(--surface-hover);
+  color: var(--accent);
+  box-shadow: var(--quiet-control-inset), var(--quiet-glass-hover);
+}
+.worker-copy-source-button:active:not(:disabled) {
+  box-shadow: inset 0 1px 2px rgba(20, 28, 38, 0.08);
+}
+.worker-copy-source-button:focus-visible {
+  outline: none;
+  border-color: var(--quiet-control-edge);
+  box-shadow: var(--quiet-control-inset), var(--quiet-focus-halo);
+}
+.worker-copy-source-button:disabled {
+  box-shadow: none;
+}
+
+/* Common state language for the controls refined in previous rounds. */
+.source-picker-trigger:focus-visible,
+.source-add-icon-button:focus-visible,
+.result-help-button:focus-visible,
+.custom-library-source-add:focus-visible,
+.custom-library-source-add-icon:focus-visible {
+  outline: none;
+  box-shadow: var(--quiet-control-inset), var(--quiet-focus-halo);
+}
+.source-picker-trigger:disabled,
+.source-add-icon-button:disabled,
+.worker-copy-source-button:disabled {
+  box-shadow: none;
+}
+
+/* ========================================================================
+   Final pass — ports, custom-source selection, updater and log drawer
+   Retain every existing surface fill and semantic state color. This pass
+   refines only rims, inset highlights, separators and interaction feedback.
+   Legacy-safe declarations only; blur remains optional.
+   ======================================================================== */
+
+/* Advanced port selection: the selected fill and accent text remain the
+   primary cue; a neutral rim and a very soft inner highlight replace the
+   hard accent outline. Keyboard focus remains clearly discoverable. */
+.advanced-settings-section-ports .default-port-chip > span {
+  border-color: var(--quiet-control-edge);
+  box-shadow: var(--quiet-control-inset);
+}
+.advanced-settings-section-ports .default-port-chip:hover > span {
+  border-color: var(--quiet-control-edge);
+}
+.advanced-settings-section-ports .default-port-chip input:checked + span {
+  border-color: var(--quiet-control-edge);
+  box-shadow: var(--quiet-control-inset);
+}
+.advanced-settings-section-ports .default-port-chip input:focus + span {
+  outline: none;
+  border-color: var(--quiet-control-edge);
+  box-shadow: var(--quiet-control-inset), var(--quiet-focus-halo);
+}
+
+/* The custom-port add action stays accent-soft; only its edge and feedback
+   are quietened so it belongs to the input rather than floating beside it. */
+#addCustomHTTPSPorts {
+  border-color: var(--quiet-control-edge);
+  box-shadow: var(--quiet-control-inset);
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, transform 0.14s ease;
+}
+#addCustomHTTPSPorts:hover:not(:disabled) {
+  border-color: var(--quiet-control-edge);
+  box-shadow: var(--quiet-control-inset), var(--quiet-glass-hover);
+}
+#addCustomHTTPSPorts:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: inset 0 1px 2px rgba(20, 28, 38, 0.075);
+}
+#addCustomHTTPSPorts:focus-visible {
+  outline: none;
+  border-color: var(--quiet-control-edge);
+  box-shadow: var(--quiet-control-inset), var(--quiet-focus-halo);
+}
+#addCustomHTTPSPorts:disabled { box-shadow: none; }
+
+/* Custom HTTPS port chips retain their accent-soft fill and accent text.
+   The remove affordance shares the same restrained edge and focus language. */
+.advanced-settings-section-ports .custom-https-port-chip {
+  border-color: var(--quiet-control-edge);
+  box-shadow: var(--quiet-control-inset);
+}
+.custom-https-port-remove:hover {
+  box-shadow: var(--quiet-control-inset);
+}
+.custom-https-port-remove:focus-visible {
+  outline: none;
+  box-shadow: var(--quiet-focus-halo);
+}
+
+/* In the custom-source dialog, preserve selected chip/tab fills and text.
+   Active list chips and the add/rename affordances now share a glass rim. */
+.manual-ip-list-chip:hover:not(:disabled),
+.manual-ip-list-chip.active {
+  border-color: var(--quiet-control-edge);
+}
+.manual-ip-list-chip.active {
+  box-shadow: var(--quiet-control-inset);
+}
+.manual-ip-list-chip:focus-visible {
+  outline: none;
+  border-color: var(--quiet-control-edge);
+  box-shadow: var(--quiet-control-inset), var(--quiet-focus-halo);
+}
+.manual-ip-list-picker-action {
+  border-color: var(--quiet-control-edge);
+  box-shadow: var(--quiet-control-inset);
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, color 0.14s ease;
+}
+.manual-ip-list-picker-action:hover:not(:disabled) {
+  border-color: var(--quiet-control-edge);
+  color: var(--accent);
+  box-shadow: var(--quiet-control-inset), var(--quiet-glass-hover);
+}
+.manual-ip-list-picker-action:focus-visible {
+  outline: none;
+  border-color: var(--quiet-control-edge);
+  box-shadow: var(--quiet-control-inset), var(--quiet-focus-halo);
+}
+.manual-ip-list-picker-action:disabled { box-shadow: none; }
+.custom-source-dialog-panel {
+  border-color: var(--quiet-glass-edge);
+  box-shadow: var(--quiet-glass-inset), var(--quiet-card-depth), 0 18px 48px rgba(0, 0, 0, 0.18);
+}
+.custom-source-dialog-tab.active {
+  border-color: var(--quiet-control-edge);
+  box-shadow: var(--quiet-control-inset), 0 1px 3px rgba(20, 28, 38, 0.045);
+}
+.custom-source-dialog-close:focus-visible {
+  outline: none;
+  border-color: var(--quiet-control-edge);
+  box-shadow: var(--quiet-control-inset), var(--quiet-focus-halo);
+}
+
+/* Updater: one quiet outer rim, softer nested details and notes surfaces.
+   Version/accent and warning/progress colors remain exactly as supplied by
+   the theme and state rules. The CDN fallback dialog is intentionally aside. */
+#mobileUpdateDialog {
+  border-color: var(--quiet-glass-edge);
+  box-shadow: var(--quiet-glass-inset), var(--quiet-card-depth), 0 20px 54px rgba(0, 0, 0, 0.22);
+}
+#mobileUpdateDialog .mobile-update-version-row {
+  border-color: var(--quiet-control-edge);
+  box-shadow: var(--quiet-control-inset);
+}
+#mobileUpdateDialog .mobile-update-details-card {
+  border-color: var(--quiet-nested-edge);
+  box-shadow: var(--quiet-nested-inset);
+}
+#mobileUpdateDialog .mobile-update-meta {
+  border-top-color: var(--quiet-divider-soft);
+  border-bottom-color: var(--quiet-divider-soft);
+}
+#mobileUpdateDialog .mobile-update-meta-divider {
+  opacity: 0.72;
+}
+#mobileUpdateDialog .mobile-update-progress {
+  border-color: var(--quiet-control-edge);
+  box-shadow: var(--quiet-control-inset);
+}
+#mobileUpdateDialog .mobile-update-notes {
+  border-color: var(--quiet-nested-edge);
+  box-shadow: var(--quiet-nested-inset);
+}
+#mobileUpdateDialog .mobile-update-notes pre {
+  border-color: var(--quiet-nested-edge);
+}
+#mobileUpdateDialog .mobile-update-notes th,
+#mobileUpdateDialog .mobile-update-notes td {
+  border-color: var(--quiet-divider-soft);
+}
+#mobileUpdateDialog #mobileUpdateLater,
+#mobileUpdateDialog #mobileUpdateDownload {
+  border-color: var(--quiet-control-edge) !important;
+  box-shadow: var(--quiet-control-inset);
+}
+#mobileUpdateDialog .mobile-update-actions button:focus-visible {
+  outline: none;
+  box-shadow: var(--quiet-focus-halo);
+}
+#mobileUpdateDialog #mobileUpdateDialog #mobileUpdateInstall:disabled,
+#mobileUpdateDialog #mobileUpdateCancel:disabled {
+  box-shadow: none;
+}
+
+/* Log drawer: soften the shell and console frame. Keep warning/error/success
+   backgrounds, markers, text colors and status badges untouched. */
+.log-drawer {
+  border-color: var(--quiet-glass-edge);
+  box-shadow: var(--quiet-glass-inset), var(--quiet-card-depth), 0 18px 48px rgba(0, 0, 0, 0.16);
+}
+.log-drawer-header {
+  border-bottom-color: var(--quiet-divider-soft);
+}
+.log-actions button,
+.log-drawer-close {
+  border-color: var(--quiet-control-edge);
+  box-shadow: var(--quiet-control-inset);
+}
+.log-actions button:hover,
+.log-drawer-close:hover,
+.log-actions button.copied {
+  border-color: var(--quiet-control-edge);
+}
+.log-actions button:focus-visible,
+.log-drawer-close:focus-visible {
+  outline: none;
+  border-color: var(--quiet-control-edge);
+  box-shadow: var(--quiet-control-inset), var(--quiet-focus-halo);
+}
+.log-box {
+  border-color: var(--quiet-nested-edge);
+  box-shadow: var(--quiet-nested-inset);
+}
+.log-line {
+  border-left-width: 2px;
+  border-bottom-color: var(--quiet-divider-soft);
+  border-radius: 0.3rem;
+}
+.log-line:last-child { border-bottom-color: transparent; }
+
+@media (max-width: 760px) {
+  html.is-mobile .log-drawer {
+    border-color: var(--quiet-glass-edge);
+    box-shadow: var(--quiet-glass-inset), var(--quiet-card-depth), 0 16px 40px rgba(0, 0, 0, 0.14);
+  }
+  html.is-mobile #mobileUpdateDialog {
+    border-color: var(--quiet-glass-edge);
+    box-shadow: var(--quiet-glass-inset), var(--quiet-card-depth), 0 20px 52px rgba(0, 0, 0, 0.20);
+  }
+}
+
+/* ========================================================================
+   Round 8 — mobile omissions, appearance/history surfaces, and outline policy
+   Keep state colors and layout intact; use soft fills and quiet glass edges.
+   ======================================================================== */
+
+/* The selected default ports are intentionally accent-tinted, not outlined. */
+.advanced-settings-section-ports .default-port-chip input:checked + span,
+.advanced-settings-section-ports .default-port-chip input:checked:focus + span {
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: none;
+}
+.advanced-settings-section-ports .default-port-chip input:focus + span {
+  outline: none;
+}
+
+/* Recommended parameters: give this small utility action a deliberate but
+   restrained accent surface, including on narrow/mobile layouts. */
+.scan-parameters-card .scan-preset-reset {
+  border-color: var(--quiet-control-edge);
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: var(--quiet-control-inset);
+}
+.scan-parameters-card .scan-preset-reset:hover:not(:disabled),
+.scan-parameters-card .scan-preset-reset:active:not(:disabled) {
+  border-color: var(--quiet-control-edge);
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: var(--quiet-control-inset), var(--quiet-glass-hover);
+}
+.scan-parameters-card .scan-preset-reset:focus-visible {
+  outline: none;
+  border-color: var(--quiet-control-edge);
+  box-shadow: var(--quiet-control-inset), var(--quiet-focus-halo);
+}
+.scan-parameters-card .scan-preset-reset:disabled {
+  border-color: var(--quiet-control-edge);
+  background: var(--surface-stage);
+  box-shadow: none;
+}
+
+/* Appearance & Theme popover: selected mode/language uses a pale accent wash
+   and accent foreground; separators and the panel rim stay understated. */
+.accent-picker-panel.is-portaled {
+  border-color: var(--quiet-glass-edge);
+  box-shadow: var(--quiet-glass-inset), var(--quiet-card-depth), 0 16px 42px rgba(0, 0, 0, 0.16);
+}
+.accent-picker-heading {
+  border-bottom-color: var(--quiet-divider-soft);
+}
+.appearance-section {
+  border-bottom-color: var(--quiet-divider-soft);
+}
+.theme-mode-segment {
+  border-color: var(--quiet-control-edge);
+}
+.theme-mode-chip.active,
+.theme-mode-chip[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+.theme-mode-chip:focus-visible {
+  outline: none;
+  box-shadow: var(--quiet-focus-halo);
+}
+
+/* History dialog: reduce the modal's hard frame and the repeated card rims;
+   latest/current semantic fills and their text colors remain untouched. */
+.result-history-dialog {
+  border-color: var(--quiet-glass-edge);
+  box-shadow: var(--quiet-glass-inset), var(--quiet-card-depth), 0 18px 46px rgba(0, 0, 0, 0.18);
+}
+.result-history-header,
+.result-history-footer {
+  border-color: var(--quiet-divider-soft);
+}
+.result-history-close,
+.result-history-item,
+.result-history-source-name,
+.result-history-item-storage {
+  border-color: var(--quiet-control-edge);
+}
+.result-history-item:hover,
+.result-history-item:focus-visible {
+  border-color: var(--quiet-control-edge);
+}
+.result-history-item.is-current,
+.result-history-item.is-current.is-latest {
+  border-color: var(--quiet-control-edge);
+}
+.result-history-item.is-latest:hover,
+.result-history-item.is-latest:focus-visible {
+  border-color: var(--quiet-control-edge);
+}
+.result-history-trigger:hover,
+.result-history-trigger:focus-visible {
+  border-color: var(--quiet-control-edge);
+}
+
+/* In-app notifications: remove the saturated left rail completely. Their
+   message text and existing severity semantics remain the primary cue. */
+.log-toast,
+.log-toast-error,
+.log-toast-warning,
+.log-toast-success {
+  border: 1px solid var(--quiet-glass-edge);
+  border-left: 1px solid var(--quiet-glass-edge);
+  box-shadow: var(--quiet-glass-inset), var(--quiet-card-depth), 0 8px 22px rgba(0, 0, 0, 0.10);
+}
+html.is-mobile .log-toast,
+html.is-mobile .log-toast-error,
+html.is-mobile .log-toast-warning,
+html.is-mobile .log-toast-success {
+  border-color: var(--quiet-glass-edge);
+  background: var(--surface-modal);
+  box-shadow: var(--quiet-glass-inset), var(--quiet-card-depth), 0 8px 22px rgba(0, 0, 0, 0.10);
+}
+
+/* Mobile updater had stronger component-level rims than the shared R7
+   overrides could reach. Keep surfaces, progress and warning fills intact. */
+@media (max-width: 760px) {
+  html.is-mobile #mobileUpdateDialog {
+    border-color: var(--quiet-glass-edge);
+    box-shadow: var(--quiet-glass-inset), var(--quiet-card-depth), 0 18px 46px rgba(0, 0, 0, 0.16);
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-version-row,
+  html.is-mobile #mobileUpdateDialog .mobile-update-meta,
+  html.is-mobile #mobileUpdateDialog .mobile-update-progress,
+  html.is-mobile #mobileUpdateDialog .mobile-update-notes,
+  html.is-mobile #mobileUpdateDialog .mobile-update-notes pre {
+    border-color: var(--quiet-control-edge);
+    box-shadow: var(--quiet-control-inset);
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-meta-divider,
+  html.is-mobile #mobileUpdateDialog .mobile-update-meta {
+    border-top-color: var(--quiet-divider-soft);
+    border-bottom-color: var(--quiet-divider-soft);
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-version {
+    border-color: var(--quiet-control-edge);
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-notes th,
+  html.is-mobile #mobileUpdateDialog .mobile-update-notes td {
+    border-color: var(--quiet-divider-soft);
+  }
+}
+
+/* App-wide outline policy. Component focus-visible treatments above and in
+   earlier passes use subtle box-shadows instead of browser outline strokes. */
+:focus {
+  outline: none !important;
+}
+:focus-visible {
+  outline: none !important;
+  box-shadow: var(--quiet-focus-halo);
+}
+
+
+/* ========================================================================
+   Round 9 — mobile hairline glass edges and a quieter appearance picker
+   The surface hierarchy should come from fill and spacing, not thick rims.
+   ======================================================================== */
+
+/* Font scale is already communicated by the pressed preset below the slider;
+   remove the duplicate numeric readout from the heading area. Keep the reset
+   action in place and retain the selected preset's accent fill and text. */
+.font-scale-preset,
+.accent-swatch {
+  border-color: var(--quiet-control-edge);
+}
+.font-scale-preset:hover,
+.accent-swatch:hover {
+  border-color: var(--quiet-control-edge);
+}
+.font-scale-preset[aria-pressed="true"],
+.accent-swatch[aria-pressed="true"] {
+  border-color: transparent;
+  box-shadow: none;
+}
+
+/* On mobile, the glass perimeter itself should be close to a hairline. Keep
+   the existing fills and semantic selection/status colors unchanged. */
+@media (max-width: 760px) {
+  html.is-mobile {
+    --mobile-glass-border: rgba(88, 105, 123, 0.065);
+    --quiet-glass-edge: rgba(88, 105, 123, 0.055);
+    --glass-edge: rgba(88, 105, 123, 0.055);
+    --mobile-glass-shadow: 0 2px 10px rgba(24, 36, 50, 0.035);
+    --glass-rim-shadow: 0 2px 10px rgba(24, 36, 50, 0.035);
+    --quiet-glass-inset: inset 0 1px 0 rgba(255, 255, 255, 0.20);
+    --quiet-card-depth: 0 1px 4px rgba(25, 40, 56, 0.018);
+  }
+  html.is-mobile[data-effective-theme="dark"] {
+    --mobile-glass-border: rgba(211, 225, 241, 0.060);
+    --quiet-glass-edge: rgba(211, 225, 241, 0.052);
+    --glass-edge: rgba(211, 225, 241, 0.052);
+    --mobile-glass-shadow: 0 2px 10px rgba(0, 0, 0, 0.16);
+    --glass-rim-shadow: 0 2px 10px rgba(0, 0, 0, 0.16);
+    --quiet-glass-inset: inset 0 1px 0 rgba(255, 255, 255, 0.016);
+    --quiet-card-depth: 0 1px 4px rgba(0, 0, 0, 0.08);
+  }
+
+  /* Glass-backed panels only; compact controls and semantic state borders
+     are intentionally excluded from this hairline-width adjustment. */
+  html.is-mobile .task-mode-switch,
+  html.is-mobile #scanForm > .field-group,
+  html.is-mobile #scanForm > .quick-settings,
+  html.is-mobile #scanForm > .toggle-row,
+  html.is-mobile #scanForm > .advanced-settings,
+  html.is-mobile #proxyipConfig > .field-group,
+  html.is-mobile #proxyipConfig > .worker-advanced,
+  html.is-mobile #proxyipConfig > .mihomo-options,
+  html.is-mobile #mihomoSettings > .field-group,
+  html.is-mobile #mihomoSettings > .mihomo-options,
+  html.is-mobile #mihomoSettings > .mihomo-speed-option,
+  html.is-mobile #mihomoSettings > .mihomo-tuning-card,
+  html.is-mobile .scan-parameters-card,
+  html.is-mobile .advanced-settings-section,
+  html.is-mobile .metric-card,
+  html.is-mobile .activity-panel,
+  html.is-mobile .result-card:not(.result-selected):not(.result-card-opened),
+  html.is-mobile .result-skeleton,
+  html.is-mobile .log-drawer,
+  html.is-mobile #mobileUpdateDialog,
+  html.is-mobile .action-dock,
+  html.is-mobile .accent-picker-panel.is-portaled,
+  html.is-mobile .result-history-dialog,
+  html.is-mobile .help-article-card {
+    border-width: 0.75px;
+    border-color: var(--mobile-glass-border);
+  }
+
+  /* Reduce residual rim depth on translucent panels without flattening them. */
+  html.is-mobile .accent-picker-panel.is-portaled,
+  html.is-mobile .result-history-dialog,
+  html.is-mobile #mobileUpdateDialog,
+  html.is-mobile .log-drawer {
+    box-shadow: var(--quiet-glass-inset), var(--quiet-card-depth), 0 12px 30px rgba(0, 0, 0, 0.12);
+  }
+
+  /* Appearance picker chips: the pale selected fill remains the state cue. */
+  html.is-mobile .font-scale-preset,
+  html.is-mobile .accent-swatch {
+    border-width: 0.5px;
+    border-color: var(--quiet-control-edge);
+  }
+  html.is-mobile .font-scale-preset[aria-pressed="true"],
+  html.is-mobile .accent-swatch[aria-pressed="true"] {
+    border-color: transparent;
+    box-shadow: none;
+  }
+}
+
+/* ==========================================================================
+   Round 10 — mobile card consistency and recessed input feel
+   Preserve the established surfaces, geometry and semantic states.
+   ========================================================================== */
+@media (max-width: 760px) {
+  html.is-mobile {
+    /* A soft inner shade makes form fields feel seated in the card. */
+    --mobile-input-recess: inset 0 1.5px 3px rgba(34, 45, 58, 0.07);
+    --quiet-input-edge: rgba(88, 105, 123, 0.075);
+    --quiet-input-focus: 0 0 0 2px rgba(var(--accent-rgb), 0.10);
+  }
+
+  html.is-mobile[data-effective-theme="dark"] {
+    --mobile-input-recess: inset 0 1.5px 3px rgba(0, 0, 0, 0.23);
+    --quiet-input-edge: rgba(211, 225, 241, 0.068);
+    --quiet-input-focus: 0 0 0 2px rgba(var(--accent-rgb), 0.14);
+  }
+
+  /* Match the parameter card to the adjacent main content card language.
+     Both themes use the existing mobile card fill; only the rim and depth
+     are normalized. This removes the light-only glass treatment. */
+  html.is-mobile[data-effective-theme] .scan-parameters-card {
+    border-color: var(--quiet-glass-edge);
+    background: var(--mobile-glass-bg, var(--surface-card));
+    box-shadow: var(--quiet-glass-shadow);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  /* Inputs remain on their existing inset surfaces. Add a little more
+     internal shading rather than an outward shadow that resembles a button. */
+  html.is-mobile input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="image"]):not([type="file"]):not([type="color"]):not([type="range"]):not([type="hidden"]),
+  html.is-mobile textarea,
+  html.is-mobile .field-group select,
+  html.is-mobile .source-row select {
+    border-color: var(--quiet-input-edge);
+    box-shadow: var(--mobile-input-recess), var(--quiet-input-inset);
+  }
+
+  html.is-mobile input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="image"]):not([type="file"]):not([type="color"]):not([type="range"]):not([type="hidden"]):focus,
+  html.is-mobile textarea:focus,
+  html.is-mobile .field-group select:focus,
+  html.is-mobile .source-row select:focus {
+    border-color: var(--quiet-input-edge);
+    outline: none;
+    box-shadow: var(--mobile-input-recess), var(--quiet-input-inset), var(--quiet-input-focus);
+  }
+
+  /* Disabled controls should not retain decorative inset or focus shadows. */
+  html.is-mobile input:disabled,
+  html.is-mobile textarea:disabled,
+  html.is-mobile select:disabled {
+    box-shadow: none;
+  }
+}
+
+/* ========================================================================
+   Round 11 — unify parameter separators, repair updater rim, and quiet mobile
+   materials. Preserve fills, geometry, semantics, and desktop styling.
+   ======================================================================== */
+
+/* Both parameter group boundaries use the same low-contrast fading hairline.
+   The country/datacenter filter boundary is drawn as an overlay instead of a
+   solid border so it matches the divider between the primary and speed fields. */
+.quick-settings > .scan-location-filters {
+  position: relative;
+  border-top-color: transparent;
+}
+.quick-settings > .scan-location-filters::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 1px;
+  background-color: var(--quiet-parameter-divider);
+  background-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--quiet-parameter-divider) 10%,
+    var(--quiet-parameter-divider-mid) 50%,
+    var(--quiet-parameter-divider) 90%,
+    transparent 100%
+  );
+  pointer-events: none;
+}
+
+@media (max-width: 760px) {
+  html.is-mobile {
+    /* One shared mobile-card rim/depth token keeps all glass-backed cards in
+       the same family, with slightly less contrast than the previous pass. */
+    --mobile-glass-border: rgba(88, 105, 123, 0.055);
+    --mobile-glass-shadow: 0 2px 8px rgba(24, 36, 50, 0.028);
+    --quiet-glass-shadow: 0 2px 8px rgba(25, 40, 56, 0.024), 0 1px 2px rgba(25, 40, 56, 0.016);
+
+    /* Keep fields recessed, but remove the heavy dark band under their text. */
+    --mobile-input-recess: inset 0 1px 2px rgba(34, 45, 58, 0.035);
+    --quiet-input-inset: inset 0 1px 0 rgba(255, 255, 255, 0.20);
+  }
+
+  html.is-mobile[data-effective-theme="dark"] {
+    --mobile-glass-border: rgba(211, 225, 241, 0.052);
+    --mobile-glass-shadow: 0 2px 8px rgba(0, 0, 0, 0.13);
+    --quiet-glass-shadow: 0 2px 8px rgba(0, 0, 0, 0.11), 0 1px 2px rgba(0, 0, 0, 0.075);
+
+    --mobile-input-recess: inset 0 1px 2px rgba(0, 0, 0, 0.11);
+    --quiet-input-inset: inset 0 1px 0 rgba(255, 255, 255, 0.02);
+  }
+
+  /* Use one quiet perimeter/depth treatment for the parameter card and its
+     neighboring metric/activity cards. This lowers the stronger legacy edges
+     instead of making the parameter card a visibly different surface. */
+  html.is-mobile[data-effective-theme] .scan-parameters-card,
+  html.is-mobile[data-effective-theme] .metric-card,
+  html.is-mobile[data-effective-theme] .activity-panel,
+  html.is-mobile[data-effective-theme] .result-skeleton {
+    border-width: 0.75px;
+    border-style: solid;
+    border-color: var(--quiet-glass-edge);
+    box-shadow: var(--quiet-glass-inset), var(--quiet-glass-shadow);
+  }
+  html.is-mobile[data-effective-theme] .scan-parameters-card {
+    background: var(--mobile-glass-bg, var(--surface-card));
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  html.is-mobile[data-effective-theme] .result-card:not(.result-selected):not(.result-card-opened) {
+    border-color: var(--quiet-glass-edge);
+    box-shadow: var(--quiet-glass-inset), var(--quiet-glass-shadow);
+  }
+  html.is-mobile[data-effective-theme] .result-card:not(.result-selected):not(.result-card-opened):hover {
+    box-shadow: var(--quiet-glass-inset), var(--quiet-glass-hover);
+  }
+
+  /* Keep the updater details frame visible above its independently scrolling
+     release notes. The overlay paints a continuous bottom edge on older WebViews. */
+  html.is-mobile .quick-settings > .scan-location-filters {
+    border-top-color: transparent;
+  }
+
+  html.is-mobile #mobileUpdateDialog .mobile-update-details-card {
+    position: relative;
+    z-index: 0;
+    box-sizing: border-box;
+    border-width: 0.75px;
+    border-color: var(--mobile-glass-border);
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-details-card::after {
+    content: "";
+    position: absolute;
+    z-index: 3;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    box-sizing: border-box;
+    border: 0.75px solid var(--mobile-glass-border);
+    border-radius: inherit;
+    pointer-events: none;
+  }
+}
+/* ========================================================================
+   Round 12 — one mobile configuration-card surface and an applied-preset
+   action state. Override legacy light-theme selectors at matching specificity.
+   ======================================================================== */
+@media (max-width: 760px) {
+  /* These four direct children are sibling configuration cards. Keep their
+     perimeter, fill, radius, and depth on the exact same shared tokens. The
+     explicit theme-qualified selectors also outrank the old light-only rule
+     that previously kept the source/toggle/advanced cards heavier than the
+     separately styled scan-parameter card. */
+  html.is-mobile[data-effective-theme="light"] #scanForm > .field-group,
+  html.is-mobile[data-effective-theme="light"] #scanForm > .toggle-row,
+  html.is-mobile[data-effective-theme="light"] #scanForm > .advanced-settings,
+  html.is-mobile[data-effective-theme="light"] #scanForm > .scan-parameters-card,
+  html.is-mobile[data-effective-theme="dark"] #scanForm > .field-group,
+  html.is-mobile[data-effective-theme="dark"] #scanForm > .toggle-row,
+  html.is-mobile[data-effective-theme="dark"] #scanForm > .advanced-settings,
+  html.is-mobile[data-effective-theme="dark"] #scanForm > .scan-parameters-card {
+    box-sizing: border-box;
+    padding: var(--mobile-card-padding-y) var(--mobile-card-padding-x);
+    border-width: 0.75px;
+    border-style: solid;
+    border-color: var(--mobile-glass-border);
+    border-radius: var(--mobile-card-radius);
+    background: var(--mobile-glass-bg);
+    box-shadow: var(--quiet-glass-inset), var(--mobile-glass-shadow);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  /* An already-applied preset is informationally complete, so its action
+     remains available but no longer carries the accent-filled button surface.
+     Manual overrides retain the existing accent treatment to signal that the
+     action will restore the recommended values. */
+  html.is-mobile .scan-parameters-card .scan-preset-reset[data-preset-state="applied"] {
+    border-color: var(--quiet-control-edge);
+    background: transparent;
+    color: var(--accent);
+    box-shadow: none;
+  }
+  html.is-mobile .scan-parameters-card .scan-preset-reset[data-preset-state="applied"]:hover:not(:disabled),
+  html.is-mobile .scan-parameters-card .scan-preset-reset[data-preset-state="applied"]:active:not(:disabled) {
+    border-color: var(--quiet-control-edge);
+    background: var(--surface-hover);
+    color: var(--accent);
+    box-shadow: none;
+  }
+}
+
+/* ========================================================================
+   Round 13 — unify mobile mode surfaces and soften result controls
+   Prefer translucent fills and inner glass light over visible outlines.
+   Keep semantic states, layout, desktop rules, and focus accessibility.
+   ======================================================================== */
+@media (max-width: 760px) {
+  html.is-mobile {
+    --mobile-glass-light-rim: inset 0 1px 0 rgba(255, 255, 255, 0.58), inset 0 -1px 0 rgba(255, 255, 255, 0.12);
+    --mobile-glass-light-depth: 0 2px 8px rgba(34, 49, 64, 0.035);
+    --mobile-control-fill: rgba(255, 255, 255, 0.20);
+    --mobile-control-rim: rgba(88, 105, 123, 0.035);
+  }
+  html.is-mobile[data-effective-theme="dark"] {
+    --mobile-glass-light-rim: inset 0 1px 0 rgba(255, 255, 255, 0.035), inset 0 -1px 0 rgba(0, 0, 0, 0.10);
+    --mobile-glass-light-depth: 0 2px 8px rgba(0, 0, 0, 0.13);
+    --mobile-control-fill: rgba(255, 255, 255, 0.025);
+    --mobile-control-rim: rgba(211, 225, 241, 0.035);
+  }
+
+  /* The three task modes share one card-material recipe. The CDN mode was
+     already close to this; apply the same surface to ProxyIP and Mihomo too. */
+  html.is-mobile #scanForm > .field-group,
+  html.is-mobile #scanForm > .quick-settings,
+  html.is-mobile #scanForm > .toggle-row,
+  html.is-mobile #scanForm > .advanced-settings,
+  html.is-mobile #proxyipConfig > .field-group,
+  html.is-mobile #proxyipConfig > .worker-advanced,
+  html.is-mobile #proxyipConfig > .mihomo-options,
+  html.is-mobile #mihomoSettings > .field-group,
+  html.is-mobile #mihomoSettings > .mihomo-options,
+  html.is-mobile #mihomoSettings > .mihomo-speed-option,
+  html.is-mobile #mihomoSettings > .mihomo-tuning-card,
+  html.is-mobile .scan-parameters-card {
+    border-color: var(--mobile-glass-border);
+    border-width: 0.75px;
+    border-style: solid;
+    box-shadow: var(--mobile-glass-light-rim), var(--mobile-glass-light-depth);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  /* A slightly brighter top rim gives light glass the same liquid edge
+     definition that the dark theme already has, without drawing a frame. */
+  html.is-mobile[data-effective-theme="light"] #scanForm > .field-group,
+  html.is-mobile[data-effective-theme="light"] #scanForm > .quick-settings,
+  html.is-mobile[data-effective-theme="light"] #scanForm > .toggle-row,
+  html.is-mobile[data-effective-theme="light"] #scanForm > .advanced-settings,
+  html.is-mobile[data-effective-theme="light"] #proxyipConfig > .field-group,
+  html.is-mobile[data-effective-theme="light"] #proxyipConfig > .worker-advanced,
+  html.is-mobile[data-effective-theme="light"] #proxyipConfig > .mihomo-options,
+  html.is-mobile[data-effective-theme="light"] #mihomoSettings > .field-group,
+  html.is-mobile[data-effective-theme="light"] #mihomoSettings > .mihomo-options,
+  html.is-mobile[data-effective-theme="light"] #mihomoSettings > .mihomo-speed-option,
+  html.is-mobile[data-effective-theme="light"] #mihomoSettings > .mihomo-tuning-card,
+  html.is-mobile[data-effective-theme="light"] .scan-parameters-card {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.66),
+                inset 0 -1px 0 rgba(255, 255, 255, 0.16),
+                0 2px 8px rgba(34, 49, 64, 0.032);
+  }
+
+  /* Segmented controls: the shared capsule is a filled surface, not a border.
+     Active tabs use a soft raised fill; inactive tabs stay transparent. */
+  html.is-mobile .proxyip-filter-tabs,
+  html.is-mobile .subscription-source-tabs,
+  html.is-mobile .mihomo-mode-options,
+  html.is-mobile .mihomo-dual-route-tabs {
+    border-color: transparent;
+    background: var(--mobile-control-fill);
+    box-shadow: inset 0 1px 2px rgba(20, 32, 45, 0.035), var(--mobile-glass-light-rim);
+  }
+  html.is-mobile .proxyip-filter-tab.active,
+  html.is-mobile .subscription-source-tab.active,
+  html.is-mobile .mihomo-mode-options label.is-active,
+  html.is-mobile .mihomo-dual-route-tab.is-active,
+  html.is-mobile .mihomo-dual-route-tab[aria-selected="true"] {
+    border-color: transparent;
+    box-shadow: 0 1px 3px rgba(20, 32, 45, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.26);
+  }
+  html.is-mobile .mihomo-dual-route-tab + .mihomo-dual-route-tab {
+    border-left-color: transparent;
+  }
+
+  /* The Config / Results switch should not have a hard bottom rule. Keep a
+     faint glass seam and the active indicator as the primary navigation cue. */
+  html.is-mobile .mobile-tabs {
+    border-bottom-color: transparent;
+    box-shadow: inset 0 -1px 0 rgba(120, 137, 153, 0.035);
+  }
+  html.is-mobile[data-effective-theme="dark"] .mobile-tabs {
+    box-shadow: inset 0 -1px 0 rgba(220, 232, 245, 0.035);
+  }
+
+  /* Result toolbar actions, help affordance, and idle state are quiet filled
+     controls rather than outlined pills. Running/completed/warning states keep
+     their semantic fills and readable foregrounds. */
+  html.is-mobile .result-toolbar-group-actions > button,
+  html.is-mobile .result-export-menu > summary,
+  html.is-mobile .result-column-settings > summary,
+  html.is-mobile .result-country-filter > summary,
+  html.is-mobile .result-view-switch,
+  html.is-mobile .result-help-button {
+    border-color: transparent;
+    background: var(--mobile-control-fill);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  }
+  html.is-mobile .result-toolbar-group-actions > button:hover:not(:disabled),
+  html.is-mobile .result-export-menu > summary:hover,
+  html.is-mobile .result-export-menu[open] > summary,
+  html.is-mobile .result-column-settings > summary:hover,
+  html.is-mobile .result-column-settings[open] > summary,
+  html.is-mobile .result-country-filter > summary:hover,
+  html.is-mobile .result-country-filter[open] > summary,
+  html.is-mobile .result-help-button:hover {
+    border-color: transparent;
+    background: var(--surface-hover);
+  }
+  html.is-mobile .result-toolbar-group-actions > button:focus-visible,
+  html.is-mobile .result-export-menu > summary:focus-visible,
+  html.is-mobile .result-column-settings > summary:focus-visible,
+  html.is-mobile .result-country-filter > summary:focus-visible,
+  html.is-mobile .result-help-button:focus-visible {
+    outline: none;
+    box-shadow: var(--quiet-focus-halo);
+  }
+
+  html.is-mobile .run-state {
+    border-color: transparent;
+    background: var(--mobile-control-fill);
+    box-shadow: none;
+  }
+  html.is-mobile .run-state.running,
+  html.is-mobile .run-state.preparing,
+  html.is-mobile .run-state.completed,
+  html.is-mobile .run-state.history,
+  html.is-mobile .run-state.stopping,
+  html.is-mobile .run-state.stopped {
+    border-color: transparent;
+  }
+}
+/* ========================================================================
+   Round 14 — remove visible mobile strokes from library chips and results
+   Use filled surfaces, soft inner glass light, and faint depth instead.
+   Keep state semantics, interaction, layout geometry, and desktop CSS intact.
+   ======================================================================== */
+@media (max-width: 760px) {
+  html.is-mobile {
+    --mobile-soft-card-rim: inset 0 1px 0 rgba(255, 255, 255, 0.66), inset 0 -1px 0 rgba(255, 255, 255, 0.12);
+    --mobile-soft-card-shadow: 0 2px 9px rgba(31, 48, 65, 0.045), 0 1px 2px rgba(31, 48, 65, 0.025);
+    --mobile-result-divider: rgba(91, 107, 123, 0.045);
+    --mobile-result-divider-mid: rgba(91, 107, 123, 0.060);
+    --mobile-source-chip-fill: rgba(255, 255, 255, 0.42);
+    --mobile-source-chip-shadow: rgba(31, 48, 65, 0.035);
+  }
+
+  html.is-mobile[data-effective-theme="dark"] {
+    /* Retain the accepted dark-glass edge and depth character. */
+    --mobile-soft-card-rim: inset 0 1px 0 rgba(255, 255, 255, 0.035), inset 0 -1px 0 rgba(0, 0, 0, 0.12);
+    --mobile-soft-card-shadow: 0 2px 9px rgba(0, 0, 0, 0.16), 0 1px 2px rgba(0, 0, 0, 0.10);
+    --mobile-result-divider: rgba(205, 219, 234, 0.040);
+    --mobile-result-divider-mid: rgba(205, 219, 234, 0.055);
+    --mobile-source-chip-fill: rgba(255, 255, 255, 0.035);
+    --mobile-source-chip-shadow: rgba(0, 0, 0, 0.10);
+  }
+
+  /* One final material recipe for the real top-level cards in all three modes.
+     The previous passes only lowered border opacity; the physical stroke was
+     still visible and individual nested surfaces kept their own shadows. */
+  html.is-mobile[data-effective-theme] #scanForm > .field-group,
+  html.is-mobile[data-effective-theme] #scanForm > .quick-settings,
+  html.is-mobile[data-effective-theme] #scanForm > .toggle-row,
+  html.is-mobile[data-effective-theme] #scanForm > .advanced-settings,
+  html.is-mobile[data-effective-theme] #scanForm > .scan-parameters-card,
+  html.is-mobile[data-effective-theme] #proxyipConfig > .field-group,
+  html.is-mobile[data-effective-theme] #proxyipConfig > .worker-advanced,
+  html.is-mobile[data-effective-theme] #proxyipConfig > .mihomo-options,
+  html.is-mobile[data-effective-theme] #mihomoSettings > .field-group,
+  html.is-mobile[data-effective-theme] #mihomoSettings > .mihomo-options,
+  html.is-mobile[data-effective-theme] #mihomoSettings > .mihomo-speed-option,
+  html.is-mobile[data-effective-theme] #mihomoSettings > .mihomo-tuning-card {
+    border-color: transparent;
+    border-width: 0.75px;
+    border-style: solid;
+    border-radius: var(--mobile-card-radius, 1.125rem);
+    background: var(--mobile-glass-bg, var(--surface-card));
+    box-shadow: var(--mobile-soft-card-rim), var(--mobile-soft-card-shadow);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  /* Library category filters and tag filters share .source-category-chip.
+     Their fill and typography communicate selection; no perimeter stroke is
+     needed. The neutral shadow keeps each capsule legible against the card. */
+  html.is-mobile .source-category-chip {
+    border-color: transparent;
+    background: var(--mobile-source-chip-fill);
+    color: var(--muted);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24),
+                0 1px 3px var(--mobile-source-chip-shadow);
+  }
+  html.is-mobile .source-category-chip:hover:not(:disabled) {
+    border-color: transparent;
+    background: var(--surface-hover);
+    color: var(--ink);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.30),
+                0 1px 4px var(--mobile-source-chip-shadow);
+  }
+  html.is-mobile .source-category-chip.active,
+  html.is-mobile .source-category-chip[aria-pressed="true"] {
+    border-color: transparent;
+    background: var(--accent-soft);
+    color: var(--accent);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28),
+                0 1px 4px var(--mobile-source-chip-shadow);
+  }
+  html.is-mobile .source-category-chip:focus-visible {
+    outline: none;
+    box-shadow: var(--quiet-focus-halo), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  }
+
+  /* Result cards: remove the outline entirely. A faint surface shadow and an
+     inner top reflection provide enough separation from the result workspace. */
+  html.is-mobile .result-card {
+    border-color: transparent;
+    border-width: 0.75px;
+    background: var(--mobile-glass-bg, var(--surface-card));
+    box-shadow: var(--mobile-soft-card-rim), var(--mobile-soft-card-shadow);
+    transition: background-color 0.14s ease, box-shadow 0.14s ease;
+  }
+  html.is-mobile .result-card:not(.result-selected):not(.result-card-opened):hover {
+    border-color: transparent;
+    box-shadow: var(--mobile-soft-card-rim), 0 3px 10px rgba(31, 48, 65, 0.065);
+  }
+  html.is-mobile .result-card.result-selected {
+    border-color: transparent;
+    background: var(--accent-soft);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24),
+                0 2px 9px rgba(49, 108, 157, 0.085);
+  }
+  html.is-mobile[data-effective-theme="dark"] .result-card.result-selected {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035),
+                0 2px 9px rgba(0, 0, 0, 0.18);
+  }
+  html.is-mobile .result-card.result-card-opened {
+    border-color: transparent;
+    box-shadow: var(--mobile-soft-card-rim), 0 3px 11px rgba(49, 108, 157, 0.075);
+  }
+  html.is-mobile[data-effective-theme="dark"] .result-card.result-card-opened {
+    box-shadow: var(--mobile-soft-card-rim), 0 3px 11px rgba(0, 0, 0, 0.18);
+  }
+
+  /* Speed and latency stay as plain text fields, not nested metric tiles. */
+  html.is-mobile .result-card-field.metric {
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  html.is-mobile .mihomo-identity-grid {
+    border-color: transparent;
+    background: var(--surface-stage);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.20),
+                0 1px 4px var(--mobile-source-chip-shadow);
+  }
+
+  /* Result labels keep their existing success/warning/error fills and text,
+     but neutral and semantic capsules no longer carry a hard rectangular rim. */
+  html.is-mobile .result-card-badge,
+  html.is-mobile .result-service-tag,
+  html.is-mobile .proxyip-property-badge,
+  html.is-mobile .mihomo-route-network-badge {
+    border-color: transparent;
+  }
+  html.is-mobile .result-card-copy,
+  html.is-mobile .result-card-debug-row .result-card-mini-btn {
+    border-color: transparent;
+    background: var(--mobile-source-chip-fill);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.20),
+                0 1px 3px var(--mobile-source-chip-shadow);
+  }
+
+  /* Replace card-internal solid borders with a fading light seam. This keeps
+     the result hierarchy readable without drawing full-width dividing rules. */
+  html.is-mobile .result-card-group-title,
+  html.is-mobile .result-card-copy-strip,
+  html.is-mobile .result-card-details,
+  html.is-mobile .result-card-footer {
+    border-top-color: transparent;
+    border-top-width: 0;
+    background-image: linear-gradient(
+      90deg,
+      transparent 0%,
+      var(--mobile-result-divider) 12%,
+      var(--mobile-result-divider-mid) 50%,
+      var(--mobile-result-divider) 88%,
+      transparent 100%
+    );
+    background-repeat: no-repeat;
+    background-position: left top;
+    background-size: 100% 1px;
+  }
+  html.is-mobile .result-card-group-title:first-child {
+    background-image: none;
+  }
+  html.is-mobile .result-card-group-title {
+    box-shadow: none;
+  }
+  html.is-mobile .result-card-copy-strip,
+  html.is-mobile .result-card-details,
+  html.is-mobile .result-card-footer {
+    box-shadow: none;
+  }
+
+  /* Table/history separators remain available for row tracking, but use a
+     softer line than the former global --quiet-divider token. */
+  html.is-mobile .table-wrap th,
+  html.is-mobile .result-history-header,
+  html.is-mobile .mobile-sticky-result-table th {
+    border-bottom-color: var(--mobile-result-divider);
+  }
+  html.is-mobile .table-wrap td,
+  html.is-mobile .mobile-sticky-result-table td {
+    border-top-color: var(--mobile-result-divider);
+  }
+  html.is-mobile .result-history-item {
+    border-color: transparent;
+    box-shadow: var(--mobile-soft-card-rim), 0 1px 4px var(--mobile-source-chip-shadow);
+  }
+}
+
+
+/* Round 14 cascade correction: match the specificity of the legacy mobile
+   result-card selectors that previously kept a faint perimeter visible. */
+@media (max-width: 760px) {
+  html.is-mobile[data-effective-theme] .result-card:not(.result-selected):not(.result-card-opened) {
+    border-color: transparent;
+    box-shadow: var(--mobile-soft-card-rim), var(--mobile-soft-card-shadow);
+  }
+  html.is-mobile[data-effective-theme] .result-card:not(.result-selected):not(.result-card-opened):hover {
+    border-color: transparent;
+    box-shadow: var(--mobile-soft-card-rim), 0 3px 10px rgba(31, 48, 65, 0.065);
+  }
+  html.is-mobile[data-effective-theme] .result-card.result-selected {
+    border-color: transparent;
+    background: var(--accent-soft);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24),
+                0 2px 9px rgba(49, 108, 157, 0.085);
+  }
+  html.is-mobile[data-effective-theme="dark"] .result-card.result-selected {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035),
+                0 2px 9px rgba(0, 0, 0, 0.18);
+  }
+  html.is-mobile[data-effective-theme] .result-card.result-card-opened {
+    border-color: transparent;
+    box-shadow: var(--mobile-soft-card-rim), 0 3px 11px rgba(49, 108, 157, 0.075);
+  }
+  html.is-mobile[data-effective-theme="dark"] .result-card.result-card-opened {
+    box-shadow: var(--mobile-soft-card-rim), 0 3px 11px rgba(0, 0, 0, 0.18);
+  }
+
+  html.is-mobile[data-effective-theme] .result-card-badge.success,
+  html.is-mobile[data-effective-theme] .result-card-badge.qualified,
+  html.is-mobile[data-effective-theme] .result-card-badge.failed,
+  html.is-mobile[data-effective-theme] .result-card-badge.unknown,
+  html.is-mobile[data-effective-theme] .result-service-tag.success,
+  html.is-mobile[data-effective-theme] .result-service-tag.partial,
+  html.is-mobile[data-effective-theme] .result-service-tag.failed,
+  html.is-mobile[data-effective-theme] .result-service-tag.unknown,
+  html.is-mobile[data-effective-theme] .proxyip-property-badge.valid,
+  html.is-mobile[data-effective-theme] .proxyip-status-pill.valid,
+  html.is-mobile[data-effective-theme] .proxyip-status-pill.invalid,
+  html.is-mobile[data-effective-theme] .proxyip-status-pill.error,
+  html.is-mobile[data-effective-theme] .proxyip-status-pill.skipped {
+    border-color: transparent;
+  }
+}
+
+/* ========================================================================
+   Round 15 — quiet closed selects, dark Mihomo glass, version pills, updater
+   Apply the same restrained surface language on desktop and mobile.
+   Prefer filled surfaces and soft depth over visible perimeter strokes.
+   ======================================================================== */
+:root {
+  --r15-control-depth: inset 0 1px 2px rgba(34, 48, 62, 0.035),
+                       0 1px 3px rgba(26, 40, 54, 0.025);
+  --r15-control-hover-depth: inset 0 1px 2px rgba(34, 48, 62, 0.025),
+                             0 2px 5px rgba(26, 40, 54, 0.045);
+  --r15-segment-well: inset 0 1px 2px rgba(34, 48, 62, 0.035),
+                      0 1px 3px rgba(26, 40, 54, 0.025);
+  --r15-segment-active-depth: 0 1px 3px rgba(26, 40, 54, 0.045);
+  --r15-soft-divider: rgba(77, 94, 111, 0.075);
+  --r15-modal-rim: inset 0 1px 0 rgba(255, 255, 255, 0.34),
+                   0 18px 52px rgba(24, 36, 50, 0.16);
+  --r15-nested-depth: inset 0 1px 0 rgba(255, 255, 255, 0.24),
+                      0 1px 4px rgba(24, 36, 50, 0.025);
+}
+html[data-effective-theme="dark"] {
+  --r15-control-depth: inset 0 1px 2px rgba(0, 0, 0, 0.18),
+                       0 1px 3px rgba(0, 0, 0, 0.14);
+  --r15-control-hover-depth: inset 0 1px 2px rgba(0, 0, 0, 0.15),
+                             0 2px 5px rgba(0, 0, 0, 0.20);
+  --r15-segment-well: inset 0 1px 2px rgba(0, 0, 0, 0.20),
+                      inset 0 -1px 0 rgba(0, 0, 0, 0.12);
+  --r15-segment-active-depth: 0 1px 3px rgba(0, 0, 0, 0.22);
+  --r15-soft-divider: rgba(220, 232, 245, 0.055);
+  --r15-modal-rim: inset 0 1px 0 rgba(255, 255, 255, 0.018),
+                   inset 0 -1px 0 rgba(0, 0, 0, 0.20),
+                   0 20px 56px rgba(0, 0, 0, 0.44);
+  --r15-nested-depth: inset 0 1px 0 rgba(255, 255, 255, 0.012),
+                      0 1px 4px rgba(0, 0, 0, 0.16);
+}
+
+/* Closed native and custom selects: neutral filled wells, no visible outline.
+   Focus/open states use a restrained halo rather than a colored border. */
+select:not(.custom-select-native),
+.custom-select-trigger {
+  border-color: transparent !important;
+  background-color: var(--surface-inset);
+  box-shadow: var(--r15-control-depth);
+  transition: background-color 0.14s ease, box-shadow 0.14s ease;
+}
+select:not(.custom-select-native):hover:not(:disabled),
+.custom-select-trigger:hover:not(:disabled) {
+  border-color: transparent !important;
+  background-color: var(--surface-hover);
+  box-shadow: var(--r15-control-hover-depth);
+}
+select:not(.custom-select-native):focus,
+.custom-select-trigger.is-open,
+.custom-select-trigger:focus-visible {
+  border-color: transparent !important;
+  outline: none;
+  box-shadow: var(--r15-control-depth), 0 0 0 2px rgba(var(--accent-rgb), 0.11);
+}
+select:not(.custom-select-native):disabled,
+.custom-select-trigger:disabled {
+  border-color: transparent !important;
+  box-shadow: none;
+}
+html[data-effective-theme="dark"] select:not(.custom-select-native):focus,
+html[data-effective-theme="dark"] .custom-select-trigger.is-open,
+html[data-effective-theme="dark"] .custom-select-trigger:focus-visible {
+  box-shadow: var(--r15-control-depth), 0 0 0 2px rgba(var(--accent-rgb), 0.14);
+}
+
+/* Mihomo's selected test mode previously inherited a bright inset top shine
+   from the mobile segmented-control pass. Use a quiet tinted fill instead.
+   The dark theme gets a dark-glass well/rim, never a white glass highlight. */
+.mihomo-mode-options {
+  border-color: transparent !important;
+  background: var(--surface-inset);
+  box-shadow: var(--r15-segment-well);
+}
+.mihomo-mode-options label,
+.mihomo-mode-options label.is-active {
+  border-color: transparent !important;
+  box-shadow: none;
+}
+.mihomo-mode-options label.is-active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: var(--r15-segment-active-depth);
+}
+.mihomo-mode-options label.is-active strong { color: inherit; }
+.mihomo-mode-options label:focus-within {
+  outline: none !important;
+  box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.13);
+}
+html[data-effective-theme="dark"] .mihomo-mode-options {
+  background: var(--surface-inset);
+  box-shadow: var(--r15-segment-well);
+}
+html[data-effective-theme="dark"] .mihomo-mode-options label.is-active {
+  background: rgba(var(--accent-rgb), 0.105);
+  color: var(--accent);
+  box-shadow: var(--r15-segment-active-depth);
+}
+html[data-effective-theme="dark"] .mihomo-mode-options label:focus-within {
+  box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.16);
+}
+
+/* App and help version capsules: keep the compact surface, remove the 1px
+   perimeter. Update availability remains clear from its accent fill/dot. */
+.app-version,
+.help-page-version,
+#mobileUpdateDialog .mobile-update-version {
+  border-color: transparent !important;
+  box-shadow: var(--r15-control-depth);
+}
+.app-version { background: var(--surface-stage); }
+.app-version.has-update {
+  border-color: transparent !important;
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: var(--r15-control-depth);
+}
+.app-version:focus-visible {
+  outline: none;
+  box-shadow: var(--r15-control-depth), 0 0 0 2px rgba(var(--accent-rgb), 0.14);
+}
+.help-page-version { background: var(--surface-stage); }
+#mobileUpdateDialog .mobile-update-version {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* Update window: remove the decorative bright top stripe and replace nested
+   hard borders with soft filled surfaces. Scope strictly to the updater; the
+   separate CDN fallback confirmation keeps its own established styling. */
+#mobileUpdateDialog {
+  border-color: transparent !important;
+  background: var(--surface-modal);
+  box-shadow: var(--r15-modal-rim);
+}
+#mobileUpdateDialog::before { display: none !important; content: none !important; }
+#mobileUpdateDialog .mobile-update-mark {
+  border-color: transparent;
+  box-shadow: var(--r15-nested-depth);
+}
+#mobileUpdateDialog .mobile-update-details-card {
+  border-color: transparent !important;
+  background: var(--surface-stage);
+  box-shadow: var(--r15-nested-depth);
+}
+#mobileUpdateDialog .mobile-update-details-card::after { display: none !important; content: none !important; }
+#mobileUpdateDialog .mobile-update-meta {
+  border-top-color: transparent !important;
+  border-bottom-color: transparent !important;
+  background: var(--surface-toolbar);
+  box-shadow: inset 0 -1px 0 var(--r15-soft-divider);
+}
+#mobileUpdateDialog .mobile-update-meta-divider { background: var(--r15-soft-divider); }
+#mobileUpdateDialog .mobile-update-hint {
+  border-color: transparent !important;
+  background: var(--warning-soft);
+  box-shadow: none;
+}
+#mobileUpdateDialog .mobile-update-progress {
+  border-color: transparent !important;
+  background: var(--surface-inset);
+  box-shadow: var(--r15-nested-depth);
+}
+#mobileUpdateDialog .mobile-update-notes {
+  border-color: transparent !important;
+  background: var(--surface-inset);
+  box-shadow: var(--r15-nested-depth);
+}
+#mobileUpdateDialog .mobile-update-notes pre {
+  border-color: transparent !important;
+  background: var(--surface-toolbar);
+  box-shadow: none;
+}
+#mobileUpdateDialog .mobile-update-notes th,
+#mobileUpdateDialog .mobile-update-notes td {
+  border-color: var(--r15-soft-divider) !important;
+}
+#mobileUpdateDialog #mobileUpdateLater,
+#mobileUpdateDialog #mobileUpdateDownload,
+#mobileUpdateDialog #mobileUpdateInstall,
+#mobileUpdateDialog #mobileUpdateCancel {
+  border-color: transparent !important;
+}
+#mobileUpdateDialog #mobileUpdateLater,
+#mobileUpdateDialog #mobileUpdateDownload {
+  box-shadow: var(--r15-control-depth);
+}
+#mobileUpdateDialog #mobileUpdateInstall {
+  box-shadow: 0 2px 7px rgba(var(--accent-rgb), 0.13);
+}
+#mobileUpdateDialog #mobileUpdateCancel {
+  box-shadow: 0 1px 4px rgba(154, 99, 24, 0.07);
+}
+#mobileUpdateDialog .mobile-update-actions button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.15);
+}
+html[data-effective-theme="dark"] #mobileUpdateDialog {
+  box-shadow: var(--r15-modal-rim);
+}
+html[data-effective-theme="dark"] #mobileUpdateDialog .mobile-update-mark,
+html[data-effective-theme="dark"] #mobileUpdateDialog .mobile-update-details-card,
+html[data-effective-theme="dark"] #mobileUpdateDialog .mobile-update-progress,
+html[data-effective-theme="dark"] #mobileUpdateDialog .mobile-update-notes {
+  box-shadow: var(--r15-nested-depth);
+}
+html[data-effective-theme="dark"] #mobileUpdateDialog .mobile-update-meta {
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.24);
+}
+
+
+/* Round 15 mobile cascade fix: legacy mobile selectors are more specific
+   than the shared desktop/mobile rules above, so normalize their final values
+   explicitly after the historic mobile blocks. */
+@media (max-width: 760px) {
+  html.is-mobile[data-effective-theme] .mihomo-mode-options {
+    border-color: transparent !important;
+    background: var(--surface-inset) !important;
+    box-shadow: var(--r15-segment-well) !important;
+  }
+  html.is-mobile[data-effective-theme] .mihomo-mode-options label,
+  html.is-mobile[data-effective-theme] .mihomo-mode-options label.is-active {
+    border-color: transparent !important;
+    box-shadow: none !important;
+  }
+  html.is-mobile[data-effective-theme] .mihomo-mode-options label.is-active {
+    background: var(--accent-soft) !important;
+    color: var(--accent) !important;
+    box-shadow: var(--r15-segment-active-depth) !important;
+  }
+  html.is-mobile[data-effective-theme] .mihomo-mode-options label.is-active strong {
+    color: inherit !important;
+  }
+  html.is-mobile[data-effective-theme] .mihomo-mode-options label:focus-within {
+    box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.13) !important;
+  }
+  html.is-mobile[data-effective-theme="dark"] .mihomo-mode-options label.is-active {
+    background: rgba(var(--accent-rgb), 0.105) !important;
+    box-shadow: var(--r15-segment-active-depth) !important;
+  }
+  html.is-mobile[data-effective-theme="dark"] .mihomo-mode-options label:focus-within {
+    box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.16) !important;
+  }
+
+  html.is-mobile[data-effective-theme] #mobileUpdateDialog {
+    border-color: transparent !important;
+    box-shadow: var(--r15-modal-rim) !important;
+  }
+  html.is-mobile[data-effective-theme] #mobileUpdateDialog .mobile-update-mark {
+    border-color: transparent !important;
+    box-shadow: var(--r15-nested-depth) !important;
+  }
+  html.is-mobile[data-effective-theme] #mobileUpdateDialog .mobile-update-details-card {
+    border-color: transparent !important;
+    background: var(--surface-stage) !important;
+    box-shadow: var(--r15-nested-depth) !important;
+  }
+  html.is-mobile[data-effective-theme] #mobileUpdateDialog .mobile-update-details-card::after {
+    display: none !important;
+    content: none !important;
+  }
+  html.is-mobile[data-effective-theme] #mobileUpdateDialog .mobile-update-meta {
+    border-top-color: transparent !important;
+    border-bottom-color: transparent !important;
+    background: var(--surface-toolbar) !important;
+    box-shadow: inset 0 -1px 0 var(--r15-soft-divider) !important;
+  }
+  html.is-mobile[data-effective-theme] #mobileUpdateDialog .mobile-update-progress {
+    border-color: transparent !important;
+    background: var(--surface-inset) !important;
+    box-shadow: var(--r15-nested-depth) !important;
+  }
+  html.is-mobile[data-effective-theme] #mobileUpdateDialog .mobile-update-notes {
+    border-color: transparent !important;
+    background: var(--surface-inset) !important;
+    box-shadow: var(--r15-nested-depth) !important;
+  }
+  html.is-mobile[data-effective-theme] #mobileUpdateDialog .mobile-update-notes pre {
+    border-color: transparent !important;
+    background: var(--surface-toolbar) !important;
+    box-shadow: none !important;
+  }
+  html.is-mobile[data-effective-theme] #mobileUpdateDialog .mobile-update-hint {
+    border-color: transparent !important;
+    background: var(--warning-soft) !important;
+  }
+  html.is-mobile[data-effective-theme] #mobileUpdateDialog .mobile-update-version {
+    border-color: transparent !important;
+    box-shadow: var(--r15-control-depth) !important;
+  }
+  html.is-mobile[data-effective-theme] #mobileUpdateDialog .mobile-update-meta-divider {
+    background: var(--r15-soft-divider) !important;
+  }
+}
+
+/* Keep the nested updater surface rounded on desktop too; previously only the
+   mobile-specific layout supplied this clipping/radius pair. */
+#mobileUpdateDialog .mobile-update-details-card {
+  border-radius: 0.875rem;
+  overflow: hidden;
+}
+
+/* ========================================================================
+   Round 16 — quieter route/source highlights, consistent result tools,
+   borderless port chips, and legacy-WebView-safe control refinements.
+   Keep geometry and behavior unchanged. Avoid gap/color-mix/backdrop-filter.
+   ======================================================================== */
+
+/* Source category pills (including CIDR blind scan and premium routes):
+   use restrained fills, not a bright top-glass shine. */
+.source-category-chip,
+.source-category-chip:hover,
+.source-category-chip.active,
+.source-category-chip[aria-pressed="true"] {
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+html[data-effective-theme="dark"] .source-category-chip,
+html[data-effective-theme="dark"] .source-category-chip:hover,
+html[data-effective-theme="dark"] .source-category-chip.active,
+html[data-effective-theme="dark"] .source-category-chip[aria-pressed="true"] {
+  box-shadow: none !important;
+}
+
+/* Dark route labels should look like dark glass, not bright glass. */
+html[data-effective-theme="dark"] .premium-route-badge.is-premium,
+html[data-effective-theme="dark"] .premium-route-chip.is-premium {
+  border-color: transparent !important;
+  background: rgba(var(--accent-rgb), 0.055) !important;
+  box-shadow: none !important;
+}
+html[data-effective-theme="dark"] .premium-route-badge.is-egress,
+html[data-effective-theme="dark"] .premium-route-badge.is-neutral,
+html[data-effective-theme="dark"] .premium-route-chip.is-egress {
+  border-color: transparent !important;
+  background: rgba(255, 255, 255, 0.035) !important;
+  box-shadow: none !important;
+}
+
+/* Closed selects are filled controls, not recessed buttons. Keep only a very
+   faint ambient shadow; focus/open changes text/fill without an outer ring. */
+select:not(.custom-select-native),
+.custom-select-trigger {
+  border-color: transparent !important;
+  box-shadow: 0 1px 3px rgba(25, 40, 56, 0.025) !important;
+}
+select:not(.custom-select-native):hover:not(:disabled),
+.custom-select-trigger:hover:not(:disabled) {
+  border-color: transparent !important;
+  box-shadow: 0 1px 4px rgba(25, 40, 56, 0.035) !important;
+}
+select:not(.custom-select-native):focus,
+.custom-select-trigger.is-open,
+.custom-select-trigger:focus {
+  border-color: transparent !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+html[data-effective-theme="dark"] select:not(.custom-select-native),
+html[data-effective-theme="dark"] .custom-select-trigger {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.10) !important;
+}
+html[data-effective-theme="dark"] select:not(.custom-select-native):hover:not(:disabled),
+html[data-effective-theme="dark"] .custom-select-trigger:hover:not(:disabled) {
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14) !important;
+}
+
+/* Result toolbar: one consistent treatment across desktop and mobile —
+   icon/text controls have no capsule background. Active filters communicate
+   state through foreground color and count, including the conditional facet
+   filter when results are present. */
+.result-toolbar-group-actions > button,
+.result-export-menu > summary,
+.result-column-settings > summary,
+.result-country-filter > summary,
+.custom-select-icon-trigger,
+.result-view-switch,
+.result-view-switch button,
+.result-help-button {
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.result-toolbar-group-actions > button:hover:not(:disabled),
+.result-export-menu > summary:hover,
+.result-export-menu[open] > summary,
+.result-column-settings > summary:hover,
+.result-column-settings[open] > summary,
+.result-country-filter > summary:hover,
+.result-country-filter > summary.active,
+.result-country-filter[open] > summary,
+.custom-select-icon-trigger:hover,
+.custom-select-icon-trigger.is-open,
+.custom-select-icon-trigger.is-active,
+.result-view-switch button:hover,
+.result-help-button:hover {
+  border-color: transparent !important;
+  background: transparent !important;
+  color: var(--accent) !important;
+  box-shadow: none !important;
+}
+.result-view-switch button[aria-pressed="true"] {
+  border-color: transparent !important;
+  background: transparent !important;
+  color: var(--accent) !important;
+  box-shadow: none !important;
+}
+.result-toolbar-group-actions > button:focus-visible,
+.result-export-menu > summary:focus-visible,
+.result-column-settings > summary:focus,
+.result-country-filter > summary:focus,
+.custom-select-icon-trigger:focus,
+.result-view-switch button:focus,
+.result-help-button:focus {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+/* Selected result cards: remove accent perimeter/ring on every viewport.
+   A subtle surface tint plus a small shadow is enough to show selection. */
+.result-card.result-selected {
+  border-color: transparent !important;
+  background: var(--accent-soft) !important;
+  box-shadow: 0 1px 5px rgba(30, 48, 66, 0.055) !important;
+  outline: none !important;
+}
+html[data-effective-theme="dark"] .result-card.result-selected {
+  border-color: transparent !important;
+  background: rgba(var(--accent-rgb), 0.085) !important;
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.18) !important;
+}
+.result-card.result-selected:focus,
+.result-card.result-selected:focus-visible {
+  outline: none !important;
+  box-shadow: 0 1px 5px rgba(30, 48, 66, 0.055) !important;
+}
+html[data-effective-theme="dark"] .result-card.result-selected:focus,
+html[data-effective-theme="dark"] .result-card.result-selected:focus-visible {
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.18) !important;
+}
+
+/* Port chips must never retain a focus outline/ring after selection changes.
+   Selected state is only the soft fill and foreground; no border is needed. */
+.advanced-settings-section-ports .default-port-chip > span,
+.advanced-settings-section-ports .default-port-chip:hover > span,
+.advanced-settings-section-ports .default-port-chip input:checked + span,
+.advanced-settings-section-ports .custom-https-port-chip {
+  border-color: transparent !important;
+  box-shadow: none !important;
+  outline: none !important;
+}
+.advanced-settings-section-ports .default-port-chip input:focus + span,
+.advanced-settings-section-ports .default-port-chip input:focus + span,
+.advanced-settings-section-ports .custom-https-port-remove:focus {
+  border-color: transparent !important;
+  box-shadow: none !important;
+  outline: none !important;
+}
+
+/* Mobile updater actions were taller and carried decorative button shine.
+   Reduce only their height; keep touch targets close to 32px and preserve
+   the existing action colors and visibility/disabled behavior. */
+@media (max-width: 760px) {
+  html.is-mobile #mobileUpdateDialog .mobile-update-actions button {
+    height: 1.95rem;
+    min-height: 1.95rem;
+    padding-top: 0;
+    padding-bottom: 0;
+    border-color: transparent !important;
+    box-shadow: none !important;
+    background-image: none !important;
+  }
+  html.is-mobile #mobileUpdateDialog #mobileUpdateLater,
+  html.is-mobile #mobileUpdateDialog #mobileUpdateDownload {
+    box-shadow: none !important;
+    background-image: none !important;
+  }
+  html.is-mobile #mobileUpdateDialog .mobile-update-actions button:focus {
+    outline: none !important;
+    box-shadow: none !important;
+  }
+}
+
+/* Explicitly keep this pass compatible with older embedded WebViews:
+   conventional rgba/linear-gradient/box-shadow only; no gap or color-mix. */
+
+/* Round 17 — freeze approved card surfaces; refine only toolbar, dropdown,
+   updater and ProxyIP/Mihomo action-control details. */
+
+/* Desktop result-toolbar actions retain their filled external surfaces.
+   Mobile remains deliberately transparent in the responsive block below. */
+.result-toolbar-group-actions > button,
+.result-export-menu > summary,
+.result-column-settings > summary,
+.result-country-filter > summary,
+.custom-select-icon-trigger,
+.result-view-switch {
+  border: 1px solid var(--line) !important;
+  background: var(--surface-toolbar) !important;
+  box-shadow: none !important;
+}
+.result-view-switch {
+  background: var(--surface-inset) !important;
+}
+.result-view-switch button {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.result-view-switch button[aria-pressed="true"] {
+  background: var(--surface-floating) !important;
+  color: var(--accent) !important;
+  box-shadow: 0 1px 3px var(--shadow-soft) !important;
+}
+.result-toolbar-group-actions > button:hover:not(:disabled),
+.result-export-menu > summary:hover,
+.result-export-menu[open] > summary,
+.result-column-settings > summary:hover,
+.result-column-settings[open] > summary,
+.result-country-filter > summary:hover,
+.result-country-filter > summary.active,
+.result-country-filter[open] > summary,
+.custom-select-icon-trigger:hover,
+.custom-select-icon-trigger.is-open,
+.custom-select-icon-trigger.is-active {
+  border-color: var(--accent-border) !important;
+  background: var(--accent-soft) !important;
+  color: var(--accent) !important;
+  box-shadow: none !important;
+}
+
+@media (max-width: 760px) {
+  /* Keep the mobile toolbar quiet, including the separate single-button
+     card/list switch (not only the desktop segmented control). */
+  html.is-mobile .result-toolbar-group-actions > button,
+  html.is-mobile .result-export-menu > summary,
+  html.is-mobile .result-column-settings > summary,
+  html.is-mobile .result-country-filter > summary,
+  html.is-mobile .custom-select-icon-trigger,
+
+  /* Closed native and custom dropdowns share a borderless, flat edge. */
+  html.is-mobile select:not(.custom-select-native),
+  html.is-mobile .custom-select-trigger:not(.is-open) {
+    border-color: transparent !important;
+    box-shadow: none !important;
+  }
+
+  /* Keep the API information control on the same flat mobile surface. */
+  html.is-mobile .worker-api-info-trigger {
+    border-color: transparent !important;
+    background: var(--surface-toolbar) !important;
+    box-shadow: none !important;
+  }
+  html.is-mobile .worker-api-info-trigger:hover,
+  html.is-mobile .worker-api-info-trigger:focus-visible {
+    border-color: transparent !important;
+    background: var(--surface-toolbar) !important;
+    color: var(--accent) !important;
+    outline: none !important;
+    box-shadow: none !important;
+  }
+
+  /* The updater download action is the primary mobile action. */
+  html.is-mobile #mobileUpdateDialog #mobileUpdateDownload {
+    border-color: var(--accent-btn-border) !important;
+    background: var(--accent-btn) !important;
+    color: var(--accent-contrast) !important;
+  }
+  html.is-mobile #mobileUpdateDialog #mobileUpdateDownload:hover:not(:disabled) {
+    background: var(--accent-btn-hover) !important;
+  }
+}
+
+/* Parse subscription is a secondary utility, not a primary CTA. */
+.subscription-parse-buttons #inspectSubscription {
+  min-height: 1.625rem !important;
+  height: 1.625rem !important;
+  padding: 0 0.5625rem !important;
+  font-size: 0.53125rem !important;
+  line-height: 1 !important;
+  box-shadow: none !important;
+}
+
+/* This refinement intentionally uses only legacy-safe CSS declarations. */
+
+/* ========================================================================
+   Round 18 — updater desktop repair, light Mihomo state clarity, balanced
+   result toolbar controls, and recommendation-state semantics.
+   Approved card materials remain frozen; legacy-WebView-safe declarations.
+   ======================================================================== */
+
+/* The Round 15 updater glass overrides were shared across both runtimes.
+   Restore the desktop dialog's original structure and clear surface hierarchy;
+   mobile keeps its compact glass treatment unchanged. */
+@media (min-width: 761px) {
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog {
+    display: flex !important;
+    flex-direction: column !important;
+    width: 100% !important;
+    max-width: 540px !important;
+    max-height: calc(100vh - 32px) !important;
+    min-height: 0 !important;
+    padding: 1.375rem 1.5rem 1.125rem !important;
+    overflow: hidden !important;
+    border: 1px solid var(--line) !important;
+    border-radius: 1.25rem !important;
+    background: var(--surface-modal) !important;
+    box-shadow: 0 24px 68px rgba(0, 0, 0, 0.28), 0 4px 14px rgba(0, 0, 0, 0.10) !important;
+  }
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog::before {
+    display: block !important;
+    position: absolute !important;
+    top: 0 !important;
+    right: 1rem !important;
+    left: 1rem !important;
+    height: 2px !important;
+    border-radius: 0 0 999px 999px !important;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent) !important;
+    content: "" !important;
+    opacity: 0.58 !important;
+  }
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog .mobile-update-mark {
+    border: 1px solid var(--accent-border) !important;
+    background: var(--accent-soft) !important;
+    box-shadow: 0 2px 8px var(--shadow-soft) !important;
+  }
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog .mobile-update-details-card {
+    display: flex !important;
+    flex: 1 1 auto !important;
+    flex-direction: column !important;
+    min-width: 0 !important;
+    min-height: 0 !important;
+    border: 1px solid var(--line) !important;
+    border-radius: 0.875rem !important;
+    background: var(--surface-stage) !important;
+    box-shadow: none !important;
+    overflow: hidden !important;
+  }
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog .mobile-update-details-card::after {
+    display: none !important;
+    content: none !important;
+  }
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog .mobile-update-meta {
+    flex: 0 0 auto !important;
+    border-top: 1px solid var(--line) !important;
+    border-bottom: 1px solid var(--line) !important;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog .mobile-update-notes {
+    flex: 1 1 auto !important;
+    min-height: 5rem !important;
+    max-height: 35vh !important;
+    border: 1px solid var(--line) !important;
+    background: var(--surface-inset) !important;
+    box-shadow: none !important;
+  }
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog .mobile-update-notes pre {
+    border-color: var(--line) !important;
+    background: var(--surface-toolbar) !important;
+    box-shadow: none !important;
+  }
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog .mobile-update-actions button {
+    min-height: 2.5rem !important;
+  }
+}
+
+/* Light theme Mihomo segmented mode: remove the odd inset/highlight treatment
+   and strengthen the selected fill enough to read at a glance. Dark mode keeps
+   the already-approved dark glass appearance from Round 15. */
+html[data-effective-theme="light"] .mihomo-mode-options {
+  background: var(--surface-inset) !important;
+  box-shadow: none !important;
+}
+html[data-effective-theme="light"] .mihomo-mode-options label {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+html[data-effective-theme="light"] .mihomo-mode-options label.is-active {
+  background: rgba(49, 108, 157, 0.24) !important;
+  color: var(--accent) !important;
+  box-shadow: none !important;
+}
+html[data-effective-theme="light"] .mihomo-mode-options label:focus-within {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+/* Toolbar hierarchy: the card/list segmented switch keeps its quiet well;
+   secondary actions become transparent, slightly larger and more evenly sized.
+   Use margins for spacing compatibility with older WebViews. */
+.result-toolbar-group-actions > button,
+.result-export-menu > summary,
+.result-column-settings > summary,
+.result-country-filter > summary,
+.custom-select-icon-trigger,
+.result-help-button {
+  box-sizing: border-box !important;
+  min-width: 2rem !important;
+  min-height: 2rem !important;
+  padding: 0.4rem 0.55rem !important;
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  font-size: 0.6875rem !important;
+}
+.result-toolbar-group-actions > button svg,
+.result-export-menu > summary svg,
+.result-column-settings > summary svg,
+.result-country-filter > summary svg,
+.custom-select-icon-trigger svg,
+.result-help-button svg {
+  width: 0.9375rem;
+  height: 0.9375rem;
+}
+.result-toolbar-group-actions > button:hover:not(:disabled),
+.result-export-menu > summary:hover,
+.result-export-menu[open] > summary,
+.result-column-settings > summary:hover,
+.result-column-settings[open] > summary,
+.result-country-filter > summary:hover,
+.result-country-filter > summary.active,
+.result-country-filter[open] > summary,
+.custom-select-icon-trigger:hover,
+.custom-select-icon-trigger.is-open,
+.custom-select-icon-trigger.is-active,
+.result-help-button:hover {
+  border-color: transparent !important;
+  background: transparent !important;
+  color: var(--accent) !important;
+  box-shadow: none !important;
+}
+.result-toolbar-group-actions > button:focus,
+.result-export-menu > summary:focus,
+.result-column-settings > summary:focus,
+.result-country-filter > summary:focus,
+.custom-select-icon-trigger:focus,
+.result-help-button:focus {
+  outline: none !important;
+  box-shadow: none !important;
+}
+.result-toolbar-group-actions > * + *,
+.result-toolbar-main .result-toolbar-group-actions > * + * {
+  margin-left: 0.2rem;
+}
+.result-view-switch {
+  min-height: 2.125rem !important;
+  padding: 0.1875rem !important;
+  border: 1px solid var(--line) !important;
+  border-radius: 0.6875rem !important;
+  background: var(--surface-inset) !important;
+  box-shadow: none !important;
+}
+.result-view-switch button {
+  min-width: 2.125rem !important;
+  min-height: 1.75rem !important;
+  padding: 0.3rem 0.55rem !important;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.result-view-switch button[aria-pressed="true"] {
+  background: var(--surface-floating) !important;
+  color: var(--accent) !important;
+  box-shadow: 0 1px 3px rgba(24, 36, 50, 0.08) !important;
+}
+
+@media (max-width: 760px) {
+  html.is-mobile .result-toolbar-group-actions > button,
+  html.is-mobile .result-export-menu > summary,
+  html.is-mobile .result-column-settings > summary,
+  html.is-mobile .result-country-filter > summary,
+  html.is-mobile .custom-select-icon-trigger,
+  html.is-mobile .result-help-button {
+    min-width: 2rem !important;
+    min-height: 2rem !important;
+    padding: 0.375rem 0.45rem !important;
+    margin-left: 0.125rem;
+    border-color: transparent !important;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+  html.is-mobile .result-toolbar-group-actions > * + * {
+    margin-left: 0.125rem;
+  }
+  html.is-mobile .result-view-switch {
+    display: none !important;
+  }
+}
+
+/* Recommendation action state follows the actual source-parameter state set
+   by updateScanPresetStatus() in main.ts. Applied/idle is quiet; overridden is
+   the only state that receives the soft accent fill. */
+.scan-parameters-card .scan-preset-reset,
+.scan-parameters-card .scan-preset-reset[data-preset-state="idle"],
+.scan-parameters-card .scan-preset-reset[data-preset-state="applied"] {
+  border-color: transparent !important;
+  background: transparent !important;
+  color: var(--muted) !important;
+  box-shadow: none !important;
+}
+.scan-parameters-card .scan-preset-reset[data-preset-state="overridden"] {
+  border-color: transparent !important;
+  background: var(--accent-soft) !important;
+  color: var(--accent) !important;
+  box-shadow: none !important;
+}
+.scan-parameters-card .scan-preset-reset[data-preset-state="overridden"]:hover:not(:disabled),
+.scan-parameters-card .scan-preset-reset[data-preset-state="overridden"]:active:not(:disabled) {
+  border-color: transparent !important;
+  background: var(--accent-soft) !important;
+  color: var(--accent) !important;
+  box-shadow: none !important;
+}
+.scan-parameters-card .scan-preset-reset[data-preset-state="applied"]:hover:not(:disabled),
+.scan-parameters-card .scan-preset-reset[data-preset-state="idle"]:hover:not(:disabled) {
+  border-color: transparent !important;
+  background: var(--surface-hover) !important;
+  color: var(--ink) !important;
+  box-shadow: none !important;
+}
+
+/* Round 18 final cascade correction: suppress native button-face painting on
+   transparent toolbar controls in Chromium/WebView; use an explicit light
+   selected fill so the Mihomo state is never lost to legacy label styling. */
+.result-toolbar-group-actions > button,
+html[data-effective-theme="light"] .mihomo-mode-options label.is-active {
+  background-color: rgba(49, 108, 157, 0.24) !important;
+  background-image: none !important;
+}
+
+
+/* Round 18 final cascade correction: match the live Mihomo container and
+   mobile preset selector specificity after legacy responsive rules. */
+html[data-effective-theme="light"] #mihomoSettings .mihomo-mode-options {
+  background: var(--surface-inset) !important;
+  box-shadow: none !important;
+}
+html[data-effective-theme="light"] #mihomoSettings .mihomo-mode-options label.is-active {
+  background: rgba(49, 108, 157, 0.24) !important;
+  background-image: none !important;
+  color: var(--accent) !important;
+  box-shadow: none !important;
+}
+@media (max-width: 760px) {
+  html.is-mobile[data-effective-theme="light"] #mihomoSettings .mihomo-mode-options {
+    background: var(--surface-inset) !important;
+    box-shadow: none !important;
+  }
+  html.is-mobile[data-effective-theme="light"] #mihomoSettings .mihomo-mode-options label.is-active {
+    background: rgba(49, 108, 157, 0.24) !important;
+    background-image: none !important;
+    color: var(--accent) !important;
+    box-shadow: none !important;
+  }
+  html.is-mobile .scan-parameters-card .scan-preset-reset[data-preset-state="overridden"] {
+    border-color: transparent !important;
+    background: var(--accent-soft) !important;
+    color: var(--accent) !important;
+    box-shadow: none !important;
+  }
+  html.is-mobile .scan-parameters-card .scan-preset-reset[data-preset-state="applied"],
+  html.is-mobile .scan-parameters-card .scan-preset-reset[data-preset-state="idle"] {
+    border-color: transparent !important;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+}
+.result-toolbar-group-actions > button,
+.result-export-menu > summary,
+.result-column-settings > summary,
+.result-country-filter > summary,
+.custom-select-icon-trigger,
+.result-help-button {
+  border: 1px solid transparent !important;
+  background-color: transparent !important;
+}
+html[data-effective-theme="light"] #mihomoSettings .mihomo-mode-options label.is-active {
+  background-color: rgba(49, 108, 157, 0.18) !important;
+  background-image: none !important;
+}
+@media (max-width: 760px) {
+  html.is-mobile[data-effective-theme="light"] #mihomoSettings .mihomo-mode-options label.is-active {
+    background-color: rgba(49, 108, 157, 0.18) !important;
+    background-image: none !important;
+  }
+}
+
+
+/* ========================================================================
+   Round 19 — desktop updater metadata hierarchy, restored view capsule,
+   theme-driven Mihomo selection, API control alignment, and mobile CTA weight.
+   Keep approved card materials frozen; use legacy-WebView-safe declarations.
+   ======================================================================== */
+
+/* Desktop updater: bring the version row closer to the title and separate it
+   from the release details. Metadata is a clean three-column information row,
+   not another nested surface. The release notes remain the scrollable region. */
+@media (min-width: 761px) {
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog .mobile-update-heading h2 {
+    margin-bottom: 0.1875rem !important;
+  }
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog .mobile-update-version-row {
+    margin-top: 0 !important;
+  }
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog .mobile-update-details-card {
+    margin-top: 0.875rem !important;
+  }
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog .mobile-update-meta {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    align-items: center !important;
+    margin: 0 !important;
+    padding: 0.625rem 0.25rem 0.75rem !important;
+    border: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    text-align: left !important;
+  }
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog .mobile-update-meta-divider {
+    display: none !important;
+  }
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog .mobile-update-meta-item {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    min-width: 0 !important;
+    padding: 0.125rem 0.75rem !important;
+    white-space: normal !important;
+  }
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog .mobile-update-meta-item ~ .mobile-update-meta-item {
+    border-left: 1px solid var(--line) !important;
+  }
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog .mobile-update-meta-label {
+    margin: 0 0 0.1875rem !important;
+    font-size: 0.5625rem !important;
+  }
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog .mobile-update-meta-value {
+    font-size: 0.6875rem !important;
+    line-height: 1.3 !important;
+    overflow-wrap: anywhere !important;
+  }
+}
+
+/* Restore the previously approved wide capsule geometry for the desktop
+   card/list switch. Secondary toolbar actions remain transparent. */
+@media (min-width: 761px) {
+  html.is-desktop .result-view-switch {
+    min-height: 2.125rem !important;
+    padding: 3px !important;
+    border: 1px solid var(--line) !important;
+    border-radius: 999px !important;
+    background: var(--surface-inset) !important;
+    box-shadow: none !important;
+  }
+  html.is-desktop .result-view-switch button {
+    min-width: 2.75rem !important;
+    min-height: 1.625rem !important;
+    height: 1.625rem !important;
+    padding: 0 0.625rem !important;
+    border: 0 !important;
+    border-radius: 999px !important;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+  html.is-desktop .result-view-switch button[aria-pressed="true"] {
+    background: var(--surface-floating) !important;
+    color: var(--accent) !important;
+    box-shadow: 0 1px 3px var(--shadow-soft) !important;
+  }
+}
+
+/* Mihomo active mode uses the configured accent hue in both themes. A modest
+   opacity increase fixes light-theme contrast without a hard-coded blue tint
+   or the old glossy inset treatment. */
+#mihomoSettings .mihomo-mode-options label.is-active,
+html.is-mobile #mihomoSettings .mihomo-mode-options label.is-active {
+  border-color: transparent !important;
+  background: rgba(var(--accent-rgb), 0.19) !important;
+  background-image: none !important;
+  color: var(--accent) !important;
+  box-shadow: none !important;
+}
+#mihomoSettings .mihomo-mode-options label.is-active strong {
+  color: inherit !important;
+}
+#mihomoSettings .mihomo-mode-options label:focus-within {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+/* Give the mobile primary action a firmer label weight without changing its
+   dimensions, color, or progress-state treatment. */
+@media (max-width: 760px) {
+  html.is-mobile .dock-actions .button-primary .button-label {
+    font-weight: 740 !important;
+    letter-spacing: 0.005em !important;
+  }
+}
+
+
+/* ========================================================================
+   Round 21 — feedback corrections: restore updater baseline, theme-driven
+   Mihomo state, compact dock typography, and complete source-dialog layouts.
+   ======================================================================== */
+
+/* Desktop updater: restore the established horizontal heading and simple
+   information flow. Do not impose the experimental three-column card layout
+   or a fixed-height flex region on the shared mobile/desktop dialog. */
+@media (min-width: 761px) {
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog {
+    display: flex !important;
+    flex-direction: column !important;
+    box-sizing: border-box !important;
+    width: min(540px, calc(100vw - 32px)) !important;
+    max-width: 540px !important;
+    max-height: calc(100vh - 32px) !important;
+    max-height: calc(100dvh - 32px) !important;
+    min-height: 0 !important;
+    padding: 1.375rem 1.5rem 1.125rem !important;
+    overflow: hidden !important;
+    border: 1px solid var(--line) !important;
+    border-radius: 1.25rem !important;
+    background: var(--surface-modal) !important;
+    box-shadow: 0 24px 68px rgba(0, 0, 0, 0.28), 0 4px 14px rgba(0, 0, 0, 0.10) !important;
+  }
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog::before {
+    display: none !important;
+    content: none !important;
+  }
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog .mobile-update-heading {
+    flex: 0 0 auto !important;
+    flex-direction: row !important;
+    align-items: flex-start !important;
+    gap: 0.9375rem !important;
+    text-align: left !important;
+  }
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog .mobile-update-mark {
+    flex: 0 0 2.75rem !important;
+    width: 2.75rem !important;
+    height: 2.75rem !important;
+    border: 1px solid var(--accent-border) !important;
+    background: var(--accent-soft) !important;
+    box-shadow: 0 2px 8px var(--shadow-soft) !important;
+  }
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog .mobile-update-details-card {
+    display: block !important;
+    flex: 0 1 auto !important;
+    min-width: 0 !important;
+    min-height: 0 !important;
+    margin-top: 0.875rem !important;
+    overflow: visible !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog .mobile-update-details-card::after {
+    display: none !important;
+    content: none !important;
+  }
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog .mobile-update-meta {
+    display: block !important;
+    margin: 0.75rem 0 0 !important;
+    padding: 0.5rem 0 0 !important;
+    border: 0 !important;
+    border-top: 1px solid var(--line) !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    text-align: left !important;
+    white-space: normal !important;
+  }
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog .mobile-update-meta-item {
+    display: inline-flex !important;
+    flex-direction: row !important;
+    align-items: baseline !important;
+    min-width: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    white-space: nowrap !important;
+  }
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog .mobile-update-meta-divider {
+    display: inline-block !important;
+    margin: 0 0.5rem !important;
+    background: var(--line) !important;
+  }
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog .mobile-update-meta-label {
+    margin: 0 0.25rem 0 0 !important;
+    font-size: 0.5625rem !important;
+  }
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog .mobile-update-meta-value {
+    font-size: 0.625rem !important;
+    line-height: 1.4 !important;
+  }
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog .mobile-update-notes {
+    max-height: 35vh !important;
+    min-height: 5rem !important;
+    overflow: auto !important;
+    border: 1px solid var(--line) !important;
+    background: var(--surface-inset) !important;
+    box-shadow: none !important;
+  }
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog .mobile-update-actions {
+    flex: 0 0 auto !important;
+    margin-top: 1rem !important;
+  }
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog .mobile-update-actions button {
+    min-height: 2.5rem !important;
+    font-size: 0.6875rem !important;
+  }
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog .mobile-update-footnote {
+    flex: 0 0 auto !important;
+  }
+}
+
+@media (min-width: 761px) and (max-height: 620px) {
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog {
+    padding-top: 1rem !important;
+    padding-bottom: 0.875rem !important;
+  }
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog .mobile-update-notes {
+    max-height: 27vh !important;
+    min-height: 3.5rem !important;
+  }
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog .mobile-update-actions {
+    margin-top: 0.625rem !important;
+  }
+}
+
+/* The active Mihomo mode always follows the configured accent, including the
+   light theme. Keep a restrained fill and a thin keyboard focus indicator. */
+html[data-effective-theme] #mihomoSettings .mihomo-mode-options label.is-active,
+html.is-mobile[data-effective-theme] #mihomoSettings .mihomo-mode-options label.is-active {
+  border-color: transparent !important;
+  background: rgba(var(--accent-rgb), 0.16) !important;
+  background-image: none !important;
+  color: var(--accent) !important;
+  box-shadow: none !important;
+}
+html[data-effective-theme] #mihomoSettings .mihomo-mode-options label.is-active strong {
+  color: inherit !important;
+}
+html[data-effective-theme] #mihomoSettings .mihomo-mode-options label:focus-within {
+  outline: 1px solid rgba(var(--accent-rgb), 0.42) !important;
+  outline-offset: 1px !important;
+  box-shadow: none !important;
+}
+
+/* Dock controls: smaller labels and calmer control surfaces. */
+.action-dock .dock-actions > button,
+.action-dock .dock-actions > button .button-label,
+.action-dock .dock-actions > button .dock-log-label {
+  font-size: 0.625rem !important;
+  letter-spacing: 0 !important;
+}
+.action-dock .dock-actions .button-primary .button-label {
+  font-size: 0.65625rem !important;
+  font-weight: 650 !important;
+}
+.action-dock .dock-actions > button {
+  box-shadow: none !important;
+}
+@media (max-width: 760px) {
+  html.is-mobile .dock-actions .button-primary .button-label {
+    font-size: 0.6875rem !important;
+    font-weight: 650 !important;
+    letter-spacing: 0 !important;
+  }
+}
+
+/* Custom-source add and edit dialogs share the same component. Remove the
+   decorative top sheen, reduce focus emphasis, and keep controls surface-led. */
+.custom-source-dialog-panel,
+.custom-source-dialog-tabs,
+.custom-source-dialog-tab,
+.custom-source-dialog-pane,
+.custom-source-editor-tool,
+.custom-source-dialog-close,
+.custom-source-pane-footer > .button {
+  box-shadow: none !important;
+}
+.custom-source-dialog-panel {
+  border-color: var(--quiet-glass-edge, var(--line)) !important;
+  background: var(--surface-modal) !important;
+}
+.custom-source-dialog-heading {
+  border-bottom-color: var(--quiet-divider-soft, var(--line)) !important;
+}
+.custom-source-dialog-tabs {
+  border-color: transparent !important;
+  background: var(--surface-inset) !important;
+}
+.custom-source-dialog-tab {
+  border-color: transparent !important;
+  background: transparent !important;
+}
+.custom-source-dialog-tab.active {
+  border-color: transparent !important;
+  background: var(--surface-floating) !important;
+  color: var(--accent) !important;
+  box-shadow: none !important;
+}
+.custom-source-dialog-pane {
+  border-color: var(--quiet-glass-edge, var(--line)) !important;
+  background: var(--surface-stage) !important;
+}
+.custom-source-editor-tool,
+.custom-source-dialog-close {
+  border-color: var(--quiet-control-edge, var(--line)) !important;
+  background: var(--surface-floating) !important;
+}
+.custom-source-dialog-pane > textarea#directIP,
+.custom-source-dialog-pane > textarea#customSourceURLInput,
+.custom-source-dialog-pane > textarea#customSourceFilePathInput {
+  border-width: 1px !important;
+  border-color: var(--quiet-input-edge, var(--line)) !important;
+  box-shadow: none !important;
+}
+.custom-source-dialog-pane > textarea#directIP:focus,
+.custom-source-dialog-pane > textarea#customSourceURLInput:focus,
+.custom-source-dialog-pane > textarea#customSourceFilePathInput:focus {
+  border-color: rgba(var(--accent-rgb), 0.58) !important;
+  outline: none !important;
+  box-shadow: 0 0 0 1px rgba(var(--accent-rgb), 0.10) !important;
+}
+.custom-source-dialog-pane > textarea#directIP:focus-visible,
+.custom-source-dialog-pane > textarea#customSourceURLInput:focus-visible,
+.custom-source-dialog-pane > textarea#customSourceFilePathInput:focus-visible {
+  outline: 1px solid rgba(var(--accent-rgb), 0.36) !important;
+  outline-offset: 1px !important;
+}
+.custom-source-editor-tool:hover,
+.custom-source-dialog-close:hover {
+  box-shadow: none !important;
+  background: var(--surface-hover) !important;
+}
+.custom-source-pane-footer {
+  border-top-color: var(--quiet-divider-soft, var(--line)) !important;
+}
+.custom-source-pane-footer > .button {
+  min-height: 2.25rem !important;
+  font-size: 0.625rem !important;
+}
+
+/* Mobile: use the available visual viewport as a real bottom sheet. The
+   dialog script already tracks visualViewport while the keyboard is open. */
+@media (max-width: 640px) {
+  html.is-mobile .custom-source-dialog {
+    align-items: flex-end !important;
+    justify-content: center !important;
+    padding: 4px 4px calc(4px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+  html.is-mobile .custom-source-dialog-panel {
+    width: 100% !important;
+    max-width: none !important;
+    max-height: 100% !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 12px 12px calc(12px + env(safe-area-inset-bottom, 0px)) !important;
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+    border-radius: 16px 16px 10px 10px !important;
+  }
+  html.is-mobile .custom-source-dialog.keyboard-open .custom-source-dialog-panel {
+    max-height: 100% !important;
+    padding-bottom: 10px !important;
+  }
+  html.is-mobile .custom-source-dialog-heading {
+    margin-bottom: 8px !important;
+    padding-bottom: 8px !important;
+  }
+  html.is-mobile .custom-source-dialog-heading strong {
+    font-size: 0.82rem !important;
+  }
+  html.is-mobile .custom-source-dialog-heading p {
+    font-size: 0.56rem !important;
+  }
+  html.is-mobile .custom-source-dialog-tabs {
+    margin-bottom: 8px !important;
+    padding: 3px !important;
+  }
+  html.is-mobile .custom-source-dialog-tab {
+    min-height: 36px !important;
+    padding: 5px 3px !important;
+    font-size: 0.59rem !important;
+  }
+  html.is-mobile .custom-source-dialog-pane {
+    padding: 9px !important;
+  }
+  html.is-mobile .custom-source-pane-heading {
+    margin-bottom: 7px !important;
+  }
+  html.is-mobile .custom-source-pane-heading strong {
+    font-size: 0.68rem !important;
+  }
+  html.is-mobile .custom-source-pane-heading span {
+    font-size: 0.54rem !important;
+  }
+  html.is-mobile .custom-source-editor-toolbar,
+  html.is-mobile .custom-source-editor-toolbar-placeholder {
+    height: 30px !important;
+    min-height: 30px !important;
+    margin-bottom: 5px !important;
+  }
+  html.is-mobile .custom-source-editor-tool {
+    min-width: 40px !important;
+    height: 29px !important;
+    min-height: 29px !important;
+    padding: 3px 6px !important;
+    font-size: 0.55rem !important;
+  }
+  html.is-mobile .custom-source-dialog-pane > textarea#directIP,
+  html.is-mobile .custom-source-dialog-pane > textarea#customSourceURLInput {
+    height: clamp(8rem, 27dvh, 14rem) !important;
+    min-height: 8rem !important;
+    max-height: 14rem !important;
+    padding: 9px 10px !important;
+    font-size: 0.63rem !important;
+  }
+  html.is-mobile .custom-source-dialog-pane > textarea#customSourceFilePathInput {
+    min-height: 4.5rem !important;
+  }
+  html.is-mobile .custom-source-file-drop {
+    height: 5.5rem !important;
+    min-height: 5.5rem !important;
+    margin-bottom: 7px !important;
+  }
+  html.is-mobile .custom-source-pane-footer {
+    margin-top: 8px !important;
+    padding-top: 8px !important;
+  }
+  html.is-mobile .custom-source-pane-footer > span {
+    margin-bottom: 6px !important;
+    font-size: 0.53rem !important;
+  }
+  html.is-mobile .custom-source-pane-footer > .button {
+    min-height: 40px !important;
+    font-size: 0.61rem !important;
+  }
+  html.is-mobile .custom-source-dialog.is-editing .custom-source-dialog-panel {
+    max-height: min(88%, 42rem) !important;
+  }
+}
+
+/* ========================================================================
+   Round 22 — updater hierarchy and restrained dark surfaces.
+   Keep the updater close to its original flow; avoid glass rims/inset shine.
+   ======================================================================== */
+
+/* Desktop updater: version transition, release metadata and notes form one
+   compact vertical flow. The former metadata top rule is intentionally gone. */
+@media (min-width: 761px) {
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog .mobile-update-heading h2 {
+    margin-bottom: 0.3125rem !important;
+  }
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog .mobile-update-version-row {
+    margin-top: 0 !important;
+    gap: 0.3125rem !important;
+  }
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog .mobile-update-details-card {
+    margin-top: 0.5rem !important;
+  }
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog .mobile-update-meta {
+    margin: 0.375rem 0 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    line-height: 1.45 !important;
+  }
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog .mobile-update-meta-divider {
+    width: 1px !important;
+    height: 0.625rem !important;
+    margin: 0 0.4375rem !important;
+    vertical-align: -1px !important;
+    background: var(--quiet-divider-soft, var(--line)) !important;
+  }
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog .mobile-update-notes-heading {
+    margin-top: 0.6875rem !important;
+  }
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog .mobile-update-notes {
+    margin-top: 0.3125rem !important;
+  }
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog .mobile-update-actions {
+    margin-top: 0.75rem !important;
+  }
+}
+
+/* Updater controls use ordinary filled surfaces, not a glass edge. In
+   particular, suppress Chromium's dark inner-looking button shadow. */
+#mobileUpdateDialog #mobileUpdateLater,
+#mobileUpdateDialog #mobileUpdateDownload,
+#mobileUpdateDialog #mobileUpdateInstall,
+#mobileUpdateDialog #mobileUpdateCancel {
+  -webkit-appearance: none !important;
+  appearance: none !important;
+  box-shadow: none !important;
+  background-image: none !important;
+  text-shadow: none !important;
+}
+#mobileUpdateDialog #mobileUpdateLater {
+  border: 1px solid var(--quiet-control-edge, var(--line)) !important;
+  background: var(--surface-toolbar) !important;
+  color: var(--ink-muted, var(--muted)) !important;
+}
+#mobileUpdateDialog #mobileUpdateDownload {
+  border: 1px solid transparent !important;
+  background: var(--accent-btn) !important;
+  color: var(--accent-contrast) !important;
+}
+#mobileUpdateDialog #mobileUpdateInstall {
+  border: 1px solid transparent !important;
+  background: var(--accent-soft) !important;
+  color: var(--accent) !important;
+}
+#mobileUpdateDialog #mobileUpdateCancel {
+  border: 1px solid var(--quiet-control-edge, var(--line)) !important;
+  background: var(--surface-toolbar) !important;
+  color: var(--danger) !important;
+}
+#mobileUpdateDialog .mobile-update-actions button:focus-visible {
+  outline: 2px solid rgba(var(--accent-rgb), 0.42) !important;
+  outline-offset: 2px !important;
+  box-shadow: none !important;
+}
+#mobileUpdateDialog #mobileUpdateDownload:disabled,
+#mobileUpdateDialog #mobileUpdateLater:disabled,
+#mobileUpdateDialog #mobileUpdateInstall:disabled,
+#mobileUpdateDialog #mobileUpdateCancel:disabled {
+  opacity: 0.62 !important;
+  cursor: wait !important;
+  box-shadow: none !important;
+}
+
+/* Dark updater: no translucent rim, inset highlight or nested glass edge. */
+html[data-effective-theme="dark"] #mobileUpdateDialog {
+  border-color: rgba(211, 225, 241, 0.10) !important;
+  box-shadow: 0 22px 56px rgba(0, 0, 0, 0.38) !important;
+}
+html[data-effective-theme="dark"] #mobileUpdateDialog .mobile-update-mark,
+html[data-effective-theme="dark"] #mobileUpdateDialog .mobile-update-details-card,
+html[data-effective-theme="dark"] #mobileUpdateDialog .mobile-update-progress,
+html[data-effective-theme="dark"] #mobileUpdateDialog .mobile-update-notes {
+  box-shadow: none !important;
+}
+html[data-effective-theme="dark"] #mobileUpdateDialog .mobile-update-details-card {
+  border-color: transparent !important;
+  background: transparent !important;
+}
+html[data-effective-theme="dark"] #mobileUpdateDialog .mobile-update-meta {
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+html[data-effective-theme="dark"] #mobileUpdateDialog #mobileUpdateLater,
+html[data-effective-theme="dark"] #mobileUpdateDialog #mobileUpdateCancel {
+  border-color: rgba(211, 225, 241, 0.12) !important;
+  box-shadow: none !important;
+}
+html[data-effective-theme="dark"] #mobileUpdateDialog #mobileUpdateDownload,
+html[data-effective-theme="dark"] #mobileUpdateDialog #mobileUpdateInstall {
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+/* Progress panel: make the active phase visible through its label and bar,
+   not through a glowing/inset container. */
+#mobileUpdateDialog .mobile-update-progress {
+  border: 1px solid var(--quiet-glass-edge, var(--line)) !important;
+  box-shadow: none !important;
+}
+#mobileUpdateDialog .mobile-update-progress[data-state="downloading"] .mobile-update-progress-heading strong,
+#mobileUpdateDialog .mobile-update-progress[data-state="preparing"] .mobile-update-progress-heading strong {
+  color: var(--accent) !important;
+}
+#mobileUpdateDialog .mobile-update-progress[data-state="verifying"] .mobile-update-progress-heading strong,
+#mobileUpdateDialog .mobile-update-progress[data-state="ready"] .mobile-update-progress-heading strong {
+  color: var(--success) !important;
+}
+#mobileUpdateDialog .mobile-update-progress[data-state="error"] .mobile-update-progress-heading strong {
+  color: var(--danger) !important;
+}
+html[data-effective-theme="dark"] #mobileUpdateDialog .mobile-update-progress {
+  border-color: rgba(211, 225, 241, 0.10) !important;
+  background: var(--surface-inset) !important;
+}
+
+/* Mobile result-view switch: match the other icon actions; state is conveyed
+   by foreground color, with no pill, perimeter or shadow. */
+@media (max-width: 760px) {
+    html.is-mobile .result-view-switch,
+  html.is-mobile .result-view-switch button,
+  html.is-mobile .result-view-switch button[aria-pressed="true"] {
+    border-color: transparent !important;
+    background: transparent !important;
+    background-image: none !important;
+    box-shadow: none !important;
+  }
+  html.is-mobile .result-view-switch button[aria-pressed="true"] {
+    color: var(--accent) !important;
+  }
+}
+
+/* Result IP cards retain a visible hairline, but lose the inset glass sheen.
+   Depth comes from a restrained outer shadow; selected/opened states keep
+   their existing stronger identification treatment. */
+.result-card {
+  border-width: 1px !important;
+  border-color: rgba(88, 105, 123, 0.14) !important;
+  box-shadow: 0 2px 7px rgba(25, 40, 56, 0.045) !important;
+}
+html[data-effective-theme="dark"] .result-card {
+  border-color: rgba(211, 225, 241, 0.13) !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18) !important;
+}
+.result-card:not(.result-selected):not(.result-card-opened):hover {
+  box-shadow: 0 4px 11px rgba(25, 40, 56, 0.075) !important;
+}
+html[data-effective-theme="dark"] .result-card:not(.result-selected):not(.result-card-opened):hover {
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.24) !important;
+}
+.result-card.result-selected {
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 2px var(--accent-soft), 0 4px 14px var(--shadow-soft) !important;
+}
+.result-card.result-card-opened {
+  border-color: var(--accent-border) !important;
+  box-shadow: 0 0 0 2px var(--accent-border), 0 5px 14px var(--shadow-soft) !important;
+}
+
+/* Round 23 — restore approved control dimensions and updater emphasis. */
+
+/* The in-app update remains the primary action. Browser download stays the
+   quiet secondary action; restore the established accent treatment here. */
+#mobileUpdateDialog #mobileUpdateInstall {
+  border: 1px solid var(--accent-btn-border) !important;
+  background: var(--accent-btn) !important;
+  color: var(--accent-contrast) !important;
+  box-shadow: 0 3px 10px rgba(var(--accent-rgb), 0.18) !important;
+  font-weight: 700 !important;
+}
+#mobileUpdateDialog #mobileUpdateInstall:hover:not(:disabled) {
+  filter: brightness(1.035);
+}
+#mobileUpdateDialog #mobileUpdateInstall:disabled {
+  opacity: 0.62 !important;
+  cursor: wait !important;
+  filter: none !important;
+}
+
+/* Round 24 — precise corrections from the latest desktop/mobile review. */
+
+/* Desktop updater: browser download is deliberately secondary. The in-app
+   update keeps the accent primary treatment established in Round 23. */
+@media (min-width: 761px) {
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog #mobileUpdateDownload {
+    border: 1px solid var(--line) !important;
+    background: var(--surface-toolbar) !important;
+    color: var(--muted) !important;
+    box-shadow: none !important;
+    font-weight: 650 !important;
+  }
+  html.is-desktop #mobileUpdateDialog.desktop-update-dialog #mobileUpdateDownload:hover:not(:disabled) {
+    border-color: var(--accent-border) !important;
+    background: var(--surface-hover) !important;
+    color: var(--ink) !important;
+    box-shadow: none !important;
+  }
+}
+
+/* The source-copy button has an accent fill, but no top-edge/inset sheen.
+   Remove the inner highlight in every interaction state; retain a clear
+   keyboard focus outline without adding a glossy border. */
+.worker-copy-source-button,
+.worker-copy-source-button:hover:not(:disabled),
+.worker-copy-source-button:active:not(:disabled),
+.worker-copy-source-button:focus-visible {
+  background-image: none !important;
+  box-shadow: none !important;
+}
+.worker-copy-source-button:focus-visible {
+  outline: 2px solid var(--accent-border) !important;
+  outline-offset: 2px !important;
+}
+
+/* ========================================================================
+   Round 25 — mobile result-card toolbar refinement & quiet card selection
+   Unify size, surface, icon scale, and vertical centering across all toolbar
+   controls; preserve spacing on legacy WebViews without flex gap.
+   ======================================================================== */
+
+/* 1. 卡片选中 / 定位高亮：去除高饱和边框、外发光环和大面积底色，改为微弱表面过渡与轻阴影 */
+html[data-effective-theme] .result-card.result-selected,
+html.is-mobile[data-effective-theme] .result-card.result-selected {
+  border-color: rgba(var(--accent-rgb), 0.24) !important;
+  background-color: var(--surface-card) !important;
+  background-image: linear-gradient(rgba(var(--accent-rgb), 0.028), rgba(var(--accent-rgb), 0.028)) !important;
+  box-shadow: 0 2px 9px rgba(25, 40, 56, 0.055) !important;
+}
+html[data-effective-theme="dark"] .result-card.result-selected,
+html.is-mobile[data-effective-theme="dark"] .result-card.result-selected {
+  border-color: rgba(var(--accent-rgb), 0.30) !important;
+  background-color: var(--surface-card) !important;
+  background-image: linear-gradient(rgba(var(--accent-rgb), 0.045), rgba(var(--accent-rgb), 0.045)) !important;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22) !important;
+}
+html[data-effective-theme] .result-card.result-selected:focus,
+html[data-effective-theme] .result-card.result-selected:focus-visible,
+html.is-mobile[data-effective-theme] .result-card.result-selected:focus,
+html.is-mobile[data-effective-theme] .result-card.result-selected:focus-visible {
+  outline: none !important;
+  border-color: rgba(var(--accent-rgb), 0.24) !important;
+  box-shadow: 0 2px 9px rgba(25, 40, 56, 0.055) !important;
+}
+html[data-effective-theme="dark"] .result-card.result-selected:focus,
+html[data-effective-theme="dark"] .result-card.result-selected:focus-visible,
+html.is-mobile[data-effective-theme="dark"] .result-card.result-selected:focus,
+html.is-mobile[data-effective-theme="dark"] .result-card.result-selected:focus-visible {
+  border-color: rgba(var(--accent-rgb), 0.30) !important;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22) !important;
+}
+
+html[data-effective-theme] .result-card.result-card-opened,
+html.is-mobile[data-effective-theme] .result-card.result-card-opened {
+  border-color: rgba(var(--accent-rgb), 0.30) !important;
+  box-shadow: 0 3px 11px rgba(25, 40, 56, 0.07) !important;
+}
+html[data-effective-theme="dark"] .result-card.result-card-opened,
+html.is-mobile[data-effective-theme="dark"] .result-card.result-card-opened {
+  border-color: rgba(var(--accent-rgb), 0.36) !important;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.25) !important;
+}
+
+/* Mihomo 卡片底部 4 个复制按钮对齐与换行间距 */
+.mihomo-result-card > .result-card-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+}
+.mihomo-result-card > .result-card-footer .result-card-mini-btn {
+  flex: 1 1 auto;
+  height: 1.75rem;
+  min-height: 1.75rem;
+  padding: 0 0.5rem;
+  line-height: 1;
+}
+html.no-flex-gap .mihomo-result-card > .result-card-footer {
+  margin-left: -0.25rem;
+}
+html.no-flex-gap .mihomo-result-card > .result-card-footer .result-card-mini-btn {
+  margin-left: 0.25rem;
+  margin-bottom: 0.25rem;
+}
+
+/* 2. 移动端：检测结果卡片标题栏 & 工具栏按钮统一尺寸、样式和垂直居中 */
+@media (max-width: 760px) {
+  html.is-mobile .activity-panel-title-row {
+    align-items: center;
+  }
+  html.is-mobile .activity-panel-title-row .result-help-button {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    flex: 0 0 1.5rem !important;
+    width: 1.5rem !important;
+    min-width: 1.5rem !important;
+    max-width: 1.5rem !important;
+    height: 1.5rem !important;
+    min-height: 1.5rem !important;
+    max-height: 1.5rem !important;
+    margin-top: 0 !important;
+    margin-right: 0 !important;
+    margin-bottom: 0 !important;
+    padding: 0 !important;
+    border: 1px solid transparent !important;
+    border-radius: 0.4375rem !important;
+    background: var(--surface-toolbar) !important;
+    color: var(--muted) !important;
+    box-shadow: none !important;
+  }
+  html.is-mobile .activity-panel-title-row .result-help-button svg {
+    display: block !important;
+    width: 0.875rem !important;
+    height: 0.875rem !important;
+    flex: 0 0 0.875rem !important;
+  }
+  html.is-mobile .activity-heading-status {
+    display: inline-flex;
+    align-items: center;
+  }
+  html.is-mobile .activity-heading-status .result-history-trigger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 1.5rem;
+    width: 1.5rem;
+    min-width: 1.5rem;
+    height: 1.5rem;
+    min-height: 1.5rem;
+    padding: 0;
+    border-color: transparent;
+    border-radius: 0.4375rem;
+    background: var(--surface-toolbar);
+    color: var(--muted);
+  }
+  html.is-mobile .activity-heading-status .result-history-trigger svg {
+    width: 0.875rem;
+    height: 0.875rem;
+  }
+  html.is-mobile .activity-heading-status .run-state {
+    min-height: 1.5rem;
+    height: 1.5rem;
+    padding: 0 0.5625rem;
+    line-height: 1;
+  }
+
+  /* 工具栏主行 */
+  html.is-mobile #resultToolbarMain {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-start;
+    row-gap: 0.375rem;
+    column-gap: 0.25rem;
+    width: 100%;
+    min-width: 0;
+  }
+  html.is-mobile #resultToolbarMain [hidden] {
+    display: none !important;
+  }
+
+  html.is-mobile #resultToolbarMain .result-toolbar-group-view,
+  html.is-mobile #resultToolbarMain .result-toolbar-group-filter {
+    display: flex;
+    align-items: center;
+    flex: 0 0 auto;
+    width: auto;
+    height: auto;
+    min-height: 1.875rem;
+    margin: 0;
+    padding: 0;
+    gap: 0.25rem;
+  }
+  html.is-mobile #resultToolbarMain #resultToolbarActions,
+  html.is-mobile #resultToolbarMain #resultToolbarActions[data-selection-active="true"] {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+    width: auto;
+    height: auto;
+    min-height: 1.875rem;
+    margin: 0 0 0 auto !important;
+    padding: 0;
+    gap: 0.25rem;
+  }
+
+  /* 统一外层包装容器的对齐与高度；不锁定 margin-left，避免压掉 no-flex-gap 间距 */
+  html.is-mobile #resultToolbarMain #resultColumnSettings:not([hidden]),
+  html.is-mobile #resultToolbarMain #resultCountryFilter:not([hidden]),
+  html.is-mobile #resultToolbarMain #resultExportMenu:not([hidden]),
+  html.is-mobile #resultToolbarMain #mobileSortTools:not([hidden]),
+  html.is-mobile #resultToolbarMain #mobileSortTools > .custom-select,
+  html.is-mobile #resultToolbarMain .result-toolbar-group-filter > .custom-select {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    flex: 0 0 auto !important;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    height: 1.875rem !important;
+    min-height: 1.875rem !important;
+    max-height: 1.875rem !important;
+    margin-top: 0 !important;
+    margin-right: 0 !important;
+    margin-bottom: 0 !important;
+    margin-left: 0;
+    padding: 0 !important;
+    vertical-align: middle !important;
+  }
+
+  /* 5 个图标按钮（视图切换、列设置、排序、筛选、多维过滤）完全等大、同圆角、同底色、居中 */
+  html.is-mobile #resultToolbarMain #resultViewToggle,
+  html.is-mobile #resultToolbarMain #resultColumnSettings > summary,
+  html.is-mobile #resultToolbarMain #mobileSortTools .custom-select-trigger.custom-select-icon-trigger,
+  html.is-mobile #resultToolbarMain .result-toolbar-group-filter > .custom-select > .custom-select-trigger.custom-select-icon-trigger,
+  html.is-mobile #resultToolbarMain #resultCountryFilter > summary {
+    position: relative !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    box-sizing: border-box !important;
+    width: 1.875rem !important;
+    min-width: 1.875rem !important;
+    max-width: 1.875rem !important;
+    height: 1.875rem !important;
+    min-height: 1.875rem !important;
+    max-height: 1.875rem !important;
+    flex: 0 0 1.875rem !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 1px solid transparent !important;
+    border-radius: 0.5625rem !important;
+    background-color: var(--surface-toolbar) !important;
+    background-image: none !important;
+    color: var(--muted) !important;
+    box-shadow: none !important;
+    line-height: 1 !important;
+    vertical-align: middle !important;
+  }
+  html.is-mobile #resultToolbarMain #resultViewToggle > svg,
+  html.is-mobile #resultToolbarMain #resultColumnSettings > summary > svg,
+  html.is-mobile #resultToolbarMain #mobileSortTools .custom-select-trigger.custom-select-icon-trigger > svg,
+  html.is-mobile #resultToolbarMain .result-toolbar-group-filter > .custom-select > .custom-select-trigger.custom-select-icon-trigger > svg,
+  html.is-mobile #resultToolbarMain #resultCountryFilter > summary > svg {
+    display: block !important;
+    width: 0.9375rem !important;
+    height: 0.9375rem !important;
+    flex: 0 0 0.9375rem !important;
+    margin: 0 !important;
+  }
+
+  /* 图标按钮统一激活态 */
+  html.is-mobile #resultToolbarMain #resultViewToggle[aria-pressed="true"],
+  html.is-mobile #resultToolbarMain #resultViewToggle:hover,
+  html.is-mobile #resultToolbarMain #resultColumnSettings[open] > summary,
+  html.is-mobile #resultToolbarMain #resultColumnSettings > summary:hover,
+  html.is-mobile #resultToolbarMain .custom-select-trigger.custom-select-icon-trigger.is-open,
+  html.is-mobile #resultToolbarMain .custom-select-trigger.custom-select-icon-trigger.is-active,
+  html.is-mobile #resultToolbarMain .custom-select-trigger.custom-select-icon-trigger:hover,
+  html.is-mobile #resultToolbarMain #resultCountryFilter[open] > summary,
+  html.is-mobile #resultToolbarMain #resultCountryFilter > summary.active,
+  html.is-mobile #resultToolbarMain #resultCountryFilter > summary:hover {
+    border-color: transparent !important;
+    background-color: var(--accent-soft) !important;
+    color: var(--accent) !important;
+    box-shadow: none !important;
+  }
+
+  /* 右侧“验证未确认项”和“导出”按钮与左侧图标按钮保持同高、同圆角、同表面与垂直居中 */
+  html.is-mobile #resultToolbarMain #checkCdnProxyIPButton:not([hidden]),
+  html.is-mobile #resultToolbarMain #resultExportMenu > summary {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    box-sizing: border-box !important;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    height: 1.875rem !important;
+    min-height: 1.875rem !important;
+    max-height: 1.875rem !important;
+    flex: 0 0 auto !important;
+    margin-top: 0 !important;
+    margin-right: 0 !important;
+    margin-bottom: 0 !important;
+    margin-left: 0;
+    padding: 0 0.4375rem !important;
+    gap: 0.25rem !important;
+    border: 1px solid transparent !important;
+    border-radius: 0.5625rem !important;
+    background-color: var(--surface-toolbar) !important;
+    background-image: none !important;
+    color: var(--ink) !important;
+    box-shadow: none !important;
+    font-size: 0.625rem !important;
+    font-weight: 620 !important;
+    line-height: 1 !important;
+    white-space: nowrap !important;
+    vertical-align: middle !important;
+  }
+  html.is-mobile #resultToolbarMain #checkCdnProxyIPButton > svg,
+  html.is-mobile #resultToolbarMain #resultExportMenu > summary > svg:first-child {
+    display: block !important;
+    width: 0.875rem !important;
+    height: 0.875rem !important;
+    flex: 0 0 0.875rem !important;
+    margin-top: 0 !important;
+    margin-right: 0 !important;
+    margin-bottom: 0 !important;
+    margin-left: 0;
+  }
+  html.is-mobile #resultToolbarMain #resultExportMenu > summary > .result-export-chevron {
+    display: block !important;
+    width: 0.6875rem !important;
+    height: 0.6875rem !important;
+    flex: 0 0 0.6875rem !important;
+    margin-top: 0 !important;
+    margin-right: 0 !important;
+    margin-bottom: 0 !important;
+    margin-left: 0;
+  }
+  html.is-mobile #resultToolbarMain #checkCdnProxyIPButton > span,
+  html.is-mobile #resultToolbarMain #resultExportMenu > summary > span {
+    display: inline-flex !important;
+    align-items: center !important;
+    flex: 0 0 auto !important;
+    overflow: visible !important;
+    line-height: 1 !important;
+  }
+  html.is-mobile #resultToolbarMain #checkCdnProxyIPButton:hover:not(:disabled),
+  html.is-mobile #resultToolbarMain #resultExportMenu[open] > summary,
+  html.is-mobile #resultToolbarMain #resultExportMenu > summary:hover {
+    border-color: transparent !important;
+    background-color: var(--accent-soft) !important;
+    color: var(--accent) !important;
+    box-shadow: none !important;
+  }
+
+  /* 选中项操作栏（全选 / 复制选中 / 取消）统一风格与垂直居中 */
+  html.is-mobile #resultToolbarMain .result-selection-row:not([hidden]) {
+    display: flex;
+    flex: 1 0 100%;
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+  }
+  html.is-mobile #resultToolbarMain .selection-tools:not([hidden]) {
+    border-color: transparent;
+    border-radius: 0.625rem;
+    background: var(--surface-inset);
+    padding: 0.25rem 0.375rem;
+  }
+  html.is-mobile #resultToolbarMain .selection-tools > button:not([hidden]) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 1.6875rem;
+    min-height: 1.6875rem;
+    padding: 0 0.5rem;
+    border: 1px solid transparent;
+    border-radius: 0.4375rem;
+    background: var(--surface-toolbar);
+    color: var(--ink);
+    line-height: 1;
+  }
+  html.is-mobile #resultToolbarMain .selection-tools > button:hover:not(:disabled) {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  /* 旧版 Android WebView 无 flex-gap 兼容（显式高优先级，且跳过被 display:none 隐藏的 .result-view-switch） */
+  html.no-flex-gap.is-mobile .activity-panel-title-row > * + * {
+    margin-left: 0.375rem !important;
+  }
+  html.no-flex-gap.is-mobile .activity-heading-status > :not([hidden]) + :not([hidden]) {
+    margin-left: 0.375rem !important;
+  }
+  html.no-flex-gap.is-mobile #resultToolbarMain > :not([hidden]) + :not([hidden]):not(#resultToolbarActions):not(.result-selection-row) {
+    margin-left: 0.25rem !important;
+  }
+  html.no-flex-gap.is-mobile #resultToolbarMain > .result-selection-row:not([hidden]) {
+    margin: 0.375rem 0 0 !important;
+  }
+  html.no-flex-gap.is-mobile #resultToolbarMain .result-toolbar-group-view > #resultViewToggle:not([hidden]) ~ #resultColumnSettings:not([hidden]) {
+    margin-left: 0.25rem !important;
+  }
+  html.no-flex-gap.is-mobile #resultToolbarMain .result-toolbar-group-filter > :not([hidden]) + :not([hidden]),
+  html.no-flex-gap.is-mobile #resultToolbarMain .result-toolbar-group-filter > :not([hidden]) + #resultCountryFilter:not([hidden]) {
+    margin-left: 0.25rem !important;
+  }
+  html.no-flex-gap.is-mobile #resultToolbarMain #resultToolbarActions > #checkCdnProxyIPButton:not([hidden]) + #resultExportMenu:not([hidden]) {
+    margin-left: 0.25rem !important;
+  }
+  html.no-flex-gap.is-mobile #resultToolbarMain #checkCdnProxyIPButton > * + *,
+  html.no-flex-gap.is-mobile #resultToolbarMain #resultExportMenu > summary > * + * {
+    margin-left: 0.25rem !important;
+  }
+}
+
+/* 390px 及以下窄屏：同步等比收紧到 28px */
+@media (max-width: 390px) {
+  html.is-mobile #resultToolbarMain .result-toolbar-group-view,
+  html.is-mobile #resultToolbarMain .result-toolbar-group-filter,
+  html.is-mobile #resultToolbarMain #resultToolbarActions,
+  html.is-mobile #resultToolbarMain #resultToolbarActions[data-selection-active="true"],
+  html.is-mobile #resultToolbarMain #resultColumnSettings:not([hidden]),
+  html.is-mobile #resultToolbarMain #resultCountryFilter:not([hidden]),
+  html.is-mobile #resultToolbarMain #resultExportMenu:not([hidden]),
+  html.is-mobile #resultToolbarMain #mobileSortTools:not([hidden]),
+  html.is-mobile #resultToolbarMain #mobileSortTools > .custom-select,
+  html.is-mobile #resultToolbarMain .result-toolbar-group-filter > .custom-select {
+    height: 1.75rem !important;
+    min-height: 1.75rem !important;
+    max-height: 1.75rem !important;
+  }
+  html.is-mobile #resultToolbarMain #resultViewToggle,
+  html.is-mobile #resultToolbarMain #resultColumnSettings > summary,
+  html.is-mobile #resultToolbarMain #mobileSortTools .custom-select-trigger.custom-select-icon-trigger,
+  html.is-mobile #resultToolbarMain .result-toolbar-group-filter > .custom-select > .custom-select-trigger.custom-select-icon-trigger,
+  html.is-mobile #resultToolbarMain #resultCountryFilter > summary {
+    width: 1.75rem !important;
+    min-width: 1.75rem !important;
+    max-width: 1.75rem !important;
+    height: 1.75rem !important;
+    min-height: 1.75rem !important;
+    max-height: 1.75rem !important;
+    flex-basis: 1.75rem !important;
+    border-radius: 0.5rem !important;
+  }
+  html.is-mobile #resultToolbarMain #checkCdnProxyIPButton:not([hidden]),
+  html.is-mobile #resultToolbarMain #resultExportMenu > summary {
+    height: 1.75rem !important;
+    min-height: 1.75rem !important;
+    max-height: 1.75rem !important;
+    padding: 0 0.375rem !important;
+    border-radius: 0.5rem !important;
+    font-size: 0.59375rem !important;
+  }
+}
+

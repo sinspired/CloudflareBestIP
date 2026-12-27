@@ -11716,13 +11716,16 @@ function updateScanPresetStatus() {
   if (!id || activeLibraryCategory === "custom") {
     scanPresetStatus.textContent = "选择来源后自动匹配参数；手动调整始终优先";
     applyRecommendedPresetButton.disabled = running || !id;
+    applyRecommendedPresetButton.dataset.presetState = "idle";
     return;
   }
   const recommended = recommendedScanPreset(selectedLibraryIDs);
   const changedCount = manualScanPresetOverrides.size;
-  scanPresetStatus.textContent = changedCount
-    ? `${recommended.description} · 保留 ${changedCount} 项手动设置`
-    : `${recommended.description} · 已应用推荐参数`;
+  const presetAlreadyApplied = changedCount === 0;
+  scanPresetStatus.textContent = presetAlreadyApplied
+    ? `${recommended.description} · 已应用推荐参数`
+    : `${recommended.description} · 保留 ${changedCount} 项手动设置`;
+  applyRecommendedPresetButton.dataset.presetState = presetAlreadyApplied ? "applied" : "overridden";
   applyRecommendedPresetButton.disabled = running;
   applyRecommendedPresetButton.title = "清除手动覆盖，并将当前来源的推荐参数应用到所有参数项";
 }
@@ -13938,7 +13941,6 @@ function normalizeFontScale(raw: number): number {
   return Number((steps * FONT_SCALE_STEP).toFixed(2));
 }
 
-const fontReadouts = Array.from(document.querySelectorAll<HTMLElement>(".font-scale-readout"));
 const fontRanges = Array.from(document.querySelectorAll<HTMLInputElement>(".font-scale-range"));
 const fontSteps = Array.from(document.querySelectorAll<HTMLButtonElement>(".font-scale-step[data-font-delta]"));
 const fontPresets = Array.from(document.querySelectorAll<HTMLButtonElement>(".font-scale-preset[data-font-scale]"));
@@ -13956,7 +13958,6 @@ function applyFontScale(scale: number, persist = true) {
   document.documentElement.style.fontSize = percent === 100 ? "" : `${percent}%`;
   document.documentElement.dataset.fontScale = String(percent);
 
-  for (const el of fontReadouts) el.textContent = `${percent}%`;
   for (const input of fontRanges) input.value = String(percent);
   for (const btn of fontPresets) {
     const presetPercent = Math.round(Number(btn.dataset.fontScale || "1") * 100);
@@ -15309,6 +15310,7 @@ async function confirmMobileNetworkCaveat(
 function renderDesktopUpdaterProgress() {
   if (!desktopUpdateProgressEl || isMobileRuntime) return;
   desktopUpdateProgressEl.hidden = desktopUpdateStatus === "idle";
+  desktopUpdateProgressEl.dataset.state = desktopUpdateStatus;
   desktopUpdateProgressEl.classList.toggle("is-indeterminate", desktopUpdateStatus === "preparing" || (desktopUpdateStatus === "downloading" && desktopUpdatePercent === null));
   if (updateProgressLabel) {
     const labels: Record<typeof desktopUpdateStatus, string> = {
