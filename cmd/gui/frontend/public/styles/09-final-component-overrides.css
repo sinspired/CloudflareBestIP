@@ -1648,9 +1648,9 @@ input[type="hidden"] {
   html.is-mobile .metric-card {
     position: relative;
     min-height: 2.875rem;
-    padding: 0.375rem 0.4375rem;
+    padding: 0.375rem 0.5rem;
     overflow: hidden;
-    border-radius: 0.8125rem;
+    border-radius: 0.6875rem;
     box-shadow: 0 2px 8px var(--shadow-soft);
   }
   html.is-mobile .metric-card > span,
@@ -5563,8 +5563,8 @@ html.is-mobile .log-toast-success {
     --mobile-soft-card-shadow: 0 2px 8px rgba(31, 48, 65, 0.038), 0 1px 2px rgba(31, 48, 65, 0.018);
     --mobile-soft-card-hover-shadow: 0 3px 10px rgba(31, 48, 65, 0.052), 0 1px 3px rgba(31, 48, 65, 0.024);
     --mobile-soft-card-accent-shadow: 0 2px 8px rgba(var(--accent-rgb), 0.075), 0 1px 2px rgba(var(--accent-rgb), 0.035);
-    --mobile-result-card-shadow: 0 -1px 3px rgba(31, 48, 65, 0.016), -1px 1px 4px rgba(31, 48, 65, 0.024), 0 3px 11px rgba(31, 48, 65, 0.048), 0 1px 2px rgba(31, 48, 65, 0.022);
-    --mobile-result-card-hover-shadow: 0 -1px 3px rgba(31, 48, 65, 0.018), -1px 1px 5px rgba(31, 48, 65, 0.030), 0 4px 12px rgba(31, 48, 65, 0.058), 0 1px 3px rgba(31, 48, 65, 0.026);
+    --mobile-result-card-shadow: 0 -1px 4px rgba(31, 48, 65, 0.032), -1px 1px 4px rgba(31, 48, 65, 0.026), 0 3px 11px rgba(31, 48, 65, 0.048), 0 1px 2px rgba(31, 48, 65, 0.022);
+    --mobile-result-card-hover-shadow: 0 -1px 4px rgba(31, 48, 65, 0.036), -1px 1px 5px rgba(31, 48, 65, 0.032), 0 4px 12px rgba(31, 48, 65, 0.058), 0 1px 3px rgba(31, 48, 65, 0.026);
     --mobile-control-shadow: 0 1px 3px rgba(31, 48, 65, 0.045);
     --mobile-result-divider: rgba(91, 107, 123, 0.045);
     --mobile-result-divider-mid: rgba(91, 107, 123, 0.060);
@@ -5580,8 +5580,8 @@ html.is-mobile .log-toast-success {
     --mobile-soft-card-shadow: 0 2px 8px rgba(0, 0, 0, 0.14), 0 1px 2px rgba(0, 0, 0, 0.075);
     --mobile-soft-card-hover-shadow: 0 3px 10px rgba(0, 0, 0, 0.19), 0 1px 3px rgba(0, 0, 0, 0.10);
     --mobile-soft-card-accent-shadow: 0 2px 8px rgba(0, 0, 0, 0.17), 0 1px 2px rgba(0, 0, 0, 0.09);
-    --mobile-result-card-shadow: 0 -1px 3px rgba(0, 0, 0, 0.10), -1px 1px 4px rgba(0, 0, 0, 0.12), 0 3px 11px rgba(0, 0, 0, 0.17), 0 1px 2px rgba(0, 0, 0, 0.085);
-    --mobile-result-card-hover-shadow: 0 -1px 3px rgba(0, 0, 0, 0.12), -1px 1px 5px rgba(0, 0, 0, 0.14), 0 4px 12px rgba(0, 0, 0, 0.20), 0 1px 3px rgba(0, 0, 0, 0.10);
+    --mobile-result-card-shadow: 0 -1px 4px rgba(0, 0, 0, 0.14), -1px 1px 4px rgba(0, 0, 0, 0.13), 0 3px 11px rgba(0, 0, 0, 0.17), 0 1px 2px rgba(0, 0, 0, 0.085);
+    --mobile-result-card-hover-shadow: 0 -1px 4px rgba(0, 0, 0, 0.16), -1px 1px 5px rgba(0, 0, 0, 0.15), 0 4px 12px rgba(0, 0, 0, 0.20), 0 1px 3px rgba(0, 0, 0, 0.10);
     --mobile-control-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
     --mobile-result-divider: rgba(205, 219, 234, 0.040);
     --mobile-result-divider-mid: rgba(205, 219, 234, 0.055);
@@ -5624,6 +5624,14 @@ html.is-mobile .log-toast-success {
     filter: none !important;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
+  }
+
+  /* Keep the four mobile KPI capsules a little squarer, with slightly wider
+     horizontal insets. This overrides the shared card radius without adding a rim. */
+  html.is-mobile[data-effective-theme] .metric-card {
+    border-radius: 0.6875rem !important;
+    padding-left: 0.5rem;
+    padding-right: 0.5rem;
   }
 
   /* Result IP cards stay borderless. A diffuse upper ambient shadow restores
@@ -7389,10 +7397,15 @@ html.no-flex-gap .mihomo-result-card > .result-card-footer .result-card-mini-btn
     height: 0.875rem;
   }
   html.is-mobile .activity-heading-status .run-state {
+    display: inline-block;
+    box-sizing: border-box;
     min-height: 1.5rem;
     height: 1.5rem;
     padding: 0 0.5625rem;
-    line-height: 1;
+    border: 0 !important;
+    border-radius: 999px;
+    line-height: 1.5rem;
+    vertical-align: middle;
   }
 
   /* 工具栏主行 */
@@ -7841,7 +7854,11 @@ html.no-flex-gap .mihomo-result-card > .result-card-footer .result-card-mini-btn
   html.is-mobile .dock-actions .button-stop,
   html.is-mobile .dock-actions .dock-log-button {
     border-color: transparent !important;
-    box-shadow: var(--mobile-control-shadow) !important;
+  }
+  html.is-mobile .dock-actions .button-stop,
+  html.is-mobile .dock-actions .dock-log-button {
+    /* A soft outer shadow replaces the removed perimeter without adding a rim. */
+    box-shadow: 0 2px 6px var(--shadow-soft) !important;
   }
   html.is-mobile .proxyip-filter-tab.active,
   html.is-mobile .subscription-source-tab.active,
@@ -7943,8 +7960,6 @@ html.no-flex-gap .mihomo-result-card > .result-card-footer .result-card-mini-btn
 
   /* Named high-visibility mobile actions called out in the UI review. */
   html.is-mobile .dock-actions .button-primary,
-  html.is-mobile .dock-actions .button-stop,
-  html.is-mobile .dock-actions .dock-log-button,
   html.is-mobile .premium-route-apply,
   html.is-mobile .premium-route-action,
   html.is-mobile .use-premium-button,
@@ -8130,4 +8145,64 @@ html.is-ios [contenteditable="true"],
 html.is-ios [role="textbox"] {
   font-size: 16px !important;
   line-height: 1.25 !important;
+}
+
+
+/* ========================================================================
+   Final Mihomo polish — align its first card with the other modes and give
+   the three detection strategies a cleaner, borderless segmented surface.
+   ======================================================================== */
+.configuration-panel[data-task-mode="mihomo"] > #proxyipConfig > #mihomoSettings {
+  /* Hidden ProxyIP-only siblings still match the adjacent-sibling margin rule. */
+  margin-top: 0 !important;
+}
+
+html[data-effective-theme] #mihomoSettings .mihomo-mode-options {
+  grid-gap: 0.18rem;
+  gap: 0.18rem;
+  padding: 0.18rem;
+  border: 1px solid transparent !important;
+  border-radius: 999px;
+  background: var(--surface-stage) !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+html[data-effective-theme] #mihomoSettings .mihomo-mode-options label,
+html[data-effective-theme] #mihomoSettings .mihomo-mode-options label.is-active {
+  min-height: 2rem;
+  padding: 0.24rem 0.42rem;
+  border: 1px solid transparent !important;
+  border-radius: 999px;
+  background: transparent !important;
+  background-image: none !important;
+  color: var(--muted);
+  box-shadow: none !important;
+  transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+}
+/* Unselected options keep the existing, well-balanced hover fill. */
+html[data-effective-theme] #mihomoSettings .mihomo-mode-options label:not(.is-disabled):not(.is-active):hover {
+  background: var(--surface-hover) !important;
+  color: var(--ink);
+}
+html[data-effective-theme] #mihomoSettings .mihomo-mode-options label.is-active {
+  background: var(--accent-soft) !important;
+  color: var(--accent) !important;
+  box-shadow: 0 1px 4px var(--shadow-soft) !important;
+}
+/* Hovering the selected option must never wash out its selected tint.
+   Keep the same theme fill and depth as the resting selected state. */
+html[data-effective-theme] #mihomoSettings .mihomo-mode-options label.is-active:hover {
+  background: var(--accent-soft) !important;
+  color: var(--accent) !important;
+  box-shadow: 0 1px 4px var(--shadow-soft) !important;
+}
+html[data-effective-theme] #mihomoSettings .mihomo-mode-options label.is-active strong {
+  color: inherit !important;
+}
+@media (max-width: 420px) {
+  html[data-effective-theme] #mihomoSettings .mihomo-mode-options label,
+  html[data-effective-theme] #mihomoSettings .mihomo-mode-options label.is-active {
+    min-height: 1.85rem;
+    padding: 0.2rem 0.12rem;
+  }
 }
