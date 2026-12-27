@@ -4399,24 +4399,6 @@ html.is-mobile .result-virtual-footer {
   line-height: 1.4;
 }
 
-/* Historical result library selections are a read-only view, not live settings. */
-body.is-viewing-history-library #libraryPickerTrigger,
-body.is-viewing-history-library #libraryCategoryFilters,
-body.is-viewing-history-library #librarySearch,
-body.is-viewing-history-library #libraryOptionList,
-body.is-viewing-history-library #applyRecommendedPreset,
-body.is-viewing-history-library #proxyipLibraryFilters,
-body.is-viewing-history-library #proxyipLibrarySelectRow,
-body.is-viewing-history-library #proxyipLibraryOptions,
-body.is-viewing-history-library #proxyipCustomPickerTrigger,
-body.is-viewing-history-library #proxyipCustomPickerPanel,
-body.is-viewing-history-library #directIP,
-body.is-viewing-history-library #subscriptionInput,
-body.is-viewing-history-library #mihomoServerFallbackCandidates {
-  pointer-events: none;
-  opacity: 0.72;
-}
-
 /* ========================================================================
    Third-pass quiet glass refinement
    Preserve every existing surface fill and component state. This layer only
