@@ -168,7 +168,7 @@
   html.is-mobile .toggle input:checked + span::after { transform: translate(0.8125rem, -50%); }
   html.is-mobile .cdn-scan-toggles { gap: 0.25rem 0.625rem; }
   html.is-mobile .advanced-settings > summary { min-height: 1.875rem; font-size: 0.71875rem; }
-  html.is-mobile .advanced-settings > summary span { font-size: 0.625rem; }
+  html.is-mobile .advanced-settings > summary > .advanced-settings-summary-hint { font-size: 0.625rem; }
 
   /* Mobile Results & Uniform Toolbar Icons */
   html.is-mobile .activity-workspace { display: block; }

@@ -1035,9 +1035,9 @@ input[type="hidden"] {
   height: 1.06rem;
   min-height: 1.06rem;
   margin: 0 0.58rem 0 0;
-  border: 1.4px solid var(--line-strong, var(--muted));
+  border: 1px solid var(--custom-source-checkbox-border);
   border-radius: 0.3rem;
-  background: var(--surface-card);
+  background: var(--custom-source-checkbox-bg);
   pointer-events: none;
   transition: background-color 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
 }
@@ -5164,7 +5164,7 @@ textarea:disabled,
 .theme-mode-chip[aria-pressed="true"] {
   background: var(--accent-soft);
   color: var(--accent);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  box-shadow: 0 1px 3px var(--shadow-soft);
 }
 .theme-mode-chip:focus-visible {
   outline: none;
@@ -7911,9 +7911,7 @@ html.no-flex-gap .mihomo-result-card > .result-card-footer .result-card-mini-btn
   html.is-mobile [class*="button"]::before,
   html.is-mobile [class*="button"]::after,
   html.is-mobile [class*="-btn"]::before,
-  html.is-mobile [class*="-btn"]::after,
-  html.is-mobile summary::before,
-  html.is-mobile summary::after {
+  html.is-mobile [class*="-btn"]::after {
     background-image: none !important;
     box-shadow: none !important;
     border-top-color: transparent !important;
