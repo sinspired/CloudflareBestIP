@@ -8529,3 +8529,106 @@ html.no-flex-gap.is-mobile .activity-panel-title-row > * + * {
 .country-filter-heading-actions button:last-child:hover {
   background: var(--surface-hover);
 }
+
+/* Preset colors: remove the selected rim entirely. A slightly stronger
+   accent-tinted fill is the only selected-state cue; keep the label accent. */
+html[data-effective-theme="light"] .accent-swatch[aria-pressed="true"] {
+  border-color: transparent !important;
+  background: rgba(var(--accent-rgb), 0.15) !important;
+  box-shadow: none !important;
+}
+html[data-effective-theme="dark"] .accent-swatch[aria-pressed="true"] {
+  border-color: transparent !important;
+  background: rgba(var(--accent-rgb), 0.19) !important;
+  box-shadow: none !important;
+}
+
+/* Result-card copy control: let the result card's own surface show through.
+   A restrained outer shadow gives the icon its edge without a separate tile. */
+html[data-effective-theme="light"] .result-card .result-card-copy {
+  border-color: transparent !important;
+  background: transparent !important;
+  background-image: none !important;
+  box-shadow: 0 1px 4px rgba(25, 40, 56, 0.085) !important;
+}
+html[data-effective-theme="dark"] .result-card .result-card-copy {
+  border-color: transparent !important;
+  background: transparent !important;
+  background-image: none !important;
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.28) !important;
+}
+html[data-effective-theme="light"] .result-card .result-card-copy:hover:not(:disabled) {
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: 0 2px 6px rgba(25, 40, 56, 0.12) !important;
+}
+html[data-effective-theme="dark"] .result-card .result-card-copy:hover:not(:disabled) {
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: 0 2px 7px rgba(0, 0, 0, 0.36) !important;
+}
+html[data-effective-theme] .result-card .result-card-copy:focus-visible {
+  outline: none !important;
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: var(--quiet-focus-halo), 0 1px 4px var(--shadow-soft) !important;
+}
+html[data-effective-theme] .result-card .result-card-copy.copied {
+  border-color: transparent !important;
+  background: transparent !important;
+  color: var(--success) !important;
+}
+
+/* CDN > IP library: the collapsed non-native source picker has no hard rim.
+   Keep the same recessed fill in both themes and use shadow for its boundary. */
+html[data-effective-theme="light"] .source-group #libraryPickerTrigger[aria-expanded="false"] {
+  border-color: transparent !important;
+  background: var(--surface-inset) !important;
+  box-shadow: 0 1px 3px rgba(25, 40, 56, 0.075) !important;
+}
+html[data-effective-theme="dark"] .source-group #libraryPickerTrigger[aria-expanded="false"] {
+  border-color: transparent !important;
+  background: var(--surface-inset) !important;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.22) !important;
+}
+html[data-effective-theme="light"] .source-group #libraryPickerTrigger[aria-expanded="false"]:hover:not(:disabled) {
+  border-color: transparent !important;
+  background: var(--surface-hover) !important;
+  box-shadow: 0 2px 5px rgba(25, 40, 56, 0.095) !important;
+}
+html[data-effective-theme="dark"] .source-group #libraryPickerTrigger[aria-expanded="false"]:hover:not(:disabled) {
+  border-color: transparent !important;
+  background: var(--surface-hover) !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.30) !important;
+}
+html[data-effective-theme] .source-group #libraryPickerTrigger[aria-expanded="false"]:focus-visible {
+  outline: none !important;
+  border-color: transparent !important;
+  box-shadow: var(--quiet-focus-halo), 0 1px 3px var(--shadow-soft) !important;
+}
+
+/* Light theme result-card capsules: retain semantic fills and text colors,
+   but replace colored/high-contrast rims with a very faint neutral edge. */
+html[data-effective-theme="light"] .result-card .result-card-badge,
+html[data-effective-theme="light"] .result-card .result-service-tag,
+html[data-effective-theme="light"] .result-card .proxyip-property-badge,
+html[data-effective-theme="light"] .result-card .mihomo-exit-network-type strong,
+html[data-effective-theme="light"] .result-card .mihomo-field-network-badge,
+html[data-effective-theme="light"] .result-card .mihomo-route-network-badge,
+html[data-effective-theme="light"] .result-card .premium-route-badge.is-premium,
+html[data-effective-theme="light"] .result-card .premium-route-badge.is-egress,
+html[data-effective-theme="light"] .result-card .premium-route-badge.is-neutral,
+html[data-effective-theme="light"] .result-card .premium-route-chip.is-premium,
+html[data-effective-theme="light"] .result-card .premium-route-chip.is-egress {
+  border-color: rgba(88, 105, 123, 0.065) !important;
+}
+
+/* Light-theme Log/Stop controls share the dock surface itself. Their existing
+   subtle shadows remain the only perimeter cue; Stop keeps its red foreground. */
+html[data-effective-theme="light"] .action-dock .dock-actions .dock-log-button,
+html[data-effective-theme="light"] .action-dock .dock-actions .button-stop,
+html[data-effective-theme="light"] .action-dock .dock-actions .button-stop:disabled {
+  border-color: transparent !important;
+  background: transparent !important;
+  background-image: none !important;
+}
