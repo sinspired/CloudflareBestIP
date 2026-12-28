@@ -8206,3 +8206,91 @@ html[data-effective-theme] #mihomoSettings .mihomo-mode-options label.is-active 
     padding: 0.2rem 0.12rem;
   }
 }
+
+/* ========================================================================
+   Dark result-surface hierarchy
+   Use the existing inset surface for result content so cards and list rows
+   sit slightly deeper than their parent panel. Light mode remains untouched.
+   ======================================================================== */
+html[data-effective-theme="dark"] .metric-card,
+html[data-effective-theme="dark"] .result-card {
+  background: var(--surface-inset) !important;
+}
+
+/* Summary cards keep a quiet edge; on mobile their existing borderless
+   treatment remains in effect. */
+@media (min-width: 761px) {
+  html[data-effective-theme="dark"] .metric-card {
+    border-color: rgba(211, 225, 241, 0.06);
+    box-shadow: 0 1px 5px rgba(0, 0, 0, 0.12);
+  }
+}
+
+/* IP result cards rely on surface contrast and a restrained shadow rather
+   than a prominent outline. Preserve explicit hover/open/selection feedback. */
+html[data-effective-theme="dark"] .result-card {
+  border-color: rgba(211, 225, 241, 0.07) !important;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.16) !important;
+}
+html[data-effective-theme="dark"] .result-card:not(.result-selected):not(.result-card-opened):hover {
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.22) !important;
+}
+html[data-effective-theme="dark"] .result-card.result-selected,
+html[data-effective-theme="dark"] .result-card.result-selected:focus,
+html[data-effective-theme="dark"] .result-card.result-selected:focus-visible {
+  background-color: var(--surface-inset) !important;
+  background-image: linear-gradient(rgba(var(--accent-rgb), 0.055), rgba(var(--accent-rgb), 0.055)) !important;
+  border-color: rgba(var(--accent-rgb), 0.24) !important;
+}
+html[data-effective-theme="dark"] .result-card.result-card-opened {
+  background: var(--surface-inset) !important;
+  border-color: rgba(var(--accent-rgb), 0.30) !important;
+}
+
+/* Mobile result cards have their own higher-specificity glass rules. Apply
+   the same darker fill there without restoring a visible perimeter. */
+html.is-mobile[data-effective-theme="dark"] .metric-card,
+html.is-mobile[data-effective-theme="dark"] .result-card {
+  background: var(--surface-inset) !important;
+  background-image: none !important;
+}
+html.is-mobile[data-effective-theme="dark"] .result-card.result-selected {
+  background-color: var(--surface-inset) !important;
+  background-image: linear-gradient(rgba(var(--accent-rgb), 0.055), rgba(var(--accent-rgb), 0.055)) !important;
+}
+
+/* List view: each IP row gets the same inset surface as a result card. Very
+   soft separators retain scanability without drawing a grid around every cell. */
+html[data-effective-theme="dark"] .table-wrap {
+  border-color: rgba(211, 225, 241, 0.065);
+}
+html[data-effective-theme="dark"] .table-wrap tbody tr[data-result-key] > td {
+  background: var(--surface-inset);
+  border-top-color: rgba(211, 225, 241, 0.045);
+}
+html[data-effective-theme="dark"] .table-wrap tbody tr[data-result-key]:hover > td {
+  background: var(--surface-hover);
+}
+html[data-effective-theme="dark"] .table-wrap tbody tr[data-result-key].result-selected > td {
+  background: var(--accent-soft);
+}
+
+/* Dark scan placeholders: idle and loading use the same inset surface as
+   result cards, so the empty state belongs to the same visual hierarchy. */
+html[data-effective-theme="dark"] .result-skeleton {
+  background: var(--surface-inset) !important;
+  border: 1px solid rgba(211, 225, 241, 0.07) !important;
+  border-style: solid !important;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.16) !important;
+}
+
+/* Mobile cards intentionally keep their quiet, borderless glass treatment.
+   Override the older skeleton glass fill without changing its layout. */
+html.is-mobile[data-effective-theme="dark"] .result-skeleton {
+  background: var(--surface-inset) !important;
+  background-image: none !important;
+  border-color: transparent !important;
+  box-shadow: var(--mobile-soft-card-shadow) !important;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
