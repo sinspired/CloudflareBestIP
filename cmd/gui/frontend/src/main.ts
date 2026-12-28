@@ -2170,6 +2170,19 @@ const selectedDefaultPorts = () => Array.from(new Set([
   ...selectedCustomHTTPSPorts,
 ]));
 
+const customHTTPSPortRangeInputIDs = ["customHttpsPortStart", "customHttpsPortEnd"] as const;
+function clampCustomHTTPSPortRangeInput(input: HTMLInputElement) {
+  if (!input.value) return;
+  const parsed = Number(input.value);
+  if (!Number.isFinite(parsed)) return;
+  const port = Math.min(65535, Math.max(1, Math.floor(parsed)));
+  if (port !== parsed) input.value = String(port);
+}
+for (const id of customHTTPSPortRangeInputIDs) {
+  const input = byId<HTMLInputElement>(id);
+  input.addEventListener("input", () => clampCustomHTTPSPortRangeInput(input));
+}
+
 function renderCustomHTTPSPortChips() {
   const container = byId<HTMLElement>("customHTTPSPortChips");
   clearChildren(container);
@@ -11631,6 +11644,7 @@ function applyDefaults(defaults: ScanOptions) {
   renderCustomHTTPSPortChips();
   setValue("customHttpsPortStart", defaults.customHttpsPortStart || "");
   setValue("customHttpsPortEnd", defaults.customHttpsPortEnd || "");
+  for (const id of customHTTPSPortRangeInputIDs) clampCustomHTTPSPortRangeInput(byId<HTMLInputElement>(id));
   const storedInputFiles = Array.isArray(defaults.inputFiles) ? defaults.inputFiles : [];
   const hasStructuredCustomSources = Array.isArray(defaults.customSources);
   const rawCustomSources: Array<Partial<CustomInputSource> | string> = hasStructuredCustomSources
