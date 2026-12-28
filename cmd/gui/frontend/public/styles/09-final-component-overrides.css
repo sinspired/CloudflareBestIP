@@ -8311,3 +8311,197 @@ html.is-mobile[data-effective-theme="dark"] .result-skeleton {
     border-color: var(--quiet-glass-edge) !important;
   }
 }
+
+/* Desktop dark theme: lower the visual weight of controls and separators.
+   Keep semantic foreground/background cues, but use neutral quiet edges so
+   colored borders do not compete with the content. Mobile is intentionally
+   excluded from this refinement. */
+@media (min-width: 761px) {
+  html.is-desktop[data-effective-theme="dark"] .result-view-switch {
+    border-color: var(--quiet-glass-edge) !important;
+    box-shadow: none !important;
+  }
+  html.is-desktop[data-effective-theme="dark"] .result-view-switch button {
+    border-color: transparent !important;
+    box-shadow: none !important;
+  }
+  html.is-desktop[data-effective-theme="dark"] .result-view-switch button[aria-pressed="true"] {
+    box-shadow: none !important;
+  }
+
+  html.is-desktop[data-effective-theme="dark"] .activity-heading-status .result-history-trigger {
+    border-color: var(--quiet-control-edge) !important;
+    box-shadow: none !important;
+  }
+  html.is-desktop[data-effective-theme="dark"] .activity-heading-status .result-history-trigger:hover,
+  html.is-desktop[data-effective-theme="dark"] .activity-heading-status .result-history-trigger:focus-visible {
+    border-color: var(--quiet-control-edge) !important;
+    box-shadow: none !important;
+  }
+
+  html.is-desktop[data-effective-theme="dark"] .activity-heading-status .run-state,
+  html.is-desktop[data-effective-theme="dark"] .activity-heading-status .run-state.running,
+  html.is-desktop[data-effective-theme="dark"] .activity-heading-status .run-state.preparing,
+  html.is-desktop[data-effective-theme="dark"] .activity-heading-status .run-state.completed,
+  html.is-desktop[data-effective-theme="dark"] .activity-heading-status .run-state.history,
+  html.is-desktop[data-effective-theme="dark"] .activity-heading-status .run-state.stopping,
+  html.is-desktop[data-effective-theme="dark"] .activity-heading-status .run-state.stopped {
+    border-color: var(--quiet-control-edge) !important;
+    box-shadow: none !important;
+  }
+
+  html.is-desktop[data-effective-theme="dark"] .table-wrap,
+  html.is-desktop[data-effective-theme="dark"] .table-wrap thead th,
+  html.is-desktop[data-effective-theme="dark"] .table-wrap tbody td,
+  html.is-desktop[data-effective-theme="dark"] .result-history-header,
+  html.is-desktop[data-effective-theme="dark"] .result-history-footer,
+  html.is-desktop[data-effective-theme="dark"] .result-history-item,
+  html.is-desktop[data-effective-theme="dark"] .result-history-close,
+  html.is-desktop[data-effective-theme="dark"] .result-history-item-storage {
+    border-color: var(--quiet-divider-soft) !important;
+  }
+  html.is-desktop[data-effective-theme="dark"] .table-wrap tbody tr[data-result-key] > td {
+    border-top-color: var(--quiet-divider-soft) !important;
+  }
+  html.is-desktop[data-effective-theme="dark"] .result-history-item:hover,
+  html.is-desktop[data-effective-theme="dark"] .result-history-item:focus-visible,
+  html.is-desktop[data-effective-theme="dark"] .result-history-item.is-current,
+  html.is-desktop[data-effective-theme="dark"] .result-history-item.is-current.is-latest {
+    border-color: var(--quiet-control-edge) !important;
+  }
+}
+
+/* v7: desktop light-theme completed status uses a quiet neutral edge.
+   Keep the success text and soft green fill; the mobile pill already has
+   its own borderless treatment and is intentionally unchanged. */
+@media (min-width: 761px) {
+  html.is-desktop[data-effective-theme="light"] .activity-heading-status .run-state.completed {
+    border-color: var(--quiet-control-edge) !important;
+  }
+}
+
+@media (min-width: 761px) {
+  /* The four metric capsules should sit quietly on the panel surface without
+     losing their perimeter. A faint neutral rim plus a very light shadow is
+     more legible than a stronger border alone in either theme. */
+  html.is-desktop[data-effective-theme="light"] .metric-card {
+    border-color: rgba(88, 105, 123, 0.055) !important;
+    box-shadow: 0 1px 4px rgba(25, 40, 56, 0.035) !important;
+  }
+  html.is-desktop[data-effective-theme="dark"] .metric-card {
+    border-color: rgba(211, 225, 241, 0.062) !important;
+    box-shadow: 0 1px 5px rgba(0, 0, 0, 0.18) !important;
+  }
+
+  /* History remains a compact icon button. Keep a hairline edge and a small
+     ambient shadow so its bounds do not disappear against the panel. */
+  html.is-desktop[data-effective-theme="light"] .activity-heading-status .result-history-trigger {
+    border-color: rgba(88, 105, 123, 0.065) !important;
+    box-shadow: 0 1px 3px rgba(25, 40, 56, 0.055) !important;
+  }
+  html.is-desktop[data-effective-theme="light"] .activity-heading-status .result-history-trigger:hover,
+  html.is-desktop[data-effective-theme="light"] .activity-heading-status .result-history-trigger:focus-visible {
+    border-color: rgba(88, 105, 123, 0.065) !important;
+    box-shadow: 0 2px 5px rgba(25, 40, 56, 0.075) !important;
+  }
+  html.is-desktop[data-effective-theme="dark"] .activity-heading-status .result-history-trigger {
+    border-color: rgba(211, 225, 241, 0.062) !important;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.24) !important;
+  }
+  html.is-desktop[data-effective-theme="dark"] .activity-heading-status .result-history-trigger:hover,
+  html.is-desktop[data-effective-theme="dark"] .activity-heading-status .result-history-trigger:focus-visible {
+    border-color: rgba(211, 225, 241, 0.062) !important;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.30) !important;
+  }
+
+  /* Log and Stop use the shadow as the perimeter cue after the hard border is
+     removed. Keep Stop's semantic red fill/text and Log's neutral surface. */
+  html.is-desktop[data-effective-theme="light"] .action-dock .dock-actions .dock-log-button,
+  html.is-desktop[data-effective-theme="light"] .action-dock .dock-actions .button-stop {
+    border-color: transparent !important;
+    box-shadow: 0 1px 4px rgba(25, 40, 56, 0.085) !important;
+    transition: box-shadow 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+  }
+  html.is-desktop[data-effective-theme="light"] .action-dock .dock-actions .dock-log-button:hover:not(:disabled),
+  html.is-desktop[data-effective-theme="light"] .action-dock .dock-actions .button-stop:hover:not(:disabled) {
+    border-color: transparent !important;
+    box-shadow: 0 2px 6px rgba(25, 40, 56, 0.12) !important;
+  }
+  html.is-desktop[data-effective-theme="light"] .action-dock .dock-actions .dock-log-button:focus-visible,
+  html.is-desktop[data-effective-theme="light"] .action-dock .dock-actions .button-stop:focus-visible {
+    outline: none !important;
+    border-color: transparent !important;
+    box-shadow: var(--quiet-focus-halo), 0 1px 4px rgba(25, 40, 56, 0.085) !important;
+  }
+
+  html.is-desktop[data-effective-theme="dark"] .action-dock .dock-actions .dock-log-button,
+  html.is-desktop[data-effective-theme="dark"] .action-dock .dock-actions .button-stop {
+    border-color: transparent !important;
+    box-shadow: 0 1px 5px rgba(0, 0, 0, 0.30) !important;
+    transition: box-shadow 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+  }
+  html.is-desktop[data-effective-theme="dark"] .action-dock .dock-actions .dock-log-button:hover:not(:disabled),
+  html.is-desktop[data-effective-theme="dark"] .action-dock .dock-actions .button-stop:hover:not(:disabled) {
+    border-color: transparent !important;
+    box-shadow: 0 2px 7px rgba(0, 0, 0, 0.38) !important;
+  }
+  html.is-desktop[data-effective-theme="dark"] .action-dock .dock-actions .dock-log-button:focus-visible,
+  html.is-desktop[data-effective-theme="dark"] .action-dock .dock-actions .button-stop:focus-visible {
+    outline: none !important;
+    border-color: transparent !important;
+    box-shadow: var(--quiet-focus-halo), 0 1px 5px rgba(0, 0, 0, 0.30) !important;
+  }
+}
+
+/* Attach the help affordance more closely to the Results heading and center
+   it optically against the title text at every viewport size. */
+.activity-panel-title-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+}
+.activity-panel-title-row h2 {
+  line-height: 1.2;
+}
+.activity-panel-title-row .result-help-button {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  flex: 0 0 1.5rem !important;
+  width: 1.5rem !important;
+  min-width: 1.5rem !important;
+  max-width: 1.5rem !important;
+  height: 1.5rem !important;
+  min-height: 1.5rem !important;
+  max-height: 1.5rem !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+.activity-panel-title-row .result-help-button svg {
+  display: block;
+  width: 0.875rem;
+  height: 0.875rem;
+}
+html.no-flex-gap .activity-panel-title-row > * + * {
+  margin-left: 0.2rem !important;
+}
+
+/* The selected accent preset must remain unmistakable even when the active
+   accent color is pale: a colored rim, inner ring, soft depth and stronger
+   label distinguish it from the unselected swatches in both themes. */
+html[data-effective-theme] .accent-swatch[aria-pressed="true"] {
+  border-color: var(--accent) !important;
+  background: var(--accent-soft) !important;
+  color: var(--accent) !important;
+  box-shadow:
+    inset 0 0 0 1px rgba(var(--accent-rgb), 0.18),
+    0 1px 4px var(--shadow-soft) !important;
+}
+html[data-effective-theme] .accent-swatch[aria-pressed="true"] small {
+  color: var(--accent) !important;
+  font-weight: 750 !important;
+}
+
+html.no-flex-gap.is-mobile .activity-panel-title-row > * + * {
+  margin-left: 0.2rem !important;
+}
