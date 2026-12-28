@@ -367,7 +367,7 @@ const proxyIPColumnSpecs: SharedColumnSpec[] = [
   { key: "ipv4", label: "出口 IPv4", visibleByDefault: true, sortKey: "ipv4" },
   { key: "ipv6", label: "出口 IPv6", visibleByDefault: true, sortKey: "ipv6" },
   { key: "location", label: "出口位置", visibleByDefault: true, sortKey: "location" },
-  { key: "colo", label: "探测机房（CF POP）", visibleByDefault: true },
+  { key: "colo", label: "CF探测Trace", visibleByDefault: true },
   { key: "company", label: "出口网络", visibleByDefault: true, sortKey: "ispOrg" },
   { key: "asn", label: "出口 ASN", visibleByDefault: true, sortKey: "ispAsn" },
   { key: "tcp", label: "中转 TCP 建连均值", visibleByDefault: true, sortKey: "tcpLatencyMs" },
@@ -8919,7 +8919,7 @@ function renderProxyIPCard(item: ProxyIPWorkerResult, container: ParentNode = re
   const exits = workerExitRecords(item);
   const exitLocation = exits.map(exit => [exit.country, exit.region, exit.city].filter(Boolean).join(" / ")).filter(Boolean)[0] || "未获取";
   const colo = item.colo || exits.map(exit => exit.colo).find(Boolean) || "未获取";
-  const coloLabel = item.probe_source === "local-cdn-trace" || item.probe_source === "local-cdn-scan" ? "Cloudflare 返回机房（CF POP）" : "探测机房（CF POP）";
+  const coloLabel = item.probe_source === "local-cdn-trace" || item.probe_source === "local-cdn-scan" ? "CF出口位置" : "CF探测Trace";
   const relayNetwork = [item.candidate_org, item.candidate_asn ? (/^as/i.test(item.candidate_asn) ? item.candidate_asn.toUpperCase() : `AS${item.candidate_asn}`) : ""].filter(Boolean).join(" · ") || "未获取";
 
   appendCardGroup(card.fields, "中转节点");
@@ -9767,7 +9767,7 @@ function renderProxyIPSummary(summary: ProxyIPTaskSummary) {
 }
 
 function proxyIPCSV(items: ProxyIPWorkerResult[]): string {
-  const rows: (string | number | boolean)[][] = [["中转地址", "ProxyIP 状态", "探测方式", "中转 IP 版本", "中转网络类型", "Cloudflare 官方 CDN 网段", "中转网络 / ASN", "出口能力", "出口 IPv4", "出口 IPv6", "出口网络", "出口 ASN", "出口位置", "探测机房（CF POP）", "中转 TCP 建连均值", "线路等级", "线路证据", "命中 TTL 数", "响应 IP 数", "RIPE 吻合 TTL 数", "RIPE 复核", "线路位置（估算）", "分阶段耗时", "说明"]];
+  const rows: (string | number | boolean)[][] = [["中转地址", "ProxyIP 状态", "探测方式", "中转 IP 版本", "中转网络类型", "Cloudflare 官方 CDN 网段", "中转网络 / ASN", "出口能力", "出口 IPv4", "出口 IPv6", "出口网络", "出口 ASN", "出口位置", "CF探测Trace", "中转 TCP 建连均值", "线路等级", "线路证据", "命中 TTL 数", "响应 IP 数", "RIPE 吻合 TTL 数", "RIPE 复核", "线路位置（估算）", "分阶段耗时", "说明"]];
   for (const item of items) {
     const known = item.cloudflare_ip_known === true;
     const status = item.skipped ? "跳过（官方 IP）" : item.runtime_error ? "异常 / 未检测" : item.success ? "可用" : "无效";
