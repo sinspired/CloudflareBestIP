@@ -8212,7 +8212,6 @@ html[data-effective-theme] #mihomoSettings .mihomo-mode-options label.is-active 
    Use the existing inset surface for result content so cards and list rows
    sit slightly deeper than their parent panel. Light mode remains untouched.
    ======================================================================== */
-html[data-effective-theme="dark"] .metric-card,
 html[data-effective-theme="dark"] .result-card {
   background: var(--surface-inset) !important;
 }
@@ -8293,4 +8292,22 @@ html.is-mobile[data-effective-theme="dark"] .result-skeleton {
   box-shadow: var(--mobile-soft-card-shadow) !important;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
+}
+
+/* Desktop dark metric capsules share the same parent-card surface treatment
+   as the configuration and result panels. The former inset fill made these
+   four cards visibly darker than their neighboring panels. Reuse the shared
+   neutral rim and shadow; semantic colors stay on values, never on borders.
+   Mobile metric styling and all light-theme styling remain untouched. */
+@media (min-width: 761px) {
+  html.is-desktop[data-effective-theme="dark"] .metric-card {
+    background: var(--surface-card) !important;
+    background-image: none !important;
+    border-color: var(--quiet-glass-edge) !important;
+    box-shadow: var(--quiet-glass-shadow) !important;
+  }
+  html.is-desktop[data-effective-theme="dark"] .metric-card.metric-tone-result.is-warning,
+  html.is-desktop[data-effective-theme="dark"] .metric-card.metric-tone-result.is-error {
+    border-color: var(--quiet-glass-edge) !important;
+  }
 }
