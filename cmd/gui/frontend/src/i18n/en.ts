@@ -820,6 +820,7 @@ export const EN: Record<string, string> = {
   "筛选检测结果": "Filter results",
   "选择导出范围": "Choose export scope",
   "按条件筛选": "Filter by criteria",
+  "关闭多维筛选": "Close multi-dimensional filters",
   "结果筛选条件": "Result filters",
   "复制与下载": "Copy and download",
   "复制为 vless://、vmess:// 等客户端分享链接": "Copy as client share links such as vless:// or vmess://",

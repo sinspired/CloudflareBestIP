@@ -8505,3 +8505,27 @@ html[data-effective-theme] .accent-swatch[aria-pressed="true"] small {
 html.no-flex-gap.is-mobile .activity-panel-title-row > * + * {
   margin-left: 0.2rem !important;
 }
+
+
+/* Multi-dimensional result filter: keep its close action obvious and compact. */
+.country-filter-heading-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.25rem;
+  flex: 0 0 auto;
+}
+.country-filter-heading-actions button {
+  min-height: 1.75rem;
+  padding: 0.1875rem 0.5rem;
+  border-radius: 0.4375rem;
+  white-space: nowrap;
+}
+.country-filter-heading-actions button:last-child {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 700;
+}
+.country-filter-heading-actions button:last-child:hover {
+  background: var(--surface-hover);
+}

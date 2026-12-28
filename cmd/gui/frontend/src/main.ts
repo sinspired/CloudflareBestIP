@@ -4516,18 +4516,27 @@ function renderCountryFilterMenu() {
   const menu = byId<HTMLElement>("resultCountryMenu");
   const trigger = byId<HTMLElement>("resultCountryFilterTrigger");
   const count = byId<HTMLElement>("countryFilterCount");
+  const previousSearch = menu.querySelector<HTMLInputElement>(".country-filter-search");
+  const previousSearchQuery = previousSearch?.value || "";
+  const restoreSearchFocus = Boolean(previousSearch && document.activeElement === previousSearch);
+  const previousSearchSelection = previousSearch && restoreSearchFocus ? previousSearch.selectionStart : null;
   const mode = taskMode;
-  const countries = allCountriesForMode(mode);
   const selectedCountries = selectedCountryFilters.get(mode) || new Set<string>();
   const cdnResults = mode === "cdn" && lastSummary ? lastSummary.results : [];
   const proxyResults = mode === "proxyip" && lastProxyIPSummary ? (lastProxyIPSummary.results || []) : [];
   const mihomoSummary = mode === "mihomo" ? lastMihomoSummary : null;
-  const mihomoResults = mihomoSummary
-    ? mihomoSummary.results.filter(item => !((mihomoSummary.mode || mihomoMode) === "proxyip" && item.baseline) && mihomoLivenessPassed(item))
-    : [];
+  const hasMihomoResults = Boolean(mihomoSummary && mihomoSummary.results.some(item =>
+    !((mihomoSummary.mode || mihomoMode) === "proxyip" && item.baseline) && mihomoLivenessPassed(item)));
   const totalSelected = selectedResultFacetCount(mode);
-  details.hidden = mode === "proxyip" ? proxyResults.length === 0 : mode === "cdn" ? cdnResults.length === 0 : mode === "mihomo" ? mihomoResults.length === 0 : countries.length === 0;
-  if (details.hidden && details.open) details.open = false;
+  const hasFilterableData = mode === "proxyip" ? proxyResults.length > 0
+    : mode === "cdn" ? cdnResults.length > 0
+      : mode === "mihomo" ? hasMihomoResults
+        : false;
+  details.hidden = !hasFilterableData;
+  if (details.hidden && details.open) {
+    details.open = false;
+    restoreResultCountryMenu();
+  }
   count.hidden = totalSelected === 0;
   count.textContent = totalSelected ? String(totalSelected) : "";
   trigger.classList.toggle("active", totalSelected > 0);
@@ -4539,6 +4548,21 @@ function renderCountryFilterMenu() {
         ? "按地区、网络类型、ProxyIP 状态、IP 属性、官方网段及测速结果筛选"
         : "按地区、Host、出口网络类型、线路、媒体解锁、测速结果及协议筛选";
   trigger.setAttribute("aria-label", trigger.title);
+  trigger.setAttribute("aria-expanded", String(details.open && !details.hidden));
+  trigger.setAttribute("aria-controls", "resultCountryMenu");
+
+  // The options are only needed while the popover is visible. Scan summaries
+  // can be refreshed frequently; avoid rebuilding hundreds of controls while
+  // the filter is closed.
+  if (!details.open || details.hidden) {
+    if (menu.parentElement !== details) restoreResultCountryMenu();
+    return;
+  }
+
+  const countries = allCountriesForMode(mode);
+  const mihomoResults = mihomoSummary
+    ? mihomoSummary.results.filter(item => !((mihomoSummary.mode || mihomoMode) === "proxyip" && item.baseline) && mihomoLivenessPassed(item))
+    : [];
   clearChildren(menu);
   menu.classList.toggle("proxyip-filter-menu", mode === "proxyip");
   menu.classList.toggle("cdn-filter-menu", mode === "cdn");
@@ -4605,6 +4629,14 @@ function renderCountryFilterMenu() {
   const clear = document.createElement("button");
   clear.type = "button";
   clear.textContent = "清除";
+  const headingActions = document.createElement("div");
+  headingActions.className = "country-filter-heading-actions";
+  const close = document.createElement("button");
+  close.type = "button";
+  close.textContent = "完成";
+  close.setAttribute("aria-label", "关闭多维筛选");
+  close.addEventListener("click", () => setResultCountryFilterOpen(false, true));
+  headingActions.append(clear, close);
   let activeSelected: Set<string>;
   if (activeTab === "country") activeSelected = selectedCountries;
   else if (mode === "proxyip" && activeTab !== "unlock") activeSelected = selectedProxyIPFacetFilters[activeTab as ProxyIPFilterFacet];
@@ -4619,10 +4651,9 @@ function renderCountryFilterMenu() {
     else if (mode === "cdn" && activeTab !== "unlock") selectedCDNFacetFilters[activeTab as CDNFilterFacet].clear();
     else if (mode === "mihomo" && activeTab === "unlock") Object.values(selectedMihomoUnlockFilters).forEach(values => values.clear());
     else if (mode === "mihomo" && activeTab !== "unlock") selectedMihomoFacetFilters[activeTab as MihomoFilterFacet].clear();
-    renderCountryFilterMenu();
     rerenderFilteredResults();
   });
-  heading.append(label, clear);
+  heading.append(label, headingActions);
   menu.appendChild(heading);
 
   const search = document.createElement("input");
@@ -4631,6 +4662,7 @@ function renderCountryFilterMenu() {
   search.placeholder = activeTab === "country" ? "搜索国家或地区" : activeTab === "host" ? "搜索 Host" : activeTab === "network" ? "搜索网络类型" : activeTab === "status" || activeTab === "proxyip" ? "搜索检测状态" : activeTab === "stack" ? "搜索 IPv4 / IPv6 能力" : activeTab === "native" ? "搜索 IP 属性" : activeTab === "official" ? "搜索网段归属" : activeTab === "speed" ? "搜索测速结果" : activeTab === "tls" ? "搜索 TLS 状态" : activeTab === "protocol" ? "搜索代理协议" : activeTab === "route" ? "搜索线路名称或 ASN（如 CN2、AS4809）" : activeTab === "unlock" ? "搜索媒体或解锁状态" : "搜索选项";
   search.setAttribute("aria-label", search.placeholder);
   search.hidden = activeTab === "unlock" && mode === "proxyip";
+  search.value = previousSearchQuery;
   menu.appendChild(search);
 
   const options = document.createElement("div");
@@ -4644,7 +4676,6 @@ function renderCountryFilterMenu() {
     checkbox.checked = selected.has(value);
     checkbox.addEventListener("change", () => {
       update(checkbox.checked);
-      renderCountryFilterMenu();
       rerenderFilteredResults();
     });
     const text = document.createElement("span");
@@ -4895,7 +4926,7 @@ function renderCountryFilterMenu() {
     options.appendChild(empty);
   }
   menu.appendChild(options);
-  search.addEventListener("input", () => {
+  const applyCountryFilterSearch = () => {
     const query = search.value.trim().toLocaleLowerCase();
     options.querySelectorAll<HTMLElement>(".country-filter-option").forEach(option => {
       option.hidden = Boolean(query) && (option.dataset.filterValue || "").indexOf(query) < 0;
@@ -4906,9 +4937,17 @@ function renderCountryFilterMenu() {
     options.querySelectorAll<HTMLElement>(".premium-route-filter-group").forEach(section => {
       section.hidden = !section.querySelector(".country-filter-option:not([hidden])");
     });
-  });
+  };
+  search.addEventListener("input", applyCountryFilterSearch);
+  if (previousSearchQuery) applyCountryFilterSearch();
+  if (restoreSearchFocus && !search.hidden) {
+    search.focus();
+    if (previousSearchSelection !== null) {
+      try { search.setSelectionRange(previousSearchSelection, previousSearchSelection); } catch { /* WebView input-type support varies. */ }
+    }
+  }
   if (details.open && menu.classList.contains("is-mobile-portaled")) {
-    window.requestAnimationFrame(positionResultCountryMenu);
+    scheduleResultCountryMenuPosition();
   }
 }
 
@@ -4916,7 +4955,13 @@ const resultCountryFilter = byId<HTMLDetailsElement>("resultCountryFilter");
 const resultCountryFilterMenu = byId<HTMLElement>("resultCountryMenu");
 const resultCountryFilterTrigger = byId<HTMLElement>("resultCountryFilterTrigger");
 
+let pendingCountryMenuPositionFrame = 0;
+
 function restoreResultCountryMenu() {
+  if (pendingCountryMenuPositionFrame) {
+    window.cancelAnimationFrame(pendingCountryMenuPositionFrame);
+    pendingCountryMenuPositionFrame = 0;
+  }
   if (resultCountryFilterMenu.parentElement !== resultCountryFilter) {
     resultCountryFilter.appendChild(resultCountryFilterMenu);
   }
@@ -4929,9 +4974,31 @@ function restoreResultCountryMenu() {
   resultCountryFilterMenu.style.removeProperty("visibility");
 }
 
+function setResultCountryFilterOpen(open: boolean, restoreFocus = false) {
+  if (open && resultCountryFilter.hidden) return;
+  resultCountryFilter.open = open;
+  resultCountryFilterTrigger.setAttribute("aria-expanded", String(open));
+  if (open) {
+    renderCountryFilterMenu();
+    if (document.documentElement.classList.contains("is-mobile")) scheduleResultCountryMenuPosition();
+    else restoreResultCountryMenu();
+    return;
+  }
+  restoreResultCountryMenu();
+  if (restoreFocus) resultCountryFilterTrigger.focus();
+}
+
 function positionResultCountryMenu() {
-  if (!resultCountryFilter.open || resultCountryFilter.hidden) return;
-  if (!document.documentElement.classList.contains("is-mobile")) return;
+  if (!resultCountryFilter.open || resultCountryFilter.hidden) {
+    restoreResultCountryMenu();
+    return;
+  }
+  if (!document.documentElement.classList.contains("is-mobile")) {
+    // Device rotation / responsive mode changes must never leave the menu
+    // detached from its details element.
+    restoreResultCountryMenu();
+    return;
+  }
 
   if (resultCountryFilterMenu.parentElement !== document.body) {
     document.body.appendChild(resultCountryFilterMenu);
@@ -4950,6 +5017,8 @@ function positionResultCountryMenu() {
   const preferredWidth = taskMode === "cdn" ? 344 : taskMode === "proxyip" ? 292 : 224;
   const viewportBottom = visibleActionDockTop(offsetTop + viewportHeight - edge, 10);
 
+  // Set a measurable fixed box, then do one geometry read pass and one final
+  // write pass. Scroll/resize events are coalesced to one frame below.
   resultCountryFilterMenu.style.width = `${Math.min(preferredWidth, availableWidth)}px`;
   resultCountryFilterMenu.style.maxWidth = `${availableWidth}px`;
   resultCountryFilterMenu.style.maxHeight = "320px";
@@ -4969,52 +5038,91 @@ function positionResultCountryMenu() {
   const openAbove = availableBelow < Math.min(naturalMenuHeight, 170) && availableAbove > availableBelow;
   const available = openAbove ? availableAbove : availableBelow;
   const menuMaxHeight = Math.max(64, Math.min(naturalMenuHeight, available - 4));
-  resultCountryFilterMenu.style.maxHeight = `${menuMaxHeight}px`;
-
-  const measuredHeight = resultCountryFilterMenu.getBoundingClientRect().height || menuMaxHeight;
+  const measuredHeight = menuMaxHeight;
   const proposedTop = openAbove ? anchor.top - measuredHeight - gap : anchor.bottom + gap;
   const top = Math.max(safeTop, Math.min(proposedTop, viewportBottom - measuredHeight));
 
+  resultCountryFilterMenu.style.maxHeight = `${menuMaxHeight}px`;
   resultCountryFilterMenu.style.left = `${Math.round(left)}px`;
   resultCountryFilterMenu.style.top = `${Math.round(top)}px`;
   resultCountryFilterMenu.style.visibility = "visible";
 }
 
+function scheduleResultCountryMenuPosition() {
+  if (!resultCountryFilter.open || resultCountryFilter.hidden) return;
+  if (!document.documentElement.classList.contains("is-mobile")) {
+    if (resultCountryFilterMenu.parentElement !== resultCountryFilter) restoreResultCountryMenu();
+    return;
+  }
+  if (pendingCountryMenuPositionFrame) return;
+  pendingCountryMenuPositionFrame = window.requestAnimationFrame(() => {
+    pendingCountryMenuPositionFrame = 0;
+    positionResultCountryMenu();
+  });
+}
+
+resultCountryFilterTrigger.addEventListener("click", event => {
+  // Use an explicit state transition instead of relying on native <details>
+  // click timing, which has varied across embedded WebView versions.
+  event.preventDefault();
+  setResultCountryFilterOpen(!resultCountryFilter.open);
+});
+
 resultCountryFilter.addEventListener("toggle", () => {
+  resultCountryFilterTrigger.setAttribute("aria-expanded", String(resultCountryFilter.open));
   if (resultCountryFilter.open && !resultCountryFilter.hidden && document.documentElement.classList.contains("is-mobile")) {
-    window.requestAnimationFrame(positionResultCountryMenu);
+    scheduleResultCountryMenuPosition();
   } else {
     restoreResultCountryMenu();
   }
 });
 
+function eventIsInsideResultCountryFilter(event: Event, element: HTMLElement): boolean {
+  const path = typeof event.composedPath === "function" ? event.composedPath() : [];
+  if (path.includes(element)) return true;
+  const target = event.target;
+  return target instanceof Node && element.contains(target);
+}
+
 const closeCountryFilterOutside = (event: Event) => {
   if (!resultCountryFilter.open) return;
-  const target = event.target;
-  if (target instanceof Node && !resultCountryFilter.contains(target) && !resultCountryFilterMenu.contains(target)) {
-    resultCountryFilter.open = false;
+  if (!eventIsInsideResultCountryFilter(event, resultCountryFilter)
+    && !eventIsInsideResultCountryFilter(event, resultCountryFilterMenu)) {
+    setResultCountryFilterOpen(false);
   }
 };
 document.addEventListener("pointerdown", closeCountryFilterOutside, true);
+// A click-level fallback covers embedded engines that expose PointerEvent but
+// occasionally fail to deliver pointerdown to the document.
+document.addEventListener("click", closeCountryFilterOutside, true);
 if (typeof window.PointerEvent === "undefined") {
   document.addEventListener("mousedown", closeCountryFilterOutside, true);
   document.addEventListener("touchstart", closeCountryFilterOutside, true);
 }
 document.addEventListener("keydown", event => {
-  if (event.key === "Escape" && resultCountryFilter.open) resultCountryFilter.open = false;
+  if (event.key === "Escape" && resultCountryFilter.open) {
+    event.preventDefault();
+    setResultCountryFilterOpen(false, true);
+  }
 });
-window.addEventListener("resize", positionResultCountryMenu);
-document.addEventListener("scroll", positionResultCountryMenu, true);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && resultCountryFilter.open) setResultCountryFilterOpen(false);
+});
+window.addEventListener("resize", scheduleResultCountryMenuPosition);
+document.addEventListener("scroll", scheduleResultCountryMenuPosition, true);
 if (window.visualViewport) {
-  window.visualViewport.addEventListener("resize", positionResultCountryMenu);
-  window.visualViewport.addEventListener("scroll", positionResultCountryMenu);
+  window.visualViewport.addEventListener("resize", scheduleResultCountryMenuPosition);
+  window.visualViewport.addEventListener("scroll", scheduleResultCountryMenuPosition);
 }
 
 function rerenderFilteredResults() {
   if (taskMode === "cdn" && lastSummary) renderSummary(lastSummary);
   else if (taskMode === "proxyip" && lastProxyIPSummary) renderProxyIPSummary(lastProxyIPSummary);
   else if (taskMode === "mihomo" && lastMihomoSummary) renderMihomoSummary(lastMihomoSummary);
-  else updateResultActions();
+  else {
+    renderCountryFilterMenu();
+    updateResultActions();
+  }
 }
 
 window.addEventListener("app:locale-changed", rerenderFilteredResults);
