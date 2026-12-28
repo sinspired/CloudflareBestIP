@@ -942,15 +942,6 @@ html[data-effective-theme="dark"] .cf-cloud-proxyip { color: #31ae72; }
 @supports ((backdrop-filter: blur(16px)) or (-webkit-backdrop-filter: blur(16px))) {
   .custom-select-listbox { background: var(--surface-dock-glass); border-color: var(--glass-edge); box-shadow: var(--glass-rim-shadow); -webkit-backdrop-filter: blur(22px) saturate(1.32); backdrop-filter: blur(22px) saturate(1.32); }
 }
-/* The Mihomo speed-library menu floats over muted cards. Keep its viewport
-   opaque and clearly separated from the card in both light and dark themes. */
-#custom-select-mihomoSpeedTestPreset-listbox {
-  background: var(--surface-modal);
-  border-color: var(--line);
-  box-shadow: 0 12px 30px var(--shadow-soft);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
 .custom-select-option { display: block; width: 100%; min-height: 1.875rem; padding: 0.375rem 0.625rem; border-radius: 0.4375rem; color: var(--ink); font-size: 0.65625rem; line-height: 1.4; word-break: break-word; cursor: pointer; }
 .custom-select-option:hover:not(.is-disabled) { background: var(--surface-hover); }
 .custom-select-option[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 680; }

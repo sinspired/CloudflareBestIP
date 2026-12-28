@@ -11112,16 +11112,21 @@ function positionProxyIPCustomPickerPanel(): void {
   const availableBelow = Math.max(0, safeBottom - anchorRect.bottom - 6);
   const preferredHeight = Math.max(96, Math.min(480, viewportHeight * 0.72));
 
-  // Reset the cap before measuring so a previous, smaller viewport does not
-  // permanently reduce the measured content height after orientation changes.
-  proxyipCustomPickerPanel.style.maxHeight = `${preferredHeight}px`;
-  const contentHeight = Math.min(preferredHeight, Math.max(80, proxyipCustomPickerPanel.scrollHeight));
+  // Measure the panel at its natural content height first. Applying a viewport
+  // max-height before this measurement makes the inner flex/overflow list fill
+  // the artificial space, so even an empty list becomes a scroll container.
+  // Only constrain the panel when the available space is actually too small.
+  proxyipCustomPickerPanel.style.removeProperty("max-height");
+  const naturalHeight = proxyipCustomPickerPanel.getBoundingClientRect().height;
+  const contentHeight = Math.min(preferredHeight, Math.max(80, naturalHeight));
   const openAbove = availableBelow < Math.min(contentHeight, 180) && availableAbove > availableBelow;
   const available = openAbove ? availableAbove : availableBelow;
-  const panelMaxHeight = Math.max(48, Math.min(contentHeight, available - 8));
+  const availableHeight = Math.max(48, available - 8);
 
   proxyipCustomPickerPanel.classList.toggle("opens-above", openAbove);
-  proxyipCustomPickerPanel.style.maxHeight = `${panelMaxHeight}px`;
+  if (contentHeight > availableHeight) {
+    proxyipCustomPickerPanel.style.maxHeight = `${availableHeight}px`;
+  }
 }
 
 let proxyIPPickerPositionFrame = 0;
