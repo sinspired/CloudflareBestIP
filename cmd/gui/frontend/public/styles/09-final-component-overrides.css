@@ -8715,3 +8715,76 @@ html[data-effective-theme="light"] .action-dock .dock-actions .button-stop:disab
 }
 
 
+
+
+/* iOS Home Indicator safe-area extension: keep the bottom edge on the page surface.
+   The page itself is edge-to-edge (viewport-fit=cover); this fixed backing layer
+   paints only the system bottom inset and follows --surface-page on theme changes. */
+html.is-ios body::after {
+  content: "";
+  position: fixed;
+  z-index: 1;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: env(safe-area-inset-bottom, 0px);
+  background-color: var(--surface-page, #f4f6f8);
+  pointer-events: none;
+}
+
+@media (max-width: 760px) {
+  /* Keep the mobile top ambient glow, but do not tint the bottom edge where
+     the Home Indicator sits. The remaining area is a continuous page surface. */
+  html.is-ios .app-shell {
+    background-color: var(--surface-page, #f4f6f8);
+    background-image: radial-gradient(
+      ellipse 116% 62% at 92% -8%,
+      var(--mobile-top-ambient-glow, var(--ambient-glow)),
+      transparent 70%
+    );
+    background-size: 100% 100vh;
+    background-position: top center;
+    background-repeat: no-repeat;
+  }
+
+  /* The dock floats above the safe area. Remove only its downward shadow so
+     it cannot create a dark band behind the Home Indicator. */
+  html.is-ios .action-dock {
+    box-shadow: var(--quiet-glass-inset, inset 0 1px 0 rgba(255, 255, 255, 0.02)),
+      0 -2px 12px var(--ambient-glow, transparent);
+  }
+}
+
+/* iOS custom-source sheet: full-bleed to the physical bottom and side edges.
+   The previous mobile layout left a 4px outer gutter plus the bottom safe-area
+   inset outside the panel. That exposed the dimmed page behind the sheet around
+   the Home Indicator and made the sheet look detached. Let the panel itself
+   paint those pixels; keep only its interactive content inside the safe area. */
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
+  html.is-ios.is-mobile #customSourceDialog {
+    padding: 0 !important;
+    align-items: flex-end !important;
+    justify-content: flex-start !important;
+  }
+
+  html.is-ios.is-mobile #customSourceDialog > .custom-source-dialog-panel {
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    border-right: 0 !important;
+    border-bottom: 0 !important;
+    border-left: 0 !important;
+    border-radius: 18px 18px 0 0 !important;
+    background-color: var(--surface-modal) !important;
+    padding-top: 12px !important;
+    padding-right: max(12px, env(safe-area-inset-right, 0px)) !important;
+    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)) !important;
+    padding-left: max(12px, env(safe-area-inset-left, 0px)) !important;
+  }
+
+  /* With the keyboard visible, visualViewport ends at the keyboard edge.
+     Keep a compact content gutter there; do not reserve a second screen inset. */
+  html.is-ios.is-mobile #customSourceDialog.keyboard-open > .custom-source-dialog-panel {
+    padding-bottom: 10px !important;
+  }
+}
