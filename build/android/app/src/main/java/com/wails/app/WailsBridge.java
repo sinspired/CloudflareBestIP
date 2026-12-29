@@ -644,7 +644,8 @@ public class WailsBridge {
     /**
      * Set system-bar appearance.
      * JSON: {"style":"light|dark|default","hidden":bool,
-     *        "color":"#RRGGBB" (optional), "navigationBarColor":"#RRGGBB" (optional)}.
+     *        "color":"#RRGGBB" (optional), "navigationBarColor":"#RRGGBB" (optional),
+     *        "windowBackgroundColor":"#RRGGBB" (optional)}.
      * "light" = light icons; "dark" = dark icons.
      */
     public void setStatusBar(final String json) {
@@ -656,6 +657,8 @@ public class WailsBridge {
                 String color = opts.has("color") ? opts.optString("color") : null;
                 String navigationBarColor = opts.has("navigationBarColor")
                         ? opts.optString("navigationBarColor") : null;
+                String windowBackgroundColor = opts.has("windowBackgroundColor")
+                        ? opts.optString("windowBackgroundColor") : null;
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     WindowInsetsController c = activity.getWindow().getInsetsController();
@@ -706,6 +709,22 @@ public class WailsBridge {
                     } catch (IllegalArgumentException e) {
                         Log.e(TAG, "setStatusBar: invalid navigation bar color \""
                                 + navigationBarColor + "\"", e);
+                    }
+                }
+                // Keep native fallback surfaces in sync with the page theme. If WebView
+                // momentarily exposes an uncovered region (startup, inset changes or
+                // OEM-specific window fitting), it must not reveal the light XML
+                // windowBackground while the web page is using a dark surface.
+                if (windowBackgroundColor != null && !windowBackgroundColor.isEmpty()) {
+                    try {
+                        int background = android.graphics.Color.parseColor(windowBackgroundColor);
+                        activity.getWindow().getDecorView().setBackgroundColor(background);
+                        View contentRoot = activity.findViewById(android.R.id.content);
+                        if (contentRoot != null) contentRoot.setBackgroundColor(background);
+                        if (webView != null) webView.setBackgroundColor(background);
+                    } catch (IllegalArgumentException e) {
+                        Log.e(TAG, "setStatusBar: invalid window background color \""
+                                + windowBackgroundColor + "\"", e);
                     }
                 }
             } catch (Exception e) {
@@ -1280,11 +1299,17 @@ public class WailsBridge {
 
     /**
      * Watch (1) / unwatch (0) the soft keyboard, emitting "common:keyboard"
-     * {visible,height} (height in px) via an inset listener on the content view.
+     * {visible,height} (height in px) via a listener on the DecorView.
+     *
+     * The listener MUST delegate to DecorView.onApplyWindowInsets() after
+     * observing the IME. Returning the raw insets would replace DecorView's
+     * normal system-bar handling and forward unconsumed navigation/status-bar
+     * insets into the WebView. Recent Android System WebView versions can then
+     * apply those insets a second time, creating a blank strip above the nav bar.
      */
     public void setKeyboardWatch(final int enabled) {
         mainHandler.post(() -> {
-            final View content = activity.getWindow().getDecorView();
+            final View decorView = activity.getWindow().getDecorView();
             if (enabled != 0) {
                 if (keyboardListener != null) return;
                 keyboardListener = (v, insets) -> {
@@ -1298,20 +1323,25 @@ public class WailsBridge {
                         // navigation bar even while the IME is hidden. Do not
                         // treat every non-zero bottom inset as an open keyboard.
                         Rect visibleFrame = new Rect();
-                        content.getWindowVisibleDisplayFrame(visibleFrame);
-                        int rootHeight = content.getRootView().getHeight();
+                        decorView.getWindowVisibleDisplayFrame(visibleFrame);
+                        int rootHeight = decorView.getRootView().getHeight();
                         int obscuredHeight = Math.max(0, rootHeight - visibleFrame.bottom);
                         int keyboardThreshold = Math.max(120, (int) (rootHeight * 0.15f));
                         visible = obscuredHeight > keyboardThreshold;
                         imeHeight = visible ? obscuredHeight : 0;
                     }
                     emitKeyboard(visible, imeHeight);
-                    return insets;
+
+                    // OnApplyWindowInsetsListener replaces the view's normal
+                    // onApplyWindowInsets() call. Delegate explicitly so DecorView
+                    // can retain its standard system-bar fitting/consumption policy.
+                    // IME values were read above and are still present in this object.
+                    return v.onApplyWindowInsets(insets);
                 };
-                content.setOnApplyWindowInsetsListener(keyboardListener);
-                content.requestApplyInsets();
+                decorView.setOnApplyWindowInsetsListener(keyboardListener);
+                decorView.requestApplyInsets();
             } else if (keyboardListener != null) {
-                content.setOnApplyWindowInsetsListener(null);
+                decorView.setOnApplyWindowInsetsListener(null);
                 keyboardListener = null;
             }
         });

@@ -339,12 +339,20 @@ func (s *ScanService) SetMobileAppearance(isDark bool, statusBarColor, navigatio
 	if isDark {
 		style = "light"
 	}
-	payload, _ := json.Marshal(map[string]any{
+	appearance := map[string]any{
 		"style":              style,
 		"hidden":             false,
 		"color":              fmt.Sprintf("#%06X", statusRGB),
 		"navigationBarColor": fmt.Sprintf("#%06X", navigationRGB),
-	})
+	}
+	// Android can expose native window/WebView background surfaces around the
+	// content when OEM inset handling differs. Keep those fallback surfaces in
+	// sync with the page background; do not extend this Android-only field to
+	// the iOS status-bar bridge.
+	if runtime.GOOS == "android" {
+		appearance["windowBackgroundColor"] = fmt.Sprintf("#%06X", navigationRGB)
+	}
+	payload, _ := json.Marshal(appearance)
 	application.Mobile.SetStatusBar(string(payload))
 
 	if s == nil || s.appProvider == nil {
