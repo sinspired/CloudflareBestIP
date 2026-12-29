@@ -11,7 +11,67 @@ import { createResultHistoryDatabase, type ResultHistoryDatabaseRecord } from ".
 
 // Keep feature detection and platform classes before UI initialization.
 applyCompatibilityClasses();
-const { isMobileRuntime, isWindowsDesktop } = detectRuntime();
+const { isMobileRuntime, isIOSRuntime, isWindowsDesktop } = detectRuntime();
+
+/**
+ * iOS Safari/WKWebView may zoom the page when a focused text-entry control
+ * renders below 16 CSS px. Keep this guard at runtime as well as in CSS:
+ * selector specificity (especially ID selectors with !important) can otherwise
+ * override a late, generic iOS stylesheet rule.
+ *
+ * Buttons, checkboxes, radios, sliders, file pickers and other non-text controls
+ * are intentionally excluded so their compact mobile appearance is unchanged.
+ */
+const iosTextEntrySelector = [
+  'input:not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="image"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="color"]):not([type="range"]):not([type="hidden"])',
+  "textarea",
+  "select",
+  '[contenteditable]:not([contenteditable="false"])',
+  '[role="textbox"]',
+].join(",");
+
+function guardIOSTextEntryControl(control: HTMLElement): void {
+  if (!isIOSRuntime) return;
+  const cssFontSize = Number.parseFloat(window.getComputedStyle(control).fontSize);
+  const safeFontSize = Math.max(16, Number.isFinite(cssFontSize) ? cssFontSize : 16);
+  // Inline !important intentionally outranks component rules that also use
+  // !important (for example #directIP's compact mobile typography).
+  control.style.setProperty("font-size", `${safeFontSize}px`, "important");
+}
+
+function applyIOSInputZoomGuard(root: ParentNode = document): void {
+  if (!isIOSRuntime) return;
+  if (root instanceof HTMLElement && root.matches(iosTextEntrySelector)) {
+    guardIOSTextEntryControl(root);
+  }
+  root.querySelectorAll<HTMLElement>(iosTextEntrySelector).forEach(guardIOSTextEntryControl);
+}
+
+if (isIOSRuntime) {
+  // Run before the UI's automatic focus handlers can open the keyboard.
+  applyIOSInputZoomGuard(document);
+  document.addEventListener("focusin", event => {
+    const target = event.target;
+    if (target instanceof HTMLElement && target.matches(iosTextEntrySelector)) {
+      guardIOSTextEntryControl(target);
+    }
+  }, true);
+
+  // The custom-source sheet is the component most likely to gain new editor
+  // fields. Observe only that subtree so rendering large result lists elsewhere
+  // does not trigger unnecessary full-subtree scans.
+  const customSourceZoomGuardRoot = document.querySelector<HTMLElement>("#customSourceDialog");
+  if (customSourceZoomGuardRoot) {
+    const iosInputZoomObserver = new MutationObserver(records => {
+      for (const record of records) {
+        record.addedNodes.forEach(node => {
+          if (node instanceof HTMLElement) applyIOSInputZoomGuard(node);
+        });
+      }
+    });
+    iosInputZoomObserver.observe(customSourceZoomGuardRoot, { childList: true, subtree: true });
+  }
+}
 
 // Initialize language before rendering dynamic interface labels.
 initI18n();
@@ -1322,6 +1382,7 @@ function openManualIPListNameEditor(mode: Exclude<ManualIPListEditorMode, null>)
   manualIPListEditorMode = mode;
   manualIPListEditor.hidden = false;
   renderManualIPListPicker();
+  applyIOSInputZoomGuard(manualIPListEditor);
   window.setTimeout(() => {
     manualIPListNameInput.focus();
     syncCustomSourceVisualViewport();
@@ -1656,6 +1717,7 @@ function openManualIPListForEdit(sourceID: string): void {
   manualIPListNameInput.value = source.name || "";
   manualIPListSelectedTarget = sourceID;
   customSourceDialog.hidden = false;
+  applyIOSInputZoomGuard(customSourceDialog);
   syncCustomSourceDialogMode();
   setCustomSourceDialogTab("manual", false);
   syncCustomSourceVisualViewport();
@@ -1679,6 +1741,7 @@ function openCustomSourceURLForEdit(sourceID: string): void {
   customSourceURLBaseline = customSourceURLInput.value;
   customSourceDialog.hidden = false;
   customSourceURLInput.value = customInputSourceDetails(source);
+  applyIOSInputZoomGuard(customSourceDialog);
   syncCustomSourceDialogMode();
   setCustomSourceDialogTab("url", false);
   syncCustomSourceVisualViewport();
@@ -1783,6 +1846,7 @@ function openCustomSourceDialog(mode: "add" | "edit-manual" = "add", sourceID = 
     customSourceURLInput.value = "";
   }
   customSourceDialog.hidden = false;
+  applyIOSInputZoomGuard(customSourceDialog);
   syncCustomSourceDialogMode();
   setCustomSourceDialogTab("manual", false);
   syncCustomSourceVisualViewport();

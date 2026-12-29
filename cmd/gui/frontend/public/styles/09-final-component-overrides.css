@@ -4133,6 +4133,9 @@ html.is-mobile .manual-ip-list-editor input,
 html.is-mobile .manual-ip-list-editor button {
   height: 25px;
   min-height: 25px;
+}
+html.is-mobile:not(.is-ios) .manual-ip-list-editor input,
+html.is-mobile .manual-ip-list-editor button {
   font-size: 0.59rem;
 }
 html[data-effective-theme="light"] .manual-ip-list-editor input {
@@ -7012,6 +7015,9 @@ html[data-effective-theme] #mihomoSettings .mihomo-mode-options label.is-active 
     min-height: 8rem !important;
     max-height: 14rem !important;
     padding: 9px 10px !important;
+  }
+  html.is-mobile:not(.is-ios) .custom-source-dialog-pane > textarea#directIP,
+  html.is-mobile:not(.is-ios) .custom-source-dialog-pane > textarea#customSourceURLInput {
     font-size: 0.63rem !important;
   }
   html.is-mobile .custom-source-dialog-pane > textarea#customSourceFilePathInput {
@@ -8136,10 +8142,25 @@ html[data-effective-theme] #mobileUpdateDialog #mobileUpdateLater:active {
    Scope this to editable controls only; buttons, toggles and decorative inputs
    keep their compact mobile typography. This also covers generated editors.
    ======================================================================== */
+/* Explicit high-specificity fallback for every editable field currently in
+   the add/edit custom-source sheet. The runtime guard in main.ts also applies
+   inline !important styles before autofocus and covers future dynamic fields. */
+html.is-ios #customSourceDialog #directIP,
+html.is-ios #customSourceDialog #customSourceURLInput,
+html.is-ios #customSourceDialog #customSourceFilePathInput,
+html.is-ios #customSourceDialog #manualIPListNameInput {
+  font-size: 16px !important;
+}
+html.is-ios #customSourceDialog #manualIPListNameInput {
+  height: 34px !important;
+  min-height: 34px !important;
+  line-height: 1.15 !important;
+}
+
 html.is-ios input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="image"]):not([type="file"]):not([type="color"]):not([type="range"]):not([type="hidden"]),
 html.is-ios textarea,
 html.is-ios select,
-html.is-ios [contenteditable="true"],
+html.is-ios [contenteditable]:not([contenteditable="false"]),
 html.is-ios [role="textbox"] {
   font-size: 16px !important;
   line-height: 1.25 !important;
